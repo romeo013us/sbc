@@ -60,7 +60,7 @@
   const due=String(form.elements.dueDate.value||'');
   if(due&&['CONNECTED','FOLLOW_UP_REQUESTED'].includes(body.outcome))body.dueDate=due;
   if(!['CONNECTED','NO_ANSWER','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(body.outcome)||
-   body.note.length<12||body.note.length>1000||(body.outcome==='FOLLOW_UP_REQUESTED'&&!body.dueDate)){
+   body.note.length<12||body.note.length>1000||revenuePlays.some(([title])=>body.note===title+':')||(body.outcome==='FOLLOW_UP_REQUESTED'&&!body.dueDate)){
    status.textContent='Choose an outcome, write a clear account note, and supply the required date.';
    return;
   }
@@ -87,6 +87,7 @@
    account.status=data.status;account.followUp=data.followUp;
    account.doNotContact=data.outcome==='DO_NOT_CONTACT'||account.doNotContact===true;
    account.salesSuppressed=data.outcome==='BAD_NUMBER'||account.salesSuppressed===true;
+   if(blockedAccount(account))showRevenuePlays(account);
    status.dataset.saved='yes';
    status.textContent=data.outcome==='BAD_NUMBER'?
     'Saved. Number removed from normal outreach; return the account for research. No automatic retry.':
@@ -285,7 +286,7 @@
   state.selected=null;state.role='';pendingQuick=null;window.SBCCallCommand?.clear();
   $('accountDetail').hidden=true;
   for(const id of ['metrics','handoffList','socialCustomer','socialChannel','socialList',
-    'accountFacts','timeline','detailTitle']){
+    'accountFacts','timeline','detailTitle','sbcAccountRevenuePlays']){
     const node=$(id);if(node)node.replaceChildren();
   }
   for(const id of ['sbcAccountResearchV4','sbcAccountPlanV5']){
@@ -294,12 +295,59 @@
   $('sbcAccountCount').textContent='Account list unavailable. Sign in or ask the owner for access.';
   $('accountGrid').innerHTML='<p class="empty">Account data could not be verified. Check your login or ask the owner to enable the workstation.</p>';
   message('Workspace unavailable: '+e.message,true);$('rolePill').textContent='NOT AUTHORIZED';}}
+ const revenuePlays=[
+  ['Personalized website preview','For a qualified business with no site or a clear website gap. Build and review a real account-specific preview before mentioning it on a human-led call.','generate-website','Prepare website preview'],
+  ['Website package sale','Match the customer’s needs to Starter $199, Custom $499, Advanced $799, or Growth $999. Confirm current scope, hosting terms, and SSL before quoting.','book-zoom','Book a 10-minute walkthrough'],
+  ['Business Visibility · $99','For customers who need a Google Business Profile setup or cleanup. Confirm ownership, eligibility and the agreed scope.'],
+  ['Website and printing bundle','Offer matching cards, flyers, or signage at launch. Check the website package for included cards before adding printing to a quote.'],
+  ['Hosting and domain renewals','Review the customer’s renewal dates, provider, and actual renewal terms. Confirm the account and domain before promising a transfer.'],
+  ['Business email and SSL','Check whether branded email or an SSL add-on solves a specific need. Verify existing coverage and renewal terms before quoting.'],
+  ['Website management','Use a concrete need such as content updates or maintenance. Confirm the approved scope and recurring rate before offering a plan.'],
+  ['SEO improvements','Use a specific issue found on the customer’s site or profile. Quote measurable work after review and discuss how progress will be tracked.'],
+  ['Printing and branding reorders','Check the prior order or proof, then confirm quantity, artwork and delivery date before quoting a reorder.'],
+  ['Office Box subscriptions','Record interest and the workflow the customer wants to improve. Subscription checkout depends on verified recurring billing acceptance.']
+ ];
+ function showRevenuePlays(account){
+  const host=$('sbcAccountRevenuePlays');
+  host.replaceChildren();
+  host.hidden=!['owner','account_manager'].includes(state.role)||blockedAccount(account);
+  if(host.hidden)return;
+  host.innerHTML='<summary>Sales plays for this account</summary>'+
+   '<p>Choose one offer that fits the customer, then record the outcome and next step in the CRM.</p>'+
+   '<label for="sbcRevenuePlay">Offer</label><select id="sbcRevenuePlay">'+
+   revenuePlays.map(([title],index)=>'<option value="'+index+'">'+escapeHtml(title)+'</option>').join('')+
+   '</select><p id="sbcRevenuePlayHelp" aria-live="polite"></p><div class="controls">'+
+   '<button type="button" class="button secondary" id="sbcRevenuePlayAction"></button>'+
+   '<button type="button" class="button secondary" id="sbcRevenuePlayOutcome">Record outcome</button>'+
+   '<a class="button secondary" href="/sbc-customer-journey.html">Open Customer Journey</a></div>';
+  const select=$('sbcRevenuePlay'),next=$('sbcRevenuePlayAction');
+  function updatePlay(){
+   const [,help,actionName,actionLabel]=revenuePlays[Number(select.value)];
+   $('sbcRevenuePlayHelp').textContent=help;
+   next.hidden=!actionName;
+   next.dataset.action=actionName||'';
+   next.dataset.id=account.id;
+   next.textContent=actionLabel||'';
+  }
+  select.addEventListener('change',updatePlay);
+  $('sbcRevenuePlayOutcome').addEventListener('click',()=>{
+   if(state.selected!==account.id||blockedAccount(account))return;
+   const form=$('sbcManagerOutcomeForm');
+   const note=form.elements.note;
+   if(!note.value.trim())note.value=revenuePlays[Number(select.value)][0]+': ';
+   form.elements.outcome.focus();
+  });
+  host.open=false;
+  updatePlay();
+ }
+
  function openAccount(id){if(state.selected&&state.selected!==id&&window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before opening another account.',true);return;}const a=state.accounts.find(x=>x.id===id);if(!a)return;state.selected=id;
   $('accountDetail').hidden=false;$('detailTitle').textContent=a.businessName;
   $('accountFacts').innerHTML=`<p class="muted">Manager: ${escapeHtml(a.managerId)} · CRM status: ${escapeHtml(a.status)} · ${a.doNotContact?'CONTACT SUPPRESSED':'Follow your documented consent and outreach policies'}</p>`+
    '<button type="button" class="button secondary" data-action="generate-website" data-id="'+escapeHtml(a.id)+'">✨ Generate website · ChatGPT + Website ZIP</button>';
   $('timeline').innerHTML=(a.timeline||[]).length?a.timeline.map(x=>`<div class="timeline-row"><span class="tag">${escapeHtml(x.kind)}</span> ${escapeHtml(x.summary)}<div class="muted">${escapeHtml(x.createdAt)}</div></div>`).join(''):'<p class="empty">No recorded account interactions yet.</p>';
   configureQuickForm(a);
+  showRevenuePlays(a);
   window.SBCCallCommand?.open({account:a,accounts:state.accounts,role:state.role,lang:state.lang,onNext:openAccount});
   if(window.SBC_MANAGER_DESIGN_BRIEFS?.open)window.SBC_MANAGER_DESIGN_BRIEFS.open(a.id,a.businessName);
   $('accountDetail').scrollIntoView({behavior:'smooth',block:'start'});
