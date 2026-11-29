@@ -166,6 +166,7 @@ def lorna_case(context,origin,port,label):
     check("no fixed prospect assignment in research shell",
           page.locator("#sbc-full-research-urgent").count()==0,
           "authenticated task queue replaces old case-specific card",label)
+    page.get_by_role("button",name="My Dashboard").first.click()
     page.locator("#sbc-address-research-notice").wait_for(state="visible",timeout=5000)
     ratio=page.evaluate("""() => {
       const el=document.querySelector('#sbc-address-research-notice p');
