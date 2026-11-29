@@ -2893,7 +2893,7 @@ if(e?.code==='SESSION_STORE_UNAVAILABLE'){
   req.user=u;
   if(u.role==='hr_manager'&&(u.active===false||!SBC_V66149_HR_POLICY.allowed(req.method,req.path)))
    return res.status(403).json({ok:false,error:'HR_WORKSTATION_ONLY'});
-  if(u.role==='fulfillment'&&(u.active===false||!((req.method==='GET'&&['/api/me','/api/production-workstation/tasks','/api/v9/time/status'].includes(req.path))||(req.method==='POST'&&req.path==='/api/v9/time/clock'))))return res.status(403).json({ok:false,error:'PRODUCTION_WORKSTATION_ONLY'});
+  if(u.role==='fulfillment'&&(u.active===false||!((req.method==='GET'&&['/api/me','/api/production-workstation/tasks','/api/production-workstation/lifecycle','/api/v9/time/status'].includes(req.path))||(req.method==='POST'&&(req.path==='/api/v9/time/clock'||/^\/api\/production-workstation\/lifecycle\/[A-Za-z0-9_.:-]{1,120}$/.test(req.path))))))return res.status(403).json({ok:false,error:'PRODUCTION_WORKSTATION_ONLY'});
   if(u.role==='fulfillment'&&req.method==='POST'&&req.path==='/api/v9/time/clock'&&!sbcTaskWriterReady())return res.status(423).json({ok:false,error:'PUBLISHED_WRITER_REQUIRED'});
   if(u.role==='owner'&&!ADMIN_PASSWORD)return res.status(503).json({error:'Add SBC_ADMIN_PASSWORD in GoDaddy Secrets.'});
   if(u.role==='manager'||u.role==='sales_manager')return res.status(403).json({error:'This legacy management role is no longer an active SBC workforce position. Sign in again after the account role is corrected.'});if(u.role==='caller'&&(u.active===false||!SBC_V66101_CALLER_POLICY.allowed(req.method,req.path))){res.setHeader('Cache-Control','no-store');return res.status(403).json({ok:false,error:'CALLER_WORKSPACE_ONLY',message:'Sales callers only have access to their assigned workstation services.'});}
@@ -5663,6 +5663,8 @@ app.get('/api/production-workstation/tasks',auth,(req,res)=>{
  rows.sort((a,b)=>(Date.parse(a.dueAt)||Infinity)-(Date.parse(b.dueAt)||Infinity)||String(a.id).localeCompare(String(b.id)));
  return res.json({ok:true,readOnly:true,total:rows.length,tasks:rows.slice(0,100).map(t=>({id:String(t.id),title:String(t.title||''),notes:String(t.notes||''),dueAt:String(t.dueAt||''),type:String(t.type||''),priority:String(t.priority||''),status:String(t.status||'Open')}))});
 });
+// SBC production lifecycle reuses the existing durable serialized task store.
+require('./routes/sbc-production-lifecycle.cjs').register(app,{auth,getDb:()=>db,tenantForRead:sbcTaskRequestTenant,ownership:sbcTaskOwnership,unique:sbcTaskUnique,writerReady:sbcTaskWriterReady,readReady:()=>MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&Boolean(mysqlPool),serialize:sbcTaskSerialize,save:saveData});
 // Narrow researcher status action: preserve instructions and never credit lead or payroll metrics.
 app.post('/api/workforce/assigned-tasks/:id/status',auth,async(req,res)=>sbcTaskSerialize(async()=>{
  res.setHeader('Cache-Control','no-store');
@@ -5745,6 +5747,7 @@ app.put('/api/tasks/:id',auth,async(req,res)=>sbcTaskSerialize(async()=>{
  if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
  const t=sbcTaskUnique(db.tasks,req.params.id);
  if(!t||sbcTaskOwnership(t)!==tenant)return sbcTaskError(res,404,'Task not found.');
+ if(t.production)return sbcTaskError(res,409,'Use the production lifecycle review for this assignment.');
  const manager=['owner','manager'].includes(req.user.role);
  if(!manager){if(String(t.assignedTo||'')!==String(req.user.id))return sbcTaskError(res,403,'Not assigned to you.');}
  const b=req.body||{};
@@ -5774,6 +5777,7 @@ app.delete('/api/tasks/:id',auth,ownerOnly,async(req,res)=>sbcTaskSerialize(asyn
  if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
  const t=sbcTaskUnique(db.tasks,req.params.id);
  if(!t||sbcTaskOwnership(t)!==tenant)return sbcTaskError(res,404,'Task not found.');
+ if(t.production)return sbcTaskError(res,409,'Production lifecycle evidence must be retained.');
  const index=db.tasks.indexOf(t);db.tasks.splice(index,1);
  try{await saveData();return res.json({ok:true});}
  catch{if(!db.tasks.includes(t))db.tasks.splice(Math.min(index,db.tasks.length),0,t);return sbcTaskError(res,503,'Task delete could not be confirmed.');}
