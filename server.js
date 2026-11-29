@@ -7223,6 +7223,7 @@ require('./routes/sbc-am-academy-v1.cjs').register(app,{
  auth,
  getDb:()=>db,
  getProfile:(tenantId,managerId)=>SBC_AM_ACADEMY_GATES.loadProfile(mysqlPool,tenantId,managerId),
+ aiPractice:require('./enterprise/sbc-am-ai-practice-v1.cjs').createRuntimePractice({gate:RUNTIME_GATE}),
  tenantForRead:req=>requireRequestTenant(req),
  isReadOnly:()=>SBC_RUNTIME_READ_ONLY||MYSQL_RECOVERY_REQUIRED||!MYSQL_RECOVERY_EVALUATED,
  writer:()=>SBC_V6649_REQUIRE_WRITER(),

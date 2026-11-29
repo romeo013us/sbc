@@ -23,4 +23,14 @@ function createPractice({reserve,generate,enabled=()=>true,now=Date.now}={}){
  }
  return Object.freeze({available,run});
 }
-module.exports={createPractice};
+
+function createRuntimePractice({gate,env=process.env,fetcher=globalThis.fetch}={}){
+ const enabled=()=>env.SBC_ACADEMY_AI_ENABLED==='1'&&env.SBC_OPENAI_HARD_CAP_CONFIRMED==='YES'&&typeof env.OPENAI_API_KEY==='string'&&env.OPENAI_API_KEY.length>0&&/^[A-Za-z0-9._-]{1,80}$/.test(env.SBC_ACADEMY_AI_MODEL||'')&&typeof fetcher==='function'&&typeof gate?.recordSpend==='function'&&typeof gate?.blocked==='function'&&!gate.blocked('AGENT_WORKERS');
+ return createPractice({enabled,reserve:async x=>{if(!enabled())fail('ACADEMY_AI_NOT_CONFIGURED',503);return gate.recordSpend({...x,provider:'openai',amountUsd:0.05});},generate:async({system,turns,maxOutputTokens})=>{
+  if(!enabled())fail('ACADEMY_AI_NOT_CONFIGURED',503);
+  const response=await fetcher('https://api.openai.com/v1/responses',{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:env.SBC_ACADEMY_AI_MODEL,instructions:system,input:turns.map(t=>({role:t.role==='learner'?'user':'assistant',content:t.text})),max_output_tokens:maxOutputTokens,store:false,text:{format:{type:'json_schema',name:'academy_practice',strict:true,schema:{type:'object',properties:{customer:{type:'string'},coach:{type:'string'}},required:['customer','coach'],additionalProperties:false}}}})});
+  if(!response.ok)throw Error('ACADEMY_AI_PROVIDER_UNAVAILABLE');const data=await response.json();if(data.status!=='completed')throw Error('ACADEMY_AI_PROVIDER_INCOMPLETE');
+  return JSON.parse((data.output||[]).flatMap(o=>o.content||[]).filter(c=>c.type==='output_text').map(c=>c.text).join(''));
+ }});
+}
+module.exports={createPractice,createRuntimePractice};
