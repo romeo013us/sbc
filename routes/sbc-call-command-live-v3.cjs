@@ -45,7 +45,7 @@ function currentEvidence(ctx,row){
  const cert=V3.authorizationRecord(notes,row);
  return {notes,cert};
 }
-function authorize(ctx,row,user,tenant,cfg){
+async function authorize(ctx,row,user,tenant,cfg,queryable=ctx.mysqlPool){
  const cache=cachedAccount(ctx,row),ev=currentEvidence(ctx,row);
  const scoped=V3.evaluate({account:row,user,tenantId:tenant,cert:ev.cert,
   providerReady:cfg.configured,loggingReady:!ctx.recoveryRequired?.(),
@@ -59,7 +59,7 @@ function authorize(ctx,row,user,tenant,cfg){
    Number(u.tenantId??u.tenant_id)===Number(tenant)&&u.role==='account_manager'&&u.active!==false);
   if(!worker)reasons.push('ACCOUNT_MANAGER_NOT_ACTIVE');
   let cleared=false;
-  try{cleared=typeof ctx.academyCleared==='function'&&ctx.academyCleared(worker)===true}catch{}
+  try{cleared=typeof ctx.academyCleared==='function'&&(await ctx.academyCleared(worker,queryable))===true}catch{}
   if(!cleared)reasons.push('ACADEMY_CERTIFICATION_REQUIRED');
   if(!cache)reasons.push('ACCOUNT_ROUTING_CONTEXT_UNAVAILABLE');
   if(cache&&['spanish_callback','callback_assigned'].includes(String(cache.salesQueueState||''))){
@@ -108,7 +108,7 @@ function register(app,{auth,getContext}){
    const row=await account(conn,x.tenant,id);
    if(!row)return fail(res,404,'ACCOUNT_NOT_FOUND');
    if(!userAllowed(x.ctx,req,row,x.tenant))return fail(res,403,'ACCOUNT_NOT_ASSIGNED');
-   const cfg=V3.settings(),a=authorize(x.ctx,row,req.user,x.tenant,cfg);
+   const cfg=V3.settings(),a=await authorize(x.ctx,row,req.user,x.tenant,cfg,conn);
    res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,accountId:id,...a.result,authorizationExpiresAt:a.cert?.expiresAt||null,
     ...configPublic(cfg),liveCallAvailable:a.result.allowed});
@@ -201,7 +201,7 @@ function register(app,{auth,getContext}){
     const row=await account(conn,x.tenant,id,true);
     if(!row)throw Error('ACCOUNT_NOT_FOUND');
     if(!userAllowed(x.ctx,req,row,x.tenant))throw Error('ACCOUNT_NOT_ASSIGNED');
-    const evaluation=authorize(x.ctx,row,req.user,x.tenant,cfg);
+    const evaluation=await authorize(x.ctx,row,req.user,x.tenant,cfg,conn);
     if(!evaluation.result.allowed)throw Error('CALL_PREFLIGHT_DENIED');
     // Check all recently prepared sessions for this actor/tenant. One live
     // preparation per worker, never two overlapping calls.
@@ -256,7 +256,7 @@ function register(app,{auth,getContext}){
       Number(u.tenantId??u.tenant_id)===Number(meta.tenantId));
     if(!row||!user||!V3.validateActor(user,row,meta.tenantId,ctx.db?.users||[]))
      throw Error('ACCOUNT_ROLE_CHANGED');
-    const evaluation=authorize(ctx,row,user,meta.tenantId,cfg);
+    const evaluation=await authorize(ctx,row,user,meta.tenantId,cfg,conn);
     if(!evaluation.result.allowed||V3.phone(row.phone)!==meta.phone||
      evaluation.cert?.id!==meta.authorizationId)throw Error('CALL_PERMISSION_CHANGED');
     const parentSid=String(req.body?.CallSid||'');
