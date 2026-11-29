@@ -138,7 +138,7 @@
    $('accountGrid').parentElement.insertBefore(host,$('accountGrid'));}
   return host;
  }
- let revenueActionsRequest=0;
+ let revenueActionsRequest=0,closingCatalog=[];
  async function loadRevenueActions(){
   if(!['owner','account_manager'].includes(state.role))return;
   const request=++revenueActionsRequest,role=state.role;
@@ -148,6 +148,8 @@
   try{
    const data=await salesJson('/api/sbc/sales/actions/today?limit=30');
    if(request!==revenueActionsRequest||state.role!==role)return;
+   closingCatalog=Array.isArray(data.closingOffers)?data.closingOffers:[];
+   renderClosingOffers();
    const [next,...remaining]=data.rows;
    const labels={MEETING_REVIEW:'Review past meeting',DUE_CALLBACK:'Due callback',
     MEETING_PREP:'Prepare upcoming meeting',RESEARCHED_LEAD:'Research-backed prospect'};
@@ -280,6 +282,7 @@
   const p=state.role==='account_manager'?
    await api('/api/v6606/crm/account-portfolios/mine'):
    await api('/api/account-social/v1/portfolio');
+  closingCatalog=[];
   state.accounts=p.accounts||[];
   // Social Studio maintains separate permissions; its queue cannot hide valid CRM accounts.
   state.handoffs=[];state.handoffStatus='pending';
@@ -290,6 +293,7 @@
  }catch(e){
   // Access may have expired while this page was open. Clear *every* previously
   // authorized customer view (not just the primary account cards).
+  closingCatalog=[];
   state.accounts=[];state.handoffs=[];state.channels=[];state.posts=[];state.accountAppointments=[];
   if($('sbcAMTodayRevenueActions'))$('sbcAMTodayRevenueActions').replaceChildren();
   if($('sbcAMAppointmentBooking'))$('sbcAMAppointmentBooking').replaceChildren();
@@ -367,6 +371,33 @@
  }
 
 
+ // Open existing checkout for customer review only; never collect card data or infer payment.
+ function renderClosingOffers(){
+  const host=$('sbcAMClosingOffers'),account=state.accounts.find(a=>String(a.id)===String(state.selected));
+  if(!host||!account||host.dataset.accountId!==String(account.id)||blockedAccount(account)||!['owner','account_manager'].includes(state.role))return;
+  host.replaceChildren();
+  const title=document.createElement('h4');title.textContent='Approved checkout & quote options';host.append(title);
+  const help=document.createElement('p');help.className='muted';help.textContent='Confirm scope, costs and terms first. The customer completes checkout themselves. A link is not payment evidence or an account-linked receipt. Monthly services require explicit opt-in.';host.append(help);
+  if(!closingCatalog.length){const p=document.createElement('p');p.textContent='Offer catalog unavailable. Refresh revenue priorities.';host.append(p);return;}
+  const list=document.createElement('div');list.className='controls';
+  for(const item of closingCatalog){
+   if(!item||item.autoCharge!==false||item.paymentVerified!==false||item.requiresScopeAndPriceReview!==true||!Number.isSafeInteger(item.priceCents)||item.priceCents<=0)continue;
+   if((item.kind==='subscription'&&item.explicitOptInRequired!==true)||(item.kind==='quote'&&item.requiresOwnerScopeReview!==true))continue;
+   if(!['checkout','quote','subscription'].includes(item.kind))continue;
+   let url;try{url=new URL(item.url)}catch{continue;}
+   const safe=url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&(
+    item.kind==='checkout'&&url.hostname==='sbcmia.com'&&url.pathname==='/checkout.php'&&['visibility','starter','custom'].includes(url.searchParams.get('package'))||
+    item.kind==='quote'&&url.hostname==='sbcmia.com'&&url.pathname==='/contact.php'&&['Business Advanced','Business Growth'].includes(url.searchParams.get('package'))||
+    item.kind==='subscription'&&url.hostname==='square.link'&&['/u/gxqiOz5W','/u/3q3PgBWR','/u/kT4kfeCf'].includes(url.pathname)
+   );
+   if(!safe||url.hash)continue;
+   const a=document.createElement('a');a.className='button secondary';a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';
+   a.textContent=String(item.title||'Approved offer')+' · $'+(item.priceCents/100).toFixed(2)+(item.kind==='subscription'?'/month · opt-in':item.kind==='quote'?' · request quote':' · review checkout');
+   list.append(a);
+  }
+  if(!list.children.length){const p=document.createElement('p');p.textContent='No verified offer links available.';host.append(p);return;}
+  host.append(list);
+ }
  // Read-only closing and recovery desk. The established Customer Journey remains authoritative.
  let closeDeskEpoch=0;
  async function loadCloseDesk(account){
@@ -394,7 +425,9 @@
     '<p>'+escapeHtml(d.account.nextAction||'Confirm the customer need, scope and approved offer.')+'</p>'+
     (review.length?'<p><strong>Payment review:</strong> Confirm provider evidence before delivery. An unverified order is not collected revenue.</p>':'')+
     (d.readOnly!==false?'<p>Customer Journey is read-only.</p>':'')+
-    '<a class="button secondary" href="/sbc-customer-journey.html?account='+encodeURIComponent(id)+'">Open this customer’s journey</a>';
+    '<a class="button secondary" href="/sbc-customer-journey.html?account='+encodeURIComponent(id)+'">Open this customer’s journey</a><div id="sbcAMClosingOffers"></div>';
+   $('sbcAMClosingOffers').dataset.accountId=id;
+   renderClosingOffers();
   }catch(error){if(current())host.textContent='Close desk unavailable. Verify Customer Journey access before making any payment or delivery promise.';}
  }
 
