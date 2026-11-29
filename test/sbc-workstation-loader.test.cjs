@@ -140,3 +140,13 @@ test('owner portfolio launcher loads actual module once, denies nonowners and re
   const html=read(dir+'/index.html');assert(!/<script\b[^>]*\bsrc="\/sbc-account-portfolios-v1\.js/.test(html));assert(html.includes('id="sbc-lazy-account-portfolios"'));
  }
 });
+
+test('owner Filipino labels use the existing lazy loader without an extra startup script request',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');const root=path.resolve(__dirname,'..'),html=fs.readFileSync(path.join(root,'public/index.html'),'utf8');
+ assert(!/<script\b[^>]*src="\/sbc-fil-labels-v1\.js/.test(html));
+ const body=html.match(/<script id="sbc-lazy-fil-labels">([\s\S]*?)<\/script>/)[1];let click,removed=false,loads=[];
+ const button={addEventListener:(n,f)=>{if(n==='click')click=f},disabled:false,remove(){removed=true},textContent:''};
+ const window={state:{me:null},sbcLoadWorkstation:async k=>{loads.push(k)}};
+ vm.runInNewContext(body,{window,document:{getElementById:()=>button}});
+ await click();assert.deepEqual(loads,[]);window.state.me={id:'owner',role:'owner'};await click();assert.deepEqual(loads,['fil-labels']);assert.equal(removed,true);
+});
