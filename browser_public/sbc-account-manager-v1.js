@@ -437,11 +437,33 @@
    const note=document.createElement('p');note.className='muted';note.textContent='Request owner review of an existing sent or accepted quote. No payment link, order or charge is created by this request.';host.append(note);
    if(!d.quotes.length){const p=document.createElement('p');p.textContent='No eligible account-linked quotes. Ask the owner to prepare an approved quote.';host.append(p);return;}
    for(const q of d.quotes){
-    if(q.checkoutCreated!==false||!Number.isSafeInteger(q.priceCents)||q.priceCents<=0)continue;
+    if(!Number.isSafeInteger(q.priceCents)||q.priceCents<=0)continue;
     const row=document.createElement('div'),label=document.createElement('p'),status=document.createElement('span');
     label.textContent=String(q.quoteNumber)+' · $'+(q.priceCents/100).toFixed(2)+' · '+String(q.quoteStatus);row.append(label);status.setAttribute('role','status');
-    if(q.state==='ORDER_REVIEW_REQUIRED')status.textContent='Existing order — reconcile with owner before requesting payment.';
-    else if(q.state==='OWNER_REVIEW_REQUESTED')status.textContent='Owner review already requested.';
+    if(q.state==='CHECKOUT_RECORDED'&&q.checkoutCreated===true){
+     let url;try{url=new URL(q.checkoutUrl)}catch{}
+     if(url&&url.protocol==='https:'&&url.hostname==='square.link'&&!url.username&&!url.password&&!url.port&&!url.search&&!url.hash&&/^\/u\/[A-Za-z0-9_-]+$/.test(url.pathname)){
+      const a=document.createElement('a');a.className='button secondary';a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Open recorded customer checkout';row.append(a);status.textContent='Pending customer payment — not a paid sale.';
+      a.addEventListener('click',e=>{if(!current()||!row.isConnected)e.preventDefault();});
+     }else status.textContent='Recorded link needs reconciliation.';
+    }else if(q.state==='ORDER_REVIEW_REQUIRED')status.textContent='Existing order — reconcile with owner before requesting payment.';
+    else if(q.state==='OWNER_REVIEW_REQUESTED'){
+     status.textContent='Owner review already requested.';
+     if(state.role==='owner'&&q.ownerApprovalAvailable===true&&d.readOnly===false){
+      const label=document.createElement('label'),checkbox=document.createElement('input'),b=document.createElement('button');
+      checkbox.type='checkbox';label.append(checkbox,document.createTextNode(' I confirm customer acceptance of this exact scope and price.'));b.type='button';b.className='button secondary';b.textContent='Approve and create checkout';b.disabled=true;
+      checkbox.addEventListener('change',()=>{b.disabled=!checkbox.checked;});row.append(label,b);
+      b.addEventListener('click',async()=>{
+       if(!current()||!row.isConnected||state.role!=='owner'||b.disabled||!checkbox.checked)return;
+       b.disabled=true;checkbox.disabled=true;status.textContent='Saving order and requesting checkout…';
+       try{const r=await salesJson('/api/sbc/sales/checkout-approve',{method:'POST',body:{customerId:String(account.id),quoteId:q.quoteId,confirmCustomerAcceptance:true}});
+        if(!current()||!row.isConnected)return;
+        if(r.checkoutRecorded!==true||r.paymentVerified!==false)throw Error('CHECKOUT_UNCONFIRMED');
+        await loadCheckoutHandoffs(account,host,current);
+       }catch{if(current()&&row.isConnected)status.textContent='Checkout not confirmed. Refresh and reconcile existing order; do not request another payment.';}
+      });
+     }
+    }
     else if(q.state==='OWNER_REVIEW_AVAILABLE'&&d.readOnly===false){
      const b=document.createElement('button');b.type='button';b.className='button secondary';b.textContent='Request owner checkout review';row.append(b);
      b.addEventListener('click',async()=>{
