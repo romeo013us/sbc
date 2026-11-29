@@ -213,3 +213,28 @@ test('closed reconciled statement permits one owner-approved award, no duplicate
  assert.equal(h.fake.state().awards.size,1);
  assert.equal(h.fake.state().audit.filter(a=>a.action==='NONFINANCIAL_AWARD_RECORDED').length,1);
 });
+
+test('duplicate captured payment identity is blocked before commission credit',async()=>{
+ const h=appFixture(),a=h.addPaid('duplicate-a'),b=h.addPaid('duplicate-b');
+ b.squarePaymentId=a.squarePaymentId;
+ assert.notEqual((await h.credit(a)).code,201);
+ assert.notEqual((await h.credit(b)).code,201);
+ assert.equal(h.fake.state().credits.size,0);
+});
+test('Smart Checkout cannot credit a different representative after account reassignment',async()=>{
+ const h=appFixture(),a=h.addPaid('smart',{assigned:'alice'});
+ a.salesRepId='bob';a.notes=JSON.stringify({smartCheckoutOwnerApproved:true,salesRepId:'bob'});
+ assert.notEqual((await h.credit(a,'alice')).code,201);
+ assert.equal(h.fake.state().credits.size,0);
+});
+test('legacy commission mutation rejects account-manager approvals through both endpoints',()=>{
+ const guard=require('../enterprise/sbc-commission-authority.cjs');
+ const users=[{id:'alice',tenantId:1,role:'account_manager'},{id:'caller',tenantId:1,role:'caller'}];
+ assert.equal(guard.usesSalesCommand({salesRepId:'alice',tenantId:1},users),true);
+ assert.equal(guard.usesSalesCommand({employeeId:'alice',tenantId:1},users),true);
+ assert.equal(guard.usesSalesCommand({notes:'{"smartCheckoutOwnerApproved":true}'},[]),true);
+ assert.equal(guard.usesSalesCommand({salesRepId:'caller',tenantId:1},users),false);
+ const fs=require('node:fs'),path=require('node:path'),server=fs.readFileSync(path.join(__dirname,'../server.js'),'utf8');
+ assert.match(server,/if\(SBC_COMMISSION_AUTHORITY\.usesSalesCommand\(sale,db\.users\)\)return null/);
+ assert.equal((server.match(/SBC_COMMISSION_AUTHORITY\.usesSalesCommand\(x,db\.users\)/g)||[]).length,2);
+});
