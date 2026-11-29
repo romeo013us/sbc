@@ -109,6 +109,7 @@
   let items=[];
   const say=(message,error=false)=>{const e=document.getElementById('sbcAIState');if(e){e.textContent=message;e.classList.toggle('sbc-ai-error',error)}};
   const frame=document.getElementById('sbcAIFrame');
+  let previewRequest=0,previewedVersionId=null;
   const currentTier=()=>Number(document.getElementById('sbcAIQuickTier')?.value||199);
   const currentVersion=()=>items.find(x=>Number(x.tier)===currentTier()&&x.active===true)||
     items.find(x=>Number(x.tier)===currentTier())||null;
@@ -278,7 +279,7 @@
    const v=currentVersion(),qa=v?.previewAudit;
    const flags=qa?.deliveryReview?.flags;
    const blocking=Array.isArray(flags)?flags.filter(x=>x!=='FORM_BACKEND_MUST_BE_TESTED'):['AUDIT_MISSING'];
-   return Boolean(v&&qa?.issueCount===0&&qa?.deliveryReview&&blocking.length===0&&checks().length===4&&checks().every(x=>x.checked===true));
+   return Boolean(v&&previewedVersionId===v.id&&qa?.issueCount===0&&qa?.deliveryReview&&blocking.length===0&&checks().length===4&&checks().every(x=>x.checked===true));
   }
   function updateReleaseReview(){
    const v=currentVersion(),qa=v?.previewAudit,flags=qa?.deliveryReview?.flags||[];
@@ -290,6 +291,7 @@
    if(summary){
     const blockers=flags.filter(x=>x!=='FORM_BACKEND_MUST_BE_TESTED');
     summary.textContent=!v?'Upload a ZIP to begin quality review.':
+      previewedVersionId!==v.id?'Preview the current saved version of this package before approving it. Historical and external previews cannot authorize this handoff.':
       !qa||!qa.deliveryReview?'Older ZIP: click Run quality check to inspect it without re-uploading.':
       qa.issueCount||blockers.length?
        'Not ready for handoff: '+qa.issueCount+' missing or blocked file links; '+blockers.map(x=>descriptions[x]||x).join('; ')+'.':
@@ -347,7 +349,15 @@
    try{await navigator.clipboard.writeText(prompt);say('Revision request copied. Attach the current saved ZIP in ChatGPT, then upload the newly built ZIP here.')}
    catch{say('Clipboard unavailable. Please copy your requested changes manually.',true)}
   });
+  function resetPreview(){
+   const request=++previewRequest;
+   previewedVersionId=null;
+   frame.src='about:blank';
+   clearApprovals();updateReleaseReview();
+   return request;
+  }
   async function preview(url,tier,renew=false){
+   const request=resetPreview();
    if(!url)return say('Upload a ZIP or save a hosted HTTPS URL to preview this package.',true);
    try{
     // Owner-clicked previews renew the short-lived asset grant from the
@@ -362,9 +372,158 @@
     }
     const u=new URL(url,window.location.href);
     if(u.origin!==window.location.origin&&u.protocol!=='https:')throw Error('Invalid preview link');
-    frame.src=u.href;
-    say('Showing the $'+tier+' website. Local CSS, JS, images and links can load; the sandbox blocks forms and outbound network.');
-   }catch(e){say(String(e.message||e),true)}
+    if(request!==previewRequest)return;
+    const prefix=base+'/uploads/';
+    const id=u.origin===window.location.origin&&u.pathname.startsWith(prefix)?
+     /^up_[a-f0-9]{32}(?=\/render\/)/.exec(u.pathname.slice(prefix.length))?.[0]:null;
+    const match=id&&items.find(x=>x.id===id&&Number(x.tier)===Number(tier));
+    previewedVersionId=match?.id||null;
+    frame.src=u.href;updateReleaseReview();
+    say('Showing the 
+  }
+  function render(){
+   for(const t of TIERS){
+    const host=document.getElementById('sbcAICurrent'+t.id);if(!host)continue;
+    const list=items.filter(x=>Number(x.tier)===t.id),latest=list.find(x=>x.active===true)||list[0],history=list.filter(x=>x.id!==latest?.id),external=document.getElementById('sbcAIUrl'+t.id)?.value.trim();
+    if(!latest&&!external){host.innerHTML='<p class="sbc-ai-empty">No ZIP saved for this package yet.</p>';continue}
+    const qa=latest?.previewAudit;
+    const problemCount=Number(qa?.issueCount||0);
+    const deliverFlags=qa?.deliveryReview?.flags||[];
+    const qaExtra=deliverFlags.length?' · '+deliverFlags.length+' delivery item'+(deliverFlags.length===1?'':'s')+' need attention.':'';
+    const qaText=!qa?'Older ZIP: automatic preview-link checks not recorded.':problemCount?
+     'Preview needs attention: '+problemCount+' broken or blocked reference'+(problemCount===1?'':'s')+'.':
+     'Preview HTML links checked: no missing linked files detected. Manual review still required.';
+    const friendly={MISSING_ASSET:'Missing image, stylesheet or script',MISSING_PAGE:'Missing linked page',
+     ROOT_ABSOLUTE_PATH:'Root-relative path may not work in private preview',
+     EXTERNAL_RESOURCE_BLOCKED:'Off-site resource blocked by private preview',
+     BASE_HREF_BLOCKED:'HTML base path not supported in private preview',
+     PATH_OUTSIDE_SITE:'Link escapes uploaded website',INVALID_REFERENCE:'Invalid file reference',MISSING_PAGE_HTML:'No HTML pages found'};
+    const details=Array.isArray(qa?.issues)&&qa.issues.length?
+     '<details class="sbc-ai-preview-audit"><summary>See preview problems ('+problemCount+')</summary><ul>'+
+     qa.issues.map(i=>'<li><strong>'+esc(friendly[i.code]||i.code)+'</strong> · '+esc(i.page)+': '+esc(i.reference)+'</li>').join('')+
+     '</ul><small>These are static link checks, not a published website test. Review before presenting.</small></details>':'';
+    host.innerHTML=(latest?
+      '<p class="sbc-ai-saved">✓ Current saved website for this customer</p>'+
+      '<p class="sbc-ai-meta">'+Number(latest.fileCount||0)+' web files · '+new Date(latest.createdAt).toLocaleString()+' · Owner review</p>'+
+      '<p class="sbc-ai-meta" role="status">'+esc(qaText+qaExtra)+'</p>'+details+
+      '<div class="sbc-ai-actions"><button type="button" class="btn" data-sbc-ai-preview="'+esc(latest.previewPath)+'" data-tier="'+t.id+'">Preview saved ZIP</button>'+
+      '<a class="btn" href="'+esc(latest.downloadPath)+'" download>Download copy</a>'+
+      '<a class="btn" target="_blank" rel="noopener noreferrer" href="'+esc(latest.previewPath)+'">Open preview ↗</a></div>'+
+      (history.length?'<details><summary>Saved version history ('+history.length+' earlier version'+(history.length===1?'':'s')+')</summary>'+
+        history.map((x,i)=>'<p><button class="btn" type="button" data-sbc-ai-preview="'+esc(x.previewPath)+'" data-tier="'+t.id+'">Preview earlier version '+(i+1)+'</button> '+
+        (ownerAuthorized?'<button class="btn" type="button" data-sbc-ai-restore="'+esc(x.id)+'" data-tier="'+t.id+'" data-active-id="'+esc(latest.id)+'">Make current</button>' :'')+'</p>').join('')+'</details>':'')
+     :'<p class="sbc-ai-meta">External preview saved · no ZIP uploaded</p>'+
+      '<button class="btn" data-sbc-ai-external="'+t.id+'" type="button">Preview external URL</button>');
+   }
+   const quick=document.getElementById('sbcAIQuickCurrent');
+   if(quick){
+    const selected=Number(document.getElementById('sbcAIQuickTier')?.value||199);
+    const latest=items.find(x=>Number(x.tier)===selected&&x.active===true)||items.find(x=>Number(x.tier)===selected);
+    if(!latest)quick.textContent='No website saved for this package yet. Start with the ChatGPT request above.';
+    else{
+     const audit=latest.previewAudit;
+     const count=Number(audit?.issueCount||0);
+     const label=!audit?'Older ZIP · please review the files manually.':count?
+      count+' potential preview link issue'+(count===1?'':'s')+' to review.':
+      'Static website links checked; manual visual review still required.';
+     quick.innerHTML='<p class="sbc-ai-saved">Saved website · $'+selected+'</p>'+
+      '<p class="sbc-ai-meta">'+esc(label)+'</p>'+
+      '<div class="sbc-ai-actions"><button class="btn" type="button" data-sbc-ai-preview="'+esc(latest.previewPath)+'" data-tier="'+selected+'">Preview saved website</button>'+
+      '<a class="btn" href="'+esc(latest.downloadPath)+'" download>Download saved ZIP</a></div>'+
+      (ownerAuthorized&&items.some(x=>Number(x.tier)===selected&&x.id!==latest.id)?
+       '<details class="sbc-ai-other"><summary>Restore earlier version</summary>'+
+       items.filter(x=>Number(x.tier)===selected&&x.id!==latest.id).slice(0,12).map((x,i)=>
+        '<p><button class="btn" type="button" data-sbc-ai-restore="'+esc(x.id)+'" data-active-id="'+esc(latest.id)+'" data-tier="'+selected+'">Make version '+(i+1)+' current</button></p>').join('')+
+       '</details>':'');
+    }
+   }
+   const backup=document.getElementById('sbcAIBackup');
+   if(backup){
+    if(!ownerAuthorized)backup.textContent='Private revisions are saved to this assigned account. Owner controls full recovery exports.';
+    else backup.innerHTML=items.length?
+     '<p class="sbc-ai-saved">Protect your customer website files</p>'+
+     '<p class="sbc-ai-meta">Original ZIP versions, all saved packages, and a checksum manifest in one portable file. Store this downloaded backup somewhere independent of GoDaddy.</p>'+
+     '<a class="btn" href="'+esc(base+'/uploads/recovery/export')+'" download="sbc-customer-website-backup.zip">Download customer website backup</a>'+
+     '<small>If the backup is too large or any original ZIP is missing, the export stops instead of silently omitting a version. Individual ZIP downloads remain available above.</small>':
+     '<p class="sbc-ai-meta">Upload a website first; the customer recovery backup will appear here.</p>';
+   }
+   document.querySelectorAll('[data-sbc-ai-restore]').forEach(b=>b.addEventListener('click',async()=>{
+    const versionId=String(b.dataset.sbcAiRestore||''),expectedActiveId=String(b.dataset.activeId||'');
+    if(!/^up_[a-f0-9]{32}$/.test(versionId)||!/^up_[a-f0-9]{32}$/.test(expectedActiveId))return say('Invalid saved version.',true);
+    b.disabled=true;
+    try{
+     const res=await fetch(base+'/uploads/'+versionId+'/select',{method:'POST',credentials:'same-origin',cache:'no-store',
+      headers:{'Content-Type':'application/json','X-SBC-Website-Version-Select':'1','Accept':'application/json'},
+      body:JSON.stringify({expectedActiveId})});
+     const answer=await res.json().catch(()=>({}));
+     if(!res.ok||answer.ok!==true||answer.durable!==true)throw Error(answer.code||'Could not restore version');
+     await refresh();
+     const updated=items.find(x=>x.id===answer.activeId);
+     if(updated)await preview(updated.previewPath,Number(updated.tier));
+     say('Earlier ZIP restored as current. Nothing was deleted or published.');
+    }catch(e){say('Restore failed: '+String(e.message||e)+'. Existing versions remain saved.',true)}
+    finally{b.disabled=false}
+   }));
+   document.querySelectorAll('[data-sbc-ai-preview]').forEach(b=>b.addEventListener('click',()=>preview(b.dataset.sbcAiPreview,Number(b.dataset.tier),true)));
+   document.querySelectorAll('[data-sbc-ai-external]').forEach(b=>b.addEventListener('click',()=>preview(document.getElementById('sbcAIUrl'+b.dataset.sbcAiExternal)?.value,Number(b.dataset.sbcAiExternal))));
+   updateReleaseReview();
+  }
+  async function refresh(){
+   const res=await serviceApi(base+'/uploads');
+   if(!res?.ok||!Array.isArray(res.uploads))throw Error(res?.code||'UPLOAD_LIBRARY_UNAVAILABLE');
+   items=res.uploads;clearApprovals();resetTextEditor();resetImageEditor();render();
+  }
+  document.getElementById('sbcAIQuickTier')?.addEventListener('change',()=>{clearApprovals();resetTextEditor();resetImageEditor();render();const saved=currentVersion();if(saved)preview(saved.previewPath,currentTier());else resetPreview()});
+  document.getElementById('sbcAICopy')?.addEventListener('click',async()=>{
+   const tier=String(document.getElementById('sbcAIQuickTier')?.value||199);
+   const prompt=result.prompts?.[tier]||result.prompt||'';
+   if(!prompt)return say('Build request unavailable. Refresh this customer account.',true);
+   try{await navigator.clipboard.writeText(prompt);say('$'+tier+' website request copied. Paste it into ChatGPT and I will build the ZIP.')}
+   catch{say('Clipboard unavailable. Select and copy the website request manually.',true)}
+  });
+  async function uploadZip(tier,file,button){
+   if(!TIERS.some(t=>t.id===tier))return say('Choose a website package first.',true);
+   if(!file)return say('Choose the completed website ZIP file first.',true);
+   if(!/\.zip$/i.test(file.name)||file.size<22||file.size>LIMIT)return say('Choose a ZIP no larger than 20 MB.',true);
+   if(button.disabled)return;
+   button.disabled=true;say('Saving your $'+tier+' website ZIP…');
+   try{
+    const response=await fetch(base+'/uploads/'+tier,{method:'POST',credentials:'same-origin',cache:'no-store',
+     headers:{'Content-Type':'application/zip','X-SBC-Proposal-Upload':'1','Accept':'application/json'},body:file});
+    const saved=await response.json().catch(()=>({}));
+    if(!response.ok||saved.ok!==true||saved.durable!==true)throw Error(saved.code||'Upload was not saved');
+    await refresh();
+    preview(saved.upload.previewPath,tier);
+    say('Website saved to '+String(customer.businessName||'this customer')+' · $'+tier+'. Review the preview and any link warnings before sharing.');
+   }catch(e){say('Upload unsuccessful: '+String(e.message||e)+'. Existing proposals were not changed.',true)}
+   finally{button.disabled=false}
+  }
+  document.getElementById('sbcAIQuickUpload')?.addEventListener('click',async()=>{
+   const button=document.getElementById('sbcAIQuickUpload');
+   const tier=Number(document.getElementById('sbcAIQuickTier')?.value);
+   const file=document.getElementById('sbcAIQuickFile')?.files?.[0];
+   await uploadZip(tier,file,button);
+  });
+  document.querySelectorAll('[data-sbc-ai-upload]').forEach(button=>button.addEventListener('click',async()=>{
+   const tier=Number(button.dataset.sbcAiUpload),file=document.getElementById('sbcAIFile'+tier)?.files?.[0];
+   await uploadZip(tier,file,button);
+  }));
+  document.querySelectorAll('[data-sbc-ai-save]').forEach(button=>button.addEventListener('click',async()=>{
+   const tier=Number(button.dataset.sbcAiSave),previewUrl=document.getElementById('sbcAIUrl'+tier)?.value.trim()||'',notes=document.getElementById('sbcAINotes'+tier)?.value||'';
+   button.disabled=true;
+   try{
+    const res=await serviceApi(base,{method:'PATCH',body:JSON.stringify({tier,previewUrl,notes,expectedRevision:revision})});
+    if(!res?.ok)throw Error(res?.code||'Save failed');
+    revision=Number(res.revision);render();say('$'+tier+' notes / external preview saved to customer account.');
+   }catch(e){say('Could not save: '+String(e.message||e)+'. Refresh if the account revision changed.',true)}
+   finally{button.disabled=false}
+  }));
+  try{await refresh();const saved=currentVersion();if(saved)await preview(saved.previewPath,currentTier());else say('Ready. Select a package, copy the ChatGPT request, and upload the finished ZIP.')}
+  catch(e){say('ZIP library unavailable: '+String(e.message||e)+'. External URL slots remain available.',true)}
+ }
+ window.SBC_AI_SITE_HANDOFF=Object.freeze({open});
+})();+tier+' website. '+(previewedVersionId&&previewedVersionId===currentVersion()?.id?'Current selected version. ':'Historical, external, or other package preview; publishing handoff remains locked. ')+'Local CSS, JS, images and links can load; the sandbox blocks forms and outbound network.');
+   }catch(e){if(request===previewRequest)say(String(e.message||e),true)}
   }
   function render(){
    for(const t of TIERS){
