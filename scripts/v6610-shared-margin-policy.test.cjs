@@ -92,6 +92,22 @@ async function run(){
   });
   assert.equal(rejected.status,'REJECTED_SIGNATURE','20% policy may not bypass provider signature checks');
   assert.equal(check.state.queries.length,0);
+  // Profit Guardian is a read-only cost assessment, never an exposure reservation.
+  const sqls=[];
+  const pool={async query(sql,params=[]){sqls.push({sql,params});if(sql.includes('LIMIT 0'))return [[]];if(sql.includes('WHERE item_id IN'))return [[{item_id:params[0],wholesale_cost:'100.00',shipping_cost:'10.00'}]];throw Error('Unexpected SQL '+sql);}};
+  const previewGovernor=require('../enterprise/financial-governor-v56-25-3').createFinancialGovernor({getPool:()=>pool,getAgentOS:()=>{throw Error('Preview cannot call authority');}});
+  const preview=await previewGovernor.preview({tenantId:1,items:[{id:'website-custom',qty:1}],price:499});
+  assert.equal(preview.status,'ESTIMATE_MEETS_FLOOR');
+  assert.equal(preview.authorizationGranted,false);
+  assert.equal(preview.requiredMarginPct,MIN_MARGIN_PCT);
+  assert.equal(preview.priceCents,49900);
+  assert.ok(preview.marginCents>0);
+  assert.equal((await previewGovernor.preview({tenantId:1,items:[{id:'website-custom',qty:1}],price:100})).status,'BELOW_MARGIN_FLOOR');
+  assert.ok(sqls.every(x=>/^SELECT /.test(x.sql)));
+  const missing=require('../enterprise/financial-governor-v56-25-3').createFinancialGovernor({getPool:()=>({query:async()=>[[]]})});
+  assert.equal((await missing.preview({tenantId:1,items:[{id:'missing',qty:1}],price:499})).status,'COST_REVIEW_REQUIRED');
+  await assert.rejects(previewGovernor.preview({tenantId:0,items:[{id:'website-custom',qty:1}],price:499}),/TENANT_CONTEXT_REQUIRED/);
+  await assert.rejects(previewGovernor.preview({tenantId:1,items:[{id:'website-custom',qty:-1}],price:499}),/INVALID_PREVIEW/);
   console.log('[SBC V6610 MARGIN POLICY] PASS: 20% floor across financial governor, storefront, worker; sub-20% blocked; signature enforced');
 }
 run().catch(error=>{console.error(error);process.exitCode=1});
