@@ -117,7 +117,7 @@ function inboundReview(c,n){
   .sort((a,b)=>rank[a.intent]-rank[b.intent]||isoDate(a.at)-isoDate(b.at))[0]||null;
 }
 function financialProjection(orders,customers,permitted,tid,n){
- const qaCustomer=c=>c.isTestRecord===true||c.test===true||REVENUE_TRUTH.isQaCustomer(c)||REVENUE_GATE.isSystemTestCustomer(c);
+ const qaCustomer=c=>c.isTestRecord===true||c.test===true||REVENUE_TRUTH.isQaCustomer(c);
  const scoped=(orders||[]).filter(o=>o&&sameTenant(o,tid));
  const qaIds=new Set(customers.filter(c=>sameTenant(c,tid)&&qaCustomer(c)).map(c=>String(c.id)));
  const excluded=o=>qaIds.has(String(o.customerId??o.customer_id))||REVENUE_TRUTH.isQaOrder(o)||REVENUE_GATE.isSystemTestOrder(o)||REVENUE_GATE.isProtectedLaunchQaOrder(o)||!!REVENUE_TRUTH.parseNotes(o).sbcLaunchQa;
@@ -148,7 +148,7 @@ function projectActions({customers=[],appointments=[],callLogs=[],orders=[],acto
  const permitted=authorizedCustomers({customers,actor,tenantId:tid});const rows=[];
  const financial=financialProjection(orders,customers,permitted,tid,n);
  for(const c of permitted){
-  if(suppressed(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||REVENUE_TRUTH.isQaCustomer(c)||REVENUE_GATE.isSystemTestCustomer(c)||
+  if(suppressed(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||REVENUE_TRUTH.isQaCustomer(c)||
    CALLBACK_HOLDS.has(c.salesQueueState)||/^es(?:-|$)/i.test(String(c.preferredContactLanguage||''))||
    ['deleted','duplicate','archived'].includes(String(c.status||'').trim().toLowerCase()))continue;
   const last=(callLogs||[]).filter(log=>sameTenant(log,tid)&&String(log.customerId)===String(c.id))
