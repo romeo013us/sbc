@@ -199,3 +199,12 @@ test('current clearance loads fresh SQL profile for bound certificate, fails clo
  cert.status='Certified';delete cert.tierBinding;cap.academyRubric={...P.gradeRubric(review),reviewId:'bound-review',reviewedBy:'owner'};
  const before=reads;assert.equal(await G.hasCurrentClearance(h.db,'am',pool),true);assert.equal(reads,before);
 });
+
+test('owner roster and employee window disclose verified profile-specific rubric without granting access',async()=>{
+ let profile={managerId:'am',tenantId:1,tier:'standard',revision:3};
+ const h=harness({role:'owner',getProfile:async()=>profile});readyFixture(h);
+ const list=await h.request('GET','/owner/roster');const learner=list.data.learners[0];
+ assert.deepEqual(learner.profile,profile);assert(learner.rubric.some(x=>x.id==='languageHandoff'));assert(!learner.rubric.some(x=>x.id==='bilingual'));
+ h.setRole('account_manager');const win=await h.request('GET','/window');assert.deepEqual(win.data.academyProfile,profile);assert.equal(win.data.clearance,false);
+ h.setRole('owner');profile=null;const absent=await h.request('GET','/owner/roster');assert.equal(absent.data.learners[0].profile,null);assert.deepEqual(absent.data.learners[0].rubric,[]);
+});
