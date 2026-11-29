@@ -156,6 +156,7 @@
     '<button type="button" class="button'+(primary?'':' secondary')+'" data-action="open-revenue-account" data-id="'+
     escapeHtml(row.customerId)+'">'+(primary?'Open next opportunity':'Open account')+'</button></article>';
    host.innerHTML='<header><h2>Revenue Actions</h2><p>Work the next priority, then record the outcome. Research does not establish buying intent.</p></header>'+ '<p><strong>'+escapeHtml(data.counts?.dueCallbacks??0)+'</strong> due callbacks · <strong>'+escapeHtml(data.counts?.meetingPrep??0)+'</strong> meeting preparations · <strong>'+escapeHtml(data.counts?.meetingReviews??0)+'</strong> meeting reviews · <strong>'+escapeHtml(data.counts?.newResearchLeads??0)+'</strong> research-backed opportunities</p>'+
+    (data.salesDna?'<details><summary>Sales activity · last 14 days</summary><p>'+escapeHtml(data.salesDna.callRecords)+' unique recorded call outcomes · '+escapeHtml(data.salesDna.outcomes?.CONNECTED??0)+' connected · '+escapeHtml(data.salesDna.outcomes?.NO_ANSWER??0)+' no answer · '+escapeHtml(data.salesDna.outcomes?.FOLLOW_UP_REQUESTED??0)+' follow-up requested. Activity is not collected revenue.</p></details>':'')+
     (next?'<h3>Next best action</h3>'+renderAction(next,true):'<p>No revenue actions are due.</p>')+
     (remaining.length?'<details><summary>Upcoming in your queue ('+escapeHtml(data.total-1)+')</summary>'+
      remaining.map(row=>renderAction(row,false)).join('')+'</details>':'')+
