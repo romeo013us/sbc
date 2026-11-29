@@ -10,11 +10,11 @@ const actors={owner:{id:'boss',role:'owner',tenantId:1,active:true},am:{id:'am1'
 const customer=(id,extra={})=>({id,tenantId:1,assignedTo:'am1',businessName:'Synthetic '+id,verificationStatus:'Sales Ready',phone:'+13055550123',email:'synthetic@example.com',status:'Lead',leadIntelligence:{researchBrief:{websitePresence:'not_found',googleBusinessPresence:'found'}},...extra});
 function model(){return {customers:[customer('one'),customer('blocked',{doNotContact:true}),customer('other',{assignedTo:'am2'}),customer('foreign',{tenantId:2,assignedTo:'amX'})],appointments:[],callLogs:[]}}
 const agent=()=>({agents:[],called:0});
-async function harness({duringSave}={}){
+async function harness({duringSave,economicPreview}={}){
  const db=model(),routes=[],saves=[];let writer=true;
  const app={};for(const method of ['get','post','put','delete'])app[method]=(path,...handlers)=>routes.push({method:method.toUpperCase(),path,handlers});
  const auth=(req,res,next)=>req.user?next():res.status(401).json({code:'LOGIN_REQUIRED'});
- register(app,{auth,requireTenant:req=>req.tenantId,db,save:async()=>{if(duringSave)duringSave(db);saves.push(structuredClone(db.appointments));return {ok:true,persisted:true}},writerReady:()=>writer,id:()=>`appt_${db.appointments.length+1}`,now:()=>base});
+ register(app,{auth,requireTenant:req=>req.tenantId,db,economicPreview,save:async()=>{if(duringSave)duringSave(db);saves.push(structuredClone(db.appointments));return {ok:true,persisted:true}},writerReady:()=>writer,id:()=>`appt_${db.appointments.length+1}`,now:()=>base});
  const call=async(method,url,user,body)=>{
   const [pathname,queryString]=url.split('?');const query=Object.fromEntries(new URLSearchParams(queryString||''));
   let found=routes.find(r=>r.method===method&&r.path===pathname),params={};
@@ -247,4 +247,22 @@ test('radar UI labels recorded captures honestly and holds new checkout during u
  assert.match(ui,/dataset\.paymentHold=review\.length/);
  assert.match(ui,/Checkout options held: review existing payment records/);
  assert.equal(ui,fs.readFileSync(path.join(root,'browser_public/sbc-account-manager-v1.js'),'utf8'));
+});
+
+test('profit preview uses canonical offer price, assignment and tenant scope without authorizing payment',async()=>{
+ const calls=[];
+ const h=await harness({economicPreview:async args=>{calls.push(args);return {status:'ESTIMATE_MEETS_FLOOR',priceCents:args.price*100,requiredMarginPct:0.2,marginCents:10000,marginPct:0.5,authorizationGranted:false,estimated:true}}});
+ const url='/api/sbc/sales/profit-preview?customerId=one&offer=website-custom';
+ const r=await h.call('GET',url,'am');assert.equal(r.status,200);assert.equal(r.body.assessment.status,'ESTIMATE_MEETS_FLOOR');
+ assert.equal(r.body.assessment.authorizationGranted,false);assert.equal(r.body.assessment.marginCents,undefined);
+ assert.deepEqual(calls[0],{tenantId:1,items:[{id:'website-custom',qty:1}],price:499});
+ for(const [user,id,status] of [['am','other',404],['am','foreign',404],['am','blocked',403],['researcher','one',403],[null,'one',401]]){
+  assert.equal((await h.call('GET','/api/sbc/sales/profit-preview?customerId='+id+'&offer=website-custom',user)).status,status);
+ }
+ assert.equal((await h.call('GET',url+'&price=1','am')).status,400);
+ assert.equal((await h.call('GET','/api/sbc/sales/profit-preview?customerId=one&offer=unknown','am')).status,400);
+ assert.equal(calls.length,1);assert.equal(h.saves.length,0);
+ assert.equal(ACCESS.allowed('GET','/api/sbc/sales/profit-preview'),true);
+ assert.equal(ACCESS.allowed('POST','/api/sbc/sales/profit-preview'),false);
+ const unconfigured=await harness();assert.equal((await unconfigured.call('GET',url,'am')).status,503);
 });
