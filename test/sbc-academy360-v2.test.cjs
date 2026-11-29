@@ -3,10 +3,10 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const R=require('../routes/sbc-am-academy-v1.cjs'),T=require('../enterprise/training-system-v2.js');
 const A=require('../enterprise/sbc-am-academy-v1.cjs'),G=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const PREFIX='/api/sbc/academy-am/v1';
-function harness({role='account_manager',tenant=1,readonly=false,saveFail=false,onSave}={}){
+function harness({role='account_manager',tenant=1,readonly=false,saveFail=false,onSave,getProfile}={}){
  const db={users:[{id:'am',role:'account_manager',tenantId:1,active:true,name:'Fictional Trainee'},{id:'owner',role:'owner',tenantId:1,active:true},{id:'foreign',role:'account_manager',tenantId:2,active:true}],settings:{v9:{timeEntries:[{id:'clock',userId:'am',mode:'training',clockIn:new Date(Date.now()-60000).toISOString()}]}}};
  const routes={},counts={save:0};T.ensureState(db);let actorRole=role;
- R.register({get:(p,a,h)=>routes['GET '+p]=h,post:(p,a,h)=>routes['POST '+p]=h},{auth(){},getDb:()=>db,tenantForRead:()=>tenant,isReadOnly:()=>readonly,writer(){},save:async()=>{counts.save++;if(onSave)await onSave();if(saveFail)throw Error('PERSISTENCE_UNAVAILABLE')}});
+ R.register({get:(p,a,h)=>routes['GET '+p]=h,post:(p,a,h)=>routes['POST '+p]=h},{auth(){},getDb:()=>db,tenantForRead:()=>tenant,isReadOnly:()=>readonly,writer(){},getProfile,save:async()=>{counts.save++;if(onSave)await onSave();if(saveFail)throw Error('PERSISTENCE_UNAVAILABLE')}});
  async function request(method,path,{params={},body={},query={}}={}){
   assert.equal(typeof routes[method+' '+PREFIX+path],'function','public route '+path);
   let status=200,data;const res={setHeader(){},status(v){status=v;return this},json(v){data=v;return this}};
@@ -130,4 +130,50 @@ test('tier-specific rubric: Senior and default remain bilingual; request payload
  assert.throws(()=>P.gradeRubric(review,'unknown'),/ACADEMY_INVALID_RUBRIC_TIER/);
  assert.equal(P.gradeRubric(review,'senior').passed,true);
  assert.deepEqual(P.gradeRubric(review).languages,['en','es']);
+});
+
+test('tier-bound clearance requires the current verified profile, the same capstone review and the same certificate binding',()=>{
+ const P=require('../enterprise/sbc-am-practice-v2.cjs'),h=harness(),s=readyFixture(h);
+ const profile={managerId:'am',tenantId:1,tier:'standard',revision:3};
+ const {bilingual,...common}=review.ratings;
+ const grade=P.gradeRubric({...review,ratings:{...common,languageHandoff:4},languages:['en']},'standard');
+ const cap=G.latestAttempt(s,'am','am-12','sbc_am_roleplay_for_owner_review');
+ Object.assign(cap,{score:grade.score,passed:true,reviewedBy:'owner',academyRubric:{...grade,tierBinding:profile,reviewId:'review-tier',reviewedBy:'owner'}});
+ s.certifications.push({userId:'am',courseId:A.COURSE_ID,status:'Certified',academyVersion:P.VERSION,capstoneAttemptId:cap.id,capstoneReviewId:'review-tier',certifiedBy:'owner',tierBinding:{...profile}});
+ assert.equal(G.hasClearance(s,h.db,'am',profile),true);
+ assert.equal(G.hasClearance(s,h.db,'am'),false);
+ for(const other of [null,{...profile,revision:4},{...profile,tier:'senior'},{...profile,tenantId:2},{...profile,managerId:'foreign'}])assert.equal(G.hasClearance(s,h.db,'am',other),false);
+ s.certifications.at(-1).tierBinding.revision=2;assert.equal(G.hasClearance(s,h.db,'am',profile),false);s.certifications.at(-1).tierBinding.revision=3;
+ G.beginPendingWrite(h.db,'am');assert.equal(G.hasClearance(s,h.db,'am',profile),false);G.endPendingWrite(h.db,'am');
+ cap.academyRubric.reviewId='new-review';assert.equal(G.hasClearance(s,h.db,'am',profile),false);cap.academyRubric.reviewId='review-tier';
+ delete cap.academyRubric.tierBinding;assert.equal(G.hasClearance(s,h.db,'am',profile),false);
+});
+test('tier-bound Senior evidence cannot be reinterpreted as a Standard review or vice versa',()=>{
+ const P=require('../enterprise/sbc-am-practice-v2.cjs'),h=harness(),s=readyFixture(h),cap=G.latestAttempt(s,'am','am-12','sbc_am_roleplay_for_owner_review');
+ const profile={managerId:'am',tenantId:1,tier:'senior',revision:1};
+ const {bilingual,...common}=review.ratings;
+ const grade=P.gradeRubric({...review,ratings:{...common,languageHandoff:4},languages:['en']},'standard');
+ Object.assign(cap,{score:100,passed:true,reviewedBy:'owner',academyRubric:{...grade,tierBinding:profile,reviewId:'r',reviewedBy:'owner'}});
+ assert.equal(G.readiness(s,h.db,'am',profile).ready,false);
+});
+
+test('owner durable tier review and certification bind only the server-read profile; a revision change requires review again',async()=>{
+ let profile={managerId:'am',tenantId:1,tier:'standard',revision:3};const calls=[];
+ const h=harness({role:'owner',getProfile:async(t,m)=>{calls.push([t,m]);return {...profile};}});readyFixture(h);
+ const {bilingual,...common}=review.ratings;
+ const input={...review,ratings:{...common,languageHandoff:4},languages:['en'],tier:'senior',expectedRevision:3};
+ const attempt={params:{attemptId:'practice-am-12'},body:input};
+ const cert={params:{userId:'am'},body:{status:'Certified',reason:'Observed complete English training and safe language handoff.',expectedRevision:3}};
+ assert.equal((await h.request('POST','/owner/review/:attemptId',{...attempt,body:{...input,expectedRevision:2}})).status,409);
+ const good=await h.request('POST','/owner/review/:attemptId',attempt);assert.equal(good.status,200);assert.equal(good.data.readiness.ready,true);
+ const stored=G.latestAttempt(T.ensureState(h.db),'am','am-12','sbc_am_roleplay_for_owner_review').academyRubric;
+ assert.deepEqual(stored.tierBinding,profile);
+ profile={...profile,revision:4};
+ assert.equal((await h.request('POST','/owner/certification/:userId',{...cert,body:{...cert.body,expectedRevision:4}})).status,409);
+ profile={...profile,revision:3};
+ const result=await h.request('POST','/owner/certification/:userId',cert);assert.equal(result.status,200);assert.equal(result.data.clearance,true);
+ assert.deepEqual(T.ensureState(h.db).certifications.at(-1).tierBinding,profile);
+ assert.equal(G.hasClearance(T.ensureState(h.db),h.db,'am'),false,'legacy callers cannot open new tier-bound clearance');
+ assert(calls.every(([t,m])=>t===1&&m==='am'));
+ profile=null;const revoked=await h.request('POST','/owner/certification/:userId',{...cert,body:{status:'Revoked',reason:'Owner revoked current access pending training review.'}});assert.equal(revoked.status,200);assert.equal(revoked.data.clearance,false);
 });
