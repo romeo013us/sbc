@@ -9,7 +9,7 @@ const PREFIX='/api/sbc/academy-am/v1';
 const clone=v=>JSON.parse(JSON.stringify(v));
 function fail(code,status=422){throw Object.assign(Error(code),{status});}
 function error(res,e){const code=String(e?.message||'ACADEMY_ERROR').slice(0,120);return res.status(e?.status||(/RECOVERY|WRITER|READ_ONLY/.test(code)?423:400)).json({ok:false,error:code});}
-function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save}={}){
+function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfile}={}){
  if(!app||[auth,getDb,tenantForRead,writer,isReadOnly,save].some(f=>typeof f!=='function'))throw Error('ACADEMY_ROUTE_DEPENDENCIES_REQUIRED');
  // Serialize writes; detached training state prevents a failed save granting access.
  function context(req,write=false){
@@ -27,6 +27,15 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save}={}){
  }
  function target(ctx,id){const u=ctx.db.users.find(u=>String(u.id)===String(id)&&Number(u.tenantId??ctx.tenant)===ctx.tenant&&u.role==='account_manager');if(!u)fail('ACADEMY_EMPLOYEE_NOT_FOUND',404);ctx.subjectId=u.id;return u;}
  function owner(ctx){if(ctx.user.role!=='owner')fail('ACADEMY_OWNER_ONLY',403);}
+ // Optional server adapter. Existing runtime stays on the stricter bilingual path
+ // until all clearance consumers and the owner interface are upgraded together.
+ async function verifiedProfile(ctx,u,revision){
+  if(typeof getProfile!=='function')return undefined;
+  const binding=GATES.profileBinding(await getProfile(ctx.tenant,String(u.id)),u);
+  if(!binding)fail('ACADEMY_WORKSTATION_PROFILE_REQUIRED',409);
+  if(!Number.isSafeInteger(revision)||revision!==binding.revision)fail('ACADEMY_PROFILE_REVISION_MISMATCH',409);
+  return binding;
+ }
  function learner(ctx,id){
   if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
   if(!TRAINING.findModule(ctx.s,ACADEMY.COURSE_ID,id))fail('ACADEMY_LESSON_UNKNOWN',404);
@@ -94,26 +103,30 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save}={}){
   const a=attempt(ctx,id,{type:'sbc_am_roleplay_for_owner_review',response,score:null,passed:null});a.academyVersion=PRACTICE.VERSION;
   return {submitted:true,attemptId:a.id,review:'OWNER_REVIEW_REQUIRED',certified:false,liveCallsAuthorized:false};
  });
- post('/owner/review/:attemptId',(ctx,req)=>{
+ post('/owner/review/:attemptId',async(ctx,req)=>{
   owner(ctx);const a=ctx.s.attempts.find(a=>String(a.id)===String(req.params.attemptId)&&a.courseId===ACADEMY.COURSE_ID);if(!a)fail('ACADEMY_ATTEMPT_NOT_FOUND',404);
-  target(ctx,a.userId);
+  const u=target(ctx,a.userId);
   if(a.moduleId!=='am-12'||a.type!=='sbc_am_roleplay_for_owner_review')fail('ACADEMY_CAPSTONE_REVIEW_ONLY',403);
   const latest=GATES.latestAttempt(ctx.s,a.userId,'am-12','sbc_am_roleplay_for_owner_review');
   if(latest?.id!==a.id)fail('ACADEMY_LATEST_CAPSTONE_REQUIRED',409);
-  const result=PRACTICE.gradeRubric(req.body),now=new Date().toISOString();
+  const profile=await verifiedProfile(ctx,u,req.body?.expectedRevision);
+  const result=PRACTICE.gradeRubric(req.body,profile?.tier),now=new Date().toISOString();
+  if(profile)result.tierBinding=profile;
   a.academyRubric={...result,reviewId:TRAINING.uid('rubric'),reviewedAt:now,reviewedBy:ctx.user.id};a.score=result.score;a.passed=result.passed;a.status=result.passed?'passed':'failed';a.reviewedAt=now;a.reviewedBy=ctx.user.id;a.reviewNotes=result.notes;
   ctx.s.reviews.push({id:TRAINING.uid('review'),userId:a.userId,attemptId:a.id,status:result.passed?'Passed':'Failed',score:result.score,notes:result.notes,reviewedAt:now,reviewedBy:ctx.user.id,rubric:a.academyRubric});
   TRAINING.recordEvent(ctx.s,{type:'am_capstone_rubric_review',userId:a.userId,actorId:ctx.user.id,attemptId:a.id,score:result.score,passed:result.passed});
-  return {review:result,readiness:GATES.readiness(ctx.s,ctx.db,a.userId)};
+  return {review:result,readiness:GATES.readiness(ctx.s,ctx.db,a.userId,profile)};
  });
- post('/owner/certification/:userId',(ctx,req)=>{
+ post('/owner/certification/:userId',async(ctx,req)=>{
   owner(ctx);const u=target(ctx,req.params.userId),status=req.body?.status;
   if(!['Certified','Revoked'].includes(status))fail('ACADEMY_CERTIFICATION_STATUS_INVALID');
   const reason=PRACTICE.validateText(req.body?.reason,20,1500);
-  if(status==='Certified'&&!GATES.readiness(ctx.s,ctx.db,u.id).ready)fail('ACADEMY_READINESS_INCOMPLETE',409);
+  const profile=status==='Certified'?await verifiedProfile(ctx,u,req.body?.expectedRevision):undefined;
   const capstone=GATES.latestAttempt(ctx.s,u.id,'am-12','sbc_am_roleplay_for_owner_review');
+  if(status==='Certified'&&(!GATES.readiness(ctx.s,ctx.db,u.id,profile).ready||(profile&&!GATES.sameBinding(profile,capstone?.academyRubric?.tierBinding))))fail('ACADEMY_READINESS_INCOMPLETE',409);
   const cert=TRAINING.certify(ctx.work,()=>{},ctx.user,u.id,{status,reason,courseId:ACADEMY.COURSE_ID});cert.academyVersion=PRACTICE.VERSION;cert.capstoneAttemptId=capstone?.id||null;cert.capstoneReviewId=capstone?.academyRubric?.reviewId||null;
-  return {certification:cert,clearance:GATES.hasClearance(ctx.s,ctx.db,u.id)};
+  if(profile)cert.tierBinding=profile;
+  return {certification:cert,clearance:GATES.hasClearance(ctx.s,ctx.db,u.id,profile)};
  });
  return {courseId:ACADEMY.COURSE_ID,role:'account_manager',externals:false,ownerCertificationRequired:true};
 }
