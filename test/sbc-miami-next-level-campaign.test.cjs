@@ -24,3 +24,27 @@ test('Marketing Hub offers a reusable trend-to-revenue brief and Miami launch pr
  assert.match(js,/original creative/i);
  assert.match(js,/reviewed by the owner/i);
 });
+
+
+test('pre-consultation presentation is self-contained, industry-specific, accurate and mirrored',()=>{
+ const html=read('public/miami-next-level.html');
+ assert.equal(html,read('browser_public/miami-next-level.html'));
+ const guide=html.match(/<section[^>]*id="sales-presentation"[\s\S]*?<\/section>/)?.[0];
+ assert.ok(guide,'customer-facing guide exists');
+ for(const id of ['home-services','automotive','beauty','food','retail','professional']){
+  assert.match(guide,new RegExp('id="presentation-'+id+'"'));
+  assert.match(guide,new RegExp('href="#presentation-'+id+'"'));
+ }
+ assert.match(guide,/10-minute/);
+ assert.match(guide,/written quote/i);
+ assert.match(guide,/Office Box/);
+ assert.match(guide,/illustrative/i);
+ assert.match(guide,/utm_campaign=sbc_consultation/);
+ assert.doesNotMatch(guide,/\/api\/|\/demo\/|academy|customerId|<form|<iframe|<video|\$297|free website/i);
+});
+test('booked consultation links only to local sales guide for internal review, never copied as a public URL automatically',()=>{
+ const js=read('public/sbc-smart-calling-v1.js');
+ assert.equal(js,read('browser_public/sbc-smart-calling-v1.js'));
+ assert.match(js,/href="\/miami-next-level\.html#sales-presentation"/);
+ assert.match(js,/Verify public access before sharing/);
+});
