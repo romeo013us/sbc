@@ -16,17 +16,17 @@
   try{
    const v=await api('/api/production-workstation/lifecycle');if(!ready)return;
    if(v.ok!==true||!Array.isArray(v.tasks)||!Number.isSafeInteger(v.total)||v.total<0||v.tasks.length!==Math.min(v.total,100)||v.tasks.some(t=>!t||typeof t.id!=='string'||!t.id.trim())||new Set(v.tasks.map(t=>t.id)).size!==v.tasks.length)throw Error('Unconfirmed assignment response');
-   readOnly=v.readOnly!==false;clockControls();const rows=v.tasks.slice().sort((a,b)=>(due(a)-due(b))||a.id.localeCompare(b.id));
+   readOnly=v.readOnly!==false;clockControls();const closed=t=>['Completed','Cancelled','Canceled'].includes(t.status);const rows=v.tasks.slice().sort((a,b)=>Number(closed(a))-Number(closed(b))||(due(a)-due(b))||a.id.localeCompare(b.id));
    const cards=rows.map((t,i)=>{
     const card=document.createElement('article');card.className='task';
     const time=due(t),when=Number.isFinite(time)?(time<Date.now()?'Overdue: ':'Due: ')+deadline.format(time)+' ET':'No confirmed deadline';
-    card.append(node('h3',(i===0?'Next assignment · ':'')+(t.title||'Assignment')),node('p',[t.type,t.priority,t.phase,when].filter(Boolean).join(' · ')),node('p',t.notes||'No instructions supplied.'));
-    if(owner)card.append(node('p','Assigned employee: '+t.assignedTo));
+    card.append(node('h3',(i===0&&!closed(t)?'Next assignment · ':'')+(t.title||'Assignment')),node('p',[t.type,t.priority,t.phase,when].filter(Boolean).join(' · ')),node('p',t.notes||'No instructions supplied.'));
+    if(owner)card.append(node('p','Assigned employee: '+t.assignedTo));if(t.customerLinked)card.append(node('p',t.orderId?'Linked customer order: '+t.orderId:'Awaiting owner verification of captured customer order.'));
     const history=document.createElement('details');history.append(node('summary','Evidence history · '+(t.events||[]).length+' recorded actions'));
     for(const e of t.events||[])history.append(node('p',[e.action,e.at,e.actorId,e.note,e.reference].filter(Boolean).join(' · ')));
     card.append(history);
     for(const a of t.actions||[]){
-     const form=document.createElement('form'),label=node('label','Notes for '+a.action.replaceAll('_',' ')),notes=document.createElement('textarea'),ref=document.createElement('input'),refLabel=node('label','Evidence reference (existing file, checklist, approval or receipt ID; no secret links)'),button=node('button',a.action.replaceAll('_',' '));
+     const form=document.createElement('form'),label=node('label','Notes for '+a.action.replaceAll('_',' ')),notes=document.createElement('textarea'),ref=document.createElement('input'),refLabel=node('label',a.action==='link_order'?'Existing paid customer order ID':'Evidence reference (existing file, checklist, approval or receipt ID; no secret links)'),button=node('button',a.action.replaceAll('_',' '));
      notes.required=true;notes.minLength=12;notes.maxLength=1500;notes.rows=2;label.append(notes);ref.required=a.referenceRequired;ref.maxLength=250;refLabel.append(ref);
      button.type='submit';button.disabled=readOnly;form.append(label,refLabel,button);
      let pending=null;
@@ -49,7 +49,7 @@
   }catch(e){if(ready){host.replaceChildren();$('count').textContent='Assignments unavailable: '+e.message;}}
   finally{taskBusy=false;$('refresh').disabled=!ready;}
  }
- function clockControls(){ $('in').disabled=!ready||readOnly||clockBusy||!clockKnown||clockOpen;$('out').disabled=!ready||readOnly||clockBusy||!clockKnown||!clockOpen; }
+ function clockControls(){ $('in').disabled=owner||!ready||readOnly||clockBusy||!clockKnown||clockOpen;$('out').disabled=owner||!ready||readOnly||clockBusy||!clockKnown||!clockOpen; }
  async function clock(){
   try{
    const v=await api('/api/v9/time/status');if(!ready)return null;
@@ -59,7 +59,7 @@
   finally{clockControls();}
  }
  async function clockAction(action){
-  if(!ready||readOnly||clockBusy||!clockKnown||!['in','out'].includes(action)||(action==='in')===clockOpen)return;
+  if(owner||!ready||readOnly||clockBusy||!clockKnown||!['in','out'].includes(action)||(action==='in')===clockOpen)return;
   clockBusy=true;clockControls();status.textContent='Checking time-clock action…';let accepted=false;
   try{await api('/api/v9/time/clock',{action,mode:'production'});accepted=true;}catch(_){/* Unknown write outcome; read authoritative clock state before offering retry. */}
   const observed=await clock();
