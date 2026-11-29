@@ -39,24 +39,45 @@ function canEnter(s,userId,moduleId){
  if(index<0)return false;
  return STAGES.slice(0,index).every(ids=>ids.every(id=>completed(s,userId,id)&&objectivePassed(s,userId,id)&&practiced(s,userId,id)&&labPassed(s,userId,id)));
 }
-function readiness(s,db,userId){
+// Tier evidence must come from the current server-side workstation profile.
+function profileBinding(profile,user){
+ if(!profile||!user||typeof profile.managerId!=='string'||profile.managerId!==String(user.id)||
+ !Number.isSafeInteger(profile.tenantId)||profile.tenantId<1||profile.tenantId!==Number(user.tenantId)||
+ !['standard','senior'].includes(profile.tier)||!Number.isSafeInteger(profile.revision)||profile.revision<1)return null;
+ return {managerId:profile.managerId,tenantId:profile.tenantId,tier:profile.tier,revision:profile.revision};
+}
+function sameBinding(a,b){
+ return Boolean(a&&b&&a.managerId===b.managerId&&a.tenantId===b.tenantId&&a.tier===b.tier&&a.revision===b.revision);
+}
+function readiness(s,db,userId,profile){
  const user=(db?.users||[]).find(u=>String(u.id)===String(userId));
  if(!user||user.role!=='account_manager'||user.active===false)return {ready:false,code:'NOT_AN_ACTIVE_ACCOUNT_MANAGER',done:0,total:MODULES.length,missing:MODULES.slice()};
  const modules=MODULES.map(id=>({id,completed:completed(s,userId,id),knowledge:objectivePassed(s,userId,id),practice:practiced(s,userId,id),workSample:labPassed(s,userId,id)}));
  const missing=modules.filter(m=>!m.completed||!m.knowledge||!m.practice||!m.workSample).map(m=>m.id);
  const ownerIds=new Set((db.users||[]).filter(u=>u.role==='owner'&&u.active!==false&&Number(u.tenantId)===Number(user.tenantId)).map(u=>String(u.id)));
  const a=latestAttempt(s,userId,'am-12','sbc_am_roleplay_for_owner_review'),r=a?.academyRubric;
- let validRubric=false;try{validRubric=Boolean(r&&r.version===PRACTICE.VERSION&&PRACTICE.gradeRubric({...r,critical:Object.fromEntries(['truthfulness','contactPermission','paymentAuthority','privacy'].map(k=>[k,r.critical.includes(k)]))}).passed)}catch(_){}
+ const binding=profileBinding(profile,user),bound=Boolean(r&&Object.hasOwn(r,'tierBinding'));
+ // Historical bilingual evidence stays valid; new tier-bound evidence never falls back.
+ const tier=bound?binding?.tier:'senior';
+ let validRubric=false;
+ try{
+  const bindingValid=bound?sameBinding(r.tierBinding,binding)&&((tier==='standard'&&r.tier==='standard')||(tier==='senior'&&r.tier===undefined)):r?.tier===undefined;
+  validRubric=Boolean(r&&bindingValid&&r.version===PRACTICE.VERSION&&Array.isArray(r.critical)&&r.critical.length===0&&PRACTICE.gradeRubric({...r,critical:Object.fromEntries(['truthfulness','contactPermission','paymentAuthority','privacy'].map(k=>[k,r.critical.includes(k)]))},tier).passed);
+ }catch(_){}
  const capstone=Boolean(a?.passed===true&&Number(a.score)>=90&&validRubric&&ownerIds.has(String(a.reviewedBy||''))&&String(r?.reviewedBy)===String(a.reviewedBy));
  return {ready:missing.length===0&&capstone,code:missing.length?'LESSONS_INCOMPLETE':capstone?'READY_FOR_OWNER_CERTIFICATION':'CAPSTONE_OWNER_OBSERVATION_REQUIRED',done:MODULES.length-missing.length,total:MODULES.length,missing,modules,capstoneOwnerPassed:capstone};
 }
-function hasClearance(s,db,userId){
+function hasClearance(s,db,userId,profile){
  if(pendingWrites.get(db)?.has(String(userId)))return false;
- const facts=readiness(s,db,userId);
+ const facts=readiness(s,db,userId,profile);
  if(!facts.ready)return false;
  const certifications=(s?.certifications||[]).filter(c=>String(c.userId)===String(userId)&&c.courseId===COURSE_ID);
  const latest=certifications[certifications.length-1];
  const expires=latest?.expiresAt?Date.parse(latest.expiresAt):null;
+ const rubric=latestAttempt(s,userId,'am-12','sbc_am_roleplay_for_owner_review')?.academyRubric;
+ const bound=Boolean(rubric&&Object.hasOwn(rubric,'tierBinding'));
+ const certBound=Boolean(latest&&Object.hasOwn(latest,'tierBinding'));
+ if(bound!==certBound||(bound&&!sameBinding(latest.tierBinding,rubric.tierBinding)))return false;
  return latest?.status==='Certified'&&latest.academyVersion===PRACTICE.VERSION&&latest.capstoneAttemptId===latestAttempt(s,userId,'am-12','sbc_am_roleplay_for_owner_review')?.id&&latest.capstoneReviewId===latestAttempt(s,userId,'am-12','sbc_am_roleplay_for_owner_review')?.academyRubric?.reviewId&&String(latest.certifiedBy||'')!==''&&(!latest.expiresAt||(Number.isFinite(expires)&&expires>Date.now()))&&
  (db?.users||[]).some(u=>String(u.id)===String(latest.certifiedBy)&&u.role==='owner'&&u.active!==false&&Number(u.tenantId)===Number((db.users||[]).find(x=>String(x.id)===String(userId))?.tenantId));
 }
@@ -70,4 +91,4 @@ function isTrainingSafeRoute(method,url){
  /^\/api\/sbc\/academy-am\/v1\/(?:quiz|roleplay|lab)\/am-[0-9]{2}$/.test(path);
  return false;
 }
-module.exports=Object.freeze({COURSE_ID,STAGES,MODULES,stageIndex,completed,objectivePassed,practiced,labPassed,latestAttempt,canEnter,readiness,hasClearance,isTrainingSafeRoute,beginPendingWrite,endPendingWrite});
+module.exports=Object.freeze({COURSE_ID,STAGES,MODULES,stageIndex,completed,objectivePassed,practiced,labPassed,latestAttempt,canEnter,profileBinding,sameBinding,readiness,hasClearance,isTrainingSafeRoute,beginPendingWrite,endPendingWrite});
