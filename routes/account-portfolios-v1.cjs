@@ -9,6 +9,7 @@ const AccountManagerReadiness=require('../enterprise/sbc-account-manager-readine
 const SBCVoicePreflightV2=require('../enterprise/sbc-call-command-voice-preflight-v2.cjs');
 const Routing=require('../enterprise/sbc-call-routing-v1.cjs');
 const Revenue=require('../enterprise/sbc-revenue-reporting-truth-v66142.cjs');
+const ProductionFollowup=require('../enterprise/sbc-production-followup.cjs');
 const STATUS_BLOCKED=new Set(['do not call','do not contact','dnc','opt out','unsubscribe','lost','bad number','wrong number','deleted']);
 const fail=(res,status,code)=>res.status(status).json({ok:false,code});
 function safeTenant(req){
@@ -134,6 +135,7 @@ function register(app,{auth,getContext}){
     return {id:String(row.id),businessName:String(row.business_name||'').slice(0,220),
      phone:String(row.phone||'').slice(0,80),status:String(row.status||'').slice(0,60),
      managerId:uid,followUp:row.follow_up||null,doNotContact,
+     productionFollowups:req.user.role==='account_manager'?ProductionFollowup.forAccount(x.ctx.db?.tasks,x.tenant,String(row.id),uid):[],
      timeline:[]};
    });
    res.setHeader('Cache-Control','no-store');
