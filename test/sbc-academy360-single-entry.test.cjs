@@ -72,3 +72,14 @@ test('all five active workstations have a direct shared study entry and keep the
  assert.match(read('public/hr-workstation.html'),/data-hr-tab="academy"/);assert.match(read('public/hr-workstation.html'),/data-hr-panel="academy"/);
  const app=read('public/app.js');assert.match(app,/sbcOwnerAcademySession===academyActor/);assert.match(app,/Open standalone owner review/);
 });
+
+test('role study exposes only the assigned path except for owner overview; every path has six trilingual practical lessons',()=>{
+ const {ROLE_GUIDES,EXPERT_CLIPS,allowedTracks}=require('../public/sbc-academy360-employee-training.js');
+ const roles=['owner','lead_researcher','account_manager','hr_manager','fulfillment'];assert.deepEqual(allowedTracks('owner'),roles);
+ for(const role of roles.slice(1))assert.deepEqual(allowedTracks(role),[role]);
+ assert.deepEqual(allowedTracks('demo'),[]);assert.deepEqual(allowedTracks('toString'),[]);assert.deepEqual(allowedTracks('caller'),['account_manager']);
+ for(const role of roles){const g=ROLE_GUIDES[role];assert.equal(g.lessons.length,6);assert.equal(g.title.length,3);for(const l of g.lessons){assert.equal(l.text.length,3);assert(l.text.every(t=>t.length===2&&t[0].length>0&&t[1].length>50));}}
+ const match=read('routes/sbc-am-academy-v1.cjs').match(/const EXPERT_STUDY=Object\.freeze\((\{[^\n]+\})\);/);assert(match);assert.deepEqual(EXPERT_CLIPS,JSON.parse(match[1]).clips);assert.equal(EXPERT_CLIPS.length,67);assert.equal(new Set(EXPERT_CLIPS.map(c=>c.creator)).size,5);
+ assert.match(read('public/sbc-academy360-employee-training.html'),/id="roleStudy"[^>]*hidden/);
+ assert.doesNotMatch(read('public/sbc-academy360-employee-training.js'),/method:\s*['"]POST['"]/);
+});
