@@ -177,3 +177,25 @@ test('owner durable tier review and certification bind only the server-read prof
  assert(calls.every(([t,m])=>t===1&&m==='am'));
  profile=null;const revoked=await h.request('POST','/owner/certification/:userId',{...cert,body:{status:'Revoked',reason:'Owner revoked current access pending training review.'}});assert.equal(revoked.status,200);assert.equal(revoked.data.clearance,false);
 });
+
+test('current clearance loads fresh SQL profile for bound certificate, fails closed on unavailable or changed profile, and preserves legacy bilingual clearance',async()=>{
+ const P=require('../enterprise/sbc-am-practice-v2.cjs'),h=harness(),s=readyFixture(h);
+ const profile={managerId:'am',tenantId:1,tier:'standard',revision:3};
+ const {bilingual,...common}=review.ratings;
+ const grade=P.gradeRubric({...review,ratings:{...common,languageHandoff:4},languages:['en']},'standard');
+ const cap=G.latestAttempt(s,'am','am-12','sbc_am_roleplay_for_owner_review');
+ Object.assign(cap,{score:100,passed:true,reviewedBy:'owner',academyRubric:{...grade,tierBinding:profile,reviewId:'bound-review',reviewedBy:'owner'}});
+ const cert={userId:'am',courseId:A.COURSE_ID,status:'Certified',academyVersion:P.VERSION,capstoneAttemptId:cap.id,capstoneReviewId:'bound-review',certifiedBy:'owner',tierBinding:{...profile}};
+ s.certifications.push(cert);
+ let rows=[{tier:'standard',revision:3}],reads=0;
+ const pool={query:async(sql,args)=>{assert.match(sql,/WHERE tenant_id=\? AND manager_id=\?/);assert.deepEqual(args,[1,'am']);reads++;return [rows];}};
+ assert.equal(await G.hasCurrentClearance(h.db,'am',pool),true);
+ rows=[{tier:'senior',revision:4}];assert.equal(await G.hasCurrentClearance(h.db,'am',pool),false);
+ rows=[];assert.equal(await G.hasCurrentClearance(h.db,'am',pool),false);
+ assert.equal(await G.hasCurrentClearance(h.db,'am',{query:async()=>{throw Error('offline');}}),false);
+ rows=[{tier:'standard',revision:3},{tier:'standard',revision:3}];assert.equal(await G.hasCurrentClearance(h.db,'am',pool),false);
+ rows=[{tier:'standard',revision:3}];
+ const revoked=await G.hasCurrentClearance(h.db,'am',{query:async()=>{cert.status='Revoked';return [rows];}});assert.equal(revoked,false);
+ cert.status='Certified';delete cert.tierBinding;cap.academyRubric={...P.gradeRubric(review),reviewId:'bound-review',reviewedBy:'owner'};
+ const before=reads;assert.equal(await G.hasCurrentClearance(h.db,'am',pool),true);assert.equal(reads,before);
+});
