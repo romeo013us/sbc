@@ -12,7 +12,9 @@ function goodZone(now=new Date()){
  }
  throw Error('No test timezone in permitted daytime window');
 }
-test('V3 account permission, one-use Twilio webhook, no client-number overrides and durable history',async()=>{
+test('V3 account permission, one-use Twilio webhook, no client-number overrides and durable history',async(t)=>{
+ // Pin the offline fixture to a known permitted local time; real policy remains unchanged.
+ t.mock.timers.enable({apis:['Date'],now:new Date('2026-11-30T17:00:00Z')});
  const env=process.env,snapshot={};
  for(const name of ['SBC_CALL_COMMAND_V3_ENABLED','SBC_PUBLIC_URL','SBC_APP_URL','TWILIO_ACCOUNT_SID',
   'TWILIO_API_KEY_SID','TWILIO_API_KEY_SECRET','SBC_CALL_COMMAND_TWIML_APP_SID',
