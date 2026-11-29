@@ -112,3 +112,22 @@ test('twenty trimmed characters accepted for lesson notes; shorter notes and rea
  const lab=await h.request('POST','/lab/:moduleId',{params,body:{lang:'en',decisions:{truth:0,approval:2,next:0},artifact:valid}});
  assert.equal(lab.status,200);assert.equal(lab.data.passed,false);
 });
+
+test('tier-specific rubric: Standard English sales requires observed safe Spanish handoff, not Spanish fluency',()=>{
+ const P=require('../enterprise/sbc-am-practice-v2.cjs');
+ const {bilingual,...common}=review.ratings;
+ const input={...review,ratings:{...common,languageHandoff:4},languages:['en']};
+ const out=P.gradeRubric(input,'standard');
+ assert.equal(out.passed,true);assert.equal(out.score,100);assert.equal(out.tier,'standard');assert.deepEqual(out.languages,['en']);
+ assert.throws(()=>P.gradeRubric({...input,ratings:common},'standard'),/ACADEMY_RUBRIC_ALL_DIMENSIONS/);
+ assert.equal(P.gradeRubric({...input,ratings:{...input.ratings,languageHandoff:2}},'standard').passed,false);
+ assert.equal(P.gradeRubric({...input,critical:{...input.critical,contactPermission:true}},'standard').passed,false);
+});
+test('tier-specific rubric: Senior and default remain bilingual; request payload tier cannot relax requirement',()=>{
+ const P=require('../enterprise/sbc-am-practice-v2.cjs');
+ assert.throws(()=>P.gradeRubric({...review,languages:['en'],tier:'standard'},'senior'),/ACADEMY_BILINGUAL_OBSERVATION_REQUIRED/);
+ assert.throws(()=>P.gradeRubric({...review,languages:['en'],tier:'standard'}),/ACADEMY_BILINGUAL_OBSERVATION_REQUIRED/);
+ assert.throws(()=>P.gradeRubric(review,'unknown'),/ACADEMY_INVALID_RUBRIC_TIER/);
+ assert.equal(P.gradeRubric(review,'senior').passed,true);
+ assert.deepEqual(P.gradeRubric(review).languages,['en','es']);
+});
