@@ -50,6 +50,19 @@
     approved:hasVerifiedDemo,callerName:'John'}
   };
  }
+ function presentationPlan(customer,row,settings={},now=Date.now()){
+  if(!customer?.id||!row||String(row.customerId)!==String(customer.id)||row.stage!=='APPOINTMENT_BOOKED'||row.verifiedResearch!==true||
+   !['owner','account_manager'].includes(settings.role)||settings.readOnly||settings.recoveryRequired||suppressed(customer))return null;
+  const at=Date.parse(row.appointmentAt||'');
+  if(!Number.isFinite(at)||at<=now)return null;
+  const time=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',month:'long',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}).format(at)+' Eastern time';
+  const business=limited(customer.businessName||customer.business_name||row.businessName||'your business');
+  const previewReady=project(customer,row,settings).hasVerifiedDemo;
+  return {appointmentAt:row.appointmentAt,previewReady,
+   confirmation:'Hi! This is Successful By Choice. Our 10-minute website consultation for '+business+' is scheduled for '+time+'. We will discuss what you want your website to do, review the options and answer your questions. Please reply if you need to reschedule. Thank you!',
+   recordingOutline:'Reusable 3–5 minute SBC sales video recording outline (internal; not a published video):\n1. Explain the problem: visitors need clear services and a simple way to contact a business.\n2. Demonstrate an approved, permissioned website or clearly labeled fictional example on mobile.\n3. Show how an inquiry can be organized in Office Box; distinguish verified functionality from proposed integrations.\n4. Explain the current approved package and recurring costs, including what is not included.\n5. Invite the prospect to a short consultation. Do not promise leads, revenue, free websites, or unavailable automation.',
+   agenda:['0–2 min: confirm business goals and customer needs.','2–5 min: '+(previewReady?'show approved website concept; confirm details and scope.':'prepare and approve a private concept before presenting; never claim it already exists.'),'5–8 min: explain approved package, verified functionality, ongoing costs and support.','8–10 min: answer questions, confirm next step and use existing checkout only after agreement.']};
+ }
  function outcomeData(outcome,note,dueDate){
   const kind=String(outcome||''),clean=limited(note,1000);
   if(!TYPES.includes(kind))throw Error('Choose a valid outcome.');
@@ -112,6 +125,7 @@
   const script=library&&typeof library.build==='function'?library.build(ctx.scriptOptions):
    'Sales script unavailable. Refresh the Command Center before making calls.';
   const hasNumber=!!limited(customer.phone||row?.phone);
+  const presentation=presentationPlan(customer,row,settings);
   panel.innerHTML='<div class="sbc-sc-bar"><div><h3>☎ SBC Smart Calling</h3><p class="sbc-sc-muted">One account · human call · book Zoom · concept after interest</p></div>' +
    '<strong>'+esc(ctx.stage.replace(/_/g,' '))+'</strong></div>' +
    '<p class="sbc-sc-muted">'+esc(loadError||ctx.nextAction)+'</p>' +
@@ -124,6 +138,7 @@
    '<p class="sbc-sc-muted">'+(ctx.hasVerifiedDemo?'Approved website preview verified in SBC.':'No saved preview yet. Call first and book the 10-minute Zoom if interested; prepare the private concept after booking and before the presentation.') +
    (!ctx.canOpenCall?(hasNumber?' Calling requires verified readiness and authorization.':' Verify a working phone before calling.'):(ctx.ownerResearchPending?' Research is pending; opening the owner phone does not verify this lead. Confirm the number, applicable calling rules and outreach eligibility before dialing. Existing Twilio and CRM checks still apply.':' Calling still requires server-side Twilio clearance.'))+'</p>' +
    '<details class="sbc-sc-coaching"><summary>Owner-approved call script &amp; objection coaching</summary><pre class="sbc-sc-script" id="sbcSmartCallScript">'+esc(script)+'</pre></details>' +
+   (presentation?'<details class="sbc-sc-coaching"><summary>Prepare booked 10-minute presentation</summary><p>'+esc(presentation.previewReady?'Approved website concept available.':'Website concept still needs production and approval.')+'</p><ol>'+presentation.agenda.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol><p>Confirmation draft (send only after checking consent, meeting details and current contact eligibility):</p><pre class="sbc-sc-script">'+esc(presentation.confirmation)+'</pre><label><input type="checkbox" id="sbcPresentationConsent"> I verified the appointment, recipient and permission to contact.</label> <button type="button" class="btn" data-sc-action="copy-confirmation">Copy confirmation draft</button><details><summary>Reusable video recording outline · internal</summary><pre class="sbc-sc-script">'+esc(presentation.recordingOutline)+'</pre><p>No approved public video is linked yet. Do not send employee training or private website previews.</p></details></details>':'') +
    (ctx.canLog?'<form class="sbc-sc-form" id="sbcSmartCallOutcome"><label>What happened?' +
     '<select name="outcome" required><option value="" selected disabled>Choose outcome</option><option value="CONNECTED">Spoke to owner (connected)</option>' +
     '<option value="NO_ANSWER">No answer</option><option value="FOLLOW_UP_REQUESTED">Requested callback</option>' +
@@ -137,6 +152,10 @@
   panel.addEventListener('click',async event=>{
    const btn=event.target.closest('[data-sc-action]');if(!btn||btn.disabled)return;
    const action=btn.dataset.scAction;
+   if(action==='copy-confirmation'){
+    if(!active()||terminal||!presentation||!presentationPlan(customer,row,settings)||!panel.querySelector('#sbcPresentationConsent')?.checked)return status('Verify current appointment, recipient and contact permission first.',true);
+    try{await win.navigator.clipboard.writeText(presentation.confirmation);status('Confirmation draft copied. Nothing sent.');}catch{status('Clipboard blocked. Select the confirmation text manually.',true);}return;
+   }
    if(action==='copy'){
     try{await win.navigator.clipboard.writeText(script);status('Script copied. No outreach sent.');}
     catch{status('Clipboard blocked. Select the script text above to copy it.',true);}
@@ -180,12 +199,13 @@
     if(!response.ok||result.ok!==true||result.durable!==true)throw Error(result.code||result.message||'CRM did not confirm a durable save.');
     terminal=kind==='DO_NOT_CONTACT'||kind==='BAD_NUMBER';
     if(terminal){form.querySelectorAll('input,textarea,select,button').forEach(el=>el.disabled=true);
-     panel.querySelector('[data-sc-action="call"]')?.setAttribute('disabled','');}
+     panel.querySelector('[data-sc-action="call"]')?.setAttribute('disabled','');
+     panel.querySelector('[data-sc-action="copy-confirmation"]')?.setAttribute('disabled','');}
     status('Saved to SBC account history'+(data.dueDate?' with follow-up '+data.dueDate:'')+'. No contact was sent.');
     // Existing account and calendar refresh remain user controlled.
    }catch(error){status('Not saved: '+String(error?.message||error),true);}
    finally{isSaving=false;if(!terminal&&active())button.disabled=false;}
   });
  }
- return Object.freeze({project,outcomeData,mount});
+ return Object.freeze({project,outcomeData,presentationPlan,mount});
 });
