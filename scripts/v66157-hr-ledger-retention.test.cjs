@@ -20,6 +20,7 @@ const scope={
  SBC_RUNTIME_READ_ONLY:false,MYSQL_RECOVERY_REQUIRED:false,sbcWriterLeaseReady:true,
  saves:0,saveData:async()=>{scope.saves++;return {ok:true}}
 };
+scope.sbcTaskWriterReady=()=>!scope.SBC_RUNTIME_READ_ONLY&&!scope.MYSQL_RECOVERY_REQUIRED&&scope.sbcWriterLeaseReady;
 vm.createContext(scope);
 for(const name of ['v9data','v9save']){
  const line=compiled.split('\n').find(x=>x.startsWith('function '+name+'('));
