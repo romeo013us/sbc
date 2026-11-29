@@ -425,6 +425,40 @@
   if(!list.children.length){const p=document.createElement('p');p.textContent='No verified offer links available.';host.append(p);return;}
   host.append(list);
  }
+ // Existing approved quotes only. Owner retains financial and provider authority.
+ async function loadCheckoutHandoffs(account,host,current){
+  host.textContent='Checking account-linked quotes…';
+  try{
+   const d=await salesJson('/api/sbc/sales/checkout-handoff?customerId='+encodeURIComponent(account.id));
+   if(!current()||!host.isConnected)return;
+   if(String(d.customerId)!==String(account.id)||d.createsPayment!==false||!Array.isArray(d.quotes))throw Error('HANDOFF_SCOPE_MISMATCH');
+   host.replaceChildren();
+   const h=document.createElement('h4');h.textContent='Smart Checkout · owner handoff';host.append(h);
+   const note=document.createElement('p');note.className='muted';note.textContent='Request owner review of an existing sent or accepted quote. No payment link, order or charge is created by this request.';host.append(note);
+   if(!d.quotes.length){const p=document.createElement('p');p.textContent='No eligible account-linked quotes. Ask the owner to prepare an approved quote.';host.append(p);return;}
+   for(const q of d.quotes){
+    if(q.checkoutCreated!==false||!Number.isSafeInteger(q.priceCents)||q.priceCents<=0)continue;
+    const row=document.createElement('div'),label=document.createElement('p'),status=document.createElement('span');
+    label.textContent=String(q.quoteNumber)+' · $'+(q.priceCents/100).toFixed(2)+' · '+String(q.quoteStatus);row.append(label);status.setAttribute('role','status');
+    if(q.state==='ORDER_REVIEW_REQUIRED')status.textContent='Existing order — reconcile with owner before requesting payment.';
+    else if(q.state==='OWNER_REVIEW_REQUESTED')status.textContent='Owner review already requested.';
+    else if(q.state==='OWNER_REVIEW_AVAILABLE'&&d.readOnly===false){
+     const b=document.createElement('button');b.type='button';b.className='button secondary';b.textContent='Request owner checkout review';row.append(b);
+     b.addEventListener('click',async()=>{
+      if(!current()||!row.isConnected||b.disabled)return;
+      b.disabled=true;status.textContent='Saving owner review request…';
+      try{
+       const r=await salesJson('/api/sbc/sales/checkout-handoff',{method:'POST',body:{customerId:String(account.id),quoteId:q.quoteId}});
+       if(!current()||!row.isConnected)return;
+       if(r.durable!==true||r.checkoutCreated!==false)throw Error('HANDOFF_NOT_CONFIRMED');
+       b.remove();status.textContent='Owner review requested. No payment created.';
+      }catch{if(current()&&row.isConnected){status.textContent='Request not confirmed. Refresh and reconcile before trying again.';}}
+     });
+    }else status.textContent='Owner review unavailable in this workspace.';
+    row.append(status);host.append(row);
+   }
+  }catch{if(current()&&host.isConnected)host.textContent='Account-linked quote review unavailable. Use the existing owner workflow.';}
+ }
  // Read-only closing and recovery desk. The established Customer Journey remains authoritative.
  let closeDeskEpoch=0;
  async function loadCloseDesk(account){
@@ -456,6 +490,8 @@
    $('sbcAMClosingOffers').dataset.accountId=id;
    $('sbcAMClosingOffers').dataset.paymentHold=review.length?'true':'false';
    renderClosingOffers();
+   const handoff=document.createElement('section');handoff.className='account-card';host.append(handoff);
+   void loadCheckoutHandoffs(account,handoff,current);
   }catch(error){if(current())host.textContent='Close desk unavailable. Verify Customer Journey access before making any payment or delivery promise.';}
  }
 
