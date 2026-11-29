@@ -148,3 +148,73 @@ test('daily priorities honor callback times, routing holds and verified contact 
  const later=projectActions({customers,actor:actors.am,tenantId:1,now:'2026-11-20T20:00:00Z'});
  assert.equal(later.rows.find(row=>row.customerId==='later')?.type,'DUE_CALLBACK');
 });
+
+test('revenue cockpit recommends an evidence-backed offer but never promises intent or profit',()=>{
+ const c=customer('ready',{leadIntelligence:{researchBrief:{websitePresence:'not_found',googleBusinessPresence:'found',ownerContactVerified:true}}});
+ const result=projectActions({customers:[c],actor:actors.am,tenantId:1,now:base});
+ const row=result.rows[0];
+ assert.equal(row.offer.play,'website');
+ assert.equal(row.offer.suggestedPackage,'Custom');
+ assert.equal(row.offer.indicativePriceCents,49900);
+ assert.equal(row.offer.requiresScopeAndPriceReview,true);
+ assert.equal(row.offer.buyingIntentConfirmed,false);
+ assert.equal(row.offer.profitVerified,false);
+ assert.equal(result.safety.paidTransactions,false);
+});
+test('revenue cockpit does not recommend a website without a verified research gap',()=>{
+ const c=customer('unknown',{followUp:'2026-11-19',leadIntelligence:{researchBrief:{websitePresence:'found',googleBusinessPresence:'found'}}});
+ const result=projectActions({customers:[c],actor:actors.am,tenantId:1,now:base});
+ assert.equal(result.rows[0].offer.play,'review');
+ assert.equal(result.rows[0].offer.indicativePriceCents,null);
+});
+test('revenue cockpit projects accurate queue counts even when its display is capped',()=>{
+ const result=projectActions({customers:[customer('a'),customer('b'),customer('c')],actor:actors.am,tenantId:1,now:base,limit:1});
+ assert.equal(result.total,3);
+ assert.equal(result.rows.length,1);
+ assert.equal(result.counts.newResearchLeads,3);
+});
+
+test('Sales DNA counts only scoped non-test call records within the trailing 14 days',()=>{
+ const customers=[customer('one'),customer('other',{assignedTo:'am2'}),customer('qa',{isTestRecord:true}),customer('foreign',{tenantId:2})];
+ const callLogs=[
+  {id:'1',tenantId:1,customerId:'one',createdAt:'2026-11-20T14:00:00Z',outcome:'Connected'},
+  {id:'2',tenantId:1,customerId:'one',createdAt:'2026-11-19T14:00:00Z',outcome:'No answer'},
+  {id:'2',tenantId:1,customerId:'one',createdAt:'2026-11-19T14:00:00Z',outcome:'No answer'},
+  {id:'3',tenantId:1,customerId:'one',createdAt:'2026-10-01T14:00:00Z',outcome:'Connected'},
+  {id:'4',tenantId:1,customerId:'other',createdAt:'2026-11-20T14:00:00Z',outcome:'Connected'},
+  {id:'5',tenantId:1,customerId:'qa',createdAt:'2026-11-20T14:00:00Z',outcome:'Connected'},
+  {id:'6',tenantId:2,customerId:'one',createdAt:'2026-11-20T14:00:00Z',outcome:'Connected'},
+  {id:'7',tenantId:1,customerId:'one',createdAt:'2026-11-21T14:00:00Z',outcome:'Connected'}
+ ];
+ const d=projectActions({customers,callLogs,actor:actors.am,tenantId:1,now:base}).salesDna;
+ assert.equal(d.callRecords,2);
+ assert.equal(d.outcomes.CONNECTED,1);
+ assert.equal(d.outcomes.NO_ANSWER,1);
+ assert.equal(d.revenueVerified,false);
+});
+test('closing cockpit retains source mirror, permissioned journey, and no inferred checkout',()=>{
+ const root=path.join(__dirname,'..');
+ const ui=fs.readFileSync(path.join(root,'public/sbc-account-manager-v1.js'),'utf8');
+ assert.match(ui,/sbcAMCloseDesk/);
+ assert.match(ui,/api\/sbc\/journey\/accounts\//);
+ assert.match(ui,/paymentVerified===true/);
+ assert.match(ui,/d\.account\?\.customerId/);
+ assert.match(ui,/No checkout, charge, message or order is created here/);
+ assert.equal(ui,fs.readFileSync(path.join(root,'browser_public/sbc-account-manager-v1.js'),'utf8'));
+});
+
+test('closing offers match the canonical public catalog and owner-supplied opt-in care links',()=>{
+ const r=projectActions({customers:[customer('one')],actor:actors.am,tenantId:1,now:base});
+ const catalog=require('../enterprise/sbc-website-checkout-offers.cjs');
+ const app=fs.readFileSync(path.join(__dirname,'../public/app.js'),'utf8');
+ assert.equal(r.closingOffers.length,8);
+ for(const item of r.closingOffers){
+  assert(app.includes(item.url),'must reuse an existing owner storefront or care checkout URL');
+  assert.equal(item.autoCharge,false);
+  assert.equal(item.paymentVerified,false);
+  if(item.catalogId){assert.equal(item.priceCents,catalog.offer(item.catalogId).price*100);}
+  if(item.kind==='subscription')assert.equal(item.explicitOptInRequired,true);
+  if(item.kind==='quote')assert.equal(item.requiresOwnerScopeReview,true);
+ }
+ assert.throws(()=>projectActions({customers:[],actor:actors.researcher,tenantId:1,now:base}),/NOT_AUTHORIZED/);
+});

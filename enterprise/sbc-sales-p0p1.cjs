@@ -5,6 +5,7 @@
  */
 const {createHash}=require('node:crypto');
 const {undo}=require('./sbc-owned-state-rollback.cjs');
+const {offer:canonicalOffer}=require('./sbc-website-checkout-offers.cjs');
 const snapshot=v=>JSON.parse(JSON.stringify(v||[]));
 const VALID_ROLES=new Set(['owner','account_manager']);
 const DO_NOT_CONTACT=/^(?:dnc|do not call|do not contact|not interested|opt.?out|unsubscribe|lost|bad number|wrong number)$/i;
@@ -57,6 +58,53 @@ function followUpDue(customer,latest,now){
  const due=dateAt(best);
  return due&&isoDate(due)<=now?due:'';
 }
+// Approved storefront routes already used by the existing owner Payment Center.
+// This catalog does not create payment links, charge cards or infer payment.
+function closingOffers(){
+ const fixed=[['quickstart','visibility'],['starter','starter'],['website-custom','custom']].map(([catalogId,slug])=>{
+  const item=canonicalOffer(catalogId);
+  if(!item||!Number.isSafeInteger(item.price*100))throw Error('CANONICAL_OFFER_UNAVAILABLE');
+  return {catalogId,title:item.name,priceCents:item.price*100,kind:'checkout',url:'https://sbcmia.com/checkout.php?package='+slug,scope:item.features};
+ });
+ const quote=[
+  {title:'Business Advanced',priceCents:79900,kind:'quote',url:'https://sbcmia.com/contact.php?package=Business%20Advanced',requiresOwnerScopeReview:true},
+  {title:'Business Growth',priceCents:99900,kind:'quote',url:'https://sbcmia.com/contact.php?package=Business%20Growth',requiresOwnerScopeReview:true}
+ ];
+ const care=[
+  ['SBC Website Care',7900,'https://square.link/u/gxqiOz5W'],
+  ['SBC Google Business Profile Care',7900,'https://square.link/u/3q3PgBWR'],
+  ['SBC Complete Local Presence Care',13900,'https://square.link/u/kT4kfeCf']
+ ].map(([title,priceCents,url])=>({title,priceCents,url,kind:'subscription',explicitOptInRequired:true}));
+ return [...fixed,...quote,...care].map(item=>({...item,autoCharge:false,paymentVerified:false,requiresScopeAndPriceReview:true}));
+}
+// Advisory only: never a quote, margin calculation, or proof of customer intent.
+function revenueOffer(c){
+ const r=c.leadIntelligence?.researchBrief||{};
+ const verified=['Sales Ready','Verified'].includes(String(c.verificationStatus||''))&&c.researchRejected!==true;
+ if(verified&&r.websitePresence==='not_found'&&r.googleBusinessPresence==='found'){
+  return {play:'website',suggestedPackage:'Custom',indicativePriceCents:canonicalOffer('website-custom').price*100,reason:'Verified research found a Google Business Profile but no website. Confirm needs, scope, hosting and SSL before quoting.',requiresScopeAndPriceReview:true,buyingIntentConfirmed:false,profitVerified:false};
+ }
+ return {play:'review',suggestedPackage:null,indicativePriceCents:null,reason:'Review the customer request and verified evidence before selecting an offer.',requiresScopeAndPriceReview:true,buyingIntentConfirmed:false,profitVerified:false};
+}
+// Count recorded CRM call outcomes, not dials, deals, cash or employee payroll.
+function salesDnaFor(customers,callLogs,tid,now){
+ const scoped=new Set(customers.filter(c=>c.isTestRecord!==true&&c.test!==true).map(c=>String(c.id)));
+ const outcomes={CONNECTED:0,NO_ANSWER:0,FOLLOW_UP_REQUESTED:0,BAD_NUMBER:0,DO_NOT_CONTACT:0,OTHER:0};
+ const seen=new Set();let callRecords=0;
+ for(const log of callLogs||[]){
+  if(!log||!sameTenant(log,tid)||!scoped.has(String(log.customerId)))continue;
+  if(log.isTestRecord===true||log.test===true||log.protectedQa===true)continue;
+  const at=isoDate(log.createdAt);
+  if(!Number.isFinite(at)||at>now||at<now-14*24*3600000)continue;
+  const id=String(log.id||'').trim();
+  if(!id||seen.has(id))continue;
+  seen.add(id);
+  const key=String(log.outcome||log.kind||'').trim().toUpperCase().replace(/[ -]+/g,'_');
+  outcomes[Object.hasOwn(outcomes,key)?key:'OTHER']++;
+  callRecords++;
+ }
+ return {windowDays:14,callRecords,outcomes,revenueVerified:false,meaning:'Scoped CRM outcome records with stable identifiers; not verified sales or calls placed.'};
+}
 function projectActions({customers=[],appointments=[],callLogs=[],actor,tenantId:tid,now=new Date().toISOString(),limit=80}={}){
  const n=isoDate(now);if(!Number.isFinite(n))throw Error('INVALID_NOW');
  const permitted=authorizedCustomers({customers,actor,tenantId:tid});const rows=[];
@@ -69,7 +117,7 @@ function projectActions({customers=[],appointments=[],callLogs=[],actor,tenantId
   const outcome=String(last?.outcome||last?.kind||'').trim().replace(/_/g,' ');
   if(DO_NOT_CONTACT.test(outcome)||/^spanish callback needed$/i.test(outcome))continue;
   const meetings=latestMeeting(appointments,c,tid),past=meetings.find(a=>isoDate(a.endAt||a.startAt)<n-60*60*1000),future=meetings.find(a=>isoDate(a.startAt)>=n);
-  const base={customerId:String(c.id),businessName:String(c.businessName||c.contactName||'Business').slice(0,140),assignedTo:String(c.assignedTo||''),outboundTriggered:false};
+  const base={customerId:String(c.id),businessName:String(c.businessName||c.contactName||'Business').slice(0,140),assignedTo:String(c.assignedTo||c.assigned_to||''),outboundTriggered:false,offer:revenueOffer(c)};
   if(past){rows.push({...base,type:'MEETING_REVIEW',priority:0,dueAt:past.startAt,appointmentId:String(past.id),title:'Review past meeting',nextAction:'Verify attendance and outcome. Do not assume a no-show; reschedule only if the customer requests it.'});continue;}
   const due=followUpDue(c,last,n);
   if(due){rows.push({...base,type:'DUE_CALLBACK',priority:1,dueAt:due,appointmentId:'',title:'Due callback',nextAction:'Review prior notes, permissions and suppression before a manual follow-up.'});continue;}
@@ -87,6 +135,7 @@ function projectActions({customers=[],appointments=[],callLogs=[],actor,tenantId
  rows.sort((a,b)=>a.priority-b.priority||String(a.dueAt||'').localeCompare(String(b.dueAt||''))||Number(b.contactVerified===true)-Number(a.contactVerified===true)||a.businessName.localeCompare(b.businessName)||a.customerId.localeCompare(b.customerId));
  const capped=Math.max(1,Math.min(200,Number(limit)||80));
  return {ok:true,generatedAt:new Date(n).toISOString(),total:rows.length,rows:rows.slice(0,capped),
+  salesDna:salesDnaFor(permitted,callLogs,tid,n),closingOffers:closingOffers(),
   counts:{meetingReviews:rows.filter(x=>x.type==='MEETING_REVIEW').length,dueCallbacks:rows.filter(x=>x.type==='DUE_CALLBACK').length,meetingPrep:rows.filter(x=>x.type==='MEETING_PREP').length,newResearchLeads:rows.filter(x=>x.type==='RESEARCHED_LEAD').length},
   safety:{automaticOutreach:false,paidTransactions:false,notes:'Read-only suggested actions. Check real contact restrictions before any outreach.'}};
 }

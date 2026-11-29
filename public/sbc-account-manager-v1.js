@@ -87,7 +87,7 @@
    account.status=data.status;account.followUp=data.followUp;
    account.doNotContact=data.outcome==='DO_NOT_CONTACT'||account.doNotContact===true;
    account.salesSuppressed=data.outcome==='BAD_NUMBER'||account.salesSuppressed===true;
-   if(blockedAccount(account))showRevenuePlays(account);
+   if(blockedAccount(account)){showRevenuePlays(account);void loadCloseDesk(account);}
    status.dataset.saved='yes';
    status.textContent=data.outcome==='BAD_NUMBER'?
     'Saved. Number removed from normal outreach; return the account for research. No automatic retry.':
@@ -138,7 +138,7 @@
    $('accountGrid').parentElement.insertBefore(host,$('accountGrid'));}
   return host;
  }
- let revenueActionsRequest=0;
+ let revenueActionsRequest=0,closingCatalog=[];
  async function loadRevenueActions(){
   if(!['owner','account_manager'].includes(state.role))return;
   const request=++revenueActionsRequest,role=state.role;
@@ -148,14 +148,17 @@
   try{
    const data=await salesJson('/api/sbc/sales/actions/today?limit=30');
    if(request!==revenueActionsRequest||state.role!==role)return;
+   closingCatalog=Array.isArray(data.closingOffers)?data.closingOffers:[];
+   renderClosingOffers();
    const [next,...remaining]=data.rows;
    const labels={MEETING_REVIEW:'Review past meeting',DUE_CALLBACK:'Due callback',
     MEETING_PREP:'Prepare upcoming meeting',RESEARCHED_LEAD:'Research-backed prospect'};
    const renderAction=(row,primary)=>'<article class="timeline-row"><strong>'+escapeHtml(row.businessName)+'</strong> · '+
-    escapeHtml(labels[row.type]||row.title)+'<p>'+escapeHtml(row.nextAction)+'</p>'+
+    escapeHtml(labels[row.type]||row.title)+'<p>'+escapeHtml(row.nextAction)+'</p>'+(row.offer?.play==='website'&&Number.isSafeInteger(row.offer.indicativePriceCents)?'<p><strong>Suggested offer:</strong> '+escapeHtml(row.offer.suggestedPackage)+' · indicative $'+escapeHtml((row.offer.indicativePriceCents/100).toFixed(2))+' · confirm scope and price.</p>':'')+
     '<button type="button" class="button'+(primary?'':' secondary')+'" data-action="open-revenue-account" data-id="'+
     escapeHtml(row.customerId)+'">'+(primary?'Open next opportunity':'Open account')+'</button></article>';
-   host.innerHTML='<header><h2>Revenue Actions</h2></header>'+
+   host.innerHTML='<header><h2>Revenue Actions</h2><p>Work the next priority, then record the outcome. Research does not establish buying intent.</p></header>'+ '<p><strong>'+escapeHtml(data.counts?.dueCallbacks??0)+'</strong> due callbacks · <strong>'+escapeHtml(data.counts?.meetingPrep??0)+'</strong> meeting preparations · <strong>'+escapeHtml(data.counts?.meetingReviews??0)+'</strong> meeting reviews · <strong>'+escapeHtml(data.counts?.newResearchLeads??0)+'</strong> research-backed opportunities</p>'+
+    (data.salesDna?'<details><summary>Sales activity · last 14 days</summary><p>'+escapeHtml(data.salesDna.callRecords)+' unique recorded call outcomes · '+escapeHtml(data.salesDna.outcomes?.CONNECTED??0)+' connected · '+escapeHtml(data.salesDna.outcomes?.NO_ANSWER??0)+' no answer · '+escapeHtml(data.salesDna.outcomes?.FOLLOW_UP_REQUESTED??0)+' follow-up requested. Activity is not collected revenue.</p></details>':'')+
     (next?'<h3>Next best action</h3>'+renderAction(next,true):'<p>No revenue actions are due.</p>')+
     (remaining.length?'<details><summary>Upcoming in your queue ('+escapeHtml(data.total-1)+')</summary>'+
      remaining.map(row=>renderAction(row,false)).join('')+'</details>':'')+
@@ -279,6 +282,7 @@
   const p=state.role==='account_manager'?
    await api('/api/v6606/crm/account-portfolios/mine'):
    await api('/api/account-social/v1/portfolio');
+  closingCatalog=[];
   state.accounts=p.accounts||[];
   // Social Studio maintains separate permissions; its queue cannot hide valid CRM accounts.
   state.handoffs=[];state.handoffStatus='pending';
@@ -289,6 +293,7 @@
  }catch(e){
   // Access may have expired while this page was open. Clear *every* previously
   // authorized customer view (not just the primary account cards).
+  closingCatalog=[];
   state.accounts=[];state.handoffs=[];state.channels=[];state.posts=[];state.accountAppointments=[];
   if($('sbcAMTodayRevenueActions'))$('sbcAMTodayRevenueActions').replaceChildren();
   if($('sbcAMAppointmentBooking'))$('sbcAMAppointmentBooking').replaceChildren();
@@ -357,6 +362,7 @@
   $('timeline').innerHTML=(a.timeline||[]).length?a.timeline.map(x=>`<div class="timeline-row"><span class="tag">${escapeHtml(x.kind)}</span> ${escapeHtml(x.summary)}<div class="muted">${escapeHtml(x.createdAt)}</div></div>`).join(''):'<p class="empty">No recorded account interactions yet.</p>';
   configureQuickForm(a);
   showRevenuePlays(a);
+  void loadCloseDesk(a);
   window.SBCCallCommand?.open({account:a,accounts:state.accounts,role:state.role,lang:state.lang,onNext:openAccount});
   if(window.SBC_MANAGER_DESIGN_BRIEFS?.open)window.SBC_MANAGER_DESIGN_BRIEFS.open(a.id,a.businessName);
   $('accountDetail').scrollIntoView({behavior:'smooth',block:'start'});
@@ -364,6 +370,66 @@
   if(state.role==='account_manager'){void loadAccountHistoryV5(id);void loadAccountResearchV4(id);void loadAccountPlanV5(id);}
  }
 
+
+ // Open existing checkout for customer review only; never collect card data or infer payment.
+ function renderClosingOffers(){
+  const host=$('sbcAMClosingOffers'),account=state.accounts.find(a=>String(a.id)===String(state.selected));
+  if(!host||!account||host.dataset.accountId!==String(account.id)||blockedAccount(account)||!['owner','account_manager'].includes(state.role))return;
+  host.replaceChildren();
+  const title=document.createElement('h4');title.textContent='Approved checkout & quote options';host.append(title);
+  const help=document.createElement('p');help.className='muted';help.textContent='Confirm scope, costs and terms first. The customer completes checkout themselves. A link is not payment evidence or an account-linked receipt. Monthly services require explicit opt-in.';host.append(help);
+  if(!closingCatalog.length){const p=document.createElement('p');p.textContent='Offer catalog unavailable. Refresh revenue priorities.';host.append(p);return;}
+  const list=document.createElement('div');list.className='controls';
+  for(const item of closingCatalog){
+   if(!item||item.autoCharge!==false||item.paymentVerified!==false||item.requiresScopeAndPriceReview!==true||!Number.isSafeInteger(item.priceCents)||item.priceCents<=0)continue;
+   if((item.kind==='subscription'&&item.explicitOptInRequired!==true)||(item.kind==='quote'&&item.requiresOwnerScopeReview!==true))continue;
+   if(!['checkout','quote','subscription'].includes(item.kind))continue;
+   let url;try{url=new URL(item.url)}catch{continue;}
+   const safe=url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&(
+    item.kind==='checkout'&&url.hostname==='sbcmia.com'&&url.pathname==='/checkout.php'&&['visibility','starter','custom'].includes(url.searchParams.get('package'))||
+    item.kind==='quote'&&url.hostname==='sbcmia.com'&&url.pathname==='/contact.php'&&['Business Advanced','Business Growth'].includes(url.searchParams.get('package'))||
+    item.kind==='subscription'&&url.hostname==='square.link'&&['/u/gxqiOz5W','/u/3q3PgBWR','/u/kT4kfeCf'].includes(url.pathname)
+   );
+   if(!safe||url.hash)continue;
+   const a=document.createElement('a');a.className='button secondary';a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';
+   a.textContent=String(item.title||'Approved offer')+' · $'+(item.priceCents/100).toFixed(2)+(item.kind==='subscription'?'/month · opt-in':item.kind==='quote'?' · request quote':' · review checkout');
+   list.append(a);
+  }
+  if(!list.children.length){const p=document.createElement('p');p.textContent='No verified offer links available.';host.append(p);return;}
+  host.append(list);
+ }
+ // Read-only closing and recovery desk. The established Customer Journey remains authoritative.
+ let closeDeskEpoch=0;
+ async function loadCloseDesk(account){
+  const seq=++closeDeskEpoch,role=state.role,id=String(account.id);
+  const facts=$('accountFacts');
+  if(!facts||!['owner','account_manager'].includes(role))return;
+  const old=$('sbcAMCloseDesk');if(old)old.remove();
+  const host=document.createElement('section');host.id='sbcAMCloseDesk';host.className='account-card';
+  host.setAttribute('aria-live','polite');facts.appendChild(host);
+  if(blockedAccount(account)){host.textContent='Close desk: contact restricted. Internal review only.';return;}
+  host.textContent='Checking existing customer inquiries and order payment evidence…';
+  const current=()=>seq===closeDeskEpoch&&state.role===role&&String(state.selected)===id&&host.isConnected&&!blockedAccount(account);
+  try{
+   const r=await fetch('/api/sbc/journey/accounts/'+encodeURIComponent(id),{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
+   const d=await r.json().catch(()=>({}));
+   if(!current())return;
+   if(!r.ok||d.ok===false||String(d.account?.customerId)!==id||!Array.isArray(d.orders)||!Array.isArray(d.inquiries))throw Error('JOURNEY_NOT_VERIFIED');
+   if(d.account.contactSuppressed){host.textContent='Close desk: contact restricted. Review internally.';return;}
+   const realOrders=d.orders.filter(o=>o&&o.protectedQa===false);
+   const captured=realOrders.filter(o=>o.paymentVerified===true);
+   const review=realOrders.filter(o=>o.paymentVerified!==true);
+   const pending=d.inquiries.filter(i=>i?.status==='Needs review');
+   host.innerHTML='<h3>Close &amp; recover</h3><p class="muted">Existing customer records only. No checkout, charge, message or order is created here.</p>'+
+    '<p><strong>'+escapeHtml(pending.length)+'</strong> inquiries to verify · <strong>'+escapeHtml(review.length)+'</strong> orders requiring payment review · <strong>'+escapeHtml(captured.length)+'</strong> orders with recorded payment evidence</p>'+
+    '<p>'+escapeHtml(d.account.nextAction||'Confirm the customer need, scope and approved offer.')+'</p>'+
+    (review.length?'<p><strong>Payment review:</strong> Confirm provider evidence before delivery. An unverified order is not collected revenue.</p>':'')+
+    (d.readOnly!==false?'<p>Customer Journey is read-only.</p>':'')+
+    '<a class="button secondary" href="/sbc-customer-journey.html?account='+encodeURIComponent(id)+'">Open this customer’s journey</a><div id="sbcAMClosingOffers"></div>';
+   $('sbcAMClosingOffers').dataset.accountId=id;
+   renderClosingOffers();
+  }catch(error){if(current())host.textContent='Close desk unavailable. Verify Customer Journey access before making any payment or delivery promise.';}
+ }
 
  async function openAccountWebsite(id){
   if(!['owner','account_manager'].includes(state.role))throw Error('WEBSITE_PERMISSION_REQUIRED');
