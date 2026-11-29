@@ -79,7 +79,7 @@ test('a pending Academy save queues legacy training changes and preserves both e
 test('owner extension reports actual minutes and shifts without editing clock records',async()=>{
  const h=harness();await h.request('POST','/window/start');const clock=JSON.stringify(h.db.settings.v9);h.setRole('owner');
  const r=await h.request('POST','/owner/override/:userId',{params:{userId:'am'},body:{minutes:60,shifts:1,reason:'Approved targeted bilingual discovery remediation.'}});
- assert.equal(r.status,200);assert.equal(r.data.budget.approvedMinutes,540);assert.equal(r.data.budget.approvedShifts,3);assert.equal(JSON.stringify(h.db.settings.v9),clock);
+ assert.equal(r.status,200);assert.equal(r.data.budget.approvedMinutes,780);assert.equal(r.data.budget.approvedShifts,3);assert.equal(JSON.stringify(h.db.settings.v9),clock);
  assert.equal((await h.request('POST','/owner/override/:userId',{params:{userId:'am'},body:{minutes:60,shifts:1,reason:'Another full shift requested after the exception.'}})).status,409);
 });
 test('live clearance stays blocked while a certification save is pending, then opens only after durable success',async()=>{
@@ -90,7 +90,7 @@ test('live clearance stays blocked while a certification save is pending, then o
 });
 test('English and Spanish assessments retain the same server grading and complete lesson coverage',()=>{
  for(const m of A.COURSE.modules){const es=A.publicQuestions(m.id,'es'),en=A.publicQuestions(m.id,'en');assert.equal(es.length,en.length);assert(es.every(q=>q.prompt&&!Object.hasOwn(q,'correct')));assert.equal(m.translations.es.learn.length,6);assert(A.grade(m.id,A.QUESTIONS[m.id].map(q=>q.correct),'es').passed);}
- assert.equal(A.COURSE.coreMinutes+A.COURSE.reviewAndFlexMinutes,480);
+ assert.equal(A.COURSE.coreMinutes+A.COURSE.reviewAndFlexMinutes,720);
  assert.equal(A.COURSE.modules.reduce((n,m)=>n+m.minutes,0),400);
  assert.equal(A.publicQuestions('am-05','es')[1].choices[0],'Después de escuchar y confirmar la necesidad');
 });

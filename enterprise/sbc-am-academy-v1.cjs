@@ -5,7 +5,7 @@
  * Tenant/customer information is NEVER included in built-in lessons.
  */
 const VERSION='2026.11.22.2';
-const CURRICULUM_VERSION='2026.11.26.1';
+const CURRICULUM_VERSION='2026.11.29.1';
 // Additive bilingual study content; preserve practical/certification version and historical attempts.
 const DEPTH={
  "am-01": {
@@ -519,13 +519,13 @@ const DEPTH={
    "Use a fictional account only. Start by identifying the correct Fantastic 4 system, verifying research, checking contact eligibility and choosing an appropriate discovery question. Explain the difference between an account note, a lead status, a booked appointment, an approved quote and actual payment.",
    "Demonstrate a complete call in English and Spanish: genuine introduction, permission, discovery, objection, truthful website status, agreed next action and factual note. If the case includes a language handoff or opt-out, route it correctly; never contact a real customer in training.",
    "Use the current catalog to compare two appropriate offers, explain recurring service terms, prepare the private website concept and demonstrate its actual limitations. For a print or Office Box add-on, identify separate scope, proof and approval. Escalate any unknown price, permission, payout or legal question.",
-   "Complete the server-graded knowledge checks, isolated practical samples and owner-observed capstone. The 90% minimum and critical-error rules still apply. Training time remains recorded; at the two-shift/eight-hour review point, request authorized paid remediation if needed. Certification is granted by the owner, not a quiz or employee self-assessment."
+   "Complete the server-graded knowledge checks, isolated practical samples and owner-observed capstone. The 85% minimum and critical-error rules still apply. Training time remains recorded; at the two-shift/twelve-hour review point, request authorized paid remediation if needed. Certification is granted by the owner, not a quiz or employee self-assessment."
   ],
   "es": [
    "Use solo una cuenta ficticia. Identifique el sistema de Fantastic 4 correcto, verifique investigación, revise permiso de contacto y elija una pregunta. Distinga nota, estado, cita, cotización aprobada y pago real.",
    "Demuestre llamada completa en inglés y español: presentación genuina, permiso, descubrimiento, objeción, estado real del sitio, siguiente paso y nota factual. Si hay transferencia por idioma o exclusión, use la ruta correcta; nunca contacte clientes reales en capacitación.",
    "Use catálogo actual para comparar dos ofertas apropiadas, explicar recurrencia, preparar concepto privado y mostrar límites reales. Para impresión u Office Box, identifique alcance separado, prueba y aprobación. Escale precios, permisos, pagos o preguntas legales desconocidos.",
-   "Complete pruebas del servidor, muestras aisladas y simulación observada por el dueño. Siguen el mínimo del 90% y reglas de errores críticos. Registre tiempo; al revisar dos turnos u ocho horas, solicite recuperación pagada autorizada si hace falta. Certifica el dueño, no una prueba ni autoevaluación."
+   "Complete pruebas del servidor, muestras aisladas y simulación observada por el dueño. Siguen el mínimo del 85% y reglas de errores críticos. Registre tiempo; al revisar dos turnos u doce horas, solicite recuperación pagada autorizada si hace falta. Certifica el dueño, no una prueba ni autoevaluación."
   ],
   "q": [
    [
@@ -544,13 +544,13 @@ const DEPTH={
     2
    ],
    [
-    "The eight-hour training review point is reached without mastery.",
+    "The twelve-hour training review point is reached without mastery.",
     [
      "Stop the clock and continue unpaid",
      "Request owner-approved paid remediation; preserve the training gate",
      "Pretend the employee passed"
     ],
-    "Se alcanzan ocho horas sin dominar el contenido.",
+    "Se alcanzan doce horas sin dominar el contenido.",
     [
      "Pare el reloj y siga sin pago",
      "Solicite recuperación pagada aprobada y conserve el bloqueo",
@@ -823,19 +823,19 @@ const COURSE=Object.freeze({
  role:'account_manager',version:VERSION,status:'published',
  description:'SBC-specific customer relationship apprenticeship: 12 intensive lessons, narrated visual simulations, role-play, objective quizzes, scenario evidence and owner-approved certification.',
  source:'SBC owner-commissioned Academy 360 V66.165',curriculumVersion:CURRICULUM_VERSION,
- estimatedMinutes:480,coreMinutes:400,reviewAndFlexMinutes:80,
- completionStandard:'Read/watch narrated simulations, score at least 90% on server-graded knowledge checks, submit observed role-play evidence, and obtain explicit owner certification. A quiz does not authorize outreach.',
- certification:{ownerApprovalRequired:true,liveAccountAccessNotGranted:true,knowledgeThreshold:90,capstoneObserved:true},
+ estimatedMinutes:720,coreMinutes:400,reviewAndFlexMinutes:320,
+ completionStandard:'Read/watch narrated simulations, score at least 85% on server-graded knowledge checks, submit observed role-play evidence, and obtain explicit owner certification. A quiz does not authorize outreach.',
+ certification:{ownerApprovalRequired:true,liveAccountAccessNotGranted:true,knowledgeThreshold:85,capstoneObserved:true},
  modules:M.map((m,i)=>({
   id:m.id,role:'account_manager',order:i+1,minutes:[15,20,25,25,35,30,35,35,25,30,35,90][i],title:m.title,description:m.objective,
   translations:{es:{...ES.LESSONS[m.id],deepDive:DEPTH[m.id].es}},
   status:'published',phase:i<4?'Operating standards':i<8?'Sales mastery':'Account stewardship',
   lesson:{objective:m.objective,learn:m.learn,deepDive:DEPTH[m.id].en,practice:{prompt:m.practice,evidence:'Owner-reviewed fictional case, attributed notes and a specific next action.'},
-  knowledgeCheck:{prompt:m.case,passingRule:'At least 90% on server-graded multiple choice, plus authentic scenario evidence and owner observation.'}},
+  knowledgeCheck:{prompt:m.case,passingRule:'At least 85% on server-graded multiple choice, plus authentic scenario evidence and owner observation.'}},
   academyMedia:{skill:m.skill,script:m.say,redFlags:m.red,scenario:m.case,spanish:m.es,
     sceneLabels:['See the customer problem','Ask a grounded question','Show the approved workflow','Confirm the next step'],
     format:'interactive-narrated-motion-lesson',fictional:true},
-  assessment:{passingScore:90,questions:[
+  assessment:{passingScore:85,questions:[
    {id:m.id+'-case',prompt:m.case,answerType:'text'},
    {id:m.id+'-proof',prompt:'Document your action, evidence, approval boundary, and next-step plan.',answerType:'text'}]}
  }))
@@ -855,7 +855,7 @@ function grade(id,answers,lang='en'){
  let correct=0;const details=qs.map((q,i)=>{const ok=answers[i]===q.correct;
   if(ok)correct++;return {id:q.id,correct:ok,rationale:l==='es'?(ok?'Decisión correcta según el proceso de SBC.':'Revise el punto de la lección relacionado y repita la práctica ficticia.'):q.rationale};});
  const score=Math.round(correct/qs.length*100);
- return {score,passed:score>=90,correct,total:qs.length,details,remediation:score>=90?'':l==='es'?'Revise la lección, repita el caso ficticio y vuelva a evaluar.':'Review the lesson, repeat the fictional simulation, and retake the assessment.'};
+ return {score,passed:score>=85,correct,total:qs.length,details,remediation:score>=85?'':l==='es'?'Revise la lección, repita el caso ficticio y vuelva a evaluar.':'Review the lesson, repeat the fictional simulation, and retake the assessment.'};
 }
 function install(s,normalizeCourse,clock=()=>new Date().toISOString()){
  if(!s||!Array.isArray(s.courses)||typeof normalizeCourse!=='function')throw Error('TRAINING_CATALOG_REQUIRED');

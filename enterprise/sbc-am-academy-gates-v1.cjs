@@ -25,14 +25,14 @@ function completed(s,userId,id){
  return Boolean((s?.progress||[]).some(p=>String(p.userId)===String(userId)&&p.courseId===COURSE_ID&&p.moduleId===id&&['completed','passed'].includes(String(p.status))));
 }
 function objectivePassed(s,userId,id){
- const a=latestAttempt(s,userId,id,'sbc_am_objective');return a?.passed===true&&Number(a.score)>=90;
+ const a=latestAttempt(s,userId,id,'sbc_am_objective');return a?.passed===true&&Number(a.score)>=85;
 }
 function practiced(s,userId,id){
  const a=latestAttempt(s,userId,id,'sbc_am_roleplay_for_owner_review');return Boolean(a&&String(a.response||'').trim().length>=20&&a.passed!==false);
 }
 function labPassed(s,userId,id){
  const a=latestAttempt(s,userId,id,'sbc_am_work_sample');
- return Boolean(a?.passed===true&&Number(a.score)>=90&&a.workSample?.version===PRACTICE.VERSION&&a.workSample?.critical?.length===0);
+ return Boolean(a?.passed===true&&Number(a.score)>=85&&a.workSample?.version===PRACTICE.VERSION&&a.workSample?.critical?.length===0);
 }
 function canEnter(s,userId,moduleId){
  const index=stageIndex(moduleId);
@@ -64,7 +64,7 @@ function readiness(s,db,userId,profile){
   const bindingValid=bound?sameBinding(r.tierBinding,binding)&&((tier==='standard'&&r.tier==='standard')||(tier==='senior'&&r.tier===undefined)):r?.tier===undefined;
   validRubric=Boolean(r&&bindingValid&&r.version===PRACTICE.VERSION&&Array.isArray(r.critical)&&r.critical.length===0&&PRACTICE.gradeRubric({...r,critical:Object.fromEntries(['truthfulness','contactPermission','paymentAuthority','privacy'].map(k=>[k,r.critical.includes(k)]))},tier).passed);
  }catch(_){}
- const capstone=Boolean(a?.passed===true&&Number(a.score)>=90&&validRubric&&ownerIds.has(String(a.reviewedBy||''))&&String(r?.reviewedBy)===String(a.reviewedBy));
+ const capstone=Boolean(a?.passed===true&&Number(a.score)>=85&&validRubric&&ownerIds.has(String(a.reviewedBy||''))&&String(r?.reviewedBy)===String(a.reviewedBy));
  return {ready:missing.length===0&&capstone,code:missing.length?'LESSONS_INCOMPLETE':capstone?'READY_FOR_OWNER_CERTIFICATION':'CAPSTONE_OWNER_OBSERVATION_REQUIRED',done:MODULES.length-missing.length,total:MODULES.length,missing,modules,capstoneOwnerPassed:capstone};
 }
 function hasClearance(s,db,userId,profile){

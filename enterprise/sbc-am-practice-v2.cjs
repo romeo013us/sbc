@@ -36,7 +36,7 @@ const LABS=Object.fromEntries(DEFINITIONS.map(([id,title,keys])=>[id,{id,title,f
 function language(lang){if(lang==null||lang==='en')return 'en';if(lang==='es')return 'es';throw Object.assign(Error('ACADEMY_LANGUAGE_UNSUPPORTED'),{status:422});}
 function publicLab(id,lang='en'){
  const l=language(lang),lab=LABS[id];if(!lab)return null;
- return {id,version:VERSION,title:lab.title[l],fictional:true,passScore:90,
+ return {id,version:VERSION,title:lab.title[l],fictional:true,passScore:85,
   fields:lab.fields.map(f=>({id:f.id,label:f.label[l],options:f.options.map(v=>v[l])})),
   artifactPrompt:l==='es'?'Escriba una nota ficticia: necesidad confirmada, evidencia, duda pendiente, límite de aprobación y siguiente paso con responsable y fecha.':'Write a fictional case note: confirmed need, evidence, open question, approval boundary and next step with an owner and date.'};
 }
@@ -55,7 +55,7 @@ function gradeLab(id,payload={}){
   return {field:f.id,correct,feedback:f.feedback[lang]};
  });
  const score=Math.round(100*count/lab.fields.length);
- return {version:VERSION,moduleId:id,lang,score,passed:score>=90&&critical.length===0,critical,feedback,artifact,
+ return {version:VERSION,moduleId:id,lang,score,passed:score>=85&&critical.length===0,critical,feedback,artifact,
   artifactReview:'OWNER_REVIEW_REQUIRED',decisions:Object.fromEntries(lab.fields.map(f=>[f.id,a[f.id]]))};
 }
 const RUBRIC=[
@@ -78,7 +78,7 @@ function gradeRubric(payload={},tier='senior'){
  if(!payload.critical||criticalNames.some(k=>typeof payload.critical[k]!=='boolean'))throw Object.assign(Error('ACADEMY_CRITICAL_CHECKS_REQUIRED'),{status:422});
  const score=Math.round(100*dimensions.reduce((s,[id])=>s+ratings[id],0)/(dimensions.length*4));
  const critical=criticalNames.filter(k=>payload.critical[k]);
- return {version:VERSION,...(tier==='standard'?{tier}:{}),score,passed:score>=90&&critical.length===0&&dimensions.every(([id])=>ratings[id]>=3),ratings:Object.fromEntries(dimensions.map(([id])=>[id,ratings[id]])),critical,notes,evidence,method:payload.method,languages:required};
+ return {version:VERSION,...(tier==='standard'?{tier}:{}),score,passed:score>=85&&critical.length===0&&dimensions.every(([id])=>ratings[id]>=3),ratings:Object.fromEntries(dimensions.map(([id])=>[id,ratings[id]])),critical,notes,evidence,method:payload.method,languages:required};
 }
 function rubric(lang='en',tier='senior'){const l=language(lang);return rubricDimensions(tier).map(([id,label])=>({id,label:label[l]}));}
 module.exports={VERSION,publicLab,gradeLab,validateText,gradeRubric,rubric,language};
