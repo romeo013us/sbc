@@ -330,3 +330,30 @@ test('provider uncertainty leaves a single recorded pending order, not another c
  assert.equal((await h.call('POST','/api/sbc/sales/checkout-approve','owner',approve)).status,409);
  assert.equal(calls,1);assert.equal(h.db.orders.length,1);assert.equal(h.db.orders[0].paymentStatus,'Pending');
 });
+
+test('final cockpit ranks existing checkout, quote recovery and renewals above cold research',()=>{
+ const customers=['cold','quote','checkout','renew','foreign','suppressed'].map(x=>customer(x));
+ customers[4].assignedTo='am2';customers[5].doNotContact=true;
+ const quotes=[{id:'q1',tenantId:1,customerId:'quote',status:'Sent',total:499,updatedAt:'2026-11-18T15:00:00Z'},{id:'q2',tenantId:1,customerId:'checkout',status:'Won',total:199,updatedAt:'2026-11-18T15:00:00Z'},{id:'q3',tenantId:2,customerId:'cold',status:'Sent',total:499,updatedAt:'2026-11-18T15:00:00Z'}];
+ const orders=[{id:'o1',tenantId:1,customerId:'checkout',quoteId:'q2',price:199,paymentStatus:'Pending',notes:JSON.stringify({squareOrderId:'sq1',squarePaymentLinkId:'l1',squarePaymentStatus:'PENDING'}),createdAt:'2026-11-18T15:00:00Z'}];
+ const renewals=[{id:'r1',tenantId:1,customerId:'renew',status:'Upcoming',service:'Hosting',amount:99,dueDate:'2026-11-25'},{id:'r2',tenantId:1,customerId:'foreign',status:'Upcoming',amount:99,dueDate:'2026-11-25'},{id:'r3',tenantId:1,customerId:'suppressed',status:'Upcoming',amount:99,dueDate:'2026-11-25'}];
+ const r=projectActions({customers,quotes,orders,renewals,actor:actors.am,tenantId:1,now:base});
+ assert.deepEqual(r.rows.map(x=>x.type),['CHECKOUT_RECOVERY','QUOTE_RECOVERY','RENEWAL_REVIEW','RESEARCHED_LEAD']);
+ assert.equal(r.counts.checkoutRecovery,1);assert.equal(r.counts.quoteRecovery,1);assert.equal(r.counts.renewalReview,1);
+ assert.ok(r.rows.every(x=>x.outboundTriggered===false));
+ assert.equal(r.rows[0].paymentVerified,false);
+});
+test('meeting preparation supplies an evidence-bound brief without claiming website is built',()=>{
+ const c=customer('demo');
+ const r=projectActions({customers:[c],appointments:[{id:'a1',tenantId:1,customerId:'demo',status:'Scheduled',startAt:'2026-11-21T15:00:00Z',endAt:'2026-11-21T15:10:00Z'}],actor:actors.am,tenantId:1,now:base});
+ assert.equal(r.rows[0].type,'MEETING_PREP');assert.equal(r.rows[0].demoBrief.previewVerified,false);
+ assert.equal(r.rows[0].demoBrief.suggestedPriceCents,49900);
+ assert.ok(r.rows[0].demoBrief.checklist.length>=3);
+});
+test('product capture intelligence excludes test and duplicate receipts and does not infer profit',()=>{
+ const c=customer('one');
+ const make=(id,receipt,product)=>({id,tenantId:1,customerId:'one',price:499,product,paymentStatus:'Paid',notes:JSON.stringify({squareOrderId:'sq_'+id,squarePaymentId:receipt,squarePaymentStatus:'PAID',squarePaymentCompletedAt:'2026-11-20T14:00:00Z'})});
+ const r=projectActions({customers:[c],orders:[make('a','p1','Business Custom'),make('b','dup','Business Starter'),make('c','dup','Business Starter'),{...make('qa','p2','Business Growth'),testOnly:true}],actor:actors.am,tenantId:1,now:base});
+ assert.deepEqual(r.captureSummary.products,[{product:'Business Custom',orderCount:1,capturedCents:49900}]);
+ assert.equal(r.captureSummary.profitVerified,false);
+});
