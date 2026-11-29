@@ -71,3 +71,46 @@ test('both account administration surfaces offer the same four staff roles and l
   }
  }
 });
+
+{
+const vm=require('node:vm');
+const source=fs.readFileSync(path.resolve(__dirname,'../public/sbc-production-workstation.js'),'utf8');
+function element(){return {children:[],textContent:'',disabled:false,hidden:false,append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items}}}
+async function desk({assignments,clockStatus=()=>({open:null}),post=()=>({id:'clock1'}),readOnly=false,role='fulfillment'}={}){
+ const nodes=Object.fromEntries(['status','tasks','count','clock','in','out','refresh','logout','desk','access','identity'].map(k=>[k,element()]));
+ let posts=0,reads=0;
+ vm.runInNewContext(source,{document:{getElementById:id=>nodes[id],createElement:element},location:{replace(){}},fetch:async(url,opt)=>{
+  let v;if(url==='/api/me')v={authenticated:true,user:{id:'p',role,active:true,name:'Fixture'},readOnly};
+  else if(url==='/api/production-workstation/tasks'){reads++;v=typeof assignments==='function'?await assignments():assignments;}
+  else if(url==='/api/v9/time/status')v=clockStatus();
+  else if(url==='/api/v9/time/clock'){posts++;v=await post();}
+  else throw Error('Unexpected route '+url);
+  return {ok:true,json:async()=>v};
+ }});
+ await new Promise(setImmediate);
+ return {nodes,posts:()=>posts,reads:()=>reads};
+}
+const assignment=(id,dueAt)=>({id,title:id,dueAt,status:'Open'});
+test('production desk rejects a duplicate or unconfirmed task response, not a fake empty queue',async()=>{
+ for(const assignments of [{ok:true,total:2,tasks:[assignment('a',''),assignment('a','')]},{ok:true,total:1,tasks:[]},{total:0,tasks:[]},{ok:true,total:0,tasks:[assignment('a','')]}]){
+  const {nodes}=await desk({assignments});assert.match(nodes.count.textContent,/unavailable/i);assert.equal(nodes.tasks.children.length,0);
+ }
+});
+test('production desk prioritizes dated jobs and labels the next assignment without another navigation page',async()=>{
+ const {nodes}=await desk({assignments:{ok:true,total:3,tasks:[assignment('undated',''),assignment('later','2027-01-01T12:00:00Z'),assignment('earlier','2026-12-01T12:00:00Z')]}});
+ assert.match(nodes.tasks.children[0].children[0].textContent,/Next assignment.*earlier/);assert.equal(nodes.tasks.children[1].children[0].textContent,'later');assert.equal(nodes.tasks.children[2].children[0].textContent,'undated');
+});
+test('clock readback must confirm the requested action; successful HTTP alone is not confirmation',async()=>{
+ const d=await desk({assignments:{ok:true,total:0,tasks:[]}});await d.nodes.in.onclick();assert.equal(d.posts(),1);assert.match(d.nodes.status.textContent,/not confirmed/i);assert.doesNotMatch(d.nodes.status.textContent,/saved|confirmed clock-in/i);
+});
+test('clock status with missing open field cannot be displayed as clocked out',async()=>{
+ const {nodes}=await desk({assignments:{ok:true,total:0,tasks:[]},clockStatus:()=>({})});assert.match(nodes.clock.textContent,/unavailable/i);assert.equal(nodes.in.disabled,true);assert.equal(nodes.out.disabled,true);
+});
+test('read-only production employee cannot issue clock mutations',async()=>{
+ const d=await desk({assignments:{ok:true,total:0,tasks:[]},readOnly:true});await d.nodes.in.onclick();assert.equal(d.posts(),0);assert.equal(d.nodes.in.disabled,true);
+});
+test('repeated refresh is single-flight and leaves the previous job list until a verified response arrives',async()=>{
+ let release,first=true;const d=await desk({assignments:()=>first?(first=false,{ok:true,total:1,tasks:[assignment('initial','')]}):new Promise(resolve=>release=resolve)});
+ const a=d.nodes.refresh.onclick();const b=d.nodes.refresh.onclick();assert.equal(d.reads(),2);assert.equal(d.nodes.tasks.children.length,1);release({ok:true,total:0,tasks:[]});await Promise.all([a,b]);assert.match(d.nodes.count.textContent,/0 open assignments/);
+});
+}
