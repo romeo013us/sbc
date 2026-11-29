@@ -55,7 +55,7 @@ function register(app,{auth,getDb,tenantForRead,ownership,unique,writerReady,rea
   try{
    const ctx=context(req);
    if(!readReady())return error(res,503,'PRODUCTION_READ_UNAVAILABLE');
-   const rows=(ctx.db.tasks||[]).filter(t=>scoped(ctx,t)&&(t.production||!['completed','cancelled','canceled'].includes(String(t.status||'').toLowerCase()))).sort((a,b)=>(Date.parse(a.dueAt)||Infinity)-(Date.parse(b.dueAt)||Infinity)||String(a.id).localeCompare(String(b.id)));
+   const rows=(ctx.db.tasks||[]).filter(t=>scoped(ctx,t)&&(t.production||!['completed','cancelled','canceled'].includes(String(t.status||'').toLowerCase()))).sort((a,b)=>Number(['completed','cancelled','canceled'].includes(String(a.status||'').toLowerCase()))-Number(['completed','cancelled','canceled'].includes(String(b.status||'').toLowerCase()))||(Date.parse(a.dueAt)||Infinity)-(Date.parse(b.dueAt)||Infinity)||String(a.id).localeCompare(String(b.id)));
    return res.json({ok:true,readOnly:!writerReady(),total:rows.length,tasks:rows.slice(0,100).map(t=>P.view(t,ctx.actor))});
   }catch(e){return error(res,e.status||503,e.status?e.message:'PRODUCTION_READ_UNAVAILABLE');}
  });
