@@ -86,3 +86,24 @@ test('main navigation consolidates existing controls without dropping destinatio
   assert(html.includes('data-view="'+view+'"'),view+' navigation preserved');
  }
 });
+
+
+test('owner Website Studio 360 makes native generation the primary workflow without removing the ZIP handoff',()=>{
+ const ui=read('public/sbc-website-production-v1.js');
+ assert.equal(ui,read('browser_public/sbc-website-production-v1.js'));
+ const start=ui.indexOf('async function buildWebsite(');
+ const end=ui.indexOf('async function openExisting(',start);
+ assert(start>=0&&end>start);
+ const entry=ui.slice(start,end);
+ assert.match(entry,/SBC Website Studio 360/);
+ assert.match(entry,/class="btn primary" id="sbcFactoryBuildNow"/);
+ assert(entry.indexOf('id="sbcFactoryBuildNow"')<entry.indexOf('id="sbcAIHandoffLaunch"'));
+ assert.doesNotMatch(entry,/Legacy Website Studio · backup|Build Full Website · Native Backup/);
+ assert.match(entry,/currentRole\(\)==='owner'/);
+ assert.match(entry,/canPrepareConcept\(\)/);
+ assert.match(entry,/\/api\/website-demos/);
+ assert.match(entry,/state\.data\.readOnly/);
+ assert.match(entry,/if\(busy\)return/);
+ assert.match(entry,/finally\{busy=false;\}/);
+ assert.match(entry,/showSite\(result\.demo,customer/);
+});
