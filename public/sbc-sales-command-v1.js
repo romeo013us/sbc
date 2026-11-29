@@ -167,7 +167,7 @@
   const btn=$('coachingReview');btn.disabled=true;
   try{const d=await api('/api/owner/sales-command/workforce/coaching-review','POST',{managerId:snap.managerId,ledgerReviewed:$('coachingLedger').checked});
    if(seq!==profileRequest)return;
-   const labels={REVIEW_PAID_TRAINING:'Review paid training allowance and support',COMPLETE_ACADEMY_AND_PRACTICE:'Complete Academy and practice',CONFIRM_TRIAL_ENROLLMENT:'Confirm trial enrollment',PREPARE_ASSIGNED_LEADS_AND_TOOLS:'Prepare assigned leads and tools',WAIT_FOR_COMPLETED_REPORTING_DAY:'Wait for a completed reporting day',RECONCILE_SALES_EVIDENCE:'Reconcile sales evidence',REVIEW_LEAD_AND_TOOL_ACCESS:'Check lead quality, assignment and tool access',PRACTICE_DISCOVERY_AND_CLOSING:'Coach discovery and closing skills',REVIEW_RETENTION_AND_FOLLOW_UP_QUALITY:'Review retention and follow-up quality',OWNER_TRIAL_REVIEW:'Complete owner trial review'};
+   const labels={REVIEW_PAID_TRAINING:'Review paid training allowance and support',COMPLETE_ACADEMY_AND_PRACTICE:'Complete Academy and practice',CONFIRM_TRIAL_ENROLLMENT:'Confirm trial enrollment',PREPARE_ASSIGNED_LEADS_AND_TOOLS:'Prepare assigned leads and tools',WAIT_FOR_COMPLETED_REPORTING_DAY:'Wait for a completed reporting day',RECONCILE_SALES_EVIDENCE:'Reconcile sales evidence',REVIEW_LEAD_AND_TOOL_ACCESS:'Check lead quality, assignment and tool access',PRACTICE_DISCOVERY_AND_CLOSING:'Coach discovery and closing skills',REVIEW_RETENTION_AND_FOLLOW_UP_QUALITY:'Review retention and follow-up quality',OWNER_DAY10_RETENTION_REVIEW:'Mandatory day-10 retention review: verify signed policy, payment evidence and fair selling opportunity',OWNER_TRIAL_REVIEW:'Complete owner trial review'};
    out.textContent=(d.coaching.actions.map(x=>labels[x]||x).join(' · ')||'No current coaching action suggested.')+'. Rule-based suggestions; owner review required.';
   }catch(err){if(seq===profileRequest)out.textContent='Coaching review unavailable: '+err.message;}
   finally{if(seq===profileRequest)btn.disabled=false;}
@@ -348,6 +348,11 @@
    const params=new URLSearchParams({managerId:$('workforceManager').value,tier:$('workforceTier').value,startDate:$('workforceStart').value,throughDate:$('workforceThrough').value});
    const data=await api('/api/owner/sales-command/workforce/review?'+params),r=data.review;
    result.textContent='Collected '+money(r.revenueCents)+' / '+money(r.targetCents)+' · Grade '+(r.grade??'not graded')+' · '+r.newPayingCustomers+' new paying customers · Day 10 milestone: '+r.twoCustomerMilestone+'. Ledger completeness not verified; review lead quality and signed terms. No payroll or personnel action.';
+   const d=r.day10Review;
+   if(d&&d.band!=='LEGACY_REVIEW'){
+    const labels={BELOW_MINIMUM:'below 50% retention floor',FINAL_WARNING:'final warning range',CONDITIONAL:'conditional retention range',MEETS:'meets target',EXCEEDS:'exceeds target',EXCEPTIONAL:'exceptional'};
+    result.textContent+=' Day-10 benchmark (provisional): '+(d.band==='PENDING'?'pending; target '+money(d.targetCents)+'; minimum '+money(d.minimumCents):money(d.collectedCents)+' / '+money(d.targetCents)+' through '+d.throughDate+'; '+(labels[d.band]||'review required')+'. Confirm actual scheduled opportunity and signed policy before retention decision.');
+   }
   }catch(err){result.textContent='Review unavailable: '+err.message;}
  });
  workforcePolicy().catch(e=>{$('workforcePolicy').textContent='Proposed policy unavailable: '+e.message;});
