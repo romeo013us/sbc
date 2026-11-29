@@ -128,3 +128,23 @@ test('two different businesses assigned to one AM cannot occupy the same Zoom sl
  const s=await harness({duringSave(db){db.appointments.push({id:'independent',tenantId:1,customerId:'other',status:'Scheduled'});throw Error('synthetic storage failure')}});
  const r=await s.call('POST','/api/appointments','am',booking());assert.equal(r.status,503);assert.deepEqual(s.db.appointments.map(a=>a.id),['independent']);
  });
+
+test('daily priorities honor callback times, routing holds and verified contact evidence',()=>{
+ const customers=[
+  customer('later',{salesQueueState:'callback',salesNextAttemptAt:'2026-11-20T20:00:00Z',followUp:'2026-11-19'}),
+  customer('due',{salesQueueState:'callback',salesNextAttemptAt:'2026-11-20T14:00:00Z'}),
+  customer('spanish',{salesQueueState:'callback_assigned',followUp:'2026-11-19'}),
+  customer('phone-hold',{salesQueueState:'phone_hold',followUp:'2026-11-19'}),
+  customer('retry',{salesQueueState:'retry',salesNextAttemptAt:'2026-11-21T15:00:00Z'}),
+  customer('aaa-unverified-contact'),
+  customer('zzz-verified-contact',{salesQueueState:'new',leadIntelligence:{researchBrief:{
+   websitePresence:'not_found',googleBusinessPresence:'found',ownerContactVerified:true
+  }}})
+ ];
+ const actions=projectActions({customers,actor:actors.am,tenantId:1,now:base});
+ assert.deepEqual(actions.rows.map(row=>[row.customerId,row.type]),[
+  ['due','DUE_CALLBACK'],['zzz-verified-contact','RESEARCHED_LEAD'],['aaa-unverified-contact','RESEARCHED_LEAD']
+ ]);
+ const later=projectActions({customers,actor:actors.am,tenantId:1,now:'2026-11-20T20:00:00Z'});
+ assert.equal(later.rows.find(row=>row.customerId==='later')?.type,'DUE_CALLBACK');
+});
