@@ -374,7 +374,7 @@
     if(u.origin!==window.location.origin&&u.protocol!=='https:')throw Error('Invalid preview link');
     if(request!==previewRequest)return;
     const prefix=base+'/uploads/';
-    const id=u.origin===window.location.origin&&u.pathname.startsWith(prefix)?
+    const id=u.origin===new URL(window.location.href).origin&&u.pathname.startsWith(prefix)?
      /^up_[a-f0-9]{32}(?=\/render\/)/.exec(u.pathname.slice(prefix.length))?.[0]:null;
     const match=id&&items.find(x=>x.id===id&&Number(x.tier)===Number(tier));
     previewedVersionId=match?.id||null;
