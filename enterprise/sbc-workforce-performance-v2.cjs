@@ -18,18 +18,33 @@ function review({tier,startDate,throughDate,credits=[]}={}){
  if(days<0||days>=30)throw Error('INVALID_TRIAL_RANGE');
  if(!Array.isArray(credits)||credits.length>10000)throw Error('INVALID_CREDITS');
  let workdays=0,day10=null;for(let i=0;i<=days;i++){const d=new Date(+start+i*86400000);if(d.getUTCDay()!==0&&d.getUTCDay()!==6){workdays++;if(workdays===10)day10=d.toISOString().slice(0,10);}}
- const seen=new Set(),customers=new Set(),early=new Set();let revenueCents=0;
+ const seen=new Set(),customers=new Set(),early=new Set();let revenueCents=0,day10RevenueCents=0;
  for(const c of credits){if(!c||typeof c.orderId!=='string'||!c.orderId||typeof c.customerId!=='string'||!c.customerId||!['NEW_CUSTOMER','ACTIVE_UPSELL','MANUALLY_SOLD_RENEWAL'].includes(c.source))throw Error('INVALID_CREDIT');
   if(seen.has(c.orderId))throw Error('DUPLICATE_ORDER');seen.add(c.orderId);
   const date=miamiDay(c.capturedAt),gross=money(c.grossCents),refund=money(c.refundCents??0);if(refund>gross)throw Error('INVALID_CREDIT_AMOUNT');
-  if(date<startDate||date>throughDate)continue;const net=gross-refund;revenueCents+=net;
+  if(date<startDate||date>throughDate)continue;const net=gross-refund;revenueCents+=net;if(day10&&date<=day10)day10RevenueCents+=net;
   if(net>0&&c.source==='NEW_CUSTOMER'){customers.add(c.customerId);if(!day10||date<=day10)early.add(c.customerId);}
  }
  if(!Number.isSafeInteger(revenueCents))throw Error('INVALID_REVENUE_TOTAL');
  const targetCents=POLICY[tier].weeklyQuotaCents*workdays/5;
  const attainment=targetCents?revenueCents/targetCents*100:null;
+ // Advisory benchmark for newly signed trials; no retrospective contract change or automated action.
+ const day10TargetCents=POLICY[tier].weeklyQuotaCents*2;
+ const legacy=startDate<'2026-11-29';
+ const day10Due=!legacy&&day10!==null;
+ const band=legacy?'LEGACY_REVIEW':!day10Due?'PENDING':
+  day10RevenueCents*2<day10TargetCents?'BELOW_MINIMUM':
+  day10RevenueCents*4<day10TargetCents*3?'FINAL_WARNING':
+  day10RevenueCents<day10TargetCents?'CONDITIONAL':
+  day10RevenueCents*4<day10TargetCents*5?'MEETS':
+  day10RevenueCents*2<day10TargetCents*3?'EXCEEDS':'EXCEPTIONAL';
+ const day10Review={policy:'2026-11-29-proposed-signed-trial',throughDate:day10Due?day10:null,
+  targetCents:day10TargetCents,minimumCents:day10TargetCents/2,
+  collectedCents:day10Due?day10RevenueCents:null,band,ownerReviewRequired:day10Due,
+  ledgerCompletenessVerified:false,automaticPersonnelAction:false,earnedPayUnaffected:true,
+  limitations:'Recorded net receipts from first ten scheduled weekdays only. Confirm signed policy, actual opportunity, holidays, outages, training, refunds and ledger completeness before any owner decision.'};
  const grade=attainment===null?null:attainment>=125?'A+':attainment>=100?'A':attainment>=90?'B+':attainment>=80?'B':attainment>=60?'C':revenueCents>0?'D':'F';
- return {tier,startDate,throughDate,workdays,targetCents,revenueCents,attainmentPercent:attainment===null?null:Math.round(attainment*100)/100,grade,newPayingCustomers:customers.size,newPayingCustomersByDay10:early.size,twoCustomerMilestone:early.size>=2?'met':workdays>=10?'not_met':'pending',ownerReviewRequired:true,automaticPersonnelAction:false,earnedPayUnaffected:true,limitations:'Calendar weekdays only; owner must review training, holidays, outages, lead quality and ledger completeness. Not a payroll or retention decision.'};
+ return {tier,startDate,throughDate,workdays,targetCents,revenueCents,day10Review,attainmentPercent:attainment===null?null:Math.round(attainment*100)/100,grade,newPayingCustomers:customers.size,newPayingCustomersByDay10:early.size,twoCustomerMilestone:early.size>=2?'met':workdays>=10?'not_met':'pending',ownerReviewRequired:true,automaticPersonnelAction:false,earnedPayUnaffected:true,limitations:'Calendar weekdays only; owner must review training, holidays, outages, lead quality and ledger completeness. Not a payroll or retention decision.'};
 }
 // A budget and calendar only; no worker enrollment, actual payroll, or hiring decision.
 function trialPlan({startDate,tiers,reserveCents}={}){
@@ -138,7 +153,8 @@ function coaching({academy,trial,ledgerReviewed=false}={}){
   if(!r)actions.push('WAIT_FOR_COMPLETED_REPORTING_DAY');
   else{
    if(!ledgerReviewed)actions.push('RECONCILE_SALES_EVIDENCE');
-   if(r.revenueCents<r.targetCents||r.twoCustomerMilestone==='not_met'){
+   if(r.day10Review?.ownerReviewRequired===true)actions.push('OWNER_DAY10_RETENTION_REVIEW');
+   if(r.revenueCents<r.targetCents||r.twoCustomerMilestone==='not_met'||r.day10Review?.band==='BELOW_MINIMUM'){
     actions.push('REVIEW_LEAD_AND_TOOL_ACCESS');
     if(ledgerReviewed&&academy.certified)actions.push('PRACTICE_DISCOVERY_AND_CLOSING');
    }else if(ledgerReviewed&&academy.certified)actions.push('REVIEW_RETENTION_AND_FOLLOW_UP_QUALITY');
