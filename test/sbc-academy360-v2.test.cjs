@@ -208,3 +208,18 @@ test('owner roster and employee window disclose verified profile-specific rubric
  h.setRole('account_manager');const win=await h.request('GET','/window');assert.deepEqual(win.data.academyProfile,profile);assert.equal(win.data.clearance,false);
  h.setRole('owner');profile=null;const absent=await h.request('GET','/owner/roster');assert.equal(absent.data.learners[0].profile,null);assert.deepEqual(absent.data.learners[0].rubric,[]);
 });
+
+test('expert study is authenticated, clock-gated, read-only and never confers certification',async()=>{
+ const h=harness(), query={expert:'1'};
+ const denied=await h.request('GET','/window',{query});assert.equal(denied.status,409);
+ await h.request('POST','/window/start');
+ const r=await h.request('GET','/window',{query});assert.equal(r.status,200);
+ const x=r.data.expertStudy;assert.equal(x.optional,true);assert.equal(x.playbackVerified,false);
+ assert.equal(x.clips.length,57);assert.equal(new Set(x.clips.map(c=>c.video+':'+c.start+':'+c.end)).size,57);
+ assert.equal(new Set(x.clips.map(c=>c.creator)).size,4);
+ assert(x.clips.every(c=>/^[a-zA-Z0-9_-]{11}$/.test(c.video)&&c.end-c.start===30&&c.start>=0&&c.title.en&&c.title.es&&c.title.fil));
+ assert.equal(h.counts.save,1);assert.equal(G.hasClearance(T.ensureState(h.db),h.db,'am'),false);
+ const other=harness({tenant:2});assert.equal((await other.request('GET','/window',{query})).status,403);
+ const owner=harness({role:'owner'});assert.equal((await owner.request('GET','/window',{query})).status,200);
+ assert.equal((await h.request('GET','/window')).data.expertStudy,undefined);
+});

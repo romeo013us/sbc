@@ -34,7 +34,10 @@ test('learner interface completes all twelve Spanish labs and owner interface re
  const f=fixture(),learner=await ui('sbc-am-academy',f),{dom,d}=learner;
  try{
   await wait(()=>d.querySelectorAll('#quizQuestions input').length===15,'initial lesson — five questions');assert.equal(d.querySelectorAll('#moduleNav button').length,3);assert.equal(d.getElementById('labSubmit').disabled,true);
-  click(d,'clockInAcademy');await wait(()=>!d.getElementById('labSubmit').disabled,'official clock');click(d,'langEs');await wait(()=>d.documentElement.lang==='es'&&d.querySelector('#quizQuestions legend')?.textContent.includes('función'),'Spanish questions');
+  click(d,'clockInAcademy');await wait(()=>!d.getElementById('labSubmit').disabled,'official clock');click(d,'expertLoad');await wait(()=>d.querySelectorAll('#expertList a').length===57,'authenticated expert catalog');
+  d.getElementById('expertLanguage').value='fil';d.getElementById('expertLanguage').dispatchEvent(new dom.window.Event('change',{bubbles:true}));
+  assert(d.querySelector('#expertList a').textContent.includes('industriya'));assert(d.querySelector('#expertList a').href.startsWith('https://www.youtube.com/watch?v='));
+  click(d,'langEs');await wait(()=>d.documentElement.lang==='es'&&d.querySelector('#quizQuestions legend')?.textContent.includes('función'),'Spanish questions');
   assert.match(d.getElementById('academyDeepSummary').textContent,/Guía de estudio/);assert.equal(d.querySelectorAll('#academyDeepResults li').length,4);
   const search=d.getElementById('academyDeepSearch');search.value='alojamiento';search.dispatchEvent(new dom.window.Event('input',{bubbles:true}));assert(d.querySelectorAll('#academyDeepResults h3').length>1,'search spans the bilingual curriculum');search.value='';search.dispatchEvent(new dom.window.Event('input',{bubbles:true}));assert.equal(d.querySelectorAll('#academyDeepResults li').length,4);
   for(const [id,[decisions,answers]] of Object.entries(plans)){
