@@ -172,3 +172,27 @@ test('SQL reconciliation preserves dispatch boundary and attributes inquiries be
  assert(await db.settle(retry,token,'ACCEPTED',null,at+5000,'retry-receipt',at+5000));
  row=(await db.history(at,at)).find(s=>s.platform==='linkedin');assert.equal(row.acceptedAt,at+4000);
 });
+
+
+function paidPlanner(){
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+ const src=fs.readFileSync(path.join(__dirname,'../public/sbc-v6567-marketing-hub.js'),'utf8');
+ assert.equal(src,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-v6567-marketing-hub.js'),'utf8'));
+ const window={};vm.runInNewContext(src,{window,document:{readyState:'loading',addEventListener(){}},localStorage:{getItem(){return null}},fetch(){throw Error('No provider calls allowed')}});
+ return window.SBCMarketingHub.calculateAcquisition;
+}
+test('paid acquisition economics use contribution not gross revenue and never activate advertising',()=>{
+ const plan=paidPlanner()({budget:'300',cpl:'15',closeRate:'10',monthlyPrice:'297',monthlyCost:'97',setupCost:'100',months:'3'});
+ assert.equal(plan.leads,20);assert.equal(plan.customers,2);assert.equal(plan.cac,150);
+ assert.equal(plan.monthlyContribution,200);assert.equal(plan.paybackMonths,1.25);assert.equal(plan.maxCpl,50);
+ assert.equal(plan.contributionAfterAds,700);assert.equal(plan.withinTarget,true);assert.equal(plan.canSpend,false);
+});
+test('paid acquisition rejects missing, negative, invalid or unrealistic assumptions and flags unprofitable offers',()=>{
+ const calculate=paidPlanner(),base={budget:'300',cpl:'15',closeRate:'10',monthlyPrice:'297',monthlyCost:'97',setupCost:'100',months:'3'};
+ for(const patch of [{budget:''},{cpl:'0'},{closeRate:'101'},{closeRate:'0'},{monthlyPrice:'Infinity'},{monthlyCost:'-1'},{setupCost:'1e3'},{months:'2.5'}]){
+  assert.throws(()=>calculate({...base,...patch}),/Invalid/);
+ }
+ const loss=calculate({...base,monthlyCost:'350'});
+ assert.equal(loss.paybackMonths,null);assert.equal(loss.maxCpl,0);assert.equal(loss.withinTarget,false);
+ assert.equal(loss.canSpend,false);
+});
