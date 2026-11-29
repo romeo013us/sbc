@@ -5664,7 +5664,22 @@ app.get('/api/production-workstation/tasks',auth,(req,res)=>{
  return res.json({ok:true,readOnly:true,total:rows.length,tasks:rows.slice(0,100).map(t=>({id:String(t.id),title:String(t.title||''),notes:String(t.notes||''),dueAt:String(t.dueAt||''),type:String(t.type||''),priority:String(t.priority||''),status:String(t.status||'Open')}))});
 });
 // SBC production lifecycle reuses the existing durable serialized task store.
-require('./routes/sbc-production-lifecycle.cjs').register(app,{auth,getDb:()=>db,tenantForRead:sbcTaskRequestTenant,ownership:sbcTaskOwnership,unique:sbcTaskUnique,writerReady:sbcTaskWriterReady,readReady:()=>MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&Boolean(mysqlPool),serialize:sbcTaskSerialize,save:saveData});
+require('./routes/sbc-production-lifecycle.cjs').register(app,{auth,getDb:()=>db,tenantForRead:sbcTaskRequestTenant,ownership:sbcTaskOwnership,unique:sbcTaskUnique,writerReady:sbcTaskWriterReady,readReady:()=>MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&Boolean(mysqlPool),serialize:sbcTaskSerialize,save:saveData,
+ verifyPaidOrder:async(tenant,customerId,orderId)=>{
+  const order=sbcTaskUnique(db.orders,orderId),customer=sbcTaskUnique(db.customers,customerId);
+  if(!order||!customer||sbcTaskTenant(order)!==tenant||sbcTaskTenant(customer)!==tenant||String(order.customerId)!==String(customerId)||require('./enterprise/sbc-revenue-reporting-truth-v66142.cjs').isQaOrder(order,customer))return false;
+  try{SBC_V6651_REQUIRE_PAID(order,tenant);}catch{return false;}
+  return true;
+ },
+ verifyDelivery:async(tenant,orderId)=>{
+  const order=sbcTaskUnique(db.orders,orderId);
+  if(!order||sbcTaskTenant(order)!==tenant||!mysqlPool)return false;
+  const [orderRows]=await mysqlPool.query('SELECT id,customer_id,status,fulfillment_status FROM sbc_orders WHERE tenant_id=? AND id=? LIMIT 2',[tenant,orderId]);
+  const [jobs]=await mysqlPool.query('SELECT item_id,product,vendor,status,vendor_status,vendor_order_number,tracking_number FROM sbc_fulfillment_jobs WHERE tenant_id=? AND order_id=?',[tenant,orderId]);
+  const customer=sbcTaskUnique(db.customers,order.customerId);
+  if(orderRows.length!==1)return false;
+  return require('./enterprise/v66144-order-delivery-acceptance.cjs').inspect({tenantId:tenant,order,customer,components:fulfillmentItemsForOrder(order),jobs,committedOrder:orderRows[0],fulfillment:V400.state.orders?.[orderId]||null}).recordedWorkflowComplete===true;
+ }});
 // Narrow researcher status action: preserve instructions and never credit lead or payroll metrics.
 app.post('/api/workforce/assigned-tasks/:id/status',auth,async(req,res)=>sbcTaskSerialize(async()=>{
  res.setHeader('Cache-Control','no-store');
@@ -6984,8 +6999,10 @@ function sbcHrLedger(){
   preferences:ops.preferences&&typeof ops.preferences==='object'?ops.preferences:{},
   reviewLog:Array.isArray(ops.reviewLog)?ops.reviewLog:[]}};
 }
+let sbcHrMutationTail=Promise.resolve();
+function sbcHrSerialize(fn){const result=sbcHrMutationTail.then(fn);sbcHrMutationTail=result.catch(()=>{});return result;}
 async function sbcHrSave(v,ops){
- if(SBC_RUNTIME_READ_ONLY||MYSQL_RECOVERY_REQUIRED||!sbcWriterLeaseReady)
+ if(!sbcTaskWriterReady())
   throw Object.assign(Error('HR_PUBLISHED_WRITER_REQUIRED'),{status:423});
  const prev=db.settings.v9;
  try{
@@ -7004,11 +7021,12 @@ app.get('/api/hr/drafts',auth,sbcHrWorkspaceGate,(req,res)=>{
  const tid=requireRequestTenant(req),{ops}=sbcHrLedger();
  res.json({ok:true,drafts:ops.drafts.filter(d=>Number(d.tenantId)===tid).slice(0,100)});
 });
-app.post('/api/hr/drafts',auth,sbcHrWorkspaceGate,async(req,res)=>{
+app.post('/api/hr/drafts',auth,sbcHrWorkspaceGate,async(req,res)=>sbcHrSerialize(async()=>{
  try{
   const tid=requireRequestTenant(req),worker=sbcHrTeamMember(tid,req.body?.workerId),{v,ops}=sbcHrLedger();
   const draft=SBC_V66149_HR_POLICY.makeDraft({input:req.body||{},worker,
    actor:{...req.user,tenantId:tid},tenantId:tid});
+  if(SBC_V66149_HR_POLICY.overlapsDraft(ops.drafts,draft))return res.status(409).json({ok:false,error:'HR_OVERLAPPING_PAY_DRAFT'});
   if(ops.drafts.filter(d=>Number(d.tenantId)===tid&&d.status==='Pending Owner Review').length>=50)
    return res.status(409).json({ok:false,error:'HR_REVIEW_QUEUE_FULL'});
   ops.drafts=[draft,...ops.drafts];
@@ -7016,8 +7034,8 @@ app.post('/api/hr/drafts',auth,sbcHrWorkspaceGate,async(req,res)=>{
   await sbcHrSave(v,ops);
   res.status(201).json({ok:true,draft,transferInitiated:false});
  }catch(e){res.status(Number(e.status)||400).json({ok:false,error:String(e.message||'HR_DRAFT_REJECTED')});}
-});
-app.post('/api/hr/payout-preferences',auth,sbcHrWorkspaceGate,async(req,res)=>{
+}));
+app.post('/api/hr/payout-preferences',auth,sbcHrWorkspaceGate,async(req,res)=>sbcHrSerialize(async()=>{
  try{
   const tid=requireRequestTenant(req),worker=sbcHrTeamMember(tid,req.body?.workerId);
   if(!worker)return res.status(404).json({ok:false,error:'HR_WORKER_NOT_FOUND'});
@@ -7030,8 +7048,8 @@ app.post('/api/hr/payout-preferences',auth,sbcHrWorkspaceGate,async(req,res)=>{
   await sbcHrSave(v,ops);
   res.json({ok:true,provider,status:'Awaiting Owner Review',transferInitiated:false});
  }catch(e){res.status(Number(e.status)||400).json({ok:false,error:String(e.message||'HR_PAYOUT_METHOD_FAILED')});}
-});
-app.post('/api/hr/drafts/:id/decision',auth,ownerOnly,async(req,res)=>{
+}));
+app.post('/api/hr/drafts/:id/decision',auth,ownerOnly,async(req,res)=>sbcHrSerialize(async()=>{
  try{
   const tid=requireRequestTenant(req),{v,ops}=sbcHrLedger();
   const old=ops.drafts.find(d=>String(d.id)===String(req.params.id)&&Number(d.tenantId)===tid);
@@ -7045,8 +7063,8 @@ app.post('/api/hr/drafts/:id/decision',auth,ownerOnly,async(req,res)=>{
   await sbcHrSave(v,ops);
   res.json({ok:true,draft,transferInitiated:false,providerPaid:false});
  }catch(e){res.status(Number(e.status)||400).json({ok:false,error:String(e.message||'HR_APPROVAL_FAILED')});}
-});
-app.post('/api/hr/payout-preferences/:userId/decision',auth,ownerOnly,async(req,res)=>{
+}));
+app.post('/api/hr/payout-preferences/:userId/decision',auth,ownerOnly,async(req,res)=>sbcHrSerialize(async()=>{
  try{
   const tid=requireRequestTenant(req),worker=sbcHrTeamMember(tid,req.params.userId),{v,ops}=sbcHrLedger();
   if(!worker)return res.status(404).json({ok:false,error:'HR_WORKER_NOT_FOUND'});
@@ -7060,7 +7078,7 @@ app.post('/api/hr/payout-preferences/:userId/decision',auth,ownerOnly,async(req,
   await sbcHrSave(v,ops);
   res.json({ok:true,provider:old.provider,status,transferInitiated:false});
  }catch(e){res.status(Number(e.status)||400).json({ok:false,error:String(e.message||'HR_METHOD_APPROVAL_FAILED')});}
-});
+}));
 
 const SBC_WORKFORCE_PAYROLL=require('./routes/sbc-workforce-payroll-v1.cjs').createWorkforcePayrollHandlers(()=>({db,isWorkforceRole,v9User,compFor,payrollFor,v9data,v9save,audit,id,now}));
 app.get('/api/v9/compensation',auth,ownerOnly,SBC_WORKFORCE_PAYROLL.listCompensation)
