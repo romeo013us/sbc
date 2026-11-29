@@ -392,3 +392,22 @@ test('readiness cannot advertise a writable preview or missing writer lease, eve
   assert.equal(writerCalls,0);assert(queries.every(q=>q.sql.startsWith('SELECT 1 FROM')&&q.args[0]===1));
  }
 });
+
+test('capstone preview uses tenant-scoped SQL tier and revision, not caller-selected tier, and never grants clearance',async()=>{
+ const uri='/api/owner/sales-command/workforce/academy-capstone-preview',owner={id:'owner',role:'owner',tenantId:1};
+ const member={id:'m1',role:'account_manager',tenantId:1};
+ const env=setup(false,null,[{tenant_id:1,manager_id:'m1',tier:'standard',revision:2},{tenant_id:2,manager_id:'m2',tier:'senior',revision:7}]);
+ const evidence={ratings:{discovery:4,accuracy:4,demo:4,objections:4,controls:4,handoff:4,languageHandoff:4},critical:{truthfulness:false,contactPermission:false,paymentAuthority:false,privacy:false},languages:['en'],method:'live_observed',notes:'Observed English discovery and safe fictional Spanish callback routing.',evidence:'Fictional practice session reference.'};
+ const body={managerId:'m1',expectedRevision:2,tier:'senior',evidence};
+ const good=await env.call('POST',uri,owner,body);
+ assert.equal(good.code,200);assert.equal(good.json.result.passed,true);assert.equal(good.json.tier,'standard');assert.equal(good.json.profileRevision,2);
+ assert.equal(good.json.certificationGranted,false);assert.equal(good.json.liveClearanceChanged,false);assert.equal(good.json.readOnly,true);assert.equal(env.writes,0);
+ assert.equal((await env.call('POST',uri,owner,{...body,expectedRevision:1})).code,409);
+ assert.equal((await env.call('POST',uri,member,body)).code,403);
+ assert.equal((await env.call('POST',uri,owner,{...body,managerId:'m2'})).code,422);
+ assert.equal((await setup().call('POST',uri,owner,body)).code,409);
+ const senior=setup(false,null,[{tenant_id:1,manager_id:'m1',tier:'senior',revision:2}]);
+ const denied=await senior.call('POST',uri,owner,{...body,tier:'standard',evidence:{...evidence,ratings:{...evidence.ratings,bilingual:4}}});
+ assert.equal(denied.code,422);assert.equal(senior.writes,0);
+ assert(env.calls.every(c=>c.args[0]===1&&c.args[1]==='m1'));
+});
