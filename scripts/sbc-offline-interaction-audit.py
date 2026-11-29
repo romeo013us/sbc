@@ -163,6 +163,26 @@ def lorna_case(context,origin,port,label):
     page.on("pageerror",lambda e:errors.append(str(e)))
     load(page,origin,"/lead-research.html","lorna",state,port)
     page.locator("#workspace").wait_for(state="visible",timeout=16000)
+    check("no fixed prospect assignment in research shell",
+          page.locator("#sbc-full-research-urgent").count()==0,
+          "authenticated task queue replaces old case-specific card",label)
+    page.locator("#sbc-address-research-notice").wait_for(state="visible",timeout=5000)
+    ratio=page.evaluate("""() => {
+      const el=document.querySelector('#sbc-address-research-notice p');
+      const panel=document.querySelector('#sbc-address-research-notice');
+      if(!el||!panel||!el.getClientRects().length)return 0;
+      function lum(s){
+        const m=s.match(/rgba?\(([^)]*)\)/);if(!m)return null;
+        const v=m[1].split(/[ ,/]+/).filter(Boolean).slice(0,3).map(Number)
+          .map(c=>c/255).map(c=>c<=.04045?c/12.92:Math.pow((c+.055)/1.055,2.4));
+        return .2126*v[0]+.7152*v[1]+.0722*v[2];
+      }
+      const fg=lum(getComputedStyle(el).color),
+            bg=lum(getComputedStyle(panel).backgroundColor);
+      return fg===null||bg===null?0:(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
+    }""")
+    check("visible research guidance contrast",ratio>=4.5,
+          f"real visible paragraph contrast {ratio:.2f}:1",label)
     page.get_by_role("button",name="My Submitted Leads").first.click()
     page.wait_for_timeout(200)
     card=page.locator("#mine-list .lead-row")
@@ -182,22 +202,6 @@ def lorna_case(context,origin,port,label):
         check("handoff does not automatically submit",not any(
             x["worker"]=="lorna" and x["method"]!="GET" for x in REQUESTS),
             "no POST or customer contact from opening the modal",label)
-    ratio=page.evaluate("""() => {
-      const el=document.querySelector('#sbc-full-research-urgent p');
-      const panel=document.querySelector('#sbc-full-research-urgent');
-      if(!el||!panel)return 0;
-      function lum(s){
-        const m=s.match(/rgba?\(([^)]*)\)/);if(!m)return null;
-        const v=m[1].split(/[ ,/]+/).filter(Boolean).slice(0,3).map(Number)
-          .map(c=>c/255).map(c=>c<=.04045?c/12.92:Math.pow((c+.055)/1.055,2.4));
-        return .2126*v[0]+.7152*v[1]+.0722*v[2];
-      }
-      const fg=lum(getComputedStyle(el).color),
-            bg=lum(getComputedStyle(panel).backgroundColor);
-      return fg===null||bg===null?0:(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
-    }""")
-    check("urgent instruction contrast",ratio>=4.5,
-          f"real visible paragraph contrast {ratio:.2f}:1",label)
     check("no horizontal overflow",evaluate_overflow(page)<=12,
           "overflow="+str(evaluate_overflow(page))+"px",label)
     check("no JavaScript runtime exceptions",not errors,"; ".join(errors[:4]) or "none",label)
