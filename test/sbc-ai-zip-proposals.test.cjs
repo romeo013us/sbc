@@ -418,3 +418,16 @@ test('image replacement blocks wrong tenants, roles, unsafe formats, invalid ori
   assert.equal(f.state().aiSiteUploads.length,1);
  }finally{f.cleanup()}
 });
+
+
+test('AI proposal release review cannot use a preview from another package or historical version',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const src=fs.readFileSync(path.resolve(__dirname,'../public/sbc-ai-site-handoff-v1.js'),'utf8');
+ assert.equal(src,fs.readFileSync(path.resolve(__dirname,'../browser_public/sbc-ai-site-handoff-v1.js'),'utf8'));
+ assert.match(src,/previewedVersionId===v\.id/);
+ assert.match(src,/function resetPreview\(\)/);
+ assert.match(src,/frame\.src='about:blank'/);
+ assert.match(src,/const request=resetPreview\(\)/);
+ assert.match(src,/request!==previewRequest/);
+ assert.match(src,/if\(saved\)preview\(saved\.previewPath,currentTier\(\)\);else resetPreview\(\)/);
+});

@@ -109,6 +109,7 @@
   let items=[];
   const say=(message,error=false)=>{const e=document.getElementById('sbcAIState');if(e){e.textContent=message;e.classList.toggle('sbc-ai-error',error)}};
   const frame=document.getElementById('sbcAIFrame');
+  let previewRequest=0,previewedVersionId=null;
   const currentTier=()=>Number(document.getElementById('sbcAIQuickTier')?.value||199);
   const currentVersion=()=>items.find(x=>Number(x.tier)===currentTier()&&x.active===true)||
     items.find(x=>Number(x.tier)===currentTier())||null;
@@ -278,7 +279,7 @@
    const v=currentVersion(),qa=v?.previewAudit;
    const flags=qa?.deliveryReview?.flags;
    const blocking=Array.isArray(flags)?flags.filter(x=>x!=='FORM_BACKEND_MUST_BE_TESTED'):['AUDIT_MISSING'];
-   return Boolean(v&&qa?.issueCount===0&&qa?.deliveryReview&&blocking.length===0&&checks().length===4&&checks().every(x=>x.checked===true));
+   return Boolean(v&&previewedVersionId===v.id&&qa?.issueCount===0&&qa?.deliveryReview&&blocking.length===0&&checks().length===4&&checks().every(x=>x.checked===true));
   }
   function updateReleaseReview(){
    const v=currentVersion(),qa=v?.previewAudit,flags=qa?.deliveryReview?.flags||[];
@@ -290,6 +291,7 @@
    if(summary){
     const blockers=flags.filter(x=>x!=='FORM_BACKEND_MUST_BE_TESTED');
     summary.textContent=!v?'Upload a ZIP to begin quality review.':
+      previewedVersionId!==v.id?'Preview the current saved version of this package before approving it. Historical and external previews cannot authorize this handoff.':
       !qa||!qa.deliveryReview?'Older ZIP: click Run quality check to inspect it without re-uploading.':
       qa.issueCount||blockers.length?
        'Not ready for handoff: '+qa.issueCount+' missing or blocked file links; '+blockers.map(x=>descriptions[x]||x).join('; ')+'.':
@@ -347,7 +349,15 @@
    try{await navigator.clipboard.writeText(prompt);say('Revision request copied. Attach the current saved ZIP in ChatGPT, then upload the newly built ZIP here.')}
    catch{say('Clipboard unavailable. Please copy your requested changes manually.',true)}
   });
+  function resetPreview(){
+   const request=++previewRequest;
+   previewedVersionId=null;
+   frame.src='about:blank';
+   clearApprovals();updateReleaseReview();
+   return request;
+  }
   async function preview(url,tier,renew=false){
+   const request=resetPreview();
    if(!url)return say('Upload a ZIP or save a hosted HTTPS URL to preview this package.',true);
    try{
     // Owner-clicked previews renew the short-lived asset grant from the
@@ -362,9 +372,15 @@
     }
     const u=new URL(url,window.location.href);
     if(u.origin!==window.location.origin&&u.protocol!=='https:')throw Error('Invalid preview link');
-    frame.src=u.href;
-    say('Showing the $'+tier+' website. Local CSS, JS, images and links can load; the sandbox blocks forms and outbound network.');
-   }catch(e){say(String(e.message||e),true)}
+    if(request!==previewRequest)return;
+    const prefix=base+'/uploads/';
+    const id=u.origin===new URL(window.location.href).origin&&u.pathname.startsWith(prefix)?
+     /^up_[a-f0-9]{32}(?=\/render\/)/.exec(u.pathname.slice(prefix.length))?.[0]:null;
+    const match=id&&items.find(x=>x.id===id&&Number(x.tier)===Number(tier));
+    previewedVersionId=match?.id||null;
+    frame.src=u.href;updateReleaseReview();
+    say('Showing the $'+tier+' website. '+(previewedVersionId&&previewedVersionId===currentVersion()?.id?'Current selected version. ':'Historical, external, or other package preview; publishing handoff remains locked. ')+'Local CSS, JS, images and links can load; the sandbox blocks forms and outbound network.');
+   }catch(e){if(request===previewRequest)say(String(e.message||e),true)}
   }
   function render(){
    for(const t of TIERS){
@@ -458,7 +474,7 @@
    if(!res?.ok||!Array.isArray(res.uploads))throw Error(res?.code||'UPLOAD_LIBRARY_UNAVAILABLE');
    items=res.uploads;clearApprovals();resetTextEditor();resetImageEditor();render();
   }
-  document.getElementById('sbcAIQuickTier')?.addEventListener('change',()=>{clearApprovals();resetTextEditor();resetImageEditor();render();const saved=currentVersion();if(saved)preview(saved.previewPath,currentTier())});
+  document.getElementById('sbcAIQuickTier')?.addEventListener('change',()=>{clearApprovals();resetTextEditor();resetImageEditor();render();const saved=currentVersion();if(saved)preview(saved.previewPath,currentTier());else resetPreview()});
   document.getElementById('sbcAICopy')?.addEventListener('click',async()=>{
    const tier=String(document.getElementById('sbcAIQuickTier')?.value||199);
    const prompt=result.prompts?.[tier]||result.prompt||'';

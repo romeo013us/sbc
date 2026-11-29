@@ -6,7 +6,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'../public/sbc-ai-site-handoff-v1.js'),'utf8');
 function appFixture(review={issueCount:0,deliveryReview:{status:'STATIC_CHECKS_PASSED',flags:[]}}){
- const nodes=new Map(),devices=[],checks=[],downloads=[],copied=[],requests=[],markup=[];
+ const nodes=new Map(),devices=[],checks=[],downloads=[],copied=[],requests=[],markup=[],previewButtons=[];
  function elem(id){
   if(!nodes.has(id))nodes.set(id,{id,value:'',files:[],checked:false,disabled:false,textContent:'',innerHTML:'',
    dataset:{},attrs:{},classList:{toggle(){}},listeners:{},
@@ -27,6 +27,7 @@ function appFixture(review={issueCount:0,deliveryReview:{status:'STATIC_CHECKS_P
   querySelectorAll(selector){
    if(selector==='[data-sbc-ai-device]')return devices;
    if(selector==='[data-sbc-ai-release-check]')return checks;
+   if(selector==='[data-sbc-ai-preview]')return previewButtons;
    return [];
   },
   createElement(name){assert.equal(name,'a');return {click(){downloads.at(-1).clicked=true},remove(){}}}
@@ -39,6 +40,7 @@ function appFixture(review={issueCount:0,deliveryReview:{status:'STATIC_CHECKS_P
    previewPath:'/api/website-production/customers/c1/ai-proposals/uploads/up_'+'b'.repeat(32)+'/render/'+'U'.repeat(43)+'/index.html',
    downloadPath:'/api/website-production/customers/c1/ai-proposals/uploads/up_'+'b'.repeat(32)+'/download'}
  ];
+ for(const item of uploads){const b=elem('preview-'+item.id);b.dataset.sbcAiPreview=item.previewPath;b.dataset.tier=String(item.tier);previewButtons.push(b);}
  const editable=[{id:'a'.repeat(32),page:'index.html',tag:'h1',text:'Original headline'}];
  const serviceApi=async url=>{
   if(url.endsWith('/uploads'))return {ok:true,uploads};
@@ -74,7 +76,7 @@ function appFixture(review={issueCount:0,deliveryReview:{status:'STATIC_CHECKS_P
   }
  };
  vm.runInNewContext(source,ctx,{filename:'sbc-ai-site-handoff-v1.js'});
- return {elem,devices,checks,downloads,copied,requests,markup,serviceApi,ctx,
+ return {elem,devices,checks,downloads,copied,requests,markup,serviceApi,ctx,previewButtons,
   open:()=>ctx.window.SBC_AI_SITE_HANDOFF.open({id:'c1',businessName:'Phil Auto'},{serviceApi,openModal:(title,html)=>markup.push(html)})};
 }
 test('device toggles change the iframe stage without modifying its sandbox or iframe source',async()=>{
@@ -218,4 +220,34 @@ test('image picker refuses wrong MIME, oversized files and unavailable changes',
  select.value='';select.listeners.change?.();
  assert.equal(save.disabled,true);
  assert.equal(f.requests.length,0);
+});
+
+test('switching to an empty package clears the displayed website and all handoff confirmations',async()=>{
+ const f=appFixture();await f.open();
+ for(const c of f.checks){c.checked=true;c.listeners.change?.();}
+ assert.equal(f.elem('sbcAIPreparePublish').disabled,false);
+ const tier=f.elem('sbcAIQuickTier');tier.value='499';tier.listeners.change?.();
+ assert.equal(f.elem('sbcAIFrame').src,'about:blank');
+ assert(f.checks.every(c=>!c.checked));
+ assert.equal(f.elem('sbcAIPreparePublish').disabled,true);
+ tier.value='199';tier.listeners.change?.();
+ assert.match(f.elem('sbcAIFrame').src,/up_a{32}\/render\//);
+ assert.equal(f.elem('sbcAIPreparePublish').disabled,true);
+});
+test('reviewing a historical ZIP clears approvals and cannot unlock current ZIP handoff',async()=>{
+ const f=appFixture();await f.open();
+ for(const c of f.checks){c.checked=true;c.listeners.change?.();}
+ assert.equal(f.elem('sbcAIPreparePublish').disabled,false);
+ await f.previewButtons[1].click();
+ assert.match(f.elem('sbcAIFrame').src,/up_b{32}\/render\//);
+ assert(f.checks.every(c=>!c.checked));
+ for(const c of f.checks){c.checked=true;c.listeners.change?.();}
+ assert.equal(f.elem('sbcAIPreparePublish').disabled,true);
+ await f.elem('sbcAIPreparePublish').click();
+ assert.equal(f.downloads.length,0);
+ await f.previewButtons[0].click();
+ assert.match(f.elem('sbcAIFrame').src,/up_a{32}\/render\//);
+ assert(f.checks.every(c=>!c.checked));
+ for(const c of f.checks){c.checked=true;c.listeners.change?.();}
+ assert.equal(f.elem('sbcAIPreparePublish').disabled,false);
 });
