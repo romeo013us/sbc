@@ -6,6 +6,9 @@
 const {createHash}=require('node:crypto');
 const {undo}=require('./sbc-owned-state-rollback.cjs');
 const {offer:canonicalOffer}=require('./sbc-website-checkout-offers.cjs');
+const REVENUE_TRUTH=require('./sbc-revenue-reporting-truth-v66142.cjs');
+const PAYMENT=require('./v6640-payment-evidence.cjs');
+const REVENUE_GATE=require('./v56134-god-tier-revenue.js');
 const snapshot=v=>JSON.parse(JSON.stringify(v||[]));
 const VALID_ROLES=new Set(['owner','account_manager']);
 const DO_NOT_CONTACT=/^(?:dnc|do not call|do not contact|not interested|opt.?out|unsubscribe|lost|bad number|wrong number)$/i;
@@ -105,11 +108,47 @@ function salesDnaFor(customers,callLogs,tid,now){
  }
  return {windowDays:14,callRecords,outcomes,revenueVerified:false,meaning:'Scoped CRM outcome records with stable identifiers; not verified sales or calls placed.'};
 }
-function projectActions({customers=[],appointments=[],callLogs=[],actor,tenantId:tid,now=new Date().toISOString(),limit=80}={}){
+// Only stored, scoped evidence; not a claim of payment, customer consent or intent verification.
+function inboundReview(c,n){
+ const rows=c.leadIntelligence?.customerJourney?.inquiries;
+ if(!Array.isArray(rows))return null;
+ const rank={checkout:0,quote:1,callback:2,information:3};
+ return rows.filter(i=>i&&i.status==='Needs review'&&Object.hasOwn(rank,i.intent)&&String(i.id||'').trim()&&Number.isFinite(isoDate(i.at))&&isoDate(i.at)<=n)
+  .sort((a,b)=>rank[a.intent]-rank[b.intent]||isoDate(a.at)-isoDate(b.at))[0]||null;
+}
+function financialProjection(orders,customers,permitted,tid,n){
+ const qaCustomer=c=>c.isTestRecord===true||c.test===true||REVENUE_TRUTH.isQaCustomer(c)||REVENUE_GATE.isSystemTestCustomer(c);
+ const scoped=(orders||[]).filter(o=>o&&sameTenant(o,tid));
+ const qaIds=new Set(customers.filter(c=>sameTenant(c,tid)&&qaCustomer(c)).map(c=>String(c.id)));
+ const excluded=o=>qaIds.has(String(o.customerId??o.customer_id))||REVENUE_TRUTH.isQaOrder(o)||REVENUE_GATE.isSystemTestOrder(o)||REVENUE_GATE.isProtectedLaunchQaOrder(o)||!!REVENUE_TRUTH.parseNotes(o).sbcLaunchQa;
+ // Mark QA rather than removing it so conflicting receipt identities remain quarantined tenant-wide.
+ const records=scoped.map(o=>excluded(o)?{...o,testOnly:true}:o);
+ const truth=REVENUE_TRUTH.paidSummary(records,customers,{tenantId:tid});
+ const paid=new Set(truth.orders),allowed=new Set(permitted.filter(c=>!qaCustomer(c)).map(c=>String(c.id)));
+ const needsReview=new Map();let capturedCents=0,orderCount=0;
+ for(const o of scoped){
+  const cid=String(o.customerId??o.customer_id);
+  if(!allowed.has(cid)||excluded(o))continue;
+  const proof=PAYMENT.proofFields(o),p=String(o.paymentStatus||'').toUpperCase().trim();
+  if(paid.has(o)){
+   const at=isoDate(proof.completedAt);
+   if(at<=n&&at>=n-14*86400000){capturedCents+=Math.round(Number(o.price??o.total)*100);orderCount++;}
+   continue;
+  }
+  if(['REFUNDED','CHARGEBACK','CHARGED_BACK','VOID','VOIDED','CANCELLED','CANCELED'].includes(p)||['REFUNDED','CHARGEBACK','CHARGED_BACK','VOID','VOIDED','CANCELLED','CANCELED'].includes(proof.state))continue;
+  if(PAYMENT.statusOnlyPayment(o)||PAYMENT.providerCapturedSquare(o)){
+   needsReview.set(cid,(needsReview.get(cid)||0)+1);
+  }
+ }
+ if(!Number.isSafeInteger(capturedCents))throw Error('REVENUE_TOTAL_OUT_OF_RANGE');
+ return {needsReview,captureSummary:{windowDays:14,orderCount,capturedCents,bankSettlementVerified:false,profitVerified:false,basis:'Reconciled SBC-recorded Square capture metadata for currently authorized accounts; not bank settlement, profit or individual sales attribution.'}};
+}
+function projectActions({customers=[],appointments=[],callLogs=[],orders=[],actor,tenantId:tid,now=new Date().toISOString(),limit=80}={}){
  const n=isoDate(now);if(!Number.isFinite(n))throw Error('INVALID_NOW');
  const permitted=authorizedCustomers({customers,actor,tenantId:tid});const rows=[];
+ const financial=financialProjection(orders,customers,permitted,tid,n);
  for(const c of permitted){
-  if(suppressed(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||
+  if(suppressed(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||REVENUE_TRUTH.isQaCustomer(c)||REVENUE_GATE.isSystemTestCustomer(c)||
    CALLBACK_HOLDS.has(c.salesQueueState)||/^es(?:-|$)/i.test(String(c.preferredContactLanguage||''))||
    ['deleted','duplicate','archived'].includes(String(c.status||'').trim().toLowerCase()))continue;
   const last=(callLogs||[]).filter(log=>sameTenant(log,tid)&&String(log.customerId)===String(c.id))
@@ -118,6 +157,10 @@ function projectActions({customers=[],appointments=[],callLogs=[],actor,tenantId
   if(DO_NOT_CONTACT.test(outcome)||/^spanish callback needed$/i.test(outcome))continue;
   const meetings=latestMeeting(appointments,c,tid),past=meetings.find(a=>isoDate(a.endAt||a.startAt)<n-60*60*1000),future=meetings.find(a=>isoDate(a.startAt)>=n);
   const base={customerId:String(c.id),businessName:String(c.businessName||c.contactName||'Business').slice(0,140),assignedTo:String(c.assignedTo||c.assigned_to||''),outboundTriggered:false,offer:revenueOffer(c)};
+  const paymentReviewCount=financial.needsReview.get(String(c.id))||0;
+  if(paymentReviewCount){rows.push({...base,type:'PAYMENT_REVIEW',priority:-5,dueAt:'',appointmentId:'',title:'Reconcile payment evidence',nextAction:'Internal review only. Check the existing payment record with the owner; do not request another payment or release fulfillment.',paymentReviewCount});continue;}
+  const inbound=inboundReview(c,n);
+  if(inbound){const rank={checkout:-4,quote:-3,callback:-2,information:-1};rows.push({...base,type:'INBOUND_REVIEW',priority:rank[inbound.intent],dueAt:inbound.at,appointmentId:'',title:'Review inbound '+inbound.intent+' request',nextAction:'Verify the request and contact identity in Customer Journey before responding. This request is not proof of consent or payment.',inquiryIntent:inbound.intent});continue;}
   if(past){rows.push({...base,type:'MEETING_REVIEW',priority:0,dueAt:past.startAt,appointmentId:String(past.id),title:'Review past meeting',nextAction:'Verify attendance and outcome. Do not assume a no-show; reschedule only if the customer requests it.'});continue;}
   const due=followUpDue(c,last,n);
   if(due){rows.push({...base,type:'DUE_CALLBACK',priority:1,dueAt:due,appointmentId:'',title:'Due callback',nextAction:'Review prior notes, permissions and suppression before a manual follow-up.'});continue;}
@@ -135,8 +178,8 @@ function projectActions({customers=[],appointments=[],callLogs=[],actor,tenantId
  rows.sort((a,b)=>a.priority-b.priority||String(a.dueAt||'').localeCompare(String(b.dueAt||''))||Number(b.contactVerified===true)-Number(a.contactVerified===true)||a.businessName.localeCompare(b.businessName)||a.customerId.localeCompare(b.customerId));
  const capped=Math.max(1,Math.min(200,Number(limit)||80));
  return {ok:true,generatedAt:new Date(n).toISOString(),total:rows.length,rows:rows.slice(0,capped),
-  salesDna:salesDnaFor(permitted,callLogs,tid,n),closingOffers:closingOffers(),
-  counts:{meetingReviews:rows.filter(x=>x.type==='MEETING_REVIEW').length,dueCallbacks:rows.filter(x=>x.type==='DUE_CALLBACK').length,meetingPrep:rows.filter(x=>x.type==='MEETING_PREP').length,newResearchLeads:rows.filter(x=>x.type==='RESEARCHED_LEAD').length},
+  salesDna:salesDnaFor(permitted,callLogs,tid,n),closingOffers:closingOffers(),captureSummary:financial.captureSummary,
+  counts:{paymentReviews:rows.filter(x=>x.type==='PAYMENT_REVIEW').length,inboundReviews:rows.filter(x=>x.type==='INBOUND_REVIEW').length,meetingReviews:rows.filter(x=>x.type==='MEETING_REVIEW').length,dueCallbacks:rows.filter(x=>x.type==='DUE_CALLBACK').length,meetingPrep:rows.filter(x=>x.type==='MEETING_PREP').length,newResearchLeads:rows.filter(x=>x.type==='RESEARCHED_LEAD').length},
   safety:{automaticOutreach:false,paidTransactions:false,notes:'Read-only suggested actions. Check real contact restrictions before any outreach.'}};
 }
 function safeMeetingLink(raw){try{const url=new URL(String(raw||'').trim());if(url.protocol!=='https:')return '';const h=url.hostname.toLowerCase();if(['zoom.us','us02web.zoom.us','us04web.zoom.us','meet.google.com','teams.microsoft.com'].includes(h)||h.endsWith('.zoom.us'))return url.href.slice(0,255)}catch{}return ''}
@@ -174,7 +217,7 @@ function register(app,{auth,requireTenant,db,save,writerReady=()=>false,id,now=(
  const getAppointment=(aid,actor,tid)=>{const a=(db.appointments||[]).find(x=>String(x.id)===String(aid)&&sameTenant(x,tid));const c=a&&getCustomer(a.customerId,actor,tid);return c?{a,c}:null};
  const unavailable=(res)=>res.status(423).json({ok:false,code:'WRITER_UNAVAILABLE'});
  const respondError=(res,e)=>{const code=String(e?.message||e);return res.status(/UNEXPECTED_FIELD|INVALID_|CUSTOMER_REQUIRED|APPOINTMENT_MUST/.test(code)?400:503).json({ok:false,code})};
- app.get('/api/sbc/sales/actions/today',auth,(req,res)=>{const tid=scope(req,res);if(!tid)return;res.set('Cache-Control','private, no-store');try{res.json(projectActions({customers:db.customers||[],appointments:db.appointments||[],callLogs:db.callLogs||[],actor:req.user,tenantId:tid,now:now(),limit:req.query.limit||80}))}catch(e){respondError(res,e)}});
+ app.get('/api/sbc/sales/actions/today',auth,(req,res)=>{const tid=scope(req,res);if(!tid)return;res.set('Cache-Control','private, no-store');try{res.json(projectActions({customers:db.customers||[],appointments:db.appointments||[],callLogs:db.callLogs||[],orders:db.orders||[],actor:req.user,tenantId:tid,now:now(),limit:req.query.limit||80}))}catch(e){respondError(res,e)}});
  app.get('/api/sbc/sales/reminders/preview',auth,(req,res)=>{const tid=scope(req,res);if(!tid)return;res.set('Cache-Control','private, no-store');try{res.json(reminderCandidates({customers:db.customers||[],appointments:db.appointments||[],actor:req.user,tenantId:tid,now:now()}))}catch(e){respondError(res,e)}});
  app.get('/api/appointments',auth,(req,res)=>{const tid=scope(req,res);if(!tid)return;const cid=String(req.query.customerId||'');const c=getCustomer(cid,req.user,tid);if(!c)return res.status(404).json({ok:false,code:'ACCOUNT_NOT_FOUND'});res.set('Cache-Control','private, no-store');return res.json({ok:true,appointments:(db.appointments||[]).filter(a=>sameTenant(a,tid)&&String(a.customerId)===cid).sort((a,b)=>String(a.startAt).localeCompare(String(b.startAt))).map(a=>({...a}))})});
  app.post('/api/appointments',auth,async(req,res)=>serialize(async()=>{
