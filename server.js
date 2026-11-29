@@ -2900,7 +2900,7 @@ if(e?.code==='SESSION_STORE_UNAVAILABLE'){
   // SBC_ACCOUNT_MANAGER_ROLE_V2: an account manager gets only the assigned Account/Social workspace.
   // Before certification an Account Manager may access Academy and clocking only.
   if(u.role==='account_manager'&&!SBC_AM_ACADEMY_GATES.isTrainingSafeRoute(req.method,req.path)&&
-     !SBC_AM_ACADEMY_GATES.hasClearance(db.settings?.trainingCenterV2,db,u.id)){
+     !(await SBC_AM_ACADEMY_GATES.hasCurrentClearance(db,u.id,mysqlPool))){
      res.setHeader('Cache-Control','no-store');
      return res.status(403).json({ok:false,error:'ACCOUNT_MANAGER_ACADEMY_CERTIFICATION_REQUIRED'});
   }
@@ -7200,6 +7200,7 @@ const SBC_AM_TRAINING_BUDGET=require('./enterprise/sbc-am-training-budget-v1.cjs
 require('./routes/sbc-am-academy-v1.cjs').register(app,{
  auth,
  getDb:()=>db,
+ getProfile:(tenantId,managerId)=>SBC_AM_ACADEMY_GATES.loadProfile(mysqlPool,tenantId,managerId),
  tenantForRead:req=>requireRequestTenant(req),
  isReadOnly:()=>SBC_RUNTIME_READ_ONLY||MYSQL_RECOVERY_REQUIRED||!MYSQL_RECOVERY_EVALUATED,
  writer:()=>SBC_V6649_REQUIRE_WRITER(),
@@ -7215,7 +7216,7 @@ require('./routes/sbc-call-command-live-v3.cjs').register(app,{
  getContext:()=>({
   db,mysqlPool,
   recoveryRequired:()=>SBC_RUNTIME_READ_ONLY||MYSQL_RECOVERY_REQUIRED||!MYSQL_RECOVERY_EVALUATED,
-  academyCleared:u=>Boolean(u&&SBC_AM_ACADEMY_GATES.hasClearance(db.settings?.trainingCenterV2,db,u.id))
+  academyCleared:(u,queryable)=>u?SBC_AM_ACADEMY_GATES.hasCurrentClearance(db,u.id,queryable||mysqlPool):false
  })
 });
 // SBC_V66166_TRAINING_SERIALIZATION · Legacy and Academy training operations share one state lock.
