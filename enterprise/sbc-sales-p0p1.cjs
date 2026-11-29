@@ -57,6 +57,15 @@ function followUpDue(customer,latest,now){
  const due=dateAt(best);
  return due&&isoDate(due)<=now?due:'';
 }
+// Advisory only: never a quote, margin calculation, or proof of customer intent.
+function revenueOffer(c){
+ const r=c.leadIntelligence?.researchBrief||{};
+ const verified=['Sales Ready','Verified'].includes(String(c.verificationStatus||''))&&c.researchRejected!==true;
+ if(verified&&r.websitePresence==='not_found'&&r.googleBusinessPresence==='found'){
+  return {play:'website',suggestedPackage:'Custom',indicativePriceCents:49900,reason:'Verified research found a Google Business Profile but no website. Confirm needs, scope, hosting and SSL before quoting.',requiresScopeAndPriceReview:true,buyingIntentConfirmed:false,profitVerified:false};
+ }
+ return {play:'review',suggestedPackage:null,indicativePriceCents:null,reason:'Review the customer request and verified evidence before selecting an offer.',requiresScopeAndPriceReview:true,buyingIntentConfirmed:false,profitVerified:false};
+}
 function projectActions({customers=[],appointments=[],callLogs=[],actor,tenantId:tid,now=new Date().toISOString(),limit=80}={}){
  const n=isoDate(now);if(!Number.isFinite(n))throw Error('INVALID_NOW');
  const permitted=authorizedCustomers({customers,actor,tenantId:tid});const rows=[];
@@ -69,7 +78,7 @@ function projectActions({customers=[],appointments=[],callLogs=[],actor,tenantId
   const outcome=String(last?.outcome||last?.kind||'').trim().replace(/_/g,' ');
   if(DO_NOT_CONTACT.test(outcome)||/^spanish callback needed$/i.test(outcome))continue;
   const meetings=latestMeeting(appointments,c,tid),past=meetings.find(a=>isoDate(a.endAt||a.startAt)<n-60*60*1000),future=meetings.find(a=>isoDate(a.startAt)>=n);
-  const base={customerId:String(c.id),businessName:String(c.businessName||c.contactName||'Business').slice(0,140),assignedTo:String(c.assignedTo||''),outboundTriggered:false};
+  const base={customerId:String(c.id),businessName:String(c.businessName||c.contactName||'Business').slice(0,140),assignedTo:String(c.assignedTo||c.assigned_to||''),outboundTriggered:false,offer:revenueOffer(c)};
   if(past){rows.push({...base,type:'MEETING_REVIEW',priority:0,dueAt:past.startAt,appointmentId:String(past.id),title:'Review past meeting',nextAction:'Verify attendance and outcome. Do not assume a no-show; reschedule only if the customer requests it.'});continue;}
   const due=followUpDue(c,last,n);
   if(due){rows.push({...base,type:'DUE_CALLBACK',priority:1,dueAt:due,appointmentId:'',title:'Due callback',nextAction:'Review prior notes, permissions and suppression before a manual follow-up.'});continue;}
