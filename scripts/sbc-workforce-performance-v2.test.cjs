@@ -113,3 +113,43 @@ test('coaching prioritizes training and evidence review rather than blaming empl
  assert(confirmed.actions.includes('PRACTICE_DISCOVERY_AND_CLOSING'));assert(confirmed.actions.includes('REVIEW_LEAD_AND_TOOL_ACCESS'));
  assert.equal(confirmed.automaticOutreach,false);
 });
+
+test('day 10 review measures exact first-ten-workday receipts without allowing later sales to erase the checkpoint',()=>{
+ const r=review({tier:'standard',startDate:'2026-11-30',throughDate:'2026-12-14',credits:[sale('a','a','2026-12-10',50000,1),sale('b','b','2026-12-14',100000)]});
+ assert.equal(r.day10Review.throughDate,'2026-12-11');
+ assert.equal(r.day10Review.collectedCents,49999);
+ assert.equal(r.day10Review.targetCents,100000);
+ assert.equal(r.day10Review.minimumCents,50000);
+ assert.equal(r.day10Review.band,'BELOW_MINIMUM');
+ assert.equal(r.day10Review.ownerReviewRequired,true);
+ assert.equal(r.day10Review.automaticPersonnelAction,false);
+ assert.equal(r.day10Review.earnedPayUnaffected,true);
+});
+test('day 10 bands use exact cents and retain the full quota as expectation for both tiers',()=>{
+ for(const [tier,factor] of [['standard',1],['senior',2]]){
+  for(const [amount,band] of [[0,'BELOW_MINIMUM'],[49999,'BELOW_MINIMUM'],[50000,'FINAL_WARNING'],[74999,'FINAL_WARNING'],[75000,'CONDITIONAL'],[99999,'CONDITIONAL'],[100000,'MEETS'],[124999,'MEETS'],[125000,'EXCEEDS'],[149999,'EXCEEDS'],[150000,'EXCEPTIONAL']]){
+   const r=review({tier,startDate:'2026-11-30',throughDate:'2026-12-11',credits:[sale('a','a','2026-12-10',amount*factor)]});
+   assert.equal(r.day10Review.band,band,tier+' '+amount);
+  }
+ }
+});
+test('day 10 checkpoint is pending before ten completed scheduled weekdays and does not infer evidence completeness',()=>{
+ const r=review({tier:'standard',startDate:'2026-11-30',throughDate:'2026-12-10',credits:[]});
+ assert.equal(r.day10Review.band,'PENDING');
+ assert.equal(r.day10Review.collectedCents,null);
+ assert.equal(r.day10Review.ownerReviewRequired,false);
+ assert.equal(r.day10Review.ledgerCompletenessVerified,false);
+});
+test('day 10 benchmark does not retroactively change earlier trial agreements',()=>{
+ const r=review({tier:'standard',startDate:'2026-11-16',throughDate:'2026-11-27',credits:[]});
+ assert.equal(r.day10Review.band,'LEGACY_REVIEW');
+ assert.equal(r.day10Review.ownerReviewRequired,false);
+});
+test('coaching explicitly calls for day 10 retention review while still requiring verified company-side opportunity',()=>{
+ const r=review({tier:'standard',startDate:'2026-11-30',throughDate:'2026-12-11',credits:[]});
+ const out=require('../enterprise/sbc-workforce-performance-v2.cjs').coaching({academy:{certified:true},trial:{stage:'IN_PROGRESS',review:r},ledgerReviewed:false});
+ assert(out.actions.includes('OWNER_DAY10_RETENTION_REVIEW'));
+ assert(out.actions.includes('RECONCILE_SALES_EVIDENCE'));
+ assert(out.actions.includes('REVIEW_LEAD_AND_TOOL_ACCESS'));
+ assert.equal(out.automaticPersonnelAction,false);
+});
