@@ -45,37 +45,37 @@ footer{font-size:12px;color:#839ab1;text-align:center;margin-top:24px}
 .sbc-hr-tabs{position:sticky;top:0;z-index:3;padding:10px 0;background:#071422ee;backdrop-filter:blur(7px)}
 @media(max-width:480px){.sbc-hr-tabs{position:static}}
 </style><link rel="stylesheet" href="/sbc-chatgpt-os-v1.css?v=66.0.132-resume">
-</head><body>
+<script defer src="/sbc-fil-labels-v1.js"></script><link rel="stylesheet" href="/sbc-fil-labels-v1.css"></head><body>
 <header><div class="brand"><img class="logo" src="/assets/sbc-logo.jpg" width="52" height="52" alt="Successful By Choice"><div><strong>SUCCESSFUL BY CHOICE</strong><div class="sub">HR DEPARTMENT · People Operations</div></div></div>
-<div class="actions"><span class="tag">OWNER-GOVERNED</span><button type="button" id="signout">Sign out</button></div></header>
+<div class="actions"><span class="tag">OWNER-GOVERNED</span><button data-sbc-en="Sign out" data-sbc-fil="Mag-sign out" type="button" id="signout">Sign out</button></div></header>
 <main><div id="message" role="status" aria-live="polite"></div>
-<section id="signin" class="panel" hidden><h2>HR Department Sign In</h2>
+<section id="signin" class="panel" hidden><h2 data-sbc-en="HR Department Sign In" data-sbc-fil="Mag-sign in sa HR Department">HR Department Sign In</h2>
 <p class="muted">Use your individual SBC account. HR managers can access this workstation only, and cannot enter the owner's payment or CRM controls.</p>
 <form id="loginForm"><div class="formgrid" style="grid-template-columns:1fr">
 <label>Username<input id="username" autocomplete="username" required maxlength="80"></label>
 <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
-</div><button type="submit" class="primary">Sign in to HR</button></form></section>
+</div><button data-sbc-en="Sign in to HR" data-sbc-fil="Mag-sign in sa HR" type="submit" class="primary">Sign in to HR</button></form></section>
 <section id="workspace" hidden>
-<div class="hero"><div><span class="tag">SBC PRIVATE OPERATIONS</span><h1>HR Department</h1>
+<div class="hero"><div><span class="tag">SBC PRIVATE OPERATIONS</span><h1 data-sbc-en="HR Department" data-sbc-fil="Departamento ng HR">HR Department</h1>
 <p class="muted">Workforce records, time reviews, contractor payout plans and owner approval—all in one secure workstation.</p></div>
-<div class="actions"><span id="who" class="muted"></span><button id="reload">↻ Refresh</button><a href="/" id="ownerHome" hidden style="color:#99e6dc">Owner Command Center</a></div></div>
+<div class="actions"><span id="who" class="muted"></span><button data-sbc-en="↻ Refresh" data-sbc-fil="↻ I-refresh" id="reload">↻ Refresh</button><a href="/" id="ownerHome" hidden style="color:#99e6dc">Owner Command Center</a></div></div>
 <div class="grid" id="stats"></div>
 <nav class="sbc-hr-tabs" aria-label="HR workspace sections" role="tablist">
-<button type="button" role="tab" data-hr-tab="team" aria-selected="true">Team</button>
-<button type="button" role="tab" data-hr-tab="time" aria-selected="false">Time &amp; Pay</button>
-<button type="button" role="tab" data-hr-tab="approvals" aria-selected="false">Approvals</button>
-<button type="button" role="tab" data-hr-tab="providers" aria-selected="false">Payout Providers</button>
-<button type="button" role="tab" data-hr-tab="holidays" aria-selected="false">Holidays &amp; Policies</button>
+<button data-sbc-en="Team" data-sbc-fil="Koponan" type="button" role="tab" data-hr-tab="team" aria-selected="true">Team</button>
+<button data-sbc-en="Time &amp; Pay" data-sbc-fil="Oras at sahod" type="button" role="tab" data-hr-tab="time" aria-selected="false">Time &amp; Pay</button>
+<button data-sbc-en="Approvals" data-sbc-fil="Mga pag-apruba" type="button" role="tab" data-hr-tab="approvals" aria-selected="false">Approvals</button>
+<button data-sbc-en="Payout Providers" data-sbc-fil="Mga provider ng pagbabayad" type="button" role="tab" data-hr-tab="providers" aria-selected="false">Payout Providers</button>
+<button data-sbc-en="Holidays &amp; Policies" data-sbc-fil="Mga holiday at patakaran" type="button" role="tab" data-hr-tab="holidays" aria-selected="false">Holidays &amp; Policies</button>
 </nav><p class="muted tiny" id="sbc-hr-section-status" role="status">Showing Team. Choose a section above.</p><div class="sections sbc-tabbed">
-<section class="panel" data-hr-panel="team"><h2>👥 Team Directory</h2><p class="muted tiny">Only staff in your authorized tenant. Sensitive documents, account numbers and login secrets are not exposed.</p><div id="workers" class="list"></div></section>
-<section class="panel" data-hr-panel="providers" hidden><h2>🌍 Payout Provider Review</h2>
+<section class="panel" data-hr-panel="team"><h2 data-sbc-en="👥 Team Directory" data-sbc-fil="👥 Direktoryo ng koponan">👥 Team Directory</h2><p class="muted tiny">Only staff in your authorized tenant. Sensitive documents, account numbers and login secrets are not exposed.</p><div id="workers" class="list"></div></section>
+<section class="panel" data-hr-panel="providers" hidden><h2 data-sbc-en="🌍 Payout Provider Review" data-sbc-fil="🌍 Pagsusuri ng provider ng pagbabayad">🌍 Payout Provider Review</h2>
 <p class="muted tiny">Wise is not required. Propose a payment provider, then obtain owner approval. No transfer or bank account collection occurs here.</p>
 <form id="providerForm"><div class="formgrid" style="grid-template-columns:1fr">
 <label>Staff member<select id="providerWorker" required></select></label>
 <label>Proposed provider<select id="providerChoice" required></select></label></div>
-<button type="submit" class="primary">Submit Provider for Approval</button></form>
+<button data-sbc-en="Submit Provider for Approval" data-sbc-fil="Isumite ang provider para sa pag-apruba" type="submit" class="primary">Submit Provider for Approval</button></form>
 <div class="notice warning">Before making a real payment, verify business-account eligibility, fees and the recipient's supported payout method directly with the provider.</div></section>
-<section class="panel" data-hr-panel="time" hidden><h2>🧾 Prepare Payroll / Contractor Draft</h2>
+<section class="panel" data-hr-panel="time" hidden><h2 data-sbc-en="🧾 Prepare Payroll / Contractor Draft" data-sbc-fil="🧾 Ihanda ang draft ng payroll / contractor">🧾 Prepare Payroll / Contractor Draft</h2>
 <p class="muted tiny">This is an administrative draft. Recorded hours are not necessarily approved. No calculation here is legal payroll, tax withholding or proof of payment.</p>
 <form id="draftForm"><div class="formgrid">
 <label>Staff member<select id="draftWorker" required></select></label>
@@ -85,9 +85,9 @@ footer{font-size:12px;color:#839ab1;text-align:center;margin-top:24px}
 <label>Hours reviewed<input type="number" id="reviewHours" min="0" max="744" step=".01" required></label>
 <label>Proposed amount (USD)<input type="number" id="proposedUsd" min="0" max="10000" step=".01" required></label>
 <label class="full">Review notes<textarea id="draftNote" maxlength="500" placeholder="Invoice, agreed rate, verified time corrections, exceptions…"></textarea></label></div>
-<button type="submit" class="primary">Submit Draft to Owner</button></form></section>
-<section class="panel" data-hr-panel="approvals" hidden><h2>✅ Owner Approval Queue</h2><p class="muted tiny">HR staff can submit. Only the owner can approve or reject; approval still does not send money.</p><div id="drafts" class="list"></div></section>
-<section class="panel full" data-hr-panel="holidays" hidden><h2>🔒 Holidays &amp; Compliance</h2><div class="sbc-hr-holiday"><strong>Recorded November 2026 closure notice (historical schedule)</strong><p>November 20, 2026: last scheduled day. November 21–29: <strong>Unpaid closure</strong>. November 30: scheduled return. Confirm applicable holiday pay rules and individual agreements.</p><p id="hrPayPolicy" role="status">Loading owner-reviewed policy and individual pay-cycle records.</p><p>Day-10 performance review is an owner decision. Earned pay remains payable regardless of sales performance; verify individual signed terms and actual time.</p></div>
+<button data-sbc-en="Submit Draft to Owner" data-sbc-fil="Isumite ang draft sa may-ari" type="submit" class="primary">Submit Draft to Owner</button></form></section>
+<section class="panel" data-hr-panel="approvals" hidden><h2 data-sbc-en="✅ Owner Approval Queue" data-sbc-fil="✅ Mga naghihintay ng pag-apruba ng may-ari">✅ Owner Approval Queue</h2><p class="muted tiny">HR staff can submit. Only the owner can approve or reject; approval still does not send money.</p><div id="drafts" class="list"></div></section>
+<section class="panel full" data-hr-panel="holidays" hidden><h2 data-sbc-en="🔒 Holidays &amp; Compliance" data-sbc-fil="🔒 Mga holiday at pagsunod sa patakaran">🔒 Holidays &amp; Compliance</h2><div class="sbc-hr-holiday"><strong>Recorded November 2026 closure notice (historical schedule)</strong><p>November 20, 2026: last scheduled day. November 21–29: <strong>Unpaid closure</strong>. November 30: scheduled return. Confirm applicable holiday pay rules and individual agreements.</p><p id="hrPayPolicy" role="status">Loading owner-reviewed policy and individual pay-cycle records.</p><p>Day-10 performance review is an owner decision. Earned pay remains payable regardless of sales performance; verify individual signed terms and actual time.</p></div>
 <div class="notice"><strong>HR manager:</strong> View authorized personnel, review closed time entries, propose payout providers and submit pay drafts. No access to lead/customer CRM, financial accounts, secrets, employee-account permissions or external transfer actions.</div>
 <div class="notice warning"><strong>Owner:</strong> Control compensation settings, hiring permissions, classification review, pay approvals and external payouts. Philippine contractor classification and applicable tax/worker protections are separate compliance matters requiring review.</div></section>
 </div>
@@ -132,11 +132,11 @@ function render(){
   '<br>Recorded pay cycle: '+escape(p.payPeriod||'Not configured')+'<br>Closed time clock: '+escape(String(p.completedTimeHours))+' h · Open shifts: '+escape(String(p.openShifts))+
   '<br>Payout preference: '+escape(p.payoutPreference)+' · '+escape(p.payoutPreferenceStatus)+'</div>'+
   (model.actor?.role==='owner'&&p.payoutPreferenceStatus==='Awaiting Owner Review'?'<div class="actions" style="margin-top:10px">'+
-  '<button data-pref="'+escape(p.id)+'" data-decision="approve">Approve provider</button><button data-pref="'+escape(p.id)+'" data-decision="reject">Reject</button></div>':'')+'</div>').join('')||'<p class="muted">No authorized workforce records yet.</p>');
+  '<button data-sbc-en="Approve provider" data-sbc-fil="Aprubahan ang provider" data-pref="'+escape(p.id)+'" data-decision="approve">Approve provider</button><button data-sbc-en="Reject" data-sbc-fil="Tanggihan" data-pref="'+escape(p.id)+'" data-decision="reject">Reject</button></div>':'')+'</div>').join('')||'<p class="muted">No authorized workforce records yet.</p>');
  html('drafts',drafts.map(d=>'<div class="draft"><div class="row"><strong>'+escape(d.workerName)+'</strong><span class="tag">'+escape(d.status)+'</span></div>'+
  '<div class="line">'+escape(d.periodStart)+' – '+escape(d.periodEnd)+' · '+escape(String(d.hours))+' hours · $'+escape(String(d.proposedUsd))+
  '<br>'+escape(d.provider)+' · '+escape(d.note||'No note')+'</div>'+
- (model.actor?.role==='owner'&&d.status==='Pending Owner Review'?'<div class="actions" style="margin-top:10px"><button data-draft="'+escape(d.id)+'" data-decision="approve">Approve draft</button><button data-draft="'+escape(d.id)+'" data-decision="reject">Reject draft</button></div>':'')+'</div>').join('')||'<p class="muted">No payroll review drafts yet.</p>');
+ (model.actor?.role==='owner'&&d.status==='Pending Owner Review'?'<div class="actions" style="margin-top:10px"><button data-sbc-en="Approve draft" data-sbc-fil="Aprubahan ang draft" data-draft="'+escape(d.id)+'" data-decision="approve">Approve draft</button><button data-draft="'+escape(d.id)+'" data-decision="reject">Reject draft</button></div>':'')+'</div>').join('')||'<p class="muted">No payroll review drafts yet.</p>');
  persons();
 }
 async function reload(){model=await api('/api/hr/overview');render();}

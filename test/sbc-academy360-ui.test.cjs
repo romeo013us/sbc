@@ -88,3 +88,12 @@ test('verified Standard owner desk certifies English and safe handoff without Sp
   assert.deepEqual(owner.errors,[]);
  }finally{owner.dom.window.close();}
 });
+
+test('Filipino static-label pilot is mirrored on all five workstations and Academy without rewriting operational values',()=>{
+ const files=["index.html","lead-research.html","hr-workstation.html","sbc-production-workstation.html","sbc-account-manager-v1.html","sbc-am-academy.html"];
+ const src=fs.readFileSync(path.join(root,'public/sbc-fil-labels-v1.js'),'utf8');
+ assert.equal(src,fs.readFileSync(path.join(root,'browser_public/sbc-fil-labels-v1.js'),'utf8'));
+ for(const file of files){const html=fs.readFileSync(path.join(root,'public',file),'utf8');assert.equal(html,fs.readFileSync(path.join(root,'browser_public',file),'utf8'));assert(html.includes('sbc-fil-labels-v1.js'));assert((html.match(/data-sbc-fil=/g)||[]).length>=3,file);}
+ const dom=new JSDOM('<body><header></header><button data-sbc-en="Sign out" data-sbc-fil="Mag-sign out">Sign out</button><input value="Sign out"><div id="record">Sign out</div></body>',{url:'https://academy.test',runScripts:'outside-only'});const d=dom.window.document;
+ try{dom.window.eval(src);d.dispatchEvent(new dom.window.Event('DOMContentLoaded'));const s=d.querySelector('#sbcFilLabels select'),b=d.querySelector('button');s.value='fil';s.dispatchEvent(new dom.window.Event('change'));assert.equal(b.textContent,'Mag-sign out');assert.equal(d.querySelector('input').value,'Sign out');assert.equal(d.querySelector('#record').textContent,'Sign out');s.value='original';s.dispatchEvent(new dom.window.Event('change'));assert.equal(b.textContent,'Sign out');}finally{dom.window.close()}
+});
