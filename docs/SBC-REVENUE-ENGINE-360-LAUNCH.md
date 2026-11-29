@@ -21,3 +21,10 @@ Base: a-sbc-master. Reuse Account Management OS; no new workstation or paid depe
 - Approved pre-call demo preparation, bilingual routing, subscription/reorder opt-in and customer lifetime expansion.
 - Sales DNA using verified sales, costs, agent attribution and sufficient samples. Current activity counts alone cannot establish conversion rates or profitable markets.
 - Full release suite and hosted acceptance evidence. No production migration, lead approval, outbound message, charge, or deployment is performed by this source increment.
+
+## Revenue Radar and capture-truth increment
+- Existing signed website inquiry records in Needs review status enter the same authorized revenue queue, with checkout/quote requests ahead of research-backed leads. Verify identity and permission; no automatic communication.
+- Payment-status-only or unreconciled recorded capture evidence creates internal payment review, not a new collection request. Canonical tenant-wide receipt identity reconciliation precedes portfolio filtering so cross-assignment duplicate receipts cannot inflate revenue.
+- Show 14-day recorded Square capture totals for the currently authorized account portfolio. This is neither settlement nor individual AM attribution, profit or earned commission. QA and refund exclusions remain enforced.
+- Conservatively hide checkout choices when Customer Journey contains an order without verified payment evidence; the owner must reconcile before a new payment is requested. Historical negative or ambiguous records may require owner review. No changes to payment rails, consent rules, or provider credentials.
+- Remaining: account-linked quote/checkout workflow, profit validation, demo automation, bilingual routing, verified agent attribution, and hosted staging acceptance. Do not manually change release manifests or deploy a feature branch.

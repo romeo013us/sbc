@@ -151,13 +151,14 @@
    closingCatalog=Array.isArray(data.closingOffers)?data.closingOffers:[];
    renderClosingOffers();
    const [next,...remaining]=data.rows;
-   const labels={MEETING_REVIEW:'Review past meeting',DUE_CALLBACK:'Due callback',
+   const labels={PAYMENT_REVIEW:'Payment evidence review',INBOUND_REVIEW:'Inbound customer request',MEETING_REVIEW:'Review past meeting',DUE_CALLBACK:'Due callback',
     MEETING_PREP:'Prepare upcoming meeting',RESEARCHED_LEAD:'Research-backed prospect'};
    const renderAction=(row,primary)=>'<article class="timeline-row"><strong>'+escapeHtml(row.businessName)+'</strong> · '+
-    escapeHtml(labels[row.type]||row.title)+'<p>'+escapeHtml(row.nextAction)+'</p>'+(row.offer?.play==='website'&&Number.isSafeInteger(row.offer.indicativePriceCents)?'<p><strong>Suggested offer:</strong> '+escapeHtml(row.offer.suggestedPackage)+' · indicative $'+escapeHtml((row.offer.indicativePriceCents/100).toFixed(2))+' · confirm scope and price.</p>':'')+
+    escapeHtml(labels[row.type]||row.title)+'<p>'+escapeHtml(row.nextAction)+'</p>'+(row.type!=='PAYMENT_REVIEW'&&row.type!=='INBOUND_REVIEW'&&row.offer?.play==='website'&&Number.isSafeInteger(row.offer.indicativePriceCents)?'<p><strong>Suggested offer:</strong> '+escapeHtml(row.offer.suggestedPackage)+' · indicative $'+escapeHtml((row.offer.indicativePriceCents/100).toFixed(2))+' · confirm scope and price.</p>':'')+
     '<button type="button" class="button'+(primary?'':' secondary')+'" data-action="open-revenue-account" data-id="'+
     escapeHtml(row.customerId)+'">'+(primary?'Open next opportunity':'Open account')+'</button></article>';
-   host.innerHTML='<header><h2>Revenue Actions</h2><p>Work the next priority, then record the outcome. Research does not establish buying intent.</p></header>'+ '<p><strong>'+escapeHtml(data.counts?.dueCallbacks??0)+'</strong> due callbacks · <strong>'+escapeHtml(data.counts?.meetingPrep??0)+'</strong> meeting preparations · <strong>'+escapeHtml(data.counts?.meetingReviews??0)+'</strong> meeting reviews · <strong>'+escapeHtml(data.counts?.newResearchLeads??0)+'</strong> research-backed opportunities</p>'+
+   host.innerHTML='<header><h2>Revenue Actions</h2><p>Work inbound requests and payment reviews first; verify identity and permission before contacting anyone.</p></header>'+ '<p><strong>'+escapeHtml(data.counts?.paymentReviews??0)+'</strong> payment reviews · <strong>'+escapeHtml(data.counts?.inboundReviews??0)+'</strong> inbound requests · <strong>'+escapeHtml(data.counts?.dueCallbacks??0)+'</strong> due callbacks · <strong>'+escapeHtml(data.counts?.meetingPrep??0)+'</strong> meeting preparations · <strong>'+escapeHtml(data.counts?.meetingReviews??0)+'</strong> meeting reviews · <strong>'+escapeHtml(data.counts?.newResearchLeads??0)+'</strong> research-backed opportunities</p>'+
+    (data.captureSummary&&Number.isSafeInteger(data.captureSummary.capturedCents)?'<p><strong>$'+escapeHtml((data.captureSummary.capturedCents/100).toFixed(2))+'</strong> recorded Square captures · '+escapeHtml(data.captureSummary.orderCount)+' orders · last 14 days in authorized accounts. Not bank settlement, profit, or individual commission.</p>':'')+
     (data.salesDna?'<details><summary>Sales activity · last 14 days</summary><p>'+escapeHtml(data.salesDna.callRecords)+' unique recorded call outcomes · '+escapeHtml(data.salesDna.outcomes?.CONNECTED??0)+' connected · '+escapeHtml(data.salesDna.outcomes?.NO_ANSWER??0)+' no answer · '+escapeHtml(data.salesDna.outcomes?.FOLLOW_UP_REQUESTED??0)+' follow-up requested. Activity is not collected revenue.</p></details>':'')+
     (next?'<h3>Next best action</h3>'+renderAction(next,true):'<p>No revenue actions are due.</p>')+
     (remaining.length?'<details><summary>Upcoming in your queue ('+escapeHtml(data.total-1)+')</summary>'+
@@ -376,6 +377,7 @@
   const host=$('sbcAMClosingOffers'),account=state.accounts.find(a=>String(a.id)===String(state.selected));
   if(!host||!account||host.dataset.accountId!==String(account.id)||blockedAccount(account)||!['owner','account_manager'].includes(state.role))return;
   host.replaceChildren();
+  if(host.dataset.paymentHold==='true'){host.textContent='Checkout options held: review existing payment records with the owner before requesting another payment.';return;}
   const title=document.createElement('h4');title.textContent='Approved checkout & quote options';host.append(title);
   const help=document.createElement('p');help.className='muted';help.textContent='Confirm scope, costs and terms first. The customer completes checkout themselves. A link is not payment evidence or an account-linked receipt. Monthly services require explicit opt-in.';host.append(help);
   if(!closingCatalog.length){const p=document.createElement('p');p.textContent='Offer catalog unavailable. Refresh revenue priorities.';host.append(p);return;}
@@ -427,6 +429,7 @@
     (d.readOnly!==false?'<p>Customer Journey is read-only.</p>':'')+
     '<a class="button secondary" href="/sbc-customer-journey.html?account='+encodeURIComponent(id)+'">Open this customer’s journey</a><div id="sbcAMClosingOffers"></div>';
    $('sbcAMClosingOffers').dataset.accountId=id;
+   $('sbcAMClosingOffers').dataset.paymentHold=review.length?'true':'false';
    renderClosingOffers();
   }catch(error){if(current())host.textContent='Close desk unavailable. Verify Customer Journey access before making any payment or delivery promise.';}
  }

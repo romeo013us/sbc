@@ -218,3 +218,33 @@ test('closing offers match the canonical public catalog and owner-supplied opt-i
  }
  assert.throws(()=>projectActions({customers:[],actor:actors.researcher,tenantId:1,now:base}),/NOT_AUTHORIZED/);
 });
+
+test('inbound quote and checkout requests outrank researched leads without assuming consent',()=>{
+ const inbound=(id,intent)=>customer(id,{leadIntelligence:{customerJourney:{inquiries:[{id:'inq_'+id,intent,status:'Needs review',at:'2026-11-20T14:00:00Z'}]}}});
+ const r=projectActions({customers:[customer('cold'),inbound('quote','quote'),inbound('checkout','checkout'),{...inbound('foreign','checkout'),tenantId:2},{...inbound('dnc','checkout'),doNotContact:true}],actor:actors.am,tenantId:1,now:base});
+ assert.deepEqual(r.rows.map(x=>x.customerId),['checkout','quote','cold']);
+ assert.equal(r.rows[0].type,'INBOUND_REVIEW');assert.equal(r.rows[0].outboundTriggered,false);
+ assert.equal(r.rows[0].offer.buyingIntentConfirmed,false);assert.equal(r.counts.inboundReviews,2);
+});
+test('payment reconciliation is internal and duplicate receipts never inflate portfolio capture totals',()=>{
+ const customers=[customer('one'),customer('other',{assignedTo:'am2'}),customer('held',{doNotContact:true}),customer('qa',{testOnly:true})];
+ const paid=(id,cid,paymentId,extra={})=>({id,tenantId:1,customerId:cid,price:499,paymentStatus:'Paid',notes:JSON.stringify({squareOrderId:'sq_'+id,squarePaymentId:paymentId,squarePaymentStatus:'PAID',squarePaymentCompletedAt:'2026-11-20T14:00:00Z'}),...extra});
+ const orders=[paid('valid','one','pay1'),paid('dup1','one','dup'),paid('dup2','other','dup'),paid('held','held','pay2'),paid('qa','qa','pay3'),paid('refund','one','pay4',{paymentStatus:'Refunded'}),{id:'status-only',tenantId:1,customerId:'one',price:199,paymentStatus:'Paid'}];
+ const r=projectActions({customers,orders,actor:actors.am,tenantId:1,now:base});
+ assert.equal(r.rows[0].type,'PAYMENT_REVIEW');assert.equal(r.rows[0].outboundTriggered,false);
+ assert.equal(r.rows[0].paymentReviewCount,2);
+ assert.equal(r.captureSummary.orderCount,2);assert.equal(r.captureSummary.capturedCents,99800);
+ assert.equal(r.captureSummary.bankSettlementVerified,false);assert.equal(r.captureSummary.profitVerified,false);
+ assert(!r.rows.some(x=>['qa','other','held'].includes(x.customerId)));
+});
+
+test('radar UI labels recorded captures honestly and holds new checkout during unresolved order review',()=>{
+ const root=path.join(__dirname,'..');
+ const ui=fs.readFileSync(path.join(root,'public/sbc-account-manager-v1.js'),'utf8');
+ assert.match(ui,/PAYMENT_REVIEW:'Payment evidence review'/);
+ assert.match(ui,/INBOUND_REVIEW:'Inbound customer request'/);
+ assert.match(ui,/Not bank settlement, profit, or individual commission/);
+ assert.match(ui,/dataset\.paymentHold=review\.length/);
+ assert.match(ui,/Checkout options held: review existing payment records/);
+ assert.equal(ui,fs.readFileSync(path.join(root,'browser_public/sbc-account-manager-v1.js'),'utf8'));
+});
