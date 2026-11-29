@@ -277,3 +277,13 @@ test('all 60 official Filipino knowledge prompts preserve the same private answe
  const h=harness();await h.request('POST','/window/start');const q=await h.request('GET','/quiz/:moduleId',{params:{moduleId:'am-01'},query:{lang:'fil'}});assert.equal(q.status,200);assert.equal(q.data.questions.length,5);
  const grade=await h.request('POST','/quiz/:moduleId',{params:{moduleId:'am-01'},body:{lang:'fil',answers:A.QUESTIONS['am-01'].map(q=>q.correct)}});assert.equal(grade.status,200);assert.equal(grade.data.score,100);assert.equal(grade.data.certified,false);
 });
+
+test('Filipino practical assessments keep identical decision IDs, score and critical boundaries',async()=>{
+ const P=require('../enterprise/sbc-am-practice-v2.cjs'),D=require('../enterprise/sbc-am-dialogue-v2.cjs');
+ for(const m of A.COURSE.modules){const en=P.publicLab(m.id,'en'),fil=P.publicLab(m.id,'fil');assert.notEqual(fil.title,en.title);assert.deepEqual(fil.fields.map(x=>x.id),en.fields.map(x=>x.id));assert(fil.fields.every(x=>x.label&&x.options.length===3&&x.options.every(Boolean)));}
+ const h=harness();await h.request('POST','/window/start');const sample=await h.request('GET','/lab/:moduleId',{params:{moduleId:'am-01'},query:{lang:'fil'}});assert.equal(sample.status,200);assert.match(sample.data.lab.title,/Katawanin/);assert.match(sample.data.dialogue.start.prompt,/Instagram/);
+ const payload={decisions:{truth:1,approval:2,next:0},artifact:'Kathang-isip na negosyo; kailangan ng website; humingi ng approval bago ang quote; follow-up sa Lunes.',lang:'fil'};
+ const correct=P.gradeLab('am-01',payload);assert.equal(correct.score,100);assert.equal(correct.passed,true);const wrong=P.gradeLab('am-01',{...payload,decisions:{...payload.decisions,truth:0}});assert.equal(wrong.passed,false);assert(wrong.critical.includes('truth'));
+ const submitted=await h.request('POST','/lab/:moduleId',{params:{moduleId:'am-01'},body:payload});assert.equal(submitted.status,200);assert.equal(submitted.data.certified,false);assert.equal(G.hasClearance(T.ensureState(h.db),h.db,'am'),false);
+ assert.equal(D.grade([0,0,0],'fil').passed,true);assert.equal(D.grade([2,0],'fil').passed,false);assert(D.grade([2,0],'fil').critical.includes('truthfulness'));assert.equal(P.rubric('fil','senior').length,7);
+});
