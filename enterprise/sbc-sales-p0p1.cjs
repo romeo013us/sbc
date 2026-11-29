@@ -5,6 +5,7 @@
  */
 const {createHash}=require('node:crypto');
 const {undo}=require('./sbc-owned-state-rollback.cjs');
+const {offer:canonicalOffer}=require('./sbc-website-checkout-offers.cjs');
 const snapshot=v=>JSON.parse(JSON.stringify(v||[]));
 const VALID_ROLES=new Set(['owner','account_manager']);
 const DO_NOT_CONTACT=/^(?:dnc|do not call|do not contact|not interested|opt.?out|unsubscribe|lost|bad number|wrong number)$/i;
@@ -57,12 +58,31 @@ function followUpDue(customer,latest,now){
  const due=dateAt(best);
  return due&&isoDate(due)<=now?due:'';
 }
+// Approved storefront routes already used by the existing owner Payment Center.
+// This catalog does not create payment links, charge cards or infer payment.
+function closingOffers(){
+ const fixed=[['quickstart','visibility'],['starter','starter'],['website-custom','custom']].map(([catalogId,slug])=>{
+  const item=canonicalOffer(catalogId);
+  if(!item||!Number.isSafeInteger(item.price*100))throw Error('CANONICAL_OFFER_UNAVAILABLE');
+  return {catalogId,title:item.name,priceCents:item.price*100,kind:'checkout',url:'https://sbcmia.com/checkout.php?package='+slug,scope:item.features};
+ });
+ const quote=[
+  {title:'Business Advanced',priceCents:79900,kind:'quote',url:'https://sbcmia.com/contact.php?package=Business%20Advanced',requiresOwnerScopeReview:true},
+  {title:'Business Growth',priceCents:99900,kind:'quote',url:'https://sbcmia.com/contact.php?package=Business%20Growth',requiresOwnerScopeReview:true}
+ ];
+ const care=[
+  ['SBC Website Care',7900,'https://square.link/u/gxqiOz5W'],
+  ['SBC Google Business Profile Care',7900,'https://square.link/u/3q3PgBWR'],
+  ['SBC Complete Local Presence Care',13900,'https://square.link/u/kT4kfeCf']
+ ].map(([title,priceCents,url])=>({title,priceCents,url,kind:'subscription',explicitOptInRequired:true}));
+ return [...fixed,...quote,...care].map(item=>({...item,autoCharge:false,paymentVerified:false,requiresScopeAndPriceReview:true}));
+}
 // Advisory only: never a quote, margin calculation, or proof of customer intent.
 function revenueOffer(c){
  const r=c.leadIntelligence?.researchBrief||{};
  const verified=['Sales Ready','Verified'].includes(String(c.verificationStatus||''))&&c.researchRejected!==true;
  if(verified&&r.websitePresence==='not_found'&&r.googleBusinessPresence==='found'){
-  return {play:'website',suggestedPackage:'Custom',indicativePriceCents:49900,reason:'Verified research found a Google Business Profile but no website. Confirm needs, scope, hosting and SSL before quoting.',requiresScopeAndPriceReview:true,buyingIntentConfirmed:false,profitVerified:false};
+  return {play:'website',suggestedPackage:'Custom',indicativePriceCents:canonicalOffer('website-custom').price*100,reason:'Verified research found a Google Business Profile but no website. Confirm needs, scope, hosting and SSL before quoting.',requiresScopeAndPriceReview:true,buyingIntentConfirmed:false,profitVerified:false};
  }
  return {play:'review',suggestedPackage:null,indicativePriceCents:null,reason:'Review the customer request and verified evidence before selecting an offer.',requiresScopeAndPriceReview:true,buyingIntentConfirmed:false,profitVerified:false};
 }
@@ -115,7 +135,7 @@ function projectActions({customers=[],appointments=[],callLogs=[],actor,tenantId
  rows.sort((a,b)=>a.priority-b.priority||String(a.dueAt||'').localeCompare(String(b.dueAt||''))||Number(b.contactVerified===true)-Number(a.contactVerified===true)||a.businessName.localeCompare(b.businessName)||a.customerId.localeCompare(b.customerId));
  const capped=Math.max(1,Math.min(200,Number(limit)||80));
  return {ok:true,generatedAt:new Date(n).toISOString(),total:rows.length,rows:rows.slice(0,capped),
-  salesDna:salesDnaFor(permitted,callLogs,tid,n),
+  salesDna:salesDnaFor(permitted,callLogs,tid,n),closingOffers:closingOffers(),
   counts:{meetingReviews:rows.filter(x=>x.type==='MEETING_REVIEW').length,dueCallbacks:rows.filter(x=>x.type==='DUE_CALLBACK').length,meetingPrep:rows.filter(x=>x.type==='MEETING_PREP').length,newResearchLeads:rows.filter(x=>x.type==='RESEARCHED_LEAD').length},
   safety:{automaticOutreach:false,paidTransactions:false,notes:'Read-only suggested actions. Check real contact restrictions before any outreach.'}};
 }
