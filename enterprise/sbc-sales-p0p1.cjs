@@ -256,7 +256,7 @@ function register(app,{auth,requireTenant,db,save,writerReady=()=>false,id,now=(
   if(records.length!==1)return '';
   const r=records[0],url=String(n.squarePaymentLinkUrl||'');
   if(String(r.sbcOrderId)!==String(o.id)||String(r.customerId)!==String(c.id)||String(r.squareOrderId)!==proof.order||String(r.squarePaymentLinkId)!==proof.link||Number(r.amount)!==Number(o.price)||r.currency!=='USD'||r.status!=='PENDING'||r.squarePaymentId||r.paymentUrl!==url||o.paymentUrl!==url)return '';
-  try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&u.hostname==='square.link'&&/^\/u\/[A-Za-z0-9_-]+$/.test(u.pathname)?u.href:'';}catch{return '';}
+  return /^https:\/\/square\.link\/u\/[A-Za-z0-9_-]{1,200}$/.test(url)&&!/\s/.test(url)?url:'';
  }
  function quoteHandoffs(c,tid){
   const current=isoDate(now()),rows=(db.quotes||[]).filter(q=>sameTenant(q,tid));
