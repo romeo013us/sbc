@@ -265,3 +265,14 @@ test('runtime AI adapter is opt-in and reserves through SBC global spend gate be
  const result=await p.run(ctx,body,scenarios);assert.deepEqual(log,['reserve','provider']);assert.equal(result.certification,false);
  blocked=true;assert.equal(p.available(),false);await assert.rejects(p.run(ctx,body,scenarios),/NOT_CONFIGURED/);assert.deepEqual(log,['reserve','provider']);
 });
+
+test('all 60 official Filipino knowledge prompts preserve the same private answer indices and grading',async()=>{
+ for(const m of ACADEMY.COURSE.modules){
+  const en=ACADEMY.publicQuestions(m.id,'en'),fil=ACADEMY.publicQuestions(m.id,'fil');
+  assert.equal(fil.length,5);assert.deepEqual(fil.map(q=>q.id),en.map(q=>q.id));assert(fil.every((q,i)=>q.prompt!==en[i].prompt&&q.choices.length===3&&!Object.hasOwn(q,'correct')));
+  const answers=ACADEMY.QUESTIONS[m.id].map(q=>q.correct);const full=ACADEMY.grade(m.id,answers,'fil');assert.equal(full.score,100);assert.equal(full.passed,true);
+  const wrong=[...answers];wrong[0]=(wrong[0]+1)%3;const fail=ACADEMY.grade(m.id,wrong,'fil');assert.equal(fail.score,80);assert.equal(fail.passed,false);assert.match(fail.remediation,/Balikan/);
+ }
+ const h=harness();await h.request('POST','/window/start');const q=await h.request('GET','/quiz/:moduleId',{params:{moduleId:'am-01'},query:{lang:'fil'}});assert.equal(q.status,200);assert.equal(q.data.questions.length,5);
+ const grade=await h.request('POST','/quiz/:moduleId',{params:{moduleId:'am-01'},body:{lang:'fil',answers:ACADEMY.QUESTIONS['am-01'].map(q=>q.correct)}});assert.equal(grade.status,200);assert.equal(grade.data.score,100);assert.equal(grade.data.certified,false);
+});

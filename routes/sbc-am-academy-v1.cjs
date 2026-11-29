@@ -112,7 +112,7 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
  });
  post('/quiz/:moduleId',(ctx,req)=>{
   const id=req.params.moduleId;learner(ctx,id);const result=ACADEMY.grade(id,req.body?.answers,req.body?.lang);
-  const a=attempt(ctx,id,{type:'sbc_am_objective',answers:req.body.answers,score:result.score,passed:result.passed,response:'Server-graded '+ACADEMY.VERSION});a.lang=PRACTICE.language(req.body?.lang);
+  const a=attempt(ctx,id,{type:'sbc_am_objective',answers:req.body.answers,score:result.score,passed:result.passed,response:'Server-graded '+ACADEMY.VERSION});a.lang=ACADEMY.quizLanguage(req.body?.lang);
   return {attemptId:a.id,serverGraded:true,...result,certified:false,automaticOutreach:false};
  });
  get('/lab/:moduleId',(ctx,req)=>{
