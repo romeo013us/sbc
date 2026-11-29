@@ -223,3 +223,17 @@ test('expert study is authenticated, clock-gated, read-only and never confers ce
  const owner=harness({role:'owner'});assert.equal((await owner.request('GET','/window',{query})).status,200);
  assert.equal((await h.request('GET','/window')).data.expertStudy,undefined);
 });
+
+test('Filipino study companion covers every module and provides fictional practice without authority or writes',async()=>{
+ const h=harness(),query={filStudy:'1'};
+ assert.equal((await h.request('GET','/window',{query})).status,409);
+ await h.request('POST','/window/start');
+ const before=JSON.stringify(h.db),r=await h.request('GET','/window',{query});assert.equal(r.status,200);
+ const study=r.data.filipinoStudy;assert.equal(study.optional,true);assert.equal(study.certificationCredit,false);assert.equal(study.mode,'scripted');
+ assert.deepEqual(study.lessons.map(x=>x.moduleId),A.COURSE.modules.map(x=>x.id));
+ assert(study.lessons.every(x=>x.title&&x.objective&&x.points.length===4&&x.exercise));
+ assert.equal(study.scenarios.length,8);assert(study.scenarios.every(x=>x.turns.length===2&&x.turns.every(t=>t.choices.length===3&&t.choices.filter(c=>c.safe).length===1&&t.choices.every(c=>c.feedback))));
+ assert.equal(h.counts.save,1);assert.equal(JSON.stringify(h.db),before);assert.equal(G.hasClearance(T.ensureState(h.db),h.db,'am'),false);
+ assert.equal((await harness({tenant:2}).request('GET','/window',{query})).status,403);
+ assert.equal((await harness({role:'owner'}).request('GET','/window',{query})).status,200);
+});

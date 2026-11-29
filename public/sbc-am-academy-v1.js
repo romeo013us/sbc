@@ -189,6 +189,22 @@
  $('playScene').onclick=narrate;$('pauseVoice').onclick=()=>{if(!state.speaking)return;if(state.paused){speechSynthesis.resume();state.paused=false;}else{speechSynthesis.pause();state.paused=true;}$('pauseVoice').textContent=state.paused?t('Resume','Continuar'):t('Pause','Pausar');};
  $('prevScene').onclick=()=>{stopVoice();state.scene=Math.max(0,state.scene-1);renderScene();};$('nextScene').onclick=()=>{stopVoice();state.scene=Math.min(3,state.scene+1);renderScene();};
  for(const lang of ['en','es'])$('lang'+(lang==='en'?'En':'Es')).onclick=async()=>{if(state.busy)return;const response=$('practiceResponse').value,artifact=$('caseArtifact').value;state.lang=lang;translate();renderBudget();await select(state.moduleId);$('practiceResponse').value=response;$('caseArtifact').value=artifact;};
+ let filStudyData=null,filTurn=0,filCorrect=0;
+ function filText(tag,value){const e=document.createElement(tag);e.textContent=value;return e;}
+ function filRenderLessons(){
+  const host=$('filStudyLessons');host.replaceChildren();
+  for(const lesson of filStudyData.lessons){const details=document.createElement('details'),summary=filText('summary',lesson.moduleId+' · '+lesson.title),list=document.createElement('ul');for(const point of lesson.points)list.append(filText('li',point));details.append(summary,filText('p',lesson.objective),list,filText('p','Gawain: '+lesson.exercise));host.append(details);}
+  const selector=$('filCase');selector.replaceChildren();for(const scenario of filStudyData.scenarios){const opt=filText('option',scenario.title);opt.value=scenario.id;selector.append(opt);} $('filPractice').hidden=false;filReset();
+ }
+ function filReset(){filTurn=0;filCorrect=0;$('filFeedback').textContent='';filRenderTurn();}
+ function filRenderTurn(){
+  const scenario=filStudyData?.scenarios.find(x=>x.id===$('filCase').value),turn=scenario?.turns[filTurn],host=$('filChoices');host.replaceChildren();
+  if(!turn){$('filPrompt').textContent='Tapos ang pagsasanay: '+filCorrect+' / '+(scenario?.turns.length||0)+' ligtas na desisyon. Hindi ito opisyal na marka.';return;}
+  $('filPrompt').textContent=turn.prompt;
+  for(const choice of turn.choices){const b=filText('button',choice.label);b.type='button';b.onclick=()=>{if(choice.safe)filCorrect++;$('filFeedback').textContent=(choice.safe?'Tamang desisyon. ':'Kailangang baguhin. ')+choice.feedback;filTurn++;filRenderTurn();};host.append(b);}
+ }
+ $('filCase').onchange=filReset;$('filRestart').onclick=filReset;
+ $('filStudyLoad').onclick=async()=>{const b=$('filStudyLoad');b.disabled=true;filStudyData=null;$('filStudyLessons').replaceChildren();$('filPractice').hidden=true;$('filStudyStatus').textContent='';try{const r=await call(PREFIX+'/window?filStudy=1');if(!Array.isArray(r.filipinoStudy?.lessons)||!Array.isArray(r.filipinoStudy?.scenarios))throw Error('FILIPINO_STUDY_UNAVAILABLE');filStudyData=r.filipinoStudy;filRenderLessons();$('filStudyStatus').textContent=filStudyData.lessons.length+' gabay · '+filStudyData.scenarios.length+' pagsasanay';}catch(e){$('filStudyStatus').textContent='Hindi mabuksan ang gabay. '+e.message;}finally{b.disabled=false;}};
  let expertStudy=null;
  const expertCopy={en:'Optional review material. Original English videos; playback and timing pending review. No certification credit. Watch the indicated 30 seconds, then explain how SBC would apply the skill ethically. Never mislead, pressure or promise guaranteed results.',es:'Material opcional. Vídeos originales en inglés; reproducción y tiempos pendientes de revisión. Sin crédito de certificación. Vea los 30 segundos indicados y explique cómo aplicar la habilidad con ética. Sin engaños, presión ni garantías de resultados.',fil:'Opsyonal na materyal. Orihinal na video sa English; kailangan pang suriin ang playback at oras. Hindi ito nagbibigay ng sertipikasyon. Panoorin ang tinukoy na 30 segundo at ipaliwanag kung paano gagamitin ng SBC ang kasanayan nang tapat. Huwag manlinlang, mamilit o mangako ng garantisadong resulta.'};
  function renderExpertStudy(){
