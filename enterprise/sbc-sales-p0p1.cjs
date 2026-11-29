@@ -205,7 +205,7 @@ function reminderCandidates({customers=[],appointments=[],actor,tenantId:tid,now
  }
  return {ok:true,sendEnabled:false,mode:'PREVIEW_ONLY',rows,reason:'Provider dispatch and consent audit must be verified before enabling customer messages.'};
 }
-function register(app,{auth,requireTenant,db,save,writerReady=()=>false,id,now=()=>new Date().toISOString(),addActivity=()=>{},serialize:sharedSerialize,economicPreview}={}){
+function register(app,{auth,requireTenant,db,save,writerReady=()=>false,id,now=()=>new Date().toISOString(),addActivity=()=>{},serialize:sharedSerialize,economicPreview,createCheckout,checkoutEnabled=()=>false}={}){
  let tail=Promise.resolve();
  const serialize=sharedSerialize||(fn=>{const work=tail.then(fn);tail=work.catch(()=>{});return work});
  const scope=(req,res)=>{
@@ -239,6 +239,24 @@ function register(app,{auth,requireTenant,db,save,writerReady=()=>false,id,now=(
  // Owner checkout request uses existing tasks and quote authority; never creates an order or payment link.
  const checkoutAccountAllowed=c=>c&&!suppressed(c)&&c.optedOut!==true&&c.isTestRecord!==true&&c.test!==true&&!REVENUE_TRUTH.isQaCustomer(c)&&!c._recoveryProjection&&!['deleted','duplicate','archived'].includes(String(c.status||'').toLowerCase());
  const validHandoffId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(v);
+ // Fixed offers only, exact stored line item and total. No client-supplied pricing.
+ function fixedQuoteOffer(q){
+  if(!q||q.status!=='Won'||!Array.isArray(q.items)||q.items.length!==1)return null;
+  const line=q.items[0];
+  const item=['starter','website-custom','quickstart'].map(canonicalOffer).find(x=>x&&x.name===line?.name);
+  if(!item||Number(line.qty)!==1||Number(line.unitPrice)!==item.price||Number(q.total)!==item.price||Number(q.discount||0)!==0||Number(q.tax||0)!==0)return null;
+  return item;
+ }
+ function recordedLink(o,q,c,tid){
+  if(!o||!sameTenant(o,tid)||String(o.customerId)!==String(c.id)||Number(o.price)!==Number(q.total)||REVENUE_TRUTH.isQaOrder(o,c)||String(o.paymentStatus)!=='Pending')return '';
+  const n=REVENUE_TRUTH.parseNotes(o),proof=PAYMENT.proofFields(o);
+  if(n.smartCheckoutOwnerApproved!==true||String(n.quoteId)!==String(q.id)||!proof.order||!proof.link||proof.id||proof.state!=='PENDING'||n.checkoutLinkStatus==='RECONCILIATION_REQUIRED'||o.checkoutLinkStatus==='RECONCILIATION_REQUIRED')return '';
+  const records=(db.squarePayments||[]).filter(r=>String(r.sbcOrderId)===String(o.id)||String(r.squareOrderId)===proof.order||String(r.squarePaymentLinkId)===proof.link);
+  if(records.length!==1)return '';
+  const r=records[0],url=String(n.squarePaymentLinkUrl||'');
+  if(String(r.sbcOrderId)!==String(o.id)||String(r.customerId)!==String(c.id)||String(r.squareOrderId)!==proof.order||String(r.squarePaymentLinkId)!==proof.link||Number(r.amount)!==Number(o.price)||r.currency!=='USD'||r.status!=='PENDING'||r.squarePaymentId||r.paymentUrl!==url||o.paymentUrl!==url)return '';
+  try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&u.hostname==='square.link'&&/^\/u\/[A-Za-z0-9_-]+$/.test(u.pathname)?u.href:'';}catch{return '';}
+ }
  function quoteHandoffs(c,tid){
   const current=isoDate(now()),rows=(db.quotes||[]).filter(q=>sameTenant(q,tid));
   if(!Number.isFinite(current))return [];
@@ -251,7 +269,9 @@ function register(app,{auth,requireTenant,db,save,writerReady=()=>false,id,now=(
    const linked=(db.orders||[]).filter(o=>sameTenant(o,tid)&&String(o.quoteId||REVENUE_TRUTH.parseNotes(o).quoteId||'')===String(q.id));
    const key='checkout-handoff:'+q.id;
    const prior=(db.tasks||[]).find(t=>sameTenant(t,tid)&&t.journeyTaskKey===key&&String(t.customerId)===String(c.id));
-   return {quoteId:q.id,quoteNumber:String(q.quoteNumber||q.id).slice(0,120),quoteStatus:q.status,priceCents:Math.round(Number(q.total)*100),state:linked.length?'ORDER_REVIEW_REQUIRED':prior?'OWNER_REVIEW_REQUESTED':'OWNER_REVIEW_AVAILABLE',checkoutCreated:false};
+   const url=linked.length===1?recordedLink(linked[0],q,c,tid):'';
+   return {quoteId:q.id,quoteNumber:String(q.quoteNumber||q.id).slice(0,120),quoteStatus:q.status,priceCents:Math.round(Number(q.total)*100),state:url?'CHECKOUT_RECORDED':linked.length?'ORDER_REVIEW_REQUIRED':prior?'OWNER_REVIEW_REQUESTED':'OWNER_REVIEW_AVAILABLE',checkoutCreated:Boolean(url),checkoutUrl:url,ownerApprovalAvailable:!linked.length&&Boolean(prior)&&Boolean(fixedQuoteOffer(q))&&checkoutEnabled()===true&&writerReady()};
+
   });
  }
  app.get('/api/sbc/sales/checkout-handoff',auth,(req,res)=>{
@@ -267,7 +287,7 @@ function register(app,{auth,requireTenant,db,save,writerReady=()=>false,id,now=(
   const c=getCustomer(b.customerId,req.user,tid);if(!c)return res.status(404).json({ok:false,code:'ACCOUNT_NOT_FOUND'});
   if(!checkoutAccountAllowed(c))return res.status(403).json({ok:false,code:'ACCOUNT_REVIEW_REQUIRED'});
   const quote=quoteHandoffs(c,tid).find(q=>q.quoteId===b.quoteId);
-  if(!quote||quote.state==='ORDER_REVIEW_REQUIRED')return res.status(409).json({ok:false,code:'QUOTE_OR_ORDER_REVIEW_REQUIRED'});
+  if(!quote||['ORDER_REVIEW_REQUIRED','CHECKOUT_RECORDED'].includes(quote.state))return res.status(409).json({ok:false,code:'QUOTE_OR_ORDER_REVIEW_REQUIRED'});
   const key='checkout-handoff:'+quote.quoteId;
   const prior=(db.tasks||[]).find(t=>sameTenant(t,tid)&&t.journeyTaskKey===key&&String(t.customerId)===String(c.id));
   if(prior)return res.json({ok:true,existing:true,durable:true,taskId:prior.id,checkoutCreated:false});
@@ -277,6 +297,43 @@ function register(app,{auth,requireTenant,db,save,writerReady=()=>false,id,now=(
   const before=snapshot(db.tasks);db.tasks=[task,...(db.tasks||[])];const changed=snapshot(db.tasks);
   try{const saved=await save();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('HANDOFF_NOT_COMMITTED');return res.status(201).json({ok:true,durable:true,taskId:task.id,checkoutCreated:false});}
   catch{db.tasks=undo(before,changed,db.tasks||[]);return res.status(503).json({ok:false,code:'HANDOFF_NOT_COMMITTED'});}
+ }));
+ // Explicit owner approval, shared writer serialization, durable order before external checkout.
+ app.post('/api/sbc/sales/checkout-approve',auth,async(req,res)=>serialize(async()=>{
+  const tid=scope(req,res);if(!tid)return;if(req.user.role!=='owner')return res.status(403).json({ok:false,code:'OWNER_REQUIRED'});
+  if(!writerReady())return unavailable(res);
+  const b=req.body||{};
+  if(Object.keys(b).some(k=>!['customerId','quoteId','confirmCustomerAcceptance'].includes(k))||!validHandoffId(b.customerId)||!validHandoffId(b.quoteId)||b.confirmCustomerAcceptance!==true)return res.status(400).json({ok:false,code:'INVALID_CHECKOUT_APPROVAL'});
+  if(checkoutEnabled()!==true||typeof economicPreview!=='function'||typeof createCheckout!=='function')return res.status(503).json({ok:false,code:'CHECKOUT_NOT_ENABLED'});
+  const c=getCustomer(b.customerId,req.user,tid);if(!c)return res.status(404).json({ok:false,code:'ACCOUNT_NOT_FOUND'});
+  if(!checkoutAccountAllowed(c))return res.status(403).json({ok:false,code:'ACCOUNT_REVIEW_REQUIRED'});
+  const eligible=quoteHandoffs(c,tid).find(q=>q.quoteId===b.quoteId);
+  if(!eligible||eligible.state!=='OWNER_REVIEW_REQUESTED'||!eligible.ownerApprovalAvailable)return res.status(409).json({ok:false,code:'QUOTE_OR_ORDER_REVIEW_REQUIRED'});
+  const q=(db.quotes||[]).find(q=>sameTenant(q,tid)&&q.id===b.quoteId),item=fixedQuoteOffer(q);
+  const prior=(db.tasks||[]).find(t=>sameTenant(t,tid)&&t.journeyTaskKey==='checkout-handoff:'+b.quoteId&&String(t.customerId)===String(c.id));
+  const rep=(db.users||[]).find(u=>sameTenant(u,tid)&&String(u.id)===String(prior?.createdBy)&&u.active!==false&&['owner','account_manager'].includes(u.role)&&(!u.expiresAt||isoDate(u.expiresAt)>isoDate(now())));
+  if(!item||!rep||!accessible(c,rep,tid)||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(c.email||''))||!/^\+?[\d ()-]{8,25}$/.test(String(c.phone||'')))return res.status(409).json({ok:false,code:'CUSTOMER_OR_QUOTE_REVIEW_REQUIRED'});
+  let assessment;
+  try{assessment=await economicPreview({tenantId:tid,items:[{id:item.id,qty:1}],price:item.price});}catch{return res.status(503).json({ok:false,code:'ECONOMIC_PREVIEW_UNAVAILABLE'});}
+  if(assessment?.status!=='ESTIMATE_MEETS_FLOOR'||assessment.authorizationGranted!==false||assessment.estimated!==true||assessment.priceCents!==item.price*100)return res.status(423).json({ok:false,code:'ECONOMIC_REVIEW_REQUIRED'});
+  const live=getCustomer(b.customerId,req.user,tid),again=live&&quoteHandoffs(live,tid).find(q=>q.quoteId===b.quoteId);
+  if(!writerReady()||checkoutEnabled()!==true||!checkoutAccountAllowed(live)||!accessible(live,rep,tid)||!again?.ownerApprovalAvailable||again.state!=='OWNER_REVIEW_REQUESTED'||again.priceCents!==item.price*100)return res.status(409).json({ok:false,code:'CHECKOUT_STATE_CHANGED'});
+  const liveQuote=(db.quotes||[]).find(q=>sameTenant(q,tid)&&q.id===b.quoteId);
+  if(fixedQuoteOffer(liveQuote)?.id!==item.id)return res.status(409).json({ok:false,code:'CHECKOUT_STATE_CHANGED'});
+  const order={id:id('ord'),tenantId:tid,customerId:String(live.id),customerName:String(live.businessName||live.contactName||''),product:item.name,quantity:1,status:'New',cost:0,price:item.price,quoteId:b.quoteId,notes:JSON.stringify({v25:true,smartCheckoutOwnerApproved:true,quoteId:b.quoteId,items:[{id:item.id,name:item.name,qty:1,unitPrice:item.price}],subtotal:item.price,discount:0,tax:0,total:item.price,salesRepId:String(rep.id),salesRepName:String(rep.name||rep.username||''),ownerApprovedBy:String(req.user.id),ownerApprovedAt:now(),paymentStatus:'Pending',fulfillmentStatus:'Awaiting Customer Payment'}),salesRepId:String(rep.id),salesRepName:String(rep.name||rep.username||''),paymentUrl:'',paymentStatus:'Pending',fulfillmentStatus:'Awaiting Customer Payment',createdAt:now(),updatedAt:now()};
+  const before=snapshot(db.orders);db.orders=[order,...(db.orders||[])];const changed=snapshot(db.orders);
+  try{const saved=await save();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('ORDER_NOT_COMMITTED');}
+  catch{db.orders=undo(before,changed,db.orders||[]);return res.status(503).json({ok:false,code:'ORDER_NOT_COMMITTED'});}
+  const reconcile=()=>res.status(409).json({ok:false,code:'CHECKOUT_RECONCILIATION_REQUIRED',orderId:order.id,requiresReconciliation:true,paymentVerified:false});
+  try{
+   const current=getCustomer(b.customerId,req.user,tid);
+   if(!writerReady()||checkoutEnabled()!==true||!checkoutAccountAllowed(current)||!accessible(current,rep,tid)||!(db.orders||[]).some(o=>o===order))return reconcile();
+   await createCheckout(order,req);
+   const stored=(db.orders||[]).find(o=>sameTenant(o,tid)&&o.id===order.id),url=recordedLink(stored,liveQuote,current,tid);
+   if(!url||!writerReady())return reconcile();
+   const saved=await save();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)return reconcile();
+   return res.status(201).json({ok:true,checkoutRecorded:true,orderId:order.id,paymentVerified:false,checkoutUrl:url});
+  }catch{return reconcile();}
  }));
  app.get('/api/sbc/sales/reminders/preview',auth,(req,res)=>{const tid=scope(req,res);if(!tid)return;res.set('Cache-Control','private, no-store');try{res.json(reminderCandidates({customers:db.customers||[],appointments:db.appointments||[],actor:req.user,tenantId:tid,now:now()}))}catch(e){respondError(res,e)}});
  app.get('/api/appointments',auth,(req,res)=>{const tid=scope(req,res);if(!tid)return;const cid=String(req.query.customerId||'');const c=getCustomer(cid,req.user,tid);if(!c)return res.status(404).json({ok:false,code:'ACCOUNT_NOT_FOUND'});res.set('Cache-Control','private, no-store');return res.json({ok:true,appointments:(db.appointments||[]).filter(a=>sameTenant(a,tid)&&String(a.customerId)===cid).sort((a,b)=>String(a.startAt).localeCompare(String(b.startAt))).map(a=>({...a}))})});
