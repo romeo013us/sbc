@@ -131,3 +131,28 @@ test('tier-specific rubric: Senior and default remain bilingual; request payload
  assert.equal(P.gradeRubric(review,'senior').passed,true);
  assert.deepEqual(P.gradeRubric(review).languages,['en','es']);
 });
+
+test('tier-bound clearance requires the current verified profile, the same capstone review and the same certificate binding',()=>{
+ const P=require('../enterprise/sbc-am-practice-v2.cjs'),h=harness(),s=readyFixture(h);
+ const profile={managerId:'am',tenantId:1,tier:'standard',revision:3};
+ const {bilingual,...common}=review.ratings;
+ const grade=P.gradeRubric({...review,ratings:{...common,languageHandoff:4},languages:['en']},'standard');
+ const cap=G.latestAttempt(s,'am','am-12','sbc_am_roleplay_for_owner_review');
+ Object.assign(cap,{score:grade.score,passed:true,reviewedBy:'owner',academyRubric:{...grade,tierBinding:profile,reviewId:'review-tier',reviewedBy:'owner'}});
+ s.certifications.push({userId:'am',courseId:A.COURSE_ID,status:'Certified',academyVersion:P.VERSION,capstoneAttemptId:cap.id,capstoneReviewId:'review-tier',certifiedBy:'owner',tierBinding:{...profile}});
+ assert.equal(G.hasClearance(s,h.db,'am',profile),true);
+ assert.equal(G.hasClearance(s,h.db,'am'),false);
+ for(const other of [null,{...profile,revision:4},{...profile,tier:'senior'},{...profile,tenantId:2},{...profile,managerId:'foreign'}])assert.equal(G.hasClearance(s,h.db,'am',other),false);
+ s.certifications.at(-1).tierBinding.revision=2;assert.equal(G.hasClearance(s,h.db,'am',profile),false);s.certifications.at(-1).tierBinding.revision=3;
+ G.beginPendingWrite(h.db,'am');assert.equal(G.hasClearance(s,h.db,'am',profile),false);G.endPendingWrite(h.db,'am');
+ cap.academyRubric.reviewId='new-review';assert.equal(G.hasClearance(s,h.db,'am',profile),false);cap.academyRubric.reviewId='review-tier';
+ delete cap.academyRubric.tierBinding;assert.equal(G.hasClearance(s,h.db,'am',profile),false);
+});
+test('tier-bound Senior evidence cannot be reinterpreted as a Standard review or vice versa',()=>{
+ const P=require('../enterprise/sbc-am-practice-v2.cjs'),h=harness(),s=readyFixture(h),cap=G.latestAttempt(s,'am','am-12','sbc_am_roleplay_for_owner_review');
+ const profile={managerId:'am',tenantId:1,tier:'senior',revision:1};
+ const {bilingual,...common}=review.ratings;
+ const grade=P.gradeRubric({...review,ratings:{...common,languageHandoff:4},languages:['en']},'standard');
+ Object.assign(cap,{score:100,passed:true,reviewedBy:'owner',academyRubric:{...grade,tierBinding:profile,reviewId:'r',reviewedBy:'owner'}});
+ assert.equal(G.readiness(s,h.db,'am',profile).ready,false);
+});
