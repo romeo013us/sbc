@@ -14,7 +14,8 @@ test('production server mounts the bounded Account Manager Twilio V3 routes with
  assert.match(init,/auth,/,'route must use standard authenticated session');
  assert.match(init,/mysqlPool/,'route must use authoritative MySQL');
  assert.match(init,/recoveryRequired/,'route must refuse recovery-locked writes');
- assert.match(init,/SBC_AM_ACADEMY_GATES\.hasClearance/,'route must require current Academy clearance for employee calls');
+ assert.match(init,/SBC_AM_ACADEMY_GATES\.hasCurrentClearance/,'route must require current Academy clearance for employee calls');
+ assert.match(code,/await SBC_AM_ACADEMY_GATES\.hasCurrentClearance\(db,u\.id,mysqlPool\)/,'authenticated workspace must use the same live authority');
 });
 test('Account Manager access permits only dedicated per-account calling endpoints, not owner voice token',()=>{
  const gate=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');

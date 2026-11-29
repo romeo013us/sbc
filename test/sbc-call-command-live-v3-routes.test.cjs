@@ -12,7 +12,9 @@ function goodZone(now=new Date()){
  }
  throw Error('No test timezone in permitted daytime window');
 }
-test('V3 account permission, one-use Twilio webhook, no client-number overrides and durable history',async()=>{
+test('V3 account permission, one-use Twilio webhook, no client-number overrides and durable history',async(t)=>{
+ // Pin the offline fixture to a known permitted local time; real policy remains unchanged.
+ t.mock.timers.enable({apis:['Date'],now:new Date('2026-11-30T17:00:00Z')});
  const env=process.env,snapshot={};
  for(const name of ['SBC_CALL_COMMAND_V3_ENABLED','SBC_PUBLIC_URL','SBC_APP_URL','TWILIO_ACCOUNT_SID',
   'TWILIO_API_KEY_SID','TWILIO_API_KEY_SECRET','SBC_CALL_COMMAND_TWIML_APP_SID',
@@ -101,7 +103,12 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   assert.equal(rejected.data.liveCallAvailable,false,'revoked Academy certification must block dial readiness');
   assert(rejected.data.reasons.includes('ACADEMY_CERTIFICATION_REQUIRED'),'explicit Academy clearance required');
   assert.equal((await request('POST',url+'/call-start',{requestId:'0'.repeat(32)})).status,403);
-  ctx.academyCleared=()=>true;
+  ctx.academyCleared=async()=>true;
+  ready=await request('GET',url+'/call-readiness');
+  assert.equal(ready.data.liveCallAvailable,true,'asynchronous verified Academy clearance is awaited');
+  ctx.academyCleared=async()=>{throw Error('profile unavailable')};
+  rejected=await request('GET',url+'/call-readiness');assert.equal(rejected.data.liveCallAvailable,false);
+  ctx.academyCleared=async()=>true;
   ctx.db.customers=[];
   rejected=await request('GET',url+'/call-readiness');
   assert.equal(rejected.data.liveCallAvailable,false,'missing routing context must fail closed');
@@ -139,6 +146,9 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   const params={AttemptId:prepared.data.attemptId,From:'client:'+V3.identityFor(7,'m1'),
    AccountSid:sid,CallSid:'CA'+'4'.repeat(32),To:'+19998887777'};
   assert.equal((await twilioPost(web,params,false)).status,403);
+  ctx.academyCleared=async()=>false;
+  assert.equal((await twilioPost(web,params)).status,403,'profile revocation after preparation must reject signed dial');
+  ctx.academyCleared=async()=>true;
   const connection=await twilioPost(web,params);
   assert.equal(connection.status,200,connection.text);
   assert(connection.text.includes('+13055550147'),'Dial must use authoritative CRM phone');

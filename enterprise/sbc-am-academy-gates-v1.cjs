@@ -81,6 +81,31 @@ function hasClearance(s,db,userId,profile){
  return latest?.status==='Certified'&&latest.academyVersion===PRACTICE.VERSION&&latest.capstoneAttemptId===latestAttempt(s,userId,'am-12','sbc_am_roleplay_for_owner_review')?.id&&latest.capstoneReviewId===latestAttempt(s,userId,'am-12','sbc_am_roleplay_for_owner_review')?.academyRubric?.reviewId&&String(latest.certifiedBy||'')!==''&&(!latest.expiresAt||(Number.isFinite(expires)&&expires>Date.now()))&&
  (db?.users||[]).some(u=>String(u.id)===String(latest.certifiedBy)&&u.role==='owner'&&u.active!==false&&Number(u.tenantId)===Number((db.users||[]).find(x=>String(x.id)===String(userId))?.tenantId));
 }
+// Read the authoritative workstation row on every tier-bound clearance check.
+async function loadProfile(pool,tenantId,managerId){
+ if(!Number.isSafeInteger(tenantId)||tenantId<1||typeof managerId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/.test(managerId)||typeof pool?.query!=='function')throw Error('ACADEMY_PROFILE_LOOKUP_UNAVAILABLE');
+ const [rows]=await pool.query('SELECT tier, revision FROM sbc_am_workstation_profile_v2 WHERE tenant_id=? AND manager_id=? LIMIT 2',[tenantId,managerId]);
+ if(!Array.isArray(rows)||rows.length>1)throw Error('ACADEMY_PROFILE_LOOKUP_INVALID');
+ if(rows.length===0)return null;
+ const row=rows[0],revision=Number(row.revision);
+ if(!['standard','senior'].includes(row.tier)||!Number.isSafeInteger(revision)||revision<1)throw Error('ACADEMY_PROFILE_LOOKUP_INVALID');
+ return {managerId,tenantId,tier:row.tier,revision};
+}
+async function hasCurrentClearance(db,userId,pool){
+ try{
+  const s=db?.settings?.trainingCenterV2;
+  const u=(db?.users||[]).find(x=>String(x.id)===String(userId)&&x.role==='account_manager'&&x.active!==false);
+  if(!u)return false;
+  const rubric=latestAttempt(s,userId,'am-12','sbc_am_roleplay_for_owner_review')?.academyRubric;
+  const cert=(s?.certifications||[]).filter(c=>String(c.userId)===String(userId)&&c.courseId===COURSE_ID).at(-1);
+  if(!rubric||!cert)return false;
+  // Existing bilingual certifications do not depend on a new profile row.
+  if(!Object.hasOwn(rubric,'tierBinding')&&!Object.hasOwn(cert,'tierBinding'))return hasClearance(s,db,userId)===true;
+  const profile=await loadProfile(pool,Number(u.tenantId),String(u.id));
+  // Re-read live state following SQL I/O; revocation/re-review during I/O cannot use stale evidence.
+  return hasClearance(db?.settings?.trainingCenterV2,db,userId,profile)===true;
+ }catch(_){return false;}
+}
 function isTrainingSafeRoute(method,url){
  const verb=String(method||'').toUpperCase(),path=String(url||'').split('?')[0];
  if(!path.startsWith('/api/')||path.includes('%')||path.includes('..')||path.includes('//')||path.includes('\\'))return false;
@@ -91,4 +116,4 @@ function isTrainingSafeRoute(method,url){
  /^\/api\/sbc\/academy-am\/v1\/(?:quiz|roleplay|lab)\/am-[0-9]{2}$/.test(path);
  return false;
 }
-module.exports=Object.freeze({COURSE_ID,STAGES,MODULES,stageIndex,completed,objectivePassed,practiced,labPassed,latestAttempt,canEnter,profileBinding,sameBinding,readiness,hasClearance,isTrainingSafeRoute,beginPendingWrite,endPendingWrite});
+module.exports=Object.freeze({COURSE_ID,STAGES,MODULES,stageIndex,completed,objectivePassed,practiced,labPassed,latestAttempt,canEnter,profileBinding,sameBinding,readiness,hasClearance,loadProfile,hasCurrentClearance,isTrainingSafeRoute,beginPendingWrite,endPendingWrite});

@@ -355,28 +355,29 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
   catch(e){return error(res,e)}
  });
  // Read the original Academy authority; never create training state or change wages.
- function academySnapshot(ctx,m){
+ async function academySnapshot(ctx,t,m,pool=ctx.mysqlPool){
+  let profile=null;try{profile=await ACADEMY_GATES.loadProfile(pool,t,m);}catch(_){}
   const state=ctx.db.settings?.trainingCenterV2;
-  const readiness=ACADEMY_GATES.readiness(state,ctx.db,m),budget=ACADEMY_BUDGET.asOf(state,ctx.db,m);
+  const readiness=ACADEMY_GATES.readiness(state,ctx.db,m,profile),budget=ACADEMY_BUDGET.asOf(state,ctx.db,m);
   return {completedModules:readiness.done,totalModules:readiness.total,readyForOwnerCertification:readiness.ready,
-   certified:ACADEMY_GATES.hasClearance(state,ctx.db,m),trainingMinutes:budget.trainingMinutes,
+   certified:ACADEMY_GATES.hasClearance(state,ctx.db,m,profile),trainingMinutes:budget.trainingMinutes,
    approvedMinutes:budget.approvedMinutes,shiftsUsed:budget.shiftsUsed,ownerReviewRequired:budget.ownerReviewRequired,
    missingModules:readiness.missing,earnedPayUnaffected:true};
  }
  app.get('/api/sbc/sales/workforce/academy/me',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
-  try{const {ctx,t,actor}=gate(req,'account_manager');staff(ctx,t,actor);return res.json({ok:true,readOnly:true,academy:academySnapshot(ctx,actor)});}
+  try{const {ctx,t,actor}=gate(req,'account_manager');staff(ctx,t,actor);return res.json({ok:true,readOnly:true,academy:await academySnapshot(ctx,t,actor)});}
   catch(e){return error(res,e)}
  });
  app.get('/api/owner/sales-command/workforce/academy',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
-  try{const {ctx,t}=gate(req),m=CALC.id(req.query?.managerId);staff(ctx,t,m);return res.json({ok:true,readOnly:true,academy:academySnapshot(ctx,m)});}
+  try{const {ctx,t}=gate(req),m=CALC.id(req.query?.managerId);staff(ctx,t,m);return res.json({ok:true,readOnly:true,academy:await academySnapshot(ctx,t,m)});}
   catch(e){return error(res,e)}
  });
  app.post('/api/owner/sales-command/workforce/coaching-review',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   try{const {ctx,t}=gate(req),b=req.body||{},m=CALC.id(b.managerId);staff(ctx,t,m);
-   const academy=academySnapshot(ctx,m),trial=await enrolledTrial(ctx,t,m);
+   const academy=await academySnapshot(ctx,t,m),trial=await enrolledTrial(ctx,t,m);
    return res.json({ok:true,readOnly:true,coaching:WORKFORCE.coaching({academy,trial,ledgerReviewed:b.ledgerReviewed===true})});
   }catch(e){return error(res,e)}
  });
@@ -401,7 +402,7 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
   const weeks=[];
   for(let i=0;i<4;i++){const a=new Date(Date.parse(start+'T00:00:00Z')+i*7*86400000),z=new Date(+a+6*86400000);
    weeks.push(WORKFORCE.review({tier:'standard',startDate:a.toISOString().slice(0,10),throughDate:z.toISOString().slice(0,10),credits}).revenueCents);}
-  return {...WORKFORCE.seniorReview({trialCompleted,academyCertified:academySnapshot(ctx,m).certified,
+  return {...WORKFORCE.seniorReview({trialCompleted,academyCertified:(await academySnapshot(ctx,t,m,pool)).certified,
    ledgerReviewed:b.ledgerReviewed===true,trialAccepted:b.trialAccepted===true,bilingualVerified:b.bilingualEvidenceConfirmed===true,
    qualityPassed:b.qualityPassed===true,reliabilityPassed:b.reliabilityPassed===true,weeklyRevenueCents:weeks}),startDate:start,endDate:end};
  }

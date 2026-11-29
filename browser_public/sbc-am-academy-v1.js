@@ -9,7 +9,7 @@
   [['Square & payment evidence','Square y evidencia de cobro'],['am-10']],
   [['Follow-up & owner controls','Seguimiento y controles'],['am-09']],
   [['Delivery & account care','Entrega y cuidado de cuenta'],['am-11']],
-  [['Bilingual capstone','Simulación final bilingüe'],['am-12']]
+  [['Owner-observed capstone','Simulación final observada'],['am-12']]
  ];
  const $=id=>document.getElementById(id);
  const state={lang:'en',course:null,summary:null,attempts:[],certs:[],user:null,moduleId:'am-01',scene:0,questions:[],lab:null,nodes:null,path:[],node:'start',budget:null,readOnly:true,busy:false,tab:'Lesson',voice:null,speaking:false,paused:false};
@@ -49,7 +49,7 @@
    if(!practiced(id))return {tab:'Knowledge',label:t('Continue Prove It →','Seguir Demuestre →'),message:t('In Prove It, complete step 2: explain what you would say in 20+ characters. The owner reviews it.','En Demuestre, complete el paso 2: explique qué diría en 20 caracteres o más. El dueño lo revisará.')};
    if(!knowledge(id))return {tab:'Knowledge',label:t('Score the knowledge check →','Evaluar conocimientos →'),message:t('In Prove It, complete step 3: answer all three questions correctly.','En Demuestre, complete el paso 3: responda correctamente las tres preguntas.')};
   if(!complete(id))return {tab:'Knowledge',label:t('Refresh my lesson progress →','Actualizar mi avance →'),message:t('Your scores and practice note are recorded. Refresh your record to confirm lesson completion. Owner certification remains separate.','Sus calificaciones y notas ya están registradas. Actualice el expediente para confirmar la lección. La certificación del dueño es independiente.')};
-  return {tab:'Lesson',label:t('Continue to next lesson →','Seguir a la próxima lección →'),message:t('This lesson is complete. Continue to the next unlocked lesson or arrange your owner-observed bilingual capstone.','Esta lección está completa. Continúe a la próxima lección desbloqueada o coordine la simulación bilingüe con el dueño.')};
+  return {tab:'Lesson',label:t('Continue to next lesson →','Seguir a la próxima lección →'),message:t('This lesson is complete. Continue to the next unlocked lesson or arrange your owner-observed capstone for your assigned tier.','Esta lección está completa. Continúe a la próxima lección desbloqueada o coordine la simulación de su nivel con el dueño.')};
  }
  function renderGuidance(){
   const host=$('academyStepList');if(!host)return;
@@ -93,8 +93,8 @@
   $('ownerLink').hidden=!owner();renderNav();
  }
  async function refreshBudget(){
-  try{state.budget=await call(PREFIX+'/window');state.readOnly=Boolean(state.readOnly||state.budget.readOnly);renderBudget();controls();}
-  catch(e){state.budget=null;controls();$('budgetMessage').textContent=e.message;throw e;}
+  try{state.budget=await call(PREFIX+'/window');state.readOnly=Boolean(state.readOnly||state.budget.readOnly);renderBudget();renderNav();controls();}
+  catch(e){state.budget=null;renderNav();controls();$('budgetMessage').textContent=e.message;throw e;}
  }
  function renderBudget(){
   const b=state.budget;if(!b)return;
@@ -110,10 +110,15 @@
   STAGES.forEach((s,i)=>{const b=document.createElement('button'),finished=s[1].every(complete);done+=s[1].filter(complete).length;b.type='button';b.disabled=!unlocked(i)||state.busy;b.className=stage(state.moduleId)===i?'active':'';b.setAttribute('aria-current',stage(state.moduleId)===i?'step':'false');const badge=document.createElement('span');badge.className='step-num';badge.textContent=finished?'✓':String(i+1).padStart(2,'0');const copy=document.createElement('span');copy.className='step-copy';const label=document.createElement('b');label.textContent=s[0][state.lang==='es'?1:0];const small=document.createElement('small');small.textContent=finished?t('Complete · review','Completo · revisar'):unlocked(i)?t('Learn and prove competence','Aprenda y demuestre competencia'):t('Previous stage required','Requiere la etapa anterior');copy.append(label,small);b.append(badge,copy);b.onclick=()=>select(s[1].find(id=>!complete(id))||s[1][0]);nav.append(b);});
   const pct=Math.round(done/12*100);$('percent').textContent=pct+'%';$('ring').style.background='conic-gradient(#f4ca75 '+pct*3.6+'deg,#26475b 0)';$('completionSummary').textContent=done+t(' of 12 lessons completed',' de 12 lecciones completadas');
   const cert=state.certs.filter(c=>c.courseId===COURSE).at(-1);
-  const certified=done===12&&cert?.status==='Certified'&&cert.academyVersion==='2026.11.22.2'&&(!cert.expiresAt||Date.parse(cert.expiresAt)>Date.now())&&cert.capstoneAttemptId===latest('am-12','sbc_am_roleplay_for_owner_review')?.id&&cert.capstoneReviewId===latest('am-12','sbc_am_roleplay_for_owner_review')?.academyRubric?.reviewId;
+  const legacyCertified=done===12&&!cert?.tierBinding&&cert?.status==='Certified'&&cert.academyVersion==='2026.11.22.2'&&(!cert.expiresAt||Date.parse(cert.expiresAt)>Date.now())&&cert.capstoneAttemptId===latest('am-12','sbc_am_roleplay_for_owner_review')?.id&&cert.capstoneReviewId===latest('am-12','sbc_am_roleplay_for_owner_review')?.academyRubric?.reviewId;
+  const certified=state.budget&&Object.hasOwn(state.budget,'clearance')?state.budget.clearance===true:legacyCertified;
+  const standard=state.budget?.academyProfile?.tier==='standard';
+  const note=document.querySelector('[data-i18n="capstoneNote"]'),requirements=document.querySelector('[data-i18n="certRequirements"]');
+  if(note)note.textContent=standard?t('Final capstone: arrange an observed English mock call and demonstrate safe Spanish callback handoff. Written notes alone do not demonstrate spoken proficiency.','Simulación final: coordine una llamada en inglés y demuestre una transferencia segura a devolución en español. La nota no demuestra fluidez oral.'):t('Final capstone: arrange an owner-observed mock call and demonstration for your verified tier.','Simulación final: coordine una llamada y demostración observadas para su nivel verificado.');
+  if(requirements)requirements.textContent=t('Knowledge, practical decisions, tier-specific observation and owner approval. Lesson completion alone does not grant customer access.','Conocimientos, decisiones prácticas, observación según nivel y aprobación del dueño. Completar lecciones no otorga acceso a clientes.');
   $('certLabel').textContent=certified?t('Owner certification recorded','Certificación del dueño registrada'):t('Live clearance requires owner approval','El acceso requiere aprobación del dueño');
   $('certState').textContent=certified?t('OWNER CERTIFIED','CERTIFICADO POR EL DUEÑO'):t('OWNER REVIEW REQUIRED','REVISIÓN DEL DUEÑO');
-  $('nextMove').textContent=done===12?t('Complete the observed bilingual capstone and ask Jonathan to review the evidence.','Complete la simulación observada en ambos idiomas y solicite la revisión de Jonathan.'):t('Watch the lesson, then finish the three Prove It checks.','Vea la lección y complete los tres pasos de Demuestre.');
+  $('nextMove').textContent=done===12?(certified?t('Your owner-approved clearance is current.','Su autorización del dueño está vigente.'):standard?t('Complete the observed English capstone and safe Spanish handoff; ask Jonathan to review.','Complete la simulación en inglés y la transferencia segura; solicite la revisión de Jonathan.'):t('Arrange the owner-observed capstone for your verified tier.','Coordine la simulación observada para su nivel verificado.')):t('Watch the lesson, then finish the three Prove It checks.','Vea la lección y complete los tres pasos de Demuestre.');
   renderGuidance();
   const modules=$('moduleNav');modules.replaceChildren();
   for(const id of STAGES[stage(state.moduleId)][1]){const m=state.course?.modules.find(m=>m.id===id);if(!m)continue;const b=document.createElement('button');b.type='button';b.textContent=(complete(id)?'✓ ':'')+title(m);b.setAttribute('aria-current',String(id===state.moduleId));b.onclick=()=>select(id);modules.append(b);}

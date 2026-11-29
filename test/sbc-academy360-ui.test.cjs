@@ -4,11 +4,11 @@ const {JSDOM}=require(process.env.SBC_TEST_JSDOM_MODULE||'jsdom');
 const T=require('../enterprise/training-system-v2.js'),A=require('../enterprise/sbc-am-academy-v1.cjs'),G=require('../enterprise/sbc-am-academy-gates-v1.cjs'),B=require('../enterprise/sbc-am-training-budget-v1.cjs'),R=require('../routes/sbc-am-academy-v1.cjs');
 const root=path.join(__dirname,'..'),P='/api/sbc/academy-am/v1';
 const note='Fictional salon: the owner needs clearer service information. Services are unverified. Ask Jonathan to review the scope and arrange a permission-based follow-up next Monday.';
-function fixture(){
+function fixture(getProfile){
  const db={users:[{id:'am',name:'Fictional Trainee',role:'account_manager',tenantId:1,active:true},{id:'owner',name:'Fictional Owner',role:'owner',tenantId:1,active:true}],settings:{v9:{timeEntries:[]}}},routes=[];let actor=db.users[0],durable;
  const app={get:(p,a,f)=>routes.push({method:'GET',p,f}),post:(p,a,f)=>routes.push({method:'POST',p,f})};
  const save=async()=>{durable=JSON.parse(JSON.stringify(db));};
- R.register(app,{auth(){},getDb:()=>db,tenantForRead:()=>1,writer(){},isReadOnly:()=>false,save});
+ R.register(app,{auth(){},getDb:()=>db,tenantForRead:()=>1,writer(){},isReadOnly:()=>false,save,getProfile});
  const source=fs.readFileSync(path.join(root,'server.js'),'utf8'),start=source.indexOf("app.post('/api/training/progress'"),end=source.indexOf("app.post('/api/training/attempts'",start+1);
  const SBC_LEGACY_TRAINING=require('../routes/sbc-legacy-training-v2.cjs').createTrainingHandlers(()=>({db,TRAINING_SYSTEM:T,SBC_AM_ACADEMY_360:A,SBC_AM_ACADEMY_GATES:G,SBC_AM_TRAINING_BUDGET:B,SBC_RUNTIME_READ_ONLY:false,MYSQL_RECOVERY_REQUIRED:false,MYSQL_RECOVERY_EVALUATED:true,SBC_V6649_REQUIRE_WRITER(){},saveData:save,audit(){},now:()=>new Date().toISOString()}));
  new vm.Script(source.slice(start,end)).runInNewContext({app,auth(){},SBC_LEGACY_TRAINING});
@@ -56,5 +56,32 @@ test('learner interface completes all twelve Spanish labs and owner interface re
   od.getElementById('extensionMinutes').value='60';od.getElementById('extensionShifts').value='1';od.getElementById('extensionReason').value='One targeted supervised practice extension approved.';submit(owner.dom,'extensionForm');await wait(()=>od.getElementById('ownerStats').textContent.includes('/540'),'actual extension');
   od.getElementById('certificationReason').value='All practical knowledge and observed bilingual evidence meets the standard.';click(od,'certifySubmit');await wait(()=>G.hasClearance(T.ensureState(f.db),f.db,'am'),'certification');await wait(()=>od.getElementById('certificationHistory').textContent.includes('Certified'),'certificate history');
   assert.equal(G.hasClearance(T.ensureState(f.durable()),f.durable(),'am'),true,'clearance survives serialized restart');assert.deepEqual(owner.errors,[]);
+ }finally{owner.dom.window.close();}
+});
+
+test('verified Standard owner desk certifies English and safe handoff without Spanish fluency and blocks stale revision',async()=>{
+ let profile={managerId:'am',tenantId:1,tier:'standard',revision:3};
+ const f=fixture(async()=>profile);const state=T.ensureState(f.db),PRACTICE=require('../enterprise/sbc-am-practice-v2.cjs');
+ for(const id of G.MODULES){
+  T.upsertProgress(state,{userId:'am',courseId:A.COURSE_ID,moduleId:id,status:'completed'});
+  state.attempts.push({id:'quiz-'+id,userId:'am',courseId:A.COURSE_ID,moduleId:id,type:'sbc_am_objective',passed:true,score:100},
+  {id:'sample-'+id,userId:'am',courseId:A.COURSE_ID,moduleId:id,type:'sbc_am_work_sample',passed:true,score:100,response:note,workSample:{version:PRACTICE.VERSION,critical:[]}},
+  {id:'practice-'+id,userId:'am',courseId:A.COURSE_ID,moduleId:id,type:'sbc_am_roleplay_for_owner_review',response:note});
+ }
+ f.owner();const owner=await ui('sbc-am-academy-owner',f),d=owner.d;
+ try{
+  await wait(()=>d.querySelector('#rubricFields select[name="languageHandoff"]'),'Standard rubric');
+  assert.equal(d.getElementById('observedSpanish').required,false);assert(d.getElementById('observedSpanish').closest('label').hidden);
+  assert(!d.querySelector('#rubricFields select[name="bilingual"]'));
+  for(const select of d.querySelectorAll('#rubricFields select'))select.value='4';
+  d.getElementById('observationMethod').value='live_observed';d.getElementById('observedEnglish').checked=true;
+  d.getElementById('observationEvidence').value='Fictional observed training session A';
+  d.getElementById('reviewNotes').value='Observed English discovery and safe Spanish callback routing in a fictional account.';
+  submit(owner.dom,'rubricForm');await wait(()=>!d.getElementById('certifySubmit').disabled,'Standard rubric pass');
+  d.getElementById('certificationReason').value='All Standard evidence and safe language handoff reviewed.';
+  profile={...profile,revision:4};click(d,'certifySubmit');
+  await wait(()=>d.getElementById('ownerNotice').textContent.includes('ACADEMY_PROFILE_REVISION_MISMATCH'),'stale certification rejected');
+  assert.equal(G.hasClearance(T.ensureState(f.db),f.db,'am',profile),false);
+  assert.deepEqual(owner.errors,[]);
  }finally{owner.dom.window.close();}
 });
