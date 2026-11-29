@@ -123,3 +123,27 @@ test('owner can open existing SBC phone for a research-pending business without 
  assert.equal(smart.project(customer,null,{role:'owner'}).canOpenCall,false);
  assert.equal(smart.project(customer,{...pending,customerId:'foreign'},{role:'owner'}).canOpenCall,false);
 });
+
+
+test('booked presentation handoff is linked to the matching verified account and future appointment',()=>{
+ const now=Date.parse('2026-11-29T12:00:00Z'),row={...evidence,stage:'APPOINTMENT_BOOKED',appointmentAt:'2026-11-30T15:00:00Z'};
+ const p=smart.presentationPlan(customer,row,{role:'account_manager'},now);
+ assert.equal(p.appointmentAt,row.appointmentAt);
+ assert.match(p.confirmation,/November 30, 2026/);
+ assert.match(p.confirmation,/10-minute/);
+ assert.match(p.confirmation,/Coral Way Tires/);
+ assert.match(p.confirmation,/Eastern/);
+ assert.doesNotMatch(p.confirmation,/\/demo\/|https?:\/\/|guarantee|free website/i);
+ assert.equal(p.previewReady,true);
+ assert.match(p.recordingOutline,/do not promise/i);
+ const unbuilt=smart.presentationPlan(customer,{...row,websiteId:null,websiteUrl:''},{role:'owner'},now);
+ assert.equal(unbuilt.previewReady,false);
+ assert.doesNotMatch(unbuilt.confirmation,/already built|ready to show/i);
+ for(const r of [null,{...row,customerId:'other'},{...row,stage:'SUPPRESSED'},{...row,stage:'INTERESTED'},{...row,verifiedResearch:false},{...row,appointmentAt:'bad'},{...row,appointmentAt:'2026-11-28T10:00:00Z'}]){
+  assert.equal(smart.presentationPlan(customer,r,{role:'owner'},now),null);
+ }
+ for(const settings of [{role:'caller'},{role:'lead_researcher'},{role:'owner',readOnly:true},{role:'owner',recoveryRequired:true}]){
+  assert.equal(smart.presentationPlan(customer,row,settings,now),null);
+ }
+ assert.equal(smart.presentationPlan({...customer,doNotContact:true},row,{role:'owner'},now),null);
+});
