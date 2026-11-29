@@ -28,3 +28,9 @@ Base: a-sbc-master. Reuse Account Management OS; no new workstation or paid depe
 - Show 14-day recorded Square capture totals for the currently authorized account portfolio. This is neither settlement nor individual AM attribution, profit or earned commission. QA and refund exclusions remain enforced.
 - Conservatively hide checkout choices when Customer Journey contains an order without verified payment evidence; the owner must reconcile before a new payment is requested. Historical negative or ambiguous records may require owner review. No changes to payment rails, consent rules, or provider credentials.
 - Remaining: account-linked quote/checkout workflow, profit validation, demo automation, bilingual routing, verified agent attribution, and hosted staging acceptance. Do not manually change release manifests or deploy a feature branch.
+
+## Smart Checkout owner handoff increment
+- Existing assigned-account Sent/Won quotes with positive cent-exact totals and valid dates can be reviewed in the closing desk. Sent is not proof of customer acceptance.
+- The account manager can request one durable owner review task per eligible quote. Existing linked orders block repeat checkout requests; prior tasks are returned idempotently. Expired/draft quotes, suppressed accounts, unauthorized assignments, and read-only writer state are blocked.
+- This is an internal handoff, not checkout creation, quote approval, payment evidence, provider verification, or commission authorization. Owner uses the existing guarded sales-order and Square workflow after confirming customer acceptance and economics. A saved task is not a successful sale.
+- Requires full CI, release sealing, live task persistence/owner visibility, authenticated account manager acceptance, and a controlled provider checkout/fulfillment test before production certification.

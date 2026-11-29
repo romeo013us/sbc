@@ -266,3 +266,28 @@ test('profit preview uses canonical offer price, assignment and tenant scope wit
  assert.equal(ACCESS.allowed('POST','/api/sbc/sales/profit-preview'),false);
  const unconfigured=await harness();assert.equal((await unconfigured.call('GET',url,'am')).status,503);
 });
+
+test('approved quote checkout handoff is account scoped, durable and idempotent without creating payments',async()=>{
+ const h=await harness();
+ h.db.users=[actors.owner,actors.am];
+ h.db.quotes=[{id:'q1',tenantId:1,customerId:'one',status:'Sent',total:499,quoteNumber:'SBC-42'},{id:'draft',tenantId:1,customerId:'one',status:'Draft',total:199},{id:'otherq',tenantId:1,customerId:'other',status:'Won',total:499},{id:'expired',tenantId:1,customerId:'one',status:'Sent',total:499,validUntil:'2026-11-19'}];
+ h.db.orders=[];h.db.tasks=[];
+ const get='/api/sbc/sales/checkout-handoff?customerId=one',post='/api/sbc/sales/checkout-handoff';
+ const view=await h.call('GET',get,'am');assert.equal(view.status,200);assert.deepEqual(view.body.quotes.map(q=>q.quoteId),['q1']);assert.equal(view.body.quotes[0].checkoutCreated,false);
+ const body={customerId:'one',quoteId:'q1'};
+ const a=await h.call('POST',post,'am',body);assert.equal(a.status,201);assert.equal(a.body.durable,true);assert.equal(a.body.checkoutCreated,false);
+ const b=await h.call('POST',post,'am',body);assert.equal(b.status,200);assert.equal(b.body.existing,true);assert.equal(h.db.tasks.length,1);assert.equal(h.db.tasks[0].assignedTo,'boss');assert.equal(h.db.orders.length,0);assert.equal(h.saves.length,1);
+ assert.equal((await h.call('POST',post,'am',{...body,price:1})).status,400);
+ assert.equal((await h.call('POST',post,'am',{customerId:'other',quoteId:'otherq'})).status,404);
+ assert.equal((await h.call('POST',post,'am',{...body,quoteId:'draft'})).status,409);
+ h.db.orders.push({id:'o1',tenantId:1,customerId:'one',quoteId:'q1',price:499,paymentStatus:'Pending'});
+ assert.equal((await h.call('POST',post,'am',body)).status,409);
+ h.setWriter(false);assert.equal((await h.call('POST',post,'am',body)).status,423);
+ assert.equal(ACCESS.allowed('GET',post),true);assert.equal(ACCESS.allowed('POST',post),true);assert.equal(ACCESS.allowed('DELETE',post),false);
+});
+test('checkout handoff storage failure cannot leave a phantom owner task',async()=>{
+ const h=await harness({duringSave(){throw Error('synthetic storage failure')}});
+ h.db.users=[actors.owner];h.db.quotes=[{id:'q1',tenantId:1,customerId:'one',status:'Won',total:499}];h.db.tasks=[];
+ const r=await h.call('POST','/api/sbc/sales/checkout-handoff','am',{customerId:'one',quoteId:'q1'});
+ assert.equal(r.status,503);assert.equal(h.db.tasks.length,0);
+});
