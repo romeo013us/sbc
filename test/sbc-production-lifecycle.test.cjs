@@ -35,3 +35,28 @@ test('exact retry is idempotent and conflicting request id is refused',()=>{
  const replay=P.transition(first.task,worker,b,{now:when});assert.equal(replay.replayed,true);assert.deepEqual(replay.task,first.task);
  assert.throws(()=>P.transition(first.task,worker,{...b,note:'Changed request.'},{now:when}),/REQUEST_CONFLICT/);
 });
+
+test('scoped production route verifies captured customer order, delivery, replay and save rollback',async()=>{
+ const R=require('../routes/sbc-production-lifecycle.cjs'),routes={},db={users:[owner,worker,{id:'other',tenantId:1,role:'fulfillment',active:true},{id:'foreign',tenantId:2,role:'fulfillment',active:true}],tasks:[{...base},{...base,id:'other-job',assignedTo:'other'},{...base,id:'foreign-job',tenantId:2,assignedTo:'foreign'}]};
+ let writes=0,readOnly=false,failSave=false,delivery=false,paid=true;
+ R.register({get:(p,a,h)=>routes['GET '+p]=h,post:(p,a,h)=>routes['POST '+p]=h},{auth(){},getDb:()=>db,tenantForRead:req=>req.user.tenantId,ownership:t=>t.tenantId,unique:(rows,id)=>{const found=rows.filter(x=>x.id===id);return found.length===1?found[0]:null;},writerReady:()=>!readOnly,readReady:()=>true,serialize:async fn=>fn(),save:async()=>{if(failSave)throw Error('offline');writes++;},verifyPaidOrder:async(t,c,o)=>paid&&t===1&&c==='c1'&&o==='order-1',verifyDelivery:async(t,o)=>delivery&&t===1&&o==='order-1'});
+ const req=async(method,actor,payload={},id='job')=>{let code=200,out;await routes[method+' /api/production-workstation/lifecycle'+(method==='POST'?'/:id':'')]({user:actor,params:{id},body:payload},{setHeader(){},status(v){code=v;return this},json(v){out=v;return this}});return {code,out}};
+ assert.deepEqual((await req('GET',worker)).out.tasks.map(t=>t.id),['job']);
+ assert.equal((await req('POST',worker,body('accept',0))).code,409);
+ assert.equal((await req('POST',worker,body('accept',0),'other-job')).code,404);
+ assert.equal((await req('POST',owner,body('link_order',0,undefined,'foreign-order'))).code,409);
+ readOnly=true;assert.equal((await req('POST',owner,body('link_order',0,undefined,'order-1'))).code,423);readOnly=false;
+ failSave=true;assert.equal((await req('POST',owner,body('link_order',0,undefined,'order-1'))).code,503);assert.equal(db.tasks[0].production,undefined);failSave=false;
+ const link=body('link_order',0,undefined,'order-1');assert.equal((await req('POST',owner,link)).code,200);assert.equal(db.tasks[0].production.orderId,'order-1');
+ assert.equal((await req('POST',owner,link)).out.replayed,true);assert.equal(writes,1);
+ paid=false;assert.equal((await req('POST',worker,body('accept',1))).code,409);paid=true;
+ for(const [actor,action,ref] of [[worker,'accept',''],[worker,'progress',''],[worker,'submit_proof','file:design'],[owner,'qa_pass','qa:passed'],[owner,'approve','approval:record']]){
+  const rev=db.tasks[0].production.revision;assert.equal((await req('POST',actor,body(action,rev,undefined,ref))).code,200);
+ }
+ const rev=db.tasks[0].production.revision;
+ assert.equal((await req('POST',owner,body('record_delivery',rev,undefined,'receipt:1'))).code,409);
+ delivery=true;assert.equal((await req('POST',owner,body('record_delivery',rev,undefined,'receipt:1'))).code,200);
+ assert.equal((await req('POST',owner,body('record_followup',rev+1,undefined,'crm:review'))).code,200);
+ assert.equal((await req('POST',owner,body('complete',rev+2))).code,200);
+ assert.equal(db.tasks[0].status,'Completed');assert.equal((await req('GET',owner)).out.tasks.find(t=>t.id==='job').phase,'COMPLETED');
+});
