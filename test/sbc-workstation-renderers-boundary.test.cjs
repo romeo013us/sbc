@@ -42,7 +42,7 @@ test('new employee accounts explicitly choose one of the four retained roles; no
 
 test('production workstation reveals only same-tenant owner-assigned open work',()=>{
  const vm=require('node:vm'),server=fs.readFileSync(path.resolve(__dirname,'../server.js'),'utf8');
- const start=server.indexOf("app.get('/api/production-workstation/tasks'"),end=server.indexOf('// Narrow researcher status action',start);
+ const start=server.indexOf("app.get('/api/production-workstation/tasks'"),end=server.indexOf('// SBC production lifecycle reuses',start);
  assert.ok(start>=0&&end>start);let handler;
  const actor={id:'p1',role:'fulfillment',tenantId:1,active:true},db={users:[actor],tasks:[
  {id:'mine',tenantId:1,assignedTo:'p1',title:'Prepare proof',status:'Open',privateInternalField:'not returned'},
@@ -77,11 +77,11 @@ const vm=require('node:vm');
 const source=fs.readFileSync(path.resolve(__dirname,'../public/sbc-production-workstation.js'),'utf8');
 function element(){return {children:[],textContent:'',disabled:false,hidden:false,append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items}}}
 async function desk({assignments,clockStatus=()=>({open:null}),post=()=>({id:'clock1'}),readOnly=false,role='fulfillment'}={}){
- const nodes=Object.fromEntries(['status','tasks','count','clock','in','out','refresh','logout','desk','access','identity'].map(k=>[k,element()]));
+ const nodes=Object.fromEntries(['status','tasks','count','clock','in','out','refresh','logout','desk','access','identity','clockSection','ownerBack'].map(k=>[k,element()]));
  let posts=0,reads=0;
  vm.runInNewContext(source,{document:{getElementById:id=>nodes[id],createElement:element},location:{replace(){}},fetch:async(url,opt)=>{
   let v;if(url==='/api/me')v={authenticated:true,user:{id:'p',role,active:true,name:'Fixture'},readOnly};
-  else if(url==='/api/production-workstation/tasks'){reads++;v=typeof assignments==='function'?await assignments():assignments;}
+  else if(url==='/api/production-workstation/lifecycle'){reads++;v=typeof assignments==='function'?await assignments():assignments;v={readOnly,...v};}
   else if(url==='/api/v9/time/status')v=clockStatus();
   else if(url==='/api/v9/time/clock'){posts++;v=await post();}
   else throw Error('Unexpected route '+url);
@@ -111,6 +111,6 @@ test('read-only production employee cannot issue clock mutations',async()=>{
 });
 test('repeated refresh is single-flight and leaves the previous job list until a verified response arrives',async()=>{
  let release,first=true;const d=await desk({assignments:()=>first?(first=false,{ok:true,total:1,tasks:[assignment('initial','')]}):new Promise(resolve=>release=resolve)});
- const a=d.nodes.refresh.onclick();const b=d.nodes.refresh.onclick();assert.equal(d.reads(),2);assert.equal(d.nodes.tasks.children.length,1);release({ok:true,total:0,tasks:[]});await Promise.all([a,b]);assert.match(d.nodes.count.textContent,/0 open assignments/);
+ const a=d.nodes.refresh.onclick();const b=d.nodes.refresh.onclick();assert.equal(d.reads(),2);assert.equal(d.nodes.tasks.children.length,1);release({ok:true,total:0,tasks:[]});await Promise.all([a,b]);assert.match(d.nodes.count.textContent,/0 assignments and retained lifecycle records/);
 });
 }
