@@ -66,6 +66,25 @@ function revenueOffer(c){
  }
  return {play:'review',suggestedPackage:null,indicativePriceCents:null,reason:'Review the customer request and verified evidence before selecting an offer.',requiresScopeAndPriceReview:true,buyingIntentConfirmed:false,profitVerified:false};
 }
+// Count recorded CRM call outcomes, not dials, deals, cash or employee payroll.
+function salesDnaFor(customers,callLogs,tid,now){
+ const scoped=new Set(customers.filter(c=>c.isTestRecord!==true&&c.test!==true).map(c=>String(c.id)));
+ const outcomes={CONNECTED:0,NO_ANSWER:0,FOLLOW_UP_REQUESTED:0,BAD_NUMBER:0,DO_NOT_CONTACT:0,OTHER:0};
+ const seen=new Set();let callRecords=0;
+ for(const log of callLogs||[]){
+  if(!log||!sameTenant(log,tid)||!scoped.has(String(log.customerId)))continue;
+  if(log.isTestRecord===true||log.test===true||log.protectedQa===true)continue;
+  const at=isoDate(log.createdAt);
+  if(!Number.isFinite(at)||at>now||at<now-14*24*3600000)continue;
+  const id=String(log.id||'').trim();
+  if(!id||seen.has(id))continue;
+  seen.add(id);
+  const key=String(log.outcome||log.kind||'').trim().toUpperCase().replace(/[ -]+/g,'_');
+  outcomes[Object.hasOwn(outcomes,key)?key:'OTHER']++;
+  callRecords++;
+ }
+ return {windowDays:14,callRecords,outcomes,revenueVerified:false,meaning:'Scoped CRM outcome records with stable identifiers; not verified sales or calls placed.'};
+}
 function projectActions({customers=[],appointments=[],callLogs=[],actor,tenantId:tid,now=new Date().toISOString(),limit=80}={}){
  const n=isoDate(now);if(!Number.isFinite(n))throw Error('INVALID_NOW');
  const permitted=authorizedCustomers({customers,actor,tenantId:tid});const rows=[];
@@ -96,6 +115,7 @@ function projectActions({customers=[],appointments=[],callLogs=[],actor,tenantId
  rows.sort((a,b)=>a.priority-b.priority||String(a.dueAt||'').localeCompare(String(b.dueAt||''))||Number(b.contactVerified===true)-Number(a.contactVerified===true)||a.businessName.localeCompare(b.businessName)||a.customerId.localeCompare(b.customerId));
  const capped=Math.max(1,Math.min(200,Number(limit)||80));
  return {ok:true,generatedAt:new Date(n).toISOString(),total:rows.length,rows:rows.slice(0,capped),
+  salesDna:salesDnaFor(permitted,callLogs,tid,n),
   counts:{meetingReviews:rows.filter(x=>x.type==='MEETING_REVIEW').length,dueCallbacks:rows.filter(x=>x.type==='DUE_CALLBACK').length,meetingPrep:rows.filter(x=>x.type==='MEETING_PREP').length,newResearchLeads:rows.filter(x=>x.type==='RESEARCHED_LEAD').length},
   safety:{automaticOutreach:false,paidTransactions:false,notes:'Read-only suggested actions. Check real contact restrictions before any outreach.'}};
 }
