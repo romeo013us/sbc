@@ -148,3 +148,28 @@ test('daily priorities honor callback times, routing holds and verified contact 
  const later=projectActions({customers,actor:actors.am,tenantId:1,now:'2026-11-20T20:00:00Z'});
  assert.equal(later.rows.find(row=>row.customerId==='later')?.type,'DUE_CALLBACK');
 });
+
+test('revenue cockpit recommends an evidence-backed offer but never promises intent or profit',()=>{
+ const c=customer('ready',{leadIntelligence:{researchBrief:{websitePresence:'not_found',googleBusinessPresence:'found',ownerContactVerified:true}}});
+ const result=projectActions({customers:[c],actor:actors.am,tenantId:1,now:base});
+ const row=result.rows[0];
+ assert.equal(row.offer.play,'website');
+ assert.equal(row.offer.suggestedPackage,'Custom');
+ assert.equal(row.offer.indicativePriceCents,49900);
+ assert.equal(row.offer.requiresScopeAndPriceReview,true);
+ assert.equal(row.offer.buyingIntentConfirmed,false);
+ assert.equal(row.offer.profitVerified,false);
+ assert.equal(result.safety.paidTransactions,false);
+});
+test('revenue cockpit does not recommend a website without a verified research gap',()=>{
+ const c=customer('unknown',{followUp:'2026-11-19',leadIntelligence:{researchBrief:{websitePresence:'found',googleBusinessPresence:'found'}}});
+ const result=projectActions({customers:[c],actor:actors.am,tenantId:1,now:base});
+ assert.equal(result.rows[0].offer.play,'review');
+ assert.equal(result.rows[0].offer.indicativePriceCents,null);
+});
+test('revenue cockpit projects accurate queue counts even when its display is capped',()=>{
+ const result=projectActions({customers:[customer('a'),customer('b'),customer('c')],actor:actors.am,tenantId:1,now:base,limit:1});
+ assert.equal(result.total,3);
+ assert.equal(result.rows.length,1);
+ assert.equal(result.counts.newResearchLeads,3);
+});
