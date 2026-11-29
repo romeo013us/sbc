@@ -234,6 +234,12 @@
    finally{submit.disabled=false;}
   };
  }
+ function productionReview(account){
+  const reviews=Array.isArray(account.productionFollowups)?account.productionFollowups:[];
+  if(!reviews.length)return '';
+  const spanish=state.lang==='es',label=spanish?'Revisión de satisfacción y crecimiento después de la entrega':'Post-delivery satisfaction & growth review';
+  return reviews.map(x=>'<div class="meta"><strong>'+escapeHtml(label)+'</strong> · '+escapeHtml(spanish?'Fecha límite':'Due')+': '+escapeHtml(String(x.dueAt||'').slice(0,10))+' · '+escapeHtml(x.orderId||'')+'<br>'+escapeHtml(account.doNotContact?(spanish?'Contacto bloqueado; consulte al propietario.':'Contact suppressed; refer to owner.'):(spanish?'Revisar la satisfacción y las oportunidades; no autoriza contacto.':'Review satisfaction and service opportunities; this is not contact permission.'))+'</div>').join('');
+ }
  function renderAccountGrid(){
   const term=String($('sbcAccountSearch')?.value||'').trim().toLowerCase();
   const matches=state.accounts.filter(a=>!term||
@@ -258,7 +264,7 @@
    '<article class="account-card"><span class="status">'+escapeHtml(a.status||'Account')+'</span>'+
    '<h3>'+escapeHtml(a.businessName||'Business name not recorded')+'</h3>'+
    '<div class="meta">Account: '+escapeHtml(a.id)+'</div>'+
-   '<div class="meta">'+escapeHtml(a.phone||'No verified phone')+'</div>'+
+   '<div class="meta">'+escapeHtml(a.phone||'No verified phone')+'</div>'+productionReview(a)+
    '<button class="button secondary" data-action="open-account" data-id="'+escapeHtml(a.id)+'">Open account</button></article>'
   ).join('');
  }
@@ -360,7 +366,7 @@
 
  function openAccount(id){if(state.selected&&state.selected!==id&&window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before opening another account.',true);return;}const a=state.accounts.find(x=>x.id===id);if(!a)return;state.selected=id;
   $('accountDetail').hidden=false;$('detailTitle').textContent=a.businessName;
-  $('accountFacts').innerHTML=`<p class="muted">Manager: ${escapeHtml(a.managerId)} · CRM status: ${escapeHtml(a.status)} · ${a.doNotContact?'CONTACT SUPPRESSED':'Follow your documented consent and outreach policies'}</p>`+
+  $('accountFacts').innerHTML=`<p class="muted">Manager: ${escapeHtml(a.managerId)} · CRM status: ${escapeHtml(a.status)} · ${a.doNotContact?'CONTACT SUPPRESSED':'Follow your documented consent and outreach policies'}</p>`+productionReview(a)+
    '<button type="button" class="button secondary" data-action="generate-website" data-id="'+escapeHtml(a.id)+'">✨ Generate website · ChatGPT + Website ZIP</button>';
   $('timeline').innerHTML=(a.timeline||[]).length?a.timeline.map(x=>`<div class="timeline-row"><span class="tag">${escapeHtml(x.kind)}</span> ${escapeHtml(x.summary)}<div class="muted">${escapeHtml(x.createdAt)}</div></div>`).join(''):'<p class="empty">No recorded account interactions yet.</p>';
   configureQuickForm(a);

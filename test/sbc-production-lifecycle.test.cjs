@@ -37,9 +37,9 @@ test('exact retry is idempotent and conflicting request id is refused',()=>{
 });
 
 test('scoped production route verifies captured customer order, delivery, replay and save rollback',async()=>{
- const R=require('../routes/sbc-production-lifecycle.cjs'),routes={},db={users:[owner,worker,{id:'other',tenantId:1,role:'fulfillment',active:true},{id:'foreign',tenantId:2,role:'fulfillment',active:true}],tasks:[{...base},{...base,id:'other-job',assignedTo:'other'},{...base,id:'foreign-job',tenantId:2,assignedTo:'foreign'}]};
+ const R=require('../routes/sbc-production-lifecycle.cjs'),routes={},am={id:'am1',role:'account_manager',tenantId:1,active:true},db={users:[owner,worker,am,{id:'other',tenantId:1,role:'fulfillment',active:true},{id:'foreign',tenantId:2,role:'fulfillment',active:true}],tasks:[{...base},{...base,id:'other-job',assignedTo:'other'},{...base,id:'foreign-job',tenantId:2,assignedTo:'foreign'}]};
  let writes=0,readOnly=false,failSave=false,delivery=false,paid=true;
- R.register({get:(p,a,h)=>routes['GET '+p]=h,post:(p,a,h)=>routes['POST '+p]=h},{auth(){},getDb:()=>db,tenantForRead:req=>req.user.tenantId,ownership:t=>t.tenantId,unique:(rows,id)=>{const found=rows.filter(x=>x.id===id);return found.length===1?found[0]:null;},writerReady:()=>!readOnly,readReady:()=>true,serialize:async fn=>fn(),save:async()=>{if(failSave)throw Error('offline');writes++;},verifyPaidOrder:async(t,c,o)=>paid&&t===1&&c==='c1'&&o==='order-1',verifyDelivery:async(t,o)=>delivery&&t===1&&o==='order-1'});
+ R.register({get:(p,a,h)=>routes['GET '+p]=h,post:(p,a,h)=>routes['POST '+p]=h},{auth(){},getDb:()=>db,tenantForRead:req=>req.user.tenantId,ownership:t=>t.tenantId,unique:(rows,id)=>{const found=rows.filter(x=>x.id===id);return found.length===1?found[0]:null;},writerReady:()=>!readOnly,readReady:()=>true,serialize:async fn=>fn(),save:async()=>{if(failSave)throw Error('offline');writes++;},verifyPaidOrder:async(t,c,o)=>paid&&t===1&&c==='c1'&&o==='order-1',verifyDelivery:async(t,o)=>delivery&&t===1&&o==='order-1',resolveFollowupManager:async(t,c)=>t===1&&c==='c1'?am:null});
  const req=async(method,actor,payload={},id='job')=>{let code=200,out;await routes[method+' /api/production-workstation/lifecycle'+(method==='POST'?'/:id':'')]({user:actor,params:{id},body:payload},{setHeader(){},status(v){code=v;return this},json(v){out=v;return this}});return {code,out}};
  assert.deepEqual((await req('GET',worker)).out.tasks.map(t=>t.id),['job']);
  assert.equal((await req('POST',worker,body('accept',0))).code,409);
@@ -55,8 +55,14 @@ test('scoped production route verifies captured customer order, delivery, replay
  }
  const rev=db.tasks[0].production.revision;
  assert.equal((await req('POST',owner,body('record_delivery',rev,undefined,'receipt:1'))).code,409);
- delivery=true;assert.equal((await req('POST',owner,body('record_delivery',rev,undefined,'receipt:1'))).code,200);
- assert.equal((await req('POST',owner,body('record_followup',rev+1,undefined,'crm:review'))).code,200);
+ delivery=true;const deliveryBody=body('record_delivery',rev,undefined,'receipt:1');
+ failSave=true;assert.equal((await req('POST',owner,deliveryBody)).code,503);assert.equal(db.tasks.filter(t=>t.productionFollowUp).length,0);assert.equal(db.tasks[0].production.phase,'APPROVED');failSave=false;
+ const delivered=await req('POST',owner,deliveryBody);assert.equal(delivered.code,200);
+ const handoff=db.tasks.find(t=>t.productionFollowUp);
+ assert.equal(handoff.assignedTo,'am1');assert.equal(handoff.status,'Open');assert.equal(handoff.productionFollowUp.contactAuthorized,false);assert.equal(delivered.out.followupTaskId,handoff.id);assert.equal(delivered.out.contactSent,false);
+ assert.equal((await req('POST',owner,deliveryBody)).out.replayed,true);assert.equal(db.tasks.filter(t=>t.productionFollowUp).length,1);
+ failSave=true;assert.equal((await req('POST',owner,body('record_followup',rev+1,undefined,'crm:review'))).code,503);assert.equal(db.tasks.find(t=>t.id===handoff.id).status,'Open');failSave=false;
+ assert.equal((await req('POST',owner,body('record_followup',rev+1,undefined,'crm:review'))).code,200);assert.equal(db.tasks.find(t=>t.id===handoff.id).status,'Completed');
  assert.equal((await req('POST',owner,body('complete',rev+2))).code,200);
  assert.equal(db.tasks[0].status,'Completed');assert.equal((await req('GET',owner)).out.tasks.find(t=>t.id==='job').phase,'COMPLETED');
 });

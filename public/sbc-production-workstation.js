@@ -25,9 +25,50 @@
     const history=document.createElement('details');history.append(node('summary','Evidence history · '+(t.events||[]).length+' recorded actions'));
     for(const e of t.events||[])history.append(node('p',[e.action,e.at,e.actorId,e.note,e.reference].filter(Boolean).join(' · ')));
     card.append(history);
+    if(t.followupTaskId)card.append(node('p','Customer satisfaction & growth review task: '+t.followupTaskId));
+    const artifactPanel=document.createElement('details'),artifactList=document.createElement('div'),artifactStatus=node('p','Open to load private proof files.');
+    artifactStatus.setAttribute('role','status');
+    artifactPanel.append(node('summary','Private proof files'),artifactStatus,artifactList);
+    const endpoint='/api/production-workstation/lifecycle/'+encodeURIComponent(t.id)+'/artifacts';
+    const proofInputs=[];
+    async function loadFiles(){
+     if(!ready)return;
+     artifactStatus.textContent='Checking stored files…';
+     try{
+      const result=await api(endpoint);if(result.ok!==true||!Array.isArray(result.artifacts))throw Error('Unconfirmed files');
+      const files=result.artifacts;
+      artifactList.replaceChildren(...files.map(f=>{
+       const row=document.createElement('p'),link=node('a',f.name+' · '+Math.ceil(f.size/1024)+' KB');
+       link.href=endpoint+'/'+encodeURIComponent(f.sha);link.download=f.name;
+       row.append(link);
+       if(proofInputs.length&&!readOnly){const use=node('button','Use for proof');use.type='button';use.onclick=()=>{proofInputs.forEach(input=>{input.value=f.reference;});artifactStatus.textContent='Stored file selected. Add review notes and submit proof.';};row.append(use);}
+       return row;
+      }));
+      artifactStatus.textContent=files.length+' stored file(s). Download only; no malware scan or automatic QA is implied.';
+     }catch(e){artifactList.replaceChildren();artifactStatus.textContent='Private proof files unavailable: '+e.message;}
+    }
+    artifactPanel.addEventListener('toggle',()=>{if(artifactPanel.open)void loadFiles();});
+    if(!owner&&!readOnly&&['IN_PRODUCTION','REVISION_REQUIRED'].includes(t.phase)){
+     const upload=document.createElement('form'),label=node('label','Upload PDF, PNG or JPEG (maximum 2 MB; 8 files per assignment)'),file=document.createElement('input'),button=node('button','Save private file');
+     file.type='file';file.accept='.pdf,.png,.jpg,.jpeg';file.required=true;label.append(file);button.type='submit';upload.append(label,button);artifactPanel.append(upload);
+     upload.onsubmit=async e=>{
+      e.preventDefault();if(!ready||readOnly||mutationBusy||taskBusy)return;
+      const f=file.files?.[0];if(!f||f.size>2*1024*1024){artifactStatus.textContent='Choose a file no larger than 2 MB.';return;}
+      mutationBusy=true;button.disabled=true;$('refresh').disabled=true;
+      try{
+       const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(Error('File could not be read'));reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.readAsDataURL(f);});
+       const mime=f.type||(/\.pdf$/i.test(f.name)?'application/pdf':/\.png$/i.test(f.name)?'image/png':'image/jpeg');
+       const result=await api(endpoint,{name:f.name,mime,base64});
+       if(result.ok!==true||!result.artifact?.reference)throw Error('Upload not confirmed');
+       proofInputs.forEach(input=>{input.value=result.artifact.reference;});file.value='';await loadFiles();
+      }catch(err){artifactStatus.textContent='File not confirmed: '+err.message;}
+      finally{mutationBusy=false;button.disabled=readOnly;$('refresh').disabled=!ready;}
+     };
+    }
+    card.append(artifactPanel);
     for(const a of t.actions||[]){
      const form=document.createElement('form'),label=node('label','Notes for '+a.action.replaceAll('_',' ')),notes=document.createElement('textarea'),ref=document.createElement('input'),refLabel=node('label',a.action==='link_order'?'Existing paid customer order ID':'Evidence reference (existing file, checklist, approval or receipt ID; no secret links)'),button=node('button',a.action.replaceAll('_',' '));
-     notes.required=true;notes.minLength=12;notes.maxLength=1500;notes.rows=2;label.append(notes);ref.required=a.referenceRequired;ref.maxLength=250;refLabel.append(ref);
+     notes.required=true;notes.minLength=12;notes.maxLength=1500;notes.rows=2;label.append(notes);ref.required=a.referenceRequired;ref.maxLength=250;refLabel.append(ref);if(a.action==='submit_proof')proofInputs.push(ref);
      button.type='submit';button.disabled=readOnly;form.append(label,refLabel,button);
      let pending=null;
      form.onsubmit=async ev=>{
