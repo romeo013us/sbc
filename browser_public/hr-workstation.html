@@ -87,7 +87,7 @@ footer{font-size:12px;color:#839ab1;text-align:center;margin-top:24px}
 <label class="full">Review notes<textarea id="draftNote" maxlength="500" placeholder="Invoice, agreed rate, verified time corrections, exceptions…"></textarea></label></div>
 <button type="submit" class="primary">Submit Draft to Owner</button></form></section>
 <section class="panel" data-hr-panel="approvals" hidden><h2>✅ Owner Approval Queue</h2><p class="muted tiny">HR staff can submit. Only the owner can approve or reject; approval still does not send money.</p><div id="drafts" class="list"></div></section>
-<section class="panel full" data-hr-panel="holidays" hidden><h2>🔒 Holidays &amp; Compliance</h2><div class="sbc-hr-holiday"><strong>November 2026 closure</strong><p>November 20, 2026: last scheduled day. November 21–29: <strong>Unpaid closure</strong>. November 30: scheduled return. Confirm applicable holiday pay rules and individual agreements.</p><p><strong>Biweekly payroll:</strong> preview only; no employee payment settings or transfer has changed.</p></div>
+<section class="panel full" data-hr-panel="holidays" hidden><h2>🔒 Holidays &amp; Compliance</h2><div class="sbc-hr-holiday"><strong>Recorded November 2026 closure notice (historical schedule)</strong><p>November 20, 2026: last scheduled day. November 21–29: <strong>Unpaid closure</strong>. November 30: scheduled return. Confirm applicable holiday pay rules and individual agreements.</p><p id="hrPayPolicy" role="status">Loading owner-reviewed policy and individual pay-cycle records.</p><p>Day-10 performance review is an owner decision. Earned pay remains payable regardless of sales performance; verify individual signed terms and actual time.</p></div>
 <div class="notice"><strong>HR manager:</strong> View authorized personnel, review closed time entries, propose payout providers and submit pay drafts. No access to lead/customer CRM, financial accounts, secrets, employee-account permissions or external transfer actions.</div>
 <div class="notice warning"><strong>Owner:</strong> Control compensation settings, hiring permissions, classification review, pay approvals and external payouts. Philippine contractor classification and applicable tax/worker protections are separate compliance matters requiring review.</div></section>
 </div>
@@ -122,13 +122,14 @@ function render(){
  const people=model.people||[],drafts=model.drafts||[],count=model.counts||{};
  $('who').textContent=(model.actor?.name||'HR')+' · '+(model.actor?.role||'');
  $('ownerHome').hidden=model.actor?.role!=='owner';
+ $('hrPayPolicy').textContent=model.policy?'Proposed Account Manager pay cycle: '+model.policy.accountManagerProposedPayCycle+' · effective '+model.policy.effectiveDate+' · Signed terms override; no payment settings or transfers changed.':'Policy record unavailable; verify signed terms before preparing a draft.';
  showWork();
  const metrics=[['Team members',count.staff],['Active',count.active],['Drafts to review',count.pendingDrafts],['Provider reviews',count.unreviewedPayoutMethods]];
  html('stats',metrics.map(x=>'<div class="metric"><span>'+escape(x[0])+'</span><strong>'+escape(String(x[1]??0))+'</strong></div>').join(''));
  html('workers',people.map(p=>'<div class="worker"><div class="row"><strong>'+escape(p.name)+'</strong><span class="tag">'+escape(p.active?'ACTIVE':'INACTIVE')+'</span></div>'+
   '<div class="line">'+escape(p.role)+' · '+escape(p.country)+'<br>Onboarding: '+escape(p.onboardingStatus)+
   ' · Rate: '+escape(p.agreedRateUsd==null?'Not configured':'$'+p.agreedRateUsd+'/hr')+
-  '<br>Closed time clock: '+escape(String(p.completedTimeHours))+' h · Open shifts: '+escape(String(p.openShifts))+
+  '<br>Recorded pay cycle: '+escape(p.payPeriod||'Not configured')+'<br>Closed time clock: '+escape(String(p.completedTimeHours))+' h · Open shifts: '+escape(String(p.openShifts))+
   '<br>Payout preference: '+escape(p.payoutPreference)+' · '+escape(p.payoutPreferenceStatus)+'</div>'+
   (model.actor?.role==='owner'&&p.payoutPreferenceStatus==='Awaiting Owner Review'?'<div class="actions" style="margin-top:10px">'+
   '<button data-pref="'+escape(p.id)+'" data-decision="approve">Approve provider</button><button data-pref="'+escape(p.id)+'" data-decision="reject">Reject</button></div>':'')+'</div>').join('')||'<p class="muted">No authorized workforce records yet.</p>');

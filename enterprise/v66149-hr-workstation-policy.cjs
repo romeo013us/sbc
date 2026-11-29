@@ -44,6 +44,9 @@ function makeDraft({input={},worker,actor,tenantId,estimatedGrossPay}={}){
   createdBy:text(actor.id),createdAt:new Date().toISOString(),decidedAt:null,decidedBy:null,
   externalPaymentInitiated:false,paymentVerified:false};
 }
+function overlapsDraft(drafts,proposed){
+ return (Array.isArray(drafts)?drafts:[]).some(d=>Number(d.tenantId)===Number(proposed.tenantId)&&String(d.workerId)===String(proposed.workerId)&&d.status!=='Owner Rejected'&&String(d.periodStart)<=String(proposed.periodEnd)&&String(d.periodEnd)>=String(proposed.periodStart));
+}
 function overview({tenantId,users,v9,actor}={}){
  const tid=tenant(tenantId),data=v9||{},list=staff(users,tid);
  const drafts=(Array.isArray(data?.hrOps?.drafts)?data.hrOps.drafts:[]).filter(d=>Number(d.tenantId)===tid);
@@ -81,6 +84,7 @@ function overview({tenantId,users,v9,actor}={}){
    pendingDrafts:drafts.filter(d=>d.status==='Pending Owner Review').length,
    unreviewedPayoutMethods:people.filter(p=>p.payoutPreferenceStatus!=='Owner Approved').length},
   drafts:drafts.slice(0,100).map(d=>({...d})),providers:[...METHODS],
+  policy:{accountManagerProposedPayCycle:'Biweekly',effectiveDate:'2026-11-27',signedTermsOverride:true,earnedPayUnaffected:true,automaticPersonnelAction:false,automaticTransfer:false,reviewDay10:true,limitations:'Confirm individual signed pay terms, actual hours and holiday treatment. This advisory policy does not change compensation or authorize a transfer.'},
   restrictions:{ownerOnly:['Create and deactivate accounts','Set compensation rates',
    'Approve or reject draft payouts','Approve payout providers','Mark actual payroll Paid','Initiate external payment'],
    delegatedHr:['View workforce roster and closed time entries','Prepare payout review drafts',
@@ -88,4 +92,4 @@ function overview({tenantId,users,v9,actor}={}){
    neverAutomated:['External transfers','Tax withholding','Worker classification','Hiring or firing']},
   note:'Drafts are not wages paid or tax-compliant payroll. Time-clock hours are unapproved and may require corrections; no bank account data, tax documents, provider credentials or employee contact details are exposed.'};
 }
-module.exports={HR_ROLE,STAFF_ROLES,METHODS,tenant,staff,allowed,method,makeDraft,overview};
+module.exports={HR_ROLE,STAFF_ROLES,METHODS,tenant,staff,allowed,method,makeDraft,overlapsDraft,overview};
