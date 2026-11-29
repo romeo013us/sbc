@@ -2,6 +2,7 @@
 // Internal assignment workflow. Evidence references are human attestations, not
 // uploads, verified customer communications, vendor orders, or financial proof.
 const STEPS=Object.freeze({
+ link_order:['ASSIGNED','ASSIGNED','owner',true],
  accept:['ASSIGNED','ACCEPTED','fulfillment',false],
  progress:[['ACCEPTED','IN_PRODUCTION','REVISION_REQUIRED'],'IN_PRODUCTION','fulfillment',false],
  submit_proof:['IN_PRODUCTION','PROOF_SUBMITTED','fulfillment',true],
@@ -18,7 +19,7 @@ function clean(v,min,max){return typeof v==='string'&&v.trim().length>=min&&v.tr
 function phase(t){return t.production?.phase||'ASSIGNED';}
 function view(t,actor){
  const p=phase(t),revision=t.production?.revision||0;
- return {id:String(t.id),title:String(t.title||''),notes:String(t.notes||''),dueAt:String(t.dueAt||''),type:String(t.type||''),priority:String(t.priority||''),status:String(t.status||'Open'),assignedTo:String(t.assignedTo||''),phase:p,revision,events:(t.production?.events||[]).map(e=>({action:e.action,at:e.at,actorId:e.actorId,note:e.note,reference:e.reference})),actions:['Completed','Cancelled','Canceled'].includes(t.status)?[]:Object.entries(STEPS).filter(([,v])=>v[2]===actor.role&&[].concat(v[0]).includes(p)).map(([action,v])=>({action,referenceRequired:v[3]}))};
+ return {id:String(t.id),title:String(t.title||''),notes:String(t.notes||''),dueAt:String(t.dueAt||''),type:String(t.type||''),priority:String(t.priority||''),status:String(t.status||'Open'),assignedTo:String(t.assignedTo||''),phase:p,revision,orderId:t.production?.orderId||null,customerLinked:Boolean(t.customerId),events:(t.production?.events||[]).map(e=>({action:e.action,at:e.at,actorId:e.actorId,note:e.note,reference:e.reference})),actions:['Completed','Cancelled','Canceled'].includes(t.status)?[]:Object.entries(STEPS).filter(([,v])=>v[2]===actor.role&&[].concat(v[0]).includes(p)&&(v!==STEPS.link_order||Boolean(t.customerId)&&!t.production?.orderId)&&(v!==STEPS.accept||!t.customerId||Boolean(t.production?.orderId))).map(([action,v])=>({action,referenceRequired:v[3]}))};
 }
 function transition(task,actor,body,{now=new Date().toISOString()}={}){
  const tenant=Number(task?.tenantId??task?.tenant_id);
@@ -36,9 +37,10 @@ function transition(task,actor,body,{now=new Date().toISOString()}={}){
  const prior=events.find(e=>e.requestId===requestId);
  if(prior){if(Object.entries(event).some(([k,v])=>prior[k]!==v))fail('PRODUCTION_REQUEST_CONFLICT');return {task,replayed:true};}
  if(expectedRevision!==revision)fail('PRODUCTION_REVISION_MISMATCH');
+ if(action==='link_order'&&(!task.customerId||task.production?.orderId))fail('PRODUCTION_ORDER_LINK_DENIED');
  if(['completed','cancelled','canceled'].includes(String(task.status||'').toLowerCase())||![].concat(step[0]).includes(phase(task)))fail('PRODUCTION_TRANSITION_DENIED');
  if(events.length>=200)fail('PRODUCTION_HISTORY_LIMIT');
- const next={...task,tenantId:tenant,status:action==='complete'?'Completed':'In Progress',updatedAt:now,production:{phase:step[1],revision:revision+1,events:[...events,{...event,at:now}]}};
+ const next={...task,tenantId:tenant,status:action==='complete'?'Completed':'In Progress',updatedAt:now,production:{...task.production,...(action==='link_order'?{orderId:reference}:{}),phase:step[1],revision:revision+1,events:[...events,{...event,at:now}]}};
  if(action==='complete')Object.assign(next,{completedAt:now,completedBy:String(actor.id),completionBasis:'owner_attested_production_lifecycle'});
  return {task:next,replayed:false};
 }
