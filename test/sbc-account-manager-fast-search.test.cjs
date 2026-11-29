@@ -9,7 +9,7 @@ const read=p=>fs.readFileSync(path.join(root,p),'utf8');
 
 function harness(accounts,language='en'){
  const ui=read('public/sbc-account-manager-v1.js');
- const start=ui.indexOf('function renderAccountGrid(');
+ const start=ui.indexOf('function productionReview(');
  const end=ui.indexOf('async function load(',start);
  assert(start>=0&&end>start,'account search must have a directly testable renderer');
  const nodes={sbcAccountSearch:{value:''},sbcAccountCount:{textContent:''},accountGrid:{innerHTML:''}};
@@ -83,4 +83,10 @@ test('find-account field is keyboard accessible and bilingual',()=>{
  const css=read('public/sbc-account-manager-v1.css');
  assert.match(css,/#sbcAccountSearch:focus-visible/);
  assert.equal(css,read('browser_public/sbc-account-manager-v1.css'));
+});
+
+test('post-delivery tasks appear only on assigned cards, with escaped evidence and suppression guidance',()=>{
+ const h=harness([{id:'c1',businessName:'First',doNotContact:true,productionFollowups:[{orderId:'<img src=x>',dueAt:'2026-12-01T15:00:00Z'}]},{id:'c2',businessName:'Second'}]);
+ h.render();assert.match(h.nodes.accountGrid.innerHTML,/Post-delivery satisfaction/);assert.match(h.nodes.accountGrid.innerHTML,/Contact suppressed/);assert.match(h.nodes.accountGrid.innerHTML,/&lt;img src=x&gt;/);assert.doesNotMatch(h.nodes.accountGrid.innerHTML,/<img/);
+ h.nodes.sbcAccountSearch.value='Second';h.render();assert.doesNotMatch(h.nodes.accountGrid.innerHTML,/Post-delivery satisfaction/);
 });

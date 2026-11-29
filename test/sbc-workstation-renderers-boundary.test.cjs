@@ -75,7 +75,7 @@ test('both account administration surfaces offer the same four staff roles and l
 {
 const vm=require('node:vm');
 const source=fs.readFileSync(path.resolve(__dirname,'../public/sbc-production-workstation.js'),'utf8');
-function element(){return {children:[],textContent:'',disabled:false,hidden:false,append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items}}}
+function element(){return {children:[],textContent:'',disabled:false,hidden:false,setAttribute(){},addEventListener(){},append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items}}}
 async function desk({assignments,clockStatus=()=>({open:null}),post=()=>({id:'clock1'}),readOnly=false,role='fulfillment'}={}){
  const nodes=Object.fromEntries(['status','tasks','count','clock','in','out','refresh','logout','desk','access','identity','clockSection','ownerBack'].map(k=>[k,element()]));
  let posts=0,reads=0;
