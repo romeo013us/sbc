@@ -26,7 +26,10 @@
    const response=await fetch('/api/sbc/sales/workforce/trial/me',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
    const data=await response.json();if(!response.ok||data.ok!==true)throw Error('UNAVAILABLE');
    if(seq!==trialRead)return;const t=data.trial,r=t?.review;
-   trialNode.textContent=!t?'No paid trial enrollment recorded.':('Paid trial · '+t.startDate+' to '+t.endDate+' · '+t.stage+' · Day 5: '+t.checkpoints.day5+' · Day 10: '+t.checkpoints.day10+' · Day 15: '+t.checkpoints.day15+(r?' · Recorded sales '+money(r.revenueCents)+' / '+money(r.targetCents)+' · '+r.newPayingCustomers+' new customers. Results provisional; ledger completeness not verified.':' · No completed trial days yet.'));
+   const d=r?.day10Review,labels={BELOW_MINIMUM:'below 50% retention floor',FINAL_WARNING:'final warning range',CONDITIONAL:'conditional retention range',MEETS:'meets target',EXCEEDS:'exceeds target',EXCEPTIONAL:'exceptional'};
+   const checkpoint=d&&d.band!=='LEGACY_REVIEW'?' · Day 10 benchmark: '+(d.band==='PENDING'?'pending; target '+money(d.targetCents)+'; minimum '+money(d.minimumCents):money(d.collectedCents)+' / '+money(d.targetCents)+'; '+(labels[d.band]||'review required')+'; owner evidence review required'):'';
+
+   trialNode.textContent=!t?'No paid trial enrollment recorded.':('Paid trial · '+t.startDate+' to '+t.endDate+' · '+t.stage+' · Day 5: '+t.checkpoints.day5+' · Day 10: '+t.checkpoints.day10+' · Day 15: '+t.checkpoints.day15+(r?' · Recorded sales '+money(r.revenueCents)+' / '+money(r.targetCents)+' · '+r.newPayingCustomers+' new customers. Results provisional; ledger completeness not verified.':' · No completed trial days yet.')+checkpoint);
   }catch{if(seq===trialRead)trialNode.textContent='Paid trial progress unavailable. Ask the owner to verify your enrollment.';}
  }
 
