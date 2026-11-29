@@ -247,10 +247,11 @@ function register(app,{auth,requireTenant,db,save,writerReady=()=>false,id,now=(
   if(!item||Number(line.qty)!==1||Number(line.unitPrice)!==item.price||Number(q.total)!==item.price||Number(q.discount||0)!==0||Number(q.tax||0)!==0)return null;
   return item;
  }
- function recordedLink(o,q,c,tid){
+ const checkoutInFlight=new Set();
+ function recordedLink(o,q,c,tid,allowUncommitted=false){
   if(!o||!sameTenant(o,tid)||String(o.customerId)!==String(c.id)||Number(o.price)!==Number(q.total)||REVENUE_TRUTH.isQaOrder(o,c)||String(o.paymentStatus)!=='Pending')return '';
   const n=REVENUE_TRUTH.parseNotes(o),proof=PAYMENT.proofFields(o);
-  if(n.smartCheckoutOwnerApproved!==true||String(n.quoteId)!==String(q.id)||!proof.order||!proof.link||proof.id||proof.state!=='PENDING'||n.checkoutLinkStatus==='RECONCILIATION_REQUIRED'||o.checkoutLinkStatus==='RECONCILIATION_REQUIRED')return '';
+  if(n.smartCheckoutOwnerApproved!==true||(!allowUncommitted&&(n.smartCheckoutLinkCommitted!==true||checkoutInFlight.has(String(o.id))))||String(n.quoteId)!==String(q.id)||!proof.order||!proof.link||proof.id||proof.state!=='PENDING'||n.checkoutLinkStatus==='RECONCILIATION_REQUIRED'||o.checkoutLinkStatus==='RECONCILIATION_REQUIRED')return '';
   const records=(db.squarePayments||[]).filter(r=>String(r.sbcOrderId)===String(o.id)||String(r.squareOrderId)===proof.order||String(r.squarePaymentLinkId)===proof.link);
   if(records.length!==1)return '';
   const r=records[0],url=String(n.squarePaymentLinkUrl||'');
@@ -325,15 +326,17 @@ function register(app,{auth,requireTenant,db,save,writerReady=()=>false,id,now=(
   try{const saved=await save();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('ORDER_NOT_COMMITTED');}
   catch{db.orders=undo(before,changed,db.orders||[]);return res.status(503).json({ok:false,code:'ORDER_NOT_COMMITTED'});}
   const reconcile=()=>res.status(409).json({ok:false,code:'CHECKOUT_RECONCILIATION_REQUIRED',orderId:order.id,requiresReconciliation:true,paymentVerified:false});
+  checkoutInFlight.add(String(order.id));
   try{
    const current=getCustomer(b.customerId,req.user,tid);
    if(!writerReady()||checkoutEnabled()!==true||!checkoutAccountAllowed(current)||!accessible(current,rep,tid)||!(db.orders||[]).some(o=>o===order))return reconcile();
    await createCheckout(order,req);
-   const stored=(db.orders||[]).find(o=>sameTenant(o,tid)&&o.id===order.id),url=recordedLink(stored,liveQuote,current,tid);
+   const stored=(db.orders||[]).find(o=>sameTenant(o,tid)&&o.id===order.id),url=recordedLink(stored,liveQuote,current,tid,true);
    if(!url||!writerReady())return reconcile();
-   const saved=await save();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)return reconcile();
+   stored.notes=JSON.stringify({...REVENUE_TRUTH.parseNotes(stored),smartCheckoutLinkCommitted:true});
+   const saved=await save();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('LINK_NOT_COMMITTED');
    return res.status(201).json({ok:true,checkoutRecorded:true,orderId:order.id,paymentVerified:false,checkoutUrl:url});
-  }catch{return reconcile();}
+  }catch{const stored=(db.orders||[]).find(o=>sameTenant(o,tid)&&o.id===order.id);if(stored)stored.notes=JSON.stringify({...REVENUE_TRUTH.parseNotes(stored),smartCheckoutLinkCommitted:false,checkoutLinkStatus:'RECONCILIATION_REQUIRED'});return reconcile();}finally{checkoutInFlight.delete(String(order.id));}
  }));
  app.get('/api/sbc/sales/reminders/preview',auth,(req,res)=>{const tid=scope(req,res);if(!tid)return;res.set('Cache-Control','private, no-store');try{res.json(reminderCandidates({customers:db.customers||[],appointments:db.appointments||[],actor:req.user,tenantId:tid,now:now()}))}catch(e){respondError(res,e)}});
  app.get('/api/appointments',auth,(req,res)=>{const tid=scope(req,res);if(!tid)return;const cid=String(req.query.customerId||'');const c=getCustomer(cid,req.user,tid);if(!c)return res.status(404).json({ok:false,code:'ACCOUNT_NOT_FOUND'});res.set('Cache-Control','private, no-store');return res.json({ok:true,appointments:(db.appointments||[]).filter(a=>sameTenant(a,tid)&&String(a.customerId)===cid).sort((a,b)=>String(a.startAt).localeCompare(String(b.startAt))).map(a=>({...a}))})});
