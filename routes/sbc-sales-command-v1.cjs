@@ -433,6 +433,19 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    return res.json({ok:true,profile:await workstationProfile(ctx.mysqlPool,t,m)});
   }catch(e){return error(res,e)}
  });
+ // Grade owner-observed evidence against the current authoritative profile only.
+ // This preview deliberately does not persist a review or change live clearance.
+ app.post('/api/owner/sales-command/workforce/academy-capstone-preview',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+   const {ctx,t}=gate(req),b=req.body||{},m=CALC.id(b.managerId);staff(ctx,t,m);
+   const profile=await workstationProfile(ctx.mysqlPool,t,m);
+   if(!profile.tier)throw Object.assign(Error('WORKSTATION_PROFILE_REQUIRED'),{status:409});
+   if(!Number.isSafeInteger(b.expectedRevision)||b.expectedRevision!==profile.revision)throw Object.assign(Error('WORKSTATION_PROFILE_REVISION_MISMATCH'),{status:409});
+   const result=require('../enterprise/sbc-am-practice-v2.cjs').gradeRubric(b.evidence,profile.tier);
+   return res.json({ok:true,readOnly:true,tier:profile.tier,profileRevision:profile.revision,result,certificationGranted:false,liveClearanceChanged:false});
+  }catch(e){return error(res,e)}
+ });
  app.post('/api/owner/sales-command/workstation/profile',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   try{
