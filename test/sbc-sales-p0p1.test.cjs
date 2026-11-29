@@ -173,3 +173,32 @@ test('revenue cockpit projects accurate queue counts even when its display is ca
  assert.equal(result.rows.length,1);
  assert.equal(result.counts.newResearchLeads,3);
 });
+
+test('Sales DNA counts only scoped non-test call records within the trailing 14 days',()=>{
+ const customers=[customer('one'),customer('other',{assignedTo:'am2'}),customer('qa',{isTestRecord:true}),customer('foreign',{tenantId:2})];
+ const callLogs=[
+  {id:'1',tenantId:1,customerId:'one',createdAt:'2026-11-20T14:00:00Z',outcome:'Connected'},
+  {id:'2',tenantId:1,customerId:'one',createdAt:'2026-11-19T14:00:00Z',outcome:'No answer'},
+  {id:'2',tenantId:1,customerId:'one',createdAt:'2026-11-19T14:00:00Z',outcome:'No answer'},
+  {id:'3',tenantId:1,customerId:'one',createdAt:'2026-10-01T14:00:00Z',outcome:'Connected'},
+  {id:'4',tenantId:1,customerId:'other',createdAt:'2026-11-20T14:00:00Z',outcome:'Connected'},
+  {id:'5',tenantId:1,customerId:'qa',createdAt:'2026-11-20T14:00:00Z',outcome:'Connected'},
+  {id:'6',tenantId:2,customerId:'one',createdAt:'2026-11-20T14:00:00Z',outcome:'Connected'},
+  {id:'7',tenantId:1,customerId:'one',createdAt:'2026-11-21T14:00:00Z',outcome:'Connected'}
+ ];
+ const d=projectActions({customers,callLogs,actor:actors.am,tenantId:1,now:base}).salesDna;
+ assert.equal(d.callRecords,2);
+ assert.equal(d.outcomes.CONNECTED,1);
+ assert.equal(d.outcomes.NO_ANSWER,1);
+ assert.equal(d.revenueVerified,false);
+});
+test('closing cockpit retains source mirror, permissioned journey, and no inferred checkout',()=>{
+ const root=path.join(__dirname,'..');
+ const ui=fs.readFileSync(path.join(root,'public/sbc-account-manager-v1.js'),'utf8');
+ assert.match(ui,/sbcAMCloseDesk/);
+ assert.match(ui,/api\/sbc\/journey\/accounts\//);
+ assert.match(ui,/paymentVerified===true/);
+ assert.match(ui,/d\.account\?\.customerId/);
+ assert.match(ui,/No checkout, charge, message or order is created here/);
+ assert.equal(ui,fs.readFileSync(path.join(root,'browser_public/sbc-account-manager-v1.js'),'utf8'));
+});
