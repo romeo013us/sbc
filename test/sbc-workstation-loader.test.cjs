@@ -150,3 +150,13 @@ test('owner Filipino labels use the existing lazy loader without an extra startu
  vm.runInNewContext(body,{window,document:{getElementById:()=>button}});
  await click();assert.deepEqual(loads,[]);window.state.me={id:'owner',role:'owner'};await click();assert.deepEqual(loads,['fil-labels']);assert.equal(removed,true);
 });
+
+test('Filipino labels preserve the owner five-stylesheet contract and use identical scoped CSS',()=>{
+ const fs=require('node:fs'),path=require('node:path');const root=path.resolve(__dirname,'..');
+ for(const dir of ['public','browser_public']){
+  const html=fs.readFileSync(path.join(root,dir,'index.html'),'utf8');
+  assert.equal([...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/gi)].length,5);
+  const style=html.match(/<style id="sbc-fil-labels-inline">([\s\S]*?)<\/style>/);
+  assert(style);assert.equal(style[1],fs.readFileSync(path.join(root,dir,'sbc-fil-labels-v1.css'),'utf8'));
+ }
+});
