@@ -124,7 +124,7 @@ function watchLateNavigation(nav,main,advanced,groups){
    production.classList.add('sbc-focus-link');
    main.insertBefore(production,main.querySelector('.nav-item[data-view="orders"]'));
   }
-  Array.from(nav.children).forEach(function(child){if(child!==main&&child!==advanced)groups.appendChild(child);});
+  Array.from(nav.children).forEach(function(child){if(child!==main&&child!==advanced&&child.dataset?.view!=='training')groups.appendChild(child);});
  }
  settleLateNav=settle;
  new MutationObserver(function(){if(!pending){pending=true;queueMicrotask(settle);}}).observe(nav,{childList:true,subtree:true});
@@ -180,7 +180,7 @@ function install(){
  nav.insertBefore(main,nav.firstChild);
  var groups=document.createElement('div');groups.className='sbc-focus-secondary';
  // Keep all existing modules and event handlers. Reorganize navigation; never delete a tool.
- Array.from(nav.children).forEach(function(child){if(child!==main&&child!==advanced)groups.appendChild(child);});
+ Array.from(nav.children).forEach(function(child){if(child!==main&&child!==advanced&&child.dataset?.view!=='training')groups.appendChild(child);});
  var legacy=advanced.querySelector('.v56-legacy-tools');
  if(legacy){legacy.insertBefore(groups,legacy.firstChild);if(typeof MutationObserver==='function')watchLateNavigation(nav,main,advanced,groups);}
  var summary=advanced.querySelector('summary');if(summary)summary.textContent=owner()?'＋ Administration & System Tools':'＋ More tools';

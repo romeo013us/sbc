@@ -52,3 +52,23 @@ test('embedded legacy-role viewer has actual bilingual media and discloses non-g
 test('workstation and in-app Academy surface changes remain mirrored for GoDaddy',()=>{
  for(const f of ['lead-research.html','lead-research.js','sales-caller.html','sales-caller.js','sbc-account-manager-v1.html','sbc-academy360-employee-training.html','sbc-academy360-employee-training.js'])assert.equal(read('public/'+f),read('browser_public/'+f),f);
 });
+
+test('owner focus reconciliation leaves Academy at a stable direct sibling of Daily work',()=>{
+ const vm=require('node:vm'),main={id:'sbcFocusNav'},advanced={id:'sbcAdvancedNav'},training={dataset:{view:'training'},classList:{add(){}}},extra={};
+ const nav={children:[main,training,advanced,extra],querySelector(){return null}};
+ for(const n of nav.children)n.parentElement=nav;
+ Object.defineProperty(main,'nextSibling',{get(){return nav.children[nav.children.indexOf(main)+1]||null;}});
+ const groups={children:[],appendChild(node){node.parentElement.children=node.parentElement.children.filter(x=>x!==node);this.children.push(node);node.parentElement=this;}};
+ const s=read('public/sbc-command-center-focus-v1.js'),part=s.slice(s.indexOf('function watchLateNavigation('),s.indexOf('function watchPage('));
+ const ctx={nav,main,advanced,groups,owner:()=>true,compact:()=>true,document:{getElementById:()=>null},window:{addEventListener(){}},MutationObserver:class{observe(){}},settleLateNav:null,queueMicrotask:fn=>fn()};
+ vm.runInNewContext(part+'\nwatchLateNavigation(nav,main,advanced,groups);',ctx);
+ assert.equal(training.parentElement,nav);assert.equal(main.nextSibling,training);assert.equal(extra.parentElement,groups);
+ const snapshot=nav.children.slice();for(let i=0;i<20;i++)ctx.settleLateNav();assert.deepEqual(nav.children,snapshot);assert.equal(groups.children.includes(training),false);
+});
+test('all five active workstations have a direct shared study entry and keep the official AM course',()=>{
+ for(const file of ['app.js','hr-workstation.html','sbc-production-workstation.html','sbc-account-manager-v1.html','lead-research.html']){
+  const a=read('public/'+file);assert.match(a,/sbc-academy360-employee-training\.html/);assert.equal(a,read('browser_public/'+file));
+ }
+ assert.match(read('public/hr-workstation.html'),/data-hr-tab="academy"/);assert.match(read('public/hr-workstation.html'),/data-hr-panel="academy"/);
+ const app=read('public/app.js');assert.match(app,/sbcOwnerAcademySession===academyActor/);assert.match(app,/Open standalone owner review/);
+});
