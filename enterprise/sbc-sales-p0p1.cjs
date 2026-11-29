@@ -91,7 +91,7 @@ function revenueOffer(c){
 }
 // Count recorded CRM call outcomes, not dials, deals, cash or employee payroll.
 function salesDnaFor(customers,callLogs,tid,now){
- const scoped=new Set(customers.filter(c=>c.isTestRecord!==true&&c.test!==true).map(c=>String(c.id)));
+ const scoped=new Set(customers.filter(c=>c.isTestRecord!==true&&c.test!==true&&!REVENUE_TRUTH.isQaCustomer(c)).map(c=>String(c.id)));
  const outcomes={CONNECTED:0,NO_ANSWER:0,FOLLOW_UP_REQUESTED:0,BAD_NUMBER:0,DO_NOT_CONTACT:0,OTHER:0};
  const seen=new Set();let callRecords=0;
  for(const log of callLogs||[]){
@@ -125,14 +125,14 @@ function financialProjection(orders,customers,permitted,tid,n){
  const records=scoped.map(o=>excluded(o)?{...o,testOnly:true}:o);
  const truth=REVENUE_TRUTH.paidSummary(records,customers,{tenantId:tid});
  const paid=new Set(truth.orders),allowed=new Set(permitted.filter(c=>!qaCustomer(c)).map(c=>String(c.id)));
- const needsReview=new Map();let capturedCents=0,orderCount=0;
+ const needsReview=new Map(),products=new Map();let capturedCents=0,orderCount=0;
  for(const o of scoped){
   const cid=String(o.customerId??o.customer_id);
   if(!allowed.has(cid)||excluded(o))continue;
   const proof=PAYMENT.proofFields(o),p=String(o.paymentStatus||'').toUpperCase().trim();
   if(paid.has(o)){
    const at=isoDate(proof.completedAt);
-   if(at<=n&&at>=n-14*86400000){capturedCents+=Math.round(Number(o.price??o.total)*100);orderCount++;}
+   if(at<=n&&at>=n-14*86400000){const cents=Math.round(Number(o.price??o.total)*100);capturedCents+=cents;orderCount++;const product=String(o.product||'Unclassified service').trim().slice(0,120)||'Unclassified service';const row=products.get(product)||{product,orderCount:0,capturedCents:0};row.orderCount++;row.capturedCents+=cents;products.set(product,row);}
    continue;
   }
   if(['REFUNDED','CHARGEBACK','CHARGED_BACK','VOID','VOIDED','CANCELLED','CANCELED'].includes(p)||['REFUNDED','CHARGEBACK','CHARGED_BACK','VOID','VOIDED','CANCELLED','CANCELED'].includes(proof.state))continue;
@@ -141,9 +141,29 @@ function financialProjection(orders,customers,permitted,tid,n){
   }
  }
  if(!Number.isSafeInteger(capturedCents))throw Error('REVENUE_TOTAL_OUT_OF_RANGE');
- return {needsReview,captureSummary:{windowDays:14,orderCount,capturedCents,bankSettlementVerified:false,profitVerified:false,basis:'Reconciled SBC-recorded Square capture metadata for currently authorized accounts; not bank settlement, profit or individual sales attribution.'}};
+ return {needsReview,captureSummary:{windowDays:14,orderCount,capturedCents,products:[...products.values()].sort((a,b)=>b.capturedCents-a.capturedCents||a.product.localeCompare(b.product)).slice(0,10),bankSettlementVerified:false,profitVerified:false,basis:'Reconciled SBC-recorded Square capture metadata for currently authorized accounts; not bank settlement, profit or individual sales attribution.'}};
 }
-function projectActions({customers=[],appointments=[],callLogs=[],orders=[],actor,tenantId:tid,now=new Date().toISOString(),limit=80}={}){
+// Internal follow-up only: neither a pending checkout nor a renewal is permission to collect.
+function recoveryCandidates(c,orders,quotes,renewals,tid,n){
+ const cid=String(c.id),belongs=x=>x&&sameTenant(x,tid)&&String(x.customerId??x.customer_id)===cid;
+ const validAmount=v=>Number.isSafeInteger(Math.round(Number(v)*100))&&Number(v)>0&&Math.abs(Number(v)*100-Math.round(Number(v)*100))<0.0001;
+ const date=x=>isoDate(x.updatedAt||x.createdAt);
+ const dueAge=x=>Number.isFinite(date(x))&&date(x)<=n-24*3600000;
+ const tenantOrders=orders.filter(x=>x&&sameTenant(x,tid)),mine=tenantOrders.filter(belongs);
+ const pending=mine.filter(o=>{const proof=PAYMENT.proofFields(o);return !REVENUE_TRUTH.isQaOrder(o,c)&&!REVENUE_GATE.isSystemTestOrder(o)&&!REVENUE_GATE.isProtectedLaunchQaOrder(o)&&String(o.paymentStatus||'').toUpperCase()==='PENDING'&&proof.state==='PENDING'&&proof.order&&proof.link&&!proof.id&&validAmount(o.price)&&dueAge(o)&&tenantOrders.filter(x=>String(x.id)===String(o.id)||PAYMENT.proofFields(x).order===proof.order||PAYMENT.proofFields(x).link===proof.link).length===1;}).sort((a,b)=>date(a)-date(b))[0];
+ if(pending)return {type:'CHECKOUT_RECOVERY',priority:1.25,dueAt:new Date(date(pending)).toISOString(),appointmentId:'',title:'Review pending checkout',nextAction:'Check existing Square order with the owner before contacting the customer. Never create a second checkout or assume it is unpaid at the provider.',paymentVerified:false};
+ // A linked order or ambiguous existing payment blocks quote recovery.
+ const sent=quotes.filter(q=>belongs(q)&&q.status==='Sent'&&String(q.id||'').trim()&&quotes.filter(x=>sameTenant(x,tid)&&String(x.id)===String(q.id)).length===1&&validAmount(q.total)&&dueAge(q)&&(!q.validUntil||(/^\d{4}-\d{2}-\d{2}$/.test(String(q.validUntil))?String(q.validUntil)>=etDay(n):isoDate(q.validUntil)>n))&&!tenantOrders.some(o=>String(o.quoteId||REVENUE_TRUTH.parseNotes(o).quoteId||'')===String(q.id))).sort((a,b)=>date(a)-date(b))[0];
+ if(sent)return {type:'QUOTE_RECOVERY',priority:1.5,dueAt:new Date(date(sent)).toISOString(),appointmentId:'',title:'Review existing sent quote',nextAction:'Confirm the existing scope, quote validity and customer permission. Do not treat a sent quote as accepted or paid.',paymentVerified:false};
+ const due=renewals.filter(r=>belongs(r)&&String(r.id||'').trim()&&renewals.filter(x=>sameTenant(x,tid)&&String(x.id)===String(r.id)).length===1&&['Upcoming','Due','Overdue'].includes(r.status)&&validAmount(r.amount)&&/^\d{4}-\d{2}-\d{2}$/.test(String(r.dueDate))&&Number.isFinite(isoDate(r.dueDate))&&String(r.dueDate)<=etDay(n+30*86400000)&&String(r.dueDate)>=etDay(n-30*86400000)).sort((a,b)=>String(a.dueDate).localeCompare(String(b.dueDate)))[0];
+ if(due)return {type:'RENEWAL_REVIEW',priority:2.5,dueAt:due.dueDate,appointmentId:'',title:'Review recorded service renewal',nextAction:'Confirm current service, renewal terms, amount, payment history and permission before discussing renewal. Do not automatically bill.',paymentVerified:false};
+ return null;
+}
+function demoBrief(c){
+ const offer=revenueOffer(c);
+ return {previewVerified:false,suggestedPriceCents:offer.indicativePriceCents,checklist:['Review owner-approved research and the confirmed appointment.','Confirm the customer’s needs, contact information and scope.','Open the existing private website studio; verify an actual preview before saying a website exists.','Review the package terms, hosting and SSL with the customer.'],automaticGeneration:false};
+}
+function projectActions({customers=[],appointments=[],callLogs=[],orders=[],quotes=[],renewals=[],actor,tenantId:tid,now=new Date().toISOString(),limit=80}={}){
  const n=isoDate(now);if(!Number.isFinite(n))throw Error('INVALID_NOW');
  const permitted=authorizedCustomers({customers,actor,tenantId:tid});const rows=[];
  const financial=financialProjection(orders,customers,permitted,tid,n);
@@ -164,7 +184,10 @@ function projectActions({customers=[],appointments=[],callLogs=[],orders=[],acto
   if(past){rows.push({...base,type:'MEETING_REVIEW',priority:0,dueAt:past.startAt,appointmentId:String(past.id),title:'Review past meeting',nextAction:'Verify attendance and outcome. Do not assume a no-show; reschedule only if the customer requests it.'});continue;}
   const due=followUpDue(c,last,n);
   if(due){rows.push({...base,type:'DUE_CALLBACK',priority:1,dueAt:due,appointmentId:'',title:'Due callback',nextAction:'Review prior notes, permissions and suppression before a manual follow-up.'});continue;}
-  if(future&&isoDate(future.startAt)<=n+48*3600000){rows.push({...base,type:'MEETING_PREP',priority:2,dueAt:future.startAt,appointmentId:String(future.id),title:'Prepare upcoming 10-minute Zoom',nextAction:'Prepare the approved private website concept and confirm the real meeting link.'});continue;}
+  const recovery=recoveryCandidates(c,orders,quotes,renewals,tid,n);
+  if(recovery&&recovery.priority<2){rows.push({...base,...recovery});continue;}
+  if(future&&isoDate(future.startAt)<=n+48*3600000){rows.push({...base,type:'MEETING_PREP',priority:2,dueAt:future.startAt,appointmentId:String(future.id),title:'Prepare upcoming 10-minute Zoom',nextAction:'Prepare the approved private website concept and confirm the real meeting link.',demoBrief:demoBrief(c)});continue;}
+  if(recovery){rows.push({...base,...recovery});continue;}
   // Verified research gaps are outreach opportunities, NOT evidence of purchase intent.
   const research=c.leadIntelligence?.researchBrief||{};
   const verified=['Sales Ready','Verified'].includes(String(c.verificationStatus||''))&&c.researchRejected!==true;
@@ -179,7 +202,7 @@ function projectActions({customers=[],appointments=[],callLogs=[],orders=[],acto
  const capped=Math.max(1,Math.min(200,Number(limit)||80));
  return {ok:true,generatedAt:new Date(n).toISOString(),total:rows.length,rows:rows.slice(0,capped),
   salesDna:salesDnaFor(permitted,callLogs,tid,n),closingOffers:closingOffers(),captureSummary:financial.captureSummary,
-  counts:{paymentReviews:rows.filter(x=>x.type==='PAYMENT_REVIEW').length,inboundReviews:rows.filter(x=>x.type==='INBOUND_REVIEW').length,meetingReviews:rows.filter(x=>x.type==='MEETING_REVIEW').length,dueCallbacks:rows.filter(x=>x.type==='DUE_CALLBACK').length,meetingPrep:rows.filter(x=>x.type==='MEETING_PREP').length,newResearchLeads:rows.filter(x=>x.type==='RESEARCHED_LEAD').length},
+  counts:{checkoutRecovery:rows.filter(x=>x.type==='CHECKOUT_RECOVERY').length,quoteRecovery:rows.filter(x=>x.type==='QUOTE_RECOVERY').length,renewalReview:rows.filter(x=>x.type==='RENEWAL_REVIEW').length,paymentReviews:rows.filter(x=>x.type==='PAYMENT_REVIEW').length,inboundReviews:rows.filter(x=>x.type==='INBOUND_REVIEW').length,meetingReviews:rows.filter(x=>x.type==='MEETING_REVIEW').length,dueCallbacks:rows.filter(x=>x.type==='DUE_CALLBACK').length,meetingPrep:rows.filter(x=>x.type==='MEETING_PREP').length,newResearchLeads:rows.filter(x=>x.type==='RESEARCHED_LEAD').length},
   safety:{automaticOutreach:false,paidTransactions:false,notes:'Read-only suggested actions. Check real contact restrictions before any outreach.'}};
 }
 function safeMeetingLink(raw){try{const url=new URL(String(raw||'').trim());if(url.protocol!=='https:')return '';const h=url.hostname.toLowerCase();if(['zoom.us','us02web.zoom.us','us04web.zoom.us','meet.google.com','teams.microsoft.com'].includes(h)||h.endsWith('.zoom.us'))return url.href.slice(0,255)}catch{}return ''}
@@ -217,7 +240,7 @@ function register(app,{auth,requireTenant,db,save,writerReady=()=>false,id,now=(
  const getAppointment=(aid,actor,tid)=>{const a=(db.appointments||[]).find(x=>String(x.id)===String(aid)&&sameTenant(x,tid));const c=a&&getCustomer(a.customerId,actor,tid);return c?{a,c}:null};
  const unavailable=(res)=>res.status(423).json({ok:false,code:'WRITER_UNAVAILABLE'});
  const respondError=(res,e)=>{const code=String(e?.message||e);return res.status(/UNEXPECTED_FIELD|INVALID_|CUSTOMER_REQUIRED|APPOINTMENT_MUST/.test(code)?400:503).json({ok:false,code})};
- app.get('/api/sbc/sales/actions/today',auth,(req,res)=>{const tid=scope(req,res);if(!tid)return;res.set('Cache-Control','private, no-store');try{res.json(projectActions({customers:db.customers||[],appointments:db.appointments||[],callLogs:db.callLogs||[],orders:db.orders||[],actor:req.user,tenantId:tid,now:now(),limit:req.query.limit||80}))}catch(e){respondError(res,e)}});
+ app.get('/api/sbc/sales/actions/today',auth,(req,res)=>{const tid=scope(req,res);if(!tid)return;res.set('Cache-Control','private, no-store');try{res.json(projectActions({customers:db.customers||[],appointments:db.appointments||[],callLogs:db.callLogs||[],orders:db.orders||[],quotes:db.quotes||[],renewals:db.renewals||[],actor:req.user,tenantId:tid,now:now(),limit:req.query.limit||80}))}catch(e){respondError(res,e)}});
  // Advisory only: this endpoint never authorizes checkout or exposes internal supplier costs.
  app.get('/api/sbc/sales/profit-preview',auth,async(req,res)=>{
   const tid=scope(req,res);if(!tid)return;
