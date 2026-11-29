@@ -36,6 +36,10 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   if(!Number.isSafeInteger(revision)||revision!==binding.revision)fail('ACADEMY_PROFILE_REVISION_MISMATCH',409);
   return binding;
  }
+ async function readProfile(ctx,u){
+  if(typeof getProfile!=='function')return undefined;
+  try{return GATES.profileBinding(await getProfile(ctx.tenant,String(u.id)),u);}catch(_){return null;}
+ }
  function learner(ctx,id){
   if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
   if(!TRAINING.findModule(ctx.s,ACADEMY.COURSE_ID,id))fail('ACADEMY_LESSON_UNKNOWN',404);
@@ -56,19 +60,30 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   try{res.setHeader('Cache-Control','no-store');return res.json({ok:true,...await run});}catch(e){return error(res,e)}
  });}
  const budget=(ctx,id=ctx.user.id)=>BUDGET.asOf(ctx.s,ctx.db,id);
- get('/window',ctx=>({...budget(ctx),readOnly:isReadOnly(),payrollAuthority:'SBC official employee time clock',wagesNotCapped:true}));
+ get('/window',async ctx=>{
+  const base={...budget(ctx),readOnly:isReadOnly(),payrollAuthority:'SBC official employee time clock',wagesNotCapped:true};
+  if(ctx.user.role!=='account_manager'||typeof getProfile!=='function')return base;
+  const u=target(ctx,ctx.user.id),profile=await readProfile(ctx,u);
+  return {...base,academyProfile:profile,clearance:GATES.hasClearance(ctx.db.settings?.trainingCenterV2,ctx.db,u.id,profile)===true};
+ });
  post('/window/start',ctx=>{if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);const r=BUDGET.start(ctx.s,ctx.db,ctx.user.id);if(r.created)TRAINING.recordEvent(ctx.s,{type:'am_training_shift_started',userId:ctx.user.id,courseId:ACADEMY.COURSE_ID,actorId:ctx.user.id});return {...budget(ctx),created:r.created};});
- get('/owner/readiness/:userId',(ctx,req)=>{owner(ctx);const u=target(ctx,req.params.userId);return {userId:String(u.id),readiness:GATES.readiness(ctx.s,ctx.db,u.id),budget:budget(ctx,u.id)};});
- get('/owner/roster',(ctx,req)=>{
+ get('/owner/readiness/:userId',async(ctx,req)=>{owner(ctx);const u=target(ctx,req.params.userId),profile=await readProfile(ctx,u);return {userId:String(u.id),readiness:GATES.readiness(ctx.s,ctx.db,u.id,profile),budget:budget(ctx,u.id),...(profile!==undefined?{profile}: {})};});
+ get('/owner/roster',async(ctx,req)=>{
   owner(ctx);
   const users=ctx.db.users.filter(u=>u.role==='account_manager'&&Number(u.tenantId??ctx.tenant)===ctx.tenant);
-  return {readOnly:isReadOnly(),rubric:PRACTICE.rubric(req.query?.lang),learners:users.map(u=>({id:String(u.id),name:u.name||u.username||String(u.id),active:u.active!==false,
-   readiness:GATES.readiness(ctx.s,ctx.db,u.id),clearance:GATES.hasClearance(ctx.s,ctx.db,u.id),budget:budget(ctx,u.id),
+  const learners=[];
+  for(const u of users){
+   const profile=await readProfile(ctx,u);
+   learners.push({id:String(u.id),name:u.name||u.username||String(u.id),active:u.active!==false,
+   readiness:GATES.readiness(ctx.s,ctx.db,u.id,profile),clearance:GATES.hasClearance(ctx.db.settings?.trainingCenterV2,ctx.db,u.id,profile),budget:budget(ctx,u.id),
+   ...(profile!==undefined?{profile,rubric:profile?PRACTICE.rubric(req.query?.lang,profile.tier):[]}:{}),
    attempts:ctx.s.attempts.filter(a=>String(a.userId)===String(u.id)&&a.courseId===ACADEMY.COURSE_ID).slice(-150).reverse(),
    latestSamples:GATES.MODULES.map(id=>GATES.latestAttempt(ctx.s,u.id,id,'sbc_am_work_sample')).filter(Boolean),
    capstone:GATES.latestAttempt(ctx.s,u.id,'am-12','sbc_am_roleplay_for_owner_review'),
    certifications:ctx.s.certifications.filter(c=>String(c.userId)===String(u.id)&&c.courseId===ACADEMY.COURSE_ID),
-   reviews:ctx.s.reviews.filter(r=>String(r.userId)===String(u.id)).slice(-20).reverse()}))};
+   reviews:ctx.s.reviews.filter(r=>String(r.userId)===String(u.id)).slice(-20).reverse()});
+  }
+  return {readOnly:isReadOnly(),rubric:PRACTICE.rubric(req.query?.lang),learners};
  });
  post('/owner/override/:userId',(ctx,req)=>{
   owner(ctx);const u=target(ctx,req.params.userId);
