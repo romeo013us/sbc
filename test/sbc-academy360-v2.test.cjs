@@ -256,7 +256,7 @@ test('generative practice requires a budget reservation, fictional input, role a
 
 test('runtime AI adapter is opt-in and reserves through SBC global spend gate before any provider request',async()=>{
  const {createRuntimePractice}=require('../enterprise/sbc-am-ai-practice-v1.cjs');
- const env={SBC_ACADEMY_AI_ENABLED:'0',SBC_OPENAI_HARD_CAP_CONFIRMED:'YES',SBC_ACADEMY_AI_MODEL:'test-model',OPENAI_API_KEY:'synthetic-test-value'};
+ const env={SBC_ACADEMY_AI_ENABLED:'0',SBC_OPENAI_HARD_CAP_CONFIRMED:'YES',SBC_ACADEMY_AI_MODEL:'test-model',OPENAI_API_KEY:require('node:crypto').randomUUID()};
  let blocked=false;const log=[];const gate={blocked:()=>blocked,recordSpend:async x=>{log.push('reserve');assert.equal(x.tenantId,1);assert.equal(x.amountUsd,0.05);assert.equal(x.provider,'openai');return {ok:true}}};
  const p=createRuntimePractice({gate,env,fetcher:async(url,o)=>{log.push('provider');assert.equal(url,'https://api.openai.com/v1/responses');assert.equal(o.redirect,'error');const b=JSON.parse(o.body);assert.equal(b.store,false);assert.equal(b.max_output_tokens,300);assert.equal(b.model,'test-model');assert.equal(b.text.format.strict,true);return {ok:true,json:async()=>({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({customer:'May salon ako.',coach:'Linawin ang saklaw.'})}]}]})}}});
  const ctx={tenant:1,user:{id:'am',role:'account_manager'},active:true},body={scenarioId:'s',language:'fil',turns:[{role:'learner',text:'Ano ang kailangan ninyo?'}]},scenarios=[{id:'s',title:'Fictional salon',turns:[{prompt:'Hello.'}]}];
