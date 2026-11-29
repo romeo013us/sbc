@@ -137,28 +137,37 @@
    $('accountGrid').parentElement.insertBefore(host,$('accountGrid'));}
   return host;
  }
+ let revenueActionsRequest=0;
  async function loadRevenueActions(){
   if(!['owner','account_manager'].includes(state.role))return;
-  const host=todayActionHost();host.textContent='Loading assigned revenue actions…';
+  const request=++revenueActionsRequest,role=state.role;
+  const host=todayActionHost();
+  host.setAttribute('aria-busy','true');
+  host.textContent='Loading revenue actions…';
   try{
-   const [data,reminders]=await Promise.all([
-    salesJson('/api/sbc/sales/actions/today?limit=80'),
-    salesJson('/api/sbc/sales/reminders/preview').catch(()=>({rows:[],sendEnabled:false}))]);
-   const labels={MEETING_REVIEW:'1 · Past meeting — verify attendance',DUE_CALLBACK:'2 · Due callback',
-    MEETING_PREP:'3 · Prepare confirmed meeting',RESEARCHED_LEAD:'4 · Research-backed prospect'};
-   host.innerHTML='<header><h2 style="font-size:19px;margin:0 0 5px">📈 Today\'s Revenue Actions</h2>'+ 
-    '<p class="muted" style="color:#365269">Missed-meeting review → Due callbacks → Upcoming Zoom prep → Verified prospect opportunities. No automatic outreach.</p></header>'+ 
-    '<p><strong>'+escapeHtml(data.total)+' assigned next steps</strong> · '+escapeHtml(data.counts.meetingReviews)+' meeting reviews · '+escapeHtml(data.counts.dueCallbacks)+' callbacks · '+escapeHtml(data.counts.meetingPrep)+' preparations</p>'+ 
-    '<div style="max-height:320px;overflow:auto">'+(data.rows.length?data.rows.slice(0,30).map(row=> 
-     '<article style="padding:11px 5px;border-top:1px solid #c4d5e2"><strong>'+escapeHtml(row.businessName)+'</strong> · '+escapeHtml(labels[row.type]||row.title)+
-     '<p style="margin:5px 0;color:#365269;font-size:13px">'+escapeHtml(row.nextAction)+'</p>'+ 
-     '<button type="button" class="button secondary" data-action="open-revenue-account" data-id="'+escapeHtml(row.customerId)+'">Open assigned account</button></article>').join(''):
-     '<p>Nothing due in your assigned portfolio. Verify your assigned accounts and refresh.</p>')+'</div>'+ 
-    '<p class="muted" style="color:#365269">Meeting reminder previews: '+escapeHtml(reminders.rows?.length||0)+
-    '. SMS/email dispatch remains OFF until verified consent, provider readiness and a confirmed meeting URL are implemented and accepted.</p>'+ 
+   const data=await salesJson('/api/sbc/sales/actions/today?limit=30');
+   if(request!==revenueActionsRequest||state.role!==role)return;
+   const [next,...remaining]=data.rows;
+   const labels={MEETING_REVIEW:'Review past meeting',DUE_CALLBACK:'Due callback',
+    MEETING_PREP:'Prepare upcoming meeting',RESEARCHED_LEAD:'Research-backed prospect'};
+   const renderAction=(row,primary)=>'<article class="timeline-row"><strong>'+escapeHtml(row.businessName)+'</strong> · '+
+    escapeHtml(labels[row.type]||row.title)+'<p>'+escapeHtml(row.nextAction)+'</p>'+
+    '<button type="button" class="button'+(primary?'':' secondary')+'" data-action="open-revenue-account" data-id="'+
+    escapeHtml(row.customerId)+'">'+(primary?'Open next opportunity':'Open account')+'</button></article>';
+   host.innerHTML='<header><h2>Revenue Actions</h2></header>'+
+    (next?'<h3>Next best action</h3>'+renderAction(next,true):'<p>No revenue actions are due.</p>')+
+    (remaining.length?'<details><summary>Upcoming in your queue ('+escapeHtml(data.total-1)+')</summary>'+
+     remaining.map(row=>renderAction(row,false)).join('')+'</details>':'')+
     '<button type="button" class="button secondary" data-action="refresh-revenue-actions">Refresh priorities</button>';
-  }catch(error){host.textContent='Today\'s Revenue Actions unavailable: '+String(error.message||error)+'; no customer contact was initiated.';}
+  }catch(error){
+   if(request!==revenueActionsRequest||state.role!==role)return;
+   host.innerHTML='<p role="alert">Revenue Actions could not be loaded.</p>'+
+    '<button type="button" class="button secondary" data-action="refresh-revenue-actions">Retry</button>';
+  }finally{
+   if(request===revenueActionsRequest)host.removeAttribute('aria-busy');
+  }
  }
+ document.addEventListener('sbc:crm-committed',()=>void loadRevenueActions());
  async function loadAccountAppointments(id){
   let host=$('sbcAMAppointmentBooking');if(!host){host=document.createElement('section');host.id='sbcAMAppointmentBooking';host.className='account-card';$('accountDetail').appendChild(host);}
   host.textContent='Loading appointment calendar…';

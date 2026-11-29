@@ -8,6 +8,7 @@ const {undo}=require('./sbc-owned-state-rollback.cjs');
 const snapshot=v=>JSON.parse(JSON.stringify(v||[]));
 const VALID_ROLES=new Set(['owner','account_manager']);
 const DO_NOT_CONTACT=/^(?:dnc|do not call|do not contact|not interested|opt.?out|unsubscribe|lost|bad number|wrong number)$/i;
+const CALLBACK_HOLDS=new Set(['spanish_callback','callback_assigned','phone_hold','retired']);
 const ZOOM_TITLE='10-minute SBC website preview';
 function tenantId(r){const n=Number(r?.tenantId??r?.tenant_id);return Number.isSafeInteger(n)&&n>0?n:0;}
 function permittedRole(actor,tid){return Boolean(actor&&VALID_ROLES.has(String(actor.role))&&actor.active!==false&&tenantId(actor)===tenantId({tenantId:tid}));}
@@ -47,30 +48,30 @@ function latestMeeting(appointments,customer,tid){
  return (appointments||[]).filter(a=>sameTenant(a,tid)&&String(a.customerId)===String(customer.id)&&a.status==='Scheduled'&&Number.isFinite(isoDate(a.startAt)))
   .sort((a,b)=>isoDate(a.startAt)-isoDate(b.startAt));
 }
-function followUpDue(c,callLogs,nowDate){
- const relevant=(callLogs||[]).filter(x=>String(x.customerId)===String(c.id)&&sameTenant(x,c.tenantId)).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
- const latest=relevant[0]||{};
- const candidates=[latest.followUpAt,latest.callbackAt,c.followUpAt,c.followUp,c.nextFollowUp];
- const dates=candidates.map(x=>String(x||'').trim()).filter(Boolean);
- if(!dates.length)return '';
- const best=dates[0];
- const due=/^\d{4}-\d{2}-\d{2}$/.test(best)?best:dateAt(best);
- if(!due)return '';
- const d=due.length===10?due:etDay(due);
- return d&&d<=etDay(nowDate)?due:'';
+function followUpDue(customer,latest,now){
+ const scheduled=customer.salesQueueState==='callback'?customer.salesNextAttemptAt:'';
+ const best=[scheduled,latest?.followUpAt,latest?.callbackAt,customer.followUpAt,customer.followUp,customer.nextFollowUp]
+  .map(value=>String(value||'').trim()).find(Boolean);
+ if(!best)return '';
+ if(/^\d{4}-\d{2}-\d{2}$/.test(best))return best<=etDay(now)?best:'';
+ const due=dateAt(best);
+ return due&&isoDate(due)<=now?due:'';
 }
 function projectActions({customers=[],appointments=[],callLogs=[],actor,tenantId:tid,now=new Date().toISOString(),limit=80}={}){
  const n=isoDate(now);if(!Number.isFinite(n))throw Error('INVALID_NOW');
  const permitted=authorizedCustomers({customers,actor,tenantId:tid});const rows=[];
  for(const c of permitted){
-  if(suppressed(c)||c.isTestRecord===true||['deleted','duplicate','archived'].includes(String(c.status||'').toLowerCase()))continue;
+  if(suppressed(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||
+   CALLBACK_HOLDS.has(c.salesQueueState)||/^es(?:-|$)/i.test(String(c.preferredContactLanguage||''))||
+   ['deleted','duplicate','archived'].includes(String(c.status||'').trim().toLowerCase()))continue;
   const last=(callLogs||[]).filter(log=>sameTenant(log,tid)&&String(log.customerId)===String(c.id))
     .sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')))[0];
-  if(DO_NOT_CONTACT.test(String(last?.outcome||last?.kind||'').trim()))continue;
+  const outcome=String(last?.outcome||last?.kind||'').trim().replace(/_/g,' ');
+  if(DO_NOT_CONTACT.test(outcome)||/^spanish callback needed$/i.test(outcome))continue;
   const meetings=latestMeeting(appointments,c,tid),past=meetings.find(a=>isoDate(a.endAt||a.startAt)<n-60*60*1000),future=meetings.find(a=>isoDate(a.startAt)>=n);
   const base={customerId:String(c.id),businessName:String(c.businessName||c.contactName||'Business').slice(0,140),assignedTo:String(c.assignedTo||''),outboundTriggered:false};
   if(past){rows.push({...base,type:'MEETING_REVIEW',priority:0,dueAt:past.startAt,appointmentId:String(past.id),title:'Review past meeting',nextAction:'Verify attendance and outcome. Do not assume a no-show; reschedule only if the customer requests it.'});continue;}
-  const due=followUpDue(c,callLogs,n);
+  const due=followUpDue(c,last,n);
   if(due){rows.push({...base,type:'DUE_CALLBACK',priority:1,dueAt:due,appointmentId:'',title:'Due callback',nextAction:'Review prior notes, permissions and suppression before a manual follow-up.'});continue;}
   if(future&&isoDate(future.startAt)<=n+48*3600000){rows.push({...base,type:'MEETING_PREP',priority:2,dueAt:future.startAt,appointmentId:String(future.id),title:'Prepare upcoming 10-minute Zoom',nextAction:'Prepare the approved private website concept and confirm the real meeting link.'});continue;}
   // Verified research gaps are outreach opportunities, NOT evidence of purchase intent.
@@ -78,9 +79,12 @@ function projectActions({customers=[],appointments=[],callLogs=[],actor,tenantId
   const verified=['Sales Ready','Verified'].includes(String(c.verificationStatus||''))&&c.researchRejected!==true;
   const websiteGap=research.websitePresence==='not_found';
   const googlePresence=research.googleBusinessPresence==='found';
-  if(verified&&websiteGap&&googlePresence){rows.push({...base,type:'RESEARCHED_LEAD',priority:3,dueAt:'',appointmentId:'',title:'Research-backed website opportunity',nextAction:'Review evidence and calling permissions; make a manual discovery call. Buying intent is not confirmed.'});}
+  const hasScheduledFollowUp=Boolean(last?.followUpAt||last?.callbackAt||c.followUpAt||c.followUp||c.nextFollowUp);
+  const canProspect=!hasScheduledFollowUp&&!future&&(!c.salesQueueState||['new','retry'].includes(c.salesQueueState))&&
+   !(Date.parse(c.salesNextAttemptAt)>n)&&!(Date.parse(c.websiteSalesBadNumberUntil)>n);
+  if(canProspect&&verified&&websiteGap&&googlePresence){rows.push({...base,contactVerified:research.ownerContactVerified===true,type:'RESEARCHED_LEAD',priority:3,dueAt:'',appointmentId:'',title:'Research-backed website opportunity',nextAction:'Review evidence and calling permissions; make a manual discovery call. Buying intent is not confirmed.'});}
  }
- rows.sort((a,b)=>a.priority-b.priority||String(a.dueAt||'').localeCompare(String(b.dueAt||''))||a.businessName.localeCompare(b.businessName));
+ rows.sort((a,b)=>a.priority-b.priority||String(a.dueAt||'').localeCompare(String(b.dueAt||''))||Number(b.contactVerified===true)-Number(a.contactVerified===true)||a.businessName.localeCompare(b.businessName)||a.customerId.localeCompare(b.customerId));
  const capped=Math.max(1,Math.min(200,Number(limit)||80));
  return {ok:true,generatedAt:new Date(n).toISOString(),total:rows.length,rows:rows.slice(0,capped),
   counts:{meetingReviews:rows.filter(x=>x.type==='MEETING_REVIEW').length,dueCallbacks:rows.filter(x=>x.type==='DUE_CALLBACK').length,meetingPrep:rows.filter(x=>x.type==='MEETING_PREP').length,newResearchLeads:rows.filter(x=>x.type==='RESEARCHED_LEAD').length},
