@@ -205,7 +205,7 @@ function reminderCandidates({customers=[],appointments=[],actor,tenantId:tid,now
  }
  return {ok:true,sendEnabled:false,mode:'PREVIEW_ONLY',rows,reason:'Provider dispatch and consent audit must be verified before enabling customer messages.'};
 }
-function register(app,{auth,requireTenant,db,save,writerReady=()=>false,id,now=()=>new Date().toISOString(),addActivity=()=>{},serialize:sharedSerialize}={}){
+function register(app,{auth,requireTenant,db,save,writerReady=()=>false,id,now=()=>new Date().toISOString(),addActivity=()=>{},serialize:sharedSerialize,economicPreview}={}){
  let tail=Promise.resolve();
  const serialize=sharedSerialize||(fn=>{const work=tail.then(fn);tail=work.catch(()=>{});return work});
  const scope=(req,res)=>{
@@ -218,6 +218,24 @@ function register(app,{auth,requireTenant,db,save,writerReady=()=>false,id,now=(
  const unavailable=(res)=>res.status(423).json({ok:false,code:'WRITER_UNAVAILABLE'});
  const respondError=(res,e)=>{const code=String(e?.message||e);return res.status(/UNEXPECTED_FIELD|INVALID_|CUSTOMER_REQUIRED|APPOINTMENT_MUST/.test(code)?400:503).json({ok:false,code})};
  app.get('/api/sbc/sales/actions/today',auth,(req,res)=>{const tid=scope(req,res);if(!tid)return;res.set('Cache-Control','private, no-store');try{res.json(projectActions({customers:db.customers||[],appointments:db.appointments||[],callLogs:db.callLogs||[],orders:db.orders||[],actor:req.user,tenantId:tid,now:now(),limit:req.query.limit||80}))}catch(e){respondError(res,e)}});
+ // Advisory only: this endpoint never authorizes checkout or exposes internal supplier costs.
+ app.get('/api/sbc/sales/profit-preview',auth,async(req,res)=>{
+  const tid=scope(req,res);if(!tid)return;
+  res.set('Cache-Control','private, no-store');
+  const q=req.query||{};
+  if(Object.keys(q).some(k=>!['customerId','offer'].includes(k))||typeof q.customerId!=='string'||!q.customerId.trim()||q.customerId.length>120||typeof q.offer!=='string')return res.status(400).json({ok:false,code:'INVALID_PREVIEW'});
+  const c=getCustomer(q.customerId,req.user,tid);if(!c)return res.status(404).json({ok:false,code:'ACCOUNT_NOT_FOUND'});
+  if(suppressed(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||REVENUE_TRUTH.isQaCustomer(c))return res.status(403).json({ok:false,code:'ACCOUNT_REVIEW_REQUIRED'});
+  const item=canonicalOffer(q.offer);if(!item)return res.status(400).json({ok:false,code:'INVALID_OFFER'});
+  if(typeof economicPreview!=='function')return res.status(503).json({ok:false,code:'ECONOMIC_PREVIEW_UNAVAILABLE'});
+  try{
+   const assessment=await economicPreview({tenantId:tid,items:[{id:item.id,qty:1}],price:item.price});
+   const current=getCustomer(q.customerId,req.user,tid);
+   if(!current||suppressed(current)||current.optedOut===true||current.isTestRecord===true||current.test===true||REVENUE_TRUTH.isQaCustomer(current))return res.status(403).json({ok:false,code:'ACCOUNT_REVIEW_REQUIRED'});
+   if(!assessment||assessment.authorizationGranted!==false||assessment.estimated!==true||assessment.priceCents!==item.price*100||!['ESTIMATE_MEETS_FLOOR','BELOW_MARGIN_FLOOR','COST_REVIEW_REQUIRED','ECONOMIC_DATA_UNAVAILABLE'].includes(assessment.status))return res.status(503).json({ok:false,code:'ECONOMIC_PREVIEW_UNAVAILABLE'});
+   return res.json({ok:true,customerId:String(current.id),offer:item.id,assessment:{status:assessment.status,priceCents:assessment.priceCents,requiredMarginPct:assessment.requiredMarginPct,estimated:true,authorizationGranted:false}});
+  }catch{return res.status(503).json({ok:false,code:'ECONOMIC_PREVIEW_UNAVAILABLE'});}
+ });
  app.get('/api/sbc/sales/reminders/preview',auth,(req,res)=>{const tid=scope(req,res);if(!tid)return;res.set('Cache-Control','private, no-store');try{res.json(reminderCandidates({customers:db.customers||[],appointments:db.appointments||[],actor:req.user,tenantId:tid,now:now()}))}catch(e){respondError(res,e)}});
  app.get('/api/appointments',auth,(req,res)=>{const tid=scope(req,res);if(!tid)return;const cid=String(req.query.customerId||'');const c=getCustomer(cid,req.user,tid);if(!c)return res.status(404).json({ok:false,code:'ACCOUNT_NOT_FOUND'});res.set('Cache-Control','private, no-store');return res.json({ok:true,appointments:(db.appointments||[]).filter(a=>sameTenant(a,tid)&&String(a.customerId)===cid).sort((a,b)=>String(a.startAt).localeCompare(String(b.startAt))).map(a=>({...a}))})});
  app.post('/api/appointments',auth,async(req,res)=>serialize(async()=>{
