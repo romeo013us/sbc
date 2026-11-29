@@ -3,14 +3,14 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const R=require('../routes/sbc-am-academy-v1.cjs'),T=require('../enterprise/training-system-v2.js');
 const A=require('../enterprise/sbc-am-academy-v1.cjs'),G=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const PREFIX='/api/sbc/academy-am/v1';
-function harness({role='account_manager',tenant=1,readonly=false,saveFail=false,onSave,getProfile}={}){
+function harness({role='account_manager',tenant=1,readonly=false,saveFail=false,onSave,getProfile,aiPractice}={}){
  const db={users:[{id:'am',role:'account_manager',tenantId:1,active:true,name:'Fictional Trainee'},{id:'owner',role:'owner',tenantId:1,active:true},{id:'foreign',role:'account_manager',tenantId:2,active:true}],settings:{v9:{timeEntries:[{id:'clock',userId:'am',mode:'training',clockIn:new Date(Date.now()-60000).toISOString()}]}}};
  const routes={},counts={save:0};T.ensureState(db);let actorRole=role;
- R.register({get:(p,a,h)=>routes['GET '+p]=h,post:(p,a,h)=>routes['POST '+p]=h},{auth(){},getDb:()=>db,tenantForRead:()=>tenant,isReadOnly:()=>readonly,writer(){},getProfile,save:async()=>{counts.save++;if(onSave)await onSave();if(saveFail)throw Error('PERSISTENCE_UNAVAILABLE')}});
- async function request(method,path,{params={},body={},query={}}={}){
+ R.register({get:(p,a,h)=>routes['GET '+p]=h,post:(p,a,h)=>routes['POST '+p]=h},{auth(){},getDb:()=>db,tenantForRead:()=>tenant,isReadOnly:()=>readonly,writer(){},getProfile,aiPractice,save:async()=>{counts.save++;if(onSave)await onSave();if(saveFail)throw Error('PERSISTENCE_UNAVAILABLE')}});
+ async function request(method,path,{params={},body={},query={},headers={}}={}){
   assert.equal(typeof routes[method+' '+PREFIX+path],'function','public route '+path);
   let status=200,data;const res={setHeader(){},status(v){status=v;return this},json(v){data=v;return this}};
-  await routes[method+' '+PREFIX+path]({user:db.users.find(u=>u.role===actorRole),params,body,query},res);return {status,data};
+  await routes[method+' '+PREFIX+path]({user:db.users.find(u=>u.role===actorRole),params,body,query,headers},res);return {status,data};
  }
  return {db,counts,request,setRole:r=>actorRole=r};
 }
@@ -236,4 +236,20 @@ test('Filipino study companion covers every module and provides fictional practi
  assert.equal(h.counts.save,1);assert.equal(JSON.stringify(h.db),before);assert.equal(G.hasClearance(T.ensureState(h.db),h.db,'am'),false);
  assert.equal((await harness({tenant:2}).request('GET','/window',{query})).status,403);
  assert.equal((await harness({role:'owner'}).request('GET','/window',{query})).status,200);
+});
+
+test('generative practice requires a budget reservation, fictional input, role and clock; no CRM or certification writes',async()=>{
+ const {createPractice}=require('../enterprise/sbc-am-ai-practice-v1.cjs'),ROLE=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
+ const endpoint='/api/sbc/academy-am/v1/practice-ai';assert(G.isTrainingSafeRoute('POST',endpoint));assert(ROLE.allowed('POST',endpoint));assert(!G.isTrainingSafeRoute('GET',endpoint));assert(!ROLE.allowed('POST',endpoint+'/extra'));
+ const body={scenarioId:'fil-case-1',language:'fil',turns:[{role:'learner',text:'Ano po ang kailangan ninyo?'}]},headers={'content-type':'application/json','x-sbc-academy-practice':'1','sec-fetch-site':'same-origin'};
+ const log=[];const aiPractice=createPractice({reserve:async x=>{log.push('reserve');assert.equal(x.tenantId,1);return {ok:true};},generate:async x=>{log.push('generate');assert.equal(x.maxOutputTokens,300);assert.match(x.system,/Filipino/);return {customer:'May salon ako.',coach:'Linawin ang saklaw.'};}});
+ const h=harness({aiPractice});assert.equal((await h.request('POST','/practice-ai',{body,headers})).status,409);await h.request('POST','/window/start');
+ const before=JSON.stringify(h.db);assert.equal((await h.request('POST','/practice-ai',{body})).status,403);assert.equal((await h.request('POST','/practice-ai',{body:{...body,turns:[{role:'learner',text:'Call 1234567890'}]},headers})).status,422);assert.deepEqual(log,[]);
+ const r=await h.request('POST','/practice-ai',{body,headers});assert.equal(r.status,200);assert.deepEqual(log,['reserve','generate']);assert.equal(r.data.certification,false);assert.equal(r.data.liveCallsAuthorized,false);assert.equal(JSON.stringify(h.db),before);assert.equal(h.counts.save,1);
+ for(let i=0;i<2;i++)assert.equal((await h.request('POST','/practice-ai',{body,headers})).status,200);assert.equal((await h.request('POST','/practice-ai',{body,headers})).status,429);
+ const disabled=harness();await disabled.request('POST','/window/start');assert.equal((await disabled.request('POST','/practice-ai',{body,headers})).status,503);
+ const noBudget=harness({aiPractice:createPractice({reserve:async()=>({ok:false}),generate:async()=>{throw Error('must not run')}})});await noBudget.request('POST','/window/start');assert.equal((await noBudget.request('POST','/practice-ai',{body,headers})).status,429);
+ const foreign=harness({tenant:2,aiPractice});assert.equal((await foreign.request('POST','/practice-ai',{body,headers})).status,403);
+ const owner=harness({role:'owner',aiPractice});assert.equal((await owner.request('POST','/practice-ai',{body,headers})).status,403);
+ const preview=harness({readonly:true,aiPractice});assert.equal((await preview.request('POST','/practice-ai',{body,headers})).status,423);
 });
