@@ -7,7 +7,7 @@ test('lesson explicitly explains when scoring is blocked and which action to tak
  for(const marker of ['function gradingBlocker()','function renderGuidance()','function nextMissingStep()'])assert(js.includes(marker),marker);
  assert.match(js,/Start your official training clock/);
  assert.match(js,/Owner preview cannot score employee work/);
- assert.match(js,/90%/);
+ assert.match(js,/85%/);
 });
 test('scoring remains performed by the server and owner observation stays mandatory',()=>{
  const js=src('public/sbc-am-academy-v1.js');

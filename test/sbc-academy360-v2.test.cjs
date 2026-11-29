@@ -3,14 +3,14 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const R=require('../routes/sbc-am-academy-v1.cjs'),T=require('../enterprise/training-system-v2.js');
 const A=require('../enterprise/sbc-am-academy-v1.cjs'),G=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const PREFIX='/api/sbc/academy-am/v1';
-function harness({role='account_manager',tenant=1,readonly=false,saveFail=false,onSave,getProfile}={}){
+function harness({role='account_manager',tenant=1,readonly=false,saveFail=false,onSave,getProfile,aiPractice}={}){
  const db={users:[{id:'am',role:'account_manager',tenantId:1,active:true,name:'Fictional Trainee'},{id:'owner',role:'owner',tenantId:1,active:true},{id:'foreign',role:'account_manager',tenantId:2,active:true}],settings:{v9:{timeEntries:[{id:'clock',userId:'am',mode:'training',clockIn:new Date(Date.now()-60000).toISOString()}]}}};
  const routes={},counts={save:0};T.ensureState(db);let actorRole=role;
- R.register({get:(p,a,h)=>routes['GET '+p]=h,post:(p,a,h)=>routes['POST '+p]=h},{auth(){},getDb:()=>db,tenantForRead:()=>tenant,isReadOnly:()=>readonly,writer(){},getProfile,save:async()=>{counts.save++;if(onSave)await onSave();if(saveFail)throw Error('PERSISTENCE_UNAVAILABLE')}});
- async function request(method,path,{params={},body={},query={}}={}){
+ R.register({get:(p,a,h)=>routes['GET '+p]=h,post:(p,a,h)=>routes['POST '+p]=h},{auth(){},getDb:()=>db,tenantForRead:()=>tenant,isReadOnly:()=>readonly,writer(){},getProfile,aiPractice,save:async()=>{counts.save++;if(onSave)await onSave();if(saveFail)throw Error('PERSISTENCE_UNAVAILABLE')}});
+ async function request(method,path,{params={},body={},query={},headers={}}={}){
   assert.equal(typeof routes[method+' '+PREFIX+path],'function','public route '+path);
   let status=200,data;const res={setHeader(){},status(v){status=v;return this},json(v){data=v;return this}};
-  await routes[method+' '+PREFIX+path]({user:db.users.find(u=>u.role===actorRole),params,body,query},res);return {status,data};
+  await routes[method+' '+PREFIX+path]({user:db.users.find(u=>u.role===actorRole),params,body,query,headers},res);return {status,data};
  }
  return {db,counts,request,setRole:r=>actorRole=r};
 }
@@ -79,7 +79,7 @@ test('a pending Academy save queues legacy training changes and preserves both e
 test('owner extension reports actual minutes and shifts without editing clock records',async()=>{
  const h=harness();await h.request('POST','/window/start');const clock=JSON.stringify(h.db.settings.v9);h.setRole('owner');
  const r=await h.request('POST','/owner/override/:userId',{params:{userId:'am'},body:{minutes:60,shifts:1,reason:'Approved targeted bilingual discovery remediation.'}});
- assert.equal(r.status,200);assert.equal(r.data.budget.approvedMinutes,540);assert.equal(r.data.budget.approvedShifts,3);assert.equal(JSON.stringify(h.db.settings.v9),clock);
+ assert.equal(r.status,200);assert.equal(r.data.budget.approvedMinutes,780);assert.equal(r.data.budget.approvedShifts,3);assert.equal(JSON.stringify(h.db.settings.v9),clock);
  assert.equal((await h.request('POST','/owner/override/:userId',{params:{userId:'am'},body:{minutes:60,shifts:1,reason:'Another full shift requested after the exception.'}})).status,409);
 });
 test('live clearance stays blocked while a certification save is pending, then opens only after durable success',async()=>{
@@ -90,7 +90,7 @@ test('live clearance stays blocked while a certification save is pending, then o
 });
 test('English and Spanish assessments retain the same server grading and complete lesson coverage',()=>{
  for(const m of A.COURSE.modules){const es=A.publicQuestions(m.id,'es'),en=A.publicQuestions(m.id,'en');assert.equal(es.length,en.length);assert(es.every(q=>q.prompt&&!Object.hasOwn(q,'correct')));assert.equal(m.translations.es.learn.length,6);assert(A.grade(m.id,A.QUESTIONS[m.id].map(q=>q.correct),'es').passed);}
- assert.equal(A.COURSE.coreMinutes+A.COURSE.reviewAndFlexMinutes,480);
+ assert.equal(A.COURSE.coreMinutes+A.COURSE.reviewAndFlexMinutes,720);
  assert.equal(A.COURSE.modules.reduce((n,m)=>n+m.minutes,0),400);
  assert.equal(A.publicQuestions('am-05','es')[1].choices[0],'Después de escuchar y confirmar la necesidad');
 });
@@ -207,4 +207,83 @@ test('owner roster and employee window disclose verified profile-specific rubric
  assert.deepEqual(learner.profile,profile);assert(learner.rubric.some(x=>x.id==='languageHandoff'));assert(!learner.rubric.some(x=>x.id==='bilingual'));
  h.setRole('account_manager');const win=await h.request('GET','/window');assert.deepEqual(win.data.academyProfile,profile);assert.equal(win.data.clearance,false);
  h.setRole('owner');profile=null;const absent=await h.request('GET','/owner/roster');assert.equal(absent.data.learners[0].profile,null);assert.deepEqual(absent.data.learners[0].rubric,[]);
+});
+
+test('expert study is authenticated, clock-gated, read-only and never confers certification',async()=>{
+ const h=harness(), query={expert:'1'};
+ const denied=await h.request('GET','/window',{query});assert.equal(denied.status,409);
+ await h.request('POST','/window/start');
+ const r=await h.request('GET','/window',{query});assert.equal(r.status,200);
+ const x=r.data.expertStudy;assert.equal(x.optional,true);assert.equal(x.playbackVerified,false);
+ assert.equal(x.clips.length,67);assert.equal(new Set(x.clips.map(c=>c.video+':'+c.start+':'+c.end)).size,67);
+ assert.equal(new Set(x.clips.map(c=>c.creator)).size,5);
+ const miner=x.clips.filter(c=>c.creator==='Jeremy Miner');assert.deepEqual(miner.map(c=>c.start),[114,298,366,956,2306,2387,2647,2780,2831,3022]);assert(miner.every(c=>c.video==='5O-sLe6iOns'&&c.sbcPractice.en&&c.sbcPractice.es&&c.sbcPractice.fil&&c.sourceReview.includes('playback pending')));
+ assert(x.clips.every(c=>/^[a-zA-Z0-9_-]{11}$/.test(c.video)&&c.end-c.start===30&&c.start>=0&&c.title.en&&c.title.es&&c.title.fil));
+ assert.equal(h.counts.save,1);assert.equal(G.hasClearance(T.ensureState(h.db),h.db,'am'),false);
+ const other=harness({tenant:2});assert.equal((await other.request('GET','/window',{query})).status,403);
+ const owner=harness({role:'owner'});assert.equal((await owner.request('GET','/window',{query})).status,200);
+ assert.equal((await h.request('GET','/window')).data.expertStudy,undefined);
+});
+
+test('Filipino study companion covers every module and provides fictional practice without authority or writes',async()=>{
+ const h=harness(),query={filStudy:'1'};
+ assert.equal((await h.request('GET','/window',{query})).status,409);
+ await h.request('POST','/window/start');
+ const before=JSON.stringify(h.db),r=await h.request('GET','/window',{query});assert.equal(r.status,200);
+ const study=r.data.filipinoStudy;assert.equal(study.optional,true);assert.equal(study.certificationCredit,false);assert.equal(study.mode,'scripted');
+ assert.deepEqual(study.lessons.map(x=>x.moduleId),A.COURSE.modules.map(x=>x.id));
+ assert(study.lessons.every(x=>x.title&&x.objective&&x.points.length===4&&x.exercise));
+ assert.equal(study.scenarios.length,8);assert(study.scenarios.every(x=>x.turns.length===2&&x.turns.every(t=>t.choices.length===3&&t.choices.filter(c=>c.safe).length===1&&t.choices.every(c=>c.feedback))));
+ assert.equal(h.counts.save,1);assert.equal(JSON.stringify(h.db),before);assert.equal(G.hasClearance(T.ensureState(h.db),h.db,'am'),false);
+ assert.equal((await harness({tenant:2}).request('GET','/window',{query})).status,403);
+ assert.equal((await harness({role:'owner'}).request('GET','/window',{query})).status,200);
+});
+
+test('generative practice requires a budget reservation, fictional input, role and clock; no CRM or certification writes',async()=>{
+ const {createPractice}=require('../enterprise/sbc-am-ai-practice-v1.cjs'),ROLE=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
+ const endpoint='/api/sbc/academy-am/v1/practice-ai';assert(G.isTrainingSafeRoute('POST',endpoint));assert(ROLE.allowed('POST',endpoint));assert(!G.isTrainingSafeRoute('GET',endpoint));assert(!ROLE.allowed('POST',endpoint+'/extra'));
+ const body={scenarioId:'fil-case-1',language:'fil',turns:[{role:'learner',text:'Ano po ang kailangan ninyo?'}]},headers={'content-type':'application/json','x-sbc-academy-practice':'1','sec-fetch-site':'same-origin'};
+ const log=[];const aiPractice=createPractice({reserve:async x=>{log.push('reserve');assert.equal(x.tenantId,1);return {ok:true};},generate:async x=>{log.push('generate');assert.equal(x.maxOutputTokens,300);assert.match(x.system,/Filipino/);return {customer:'May salon ako.',coach:'Linawin ang saklaw.'};}});
+ const h=harness({aiPractice});assert.equal((await h.request('POST','/practice-ai',{body,headers})).status,409);await h.request('POST','/window/start');
+ const before=JSON.stringify(h.db);assert.equal((await h.request('POST','/practice-ai',{body})).status,403);assert.equal((await h.request('POST','/practice-ai',{body:{...body,turns:[{role:'learner',text:'Call 1234567890'}]},headers})).status,422);assert.deepEqual(log,[]);
+ const r=await h.request('POST','/practice-ai',{body,headers});assert.equal(r.status,200);assert.deepEqual(log,['reserve','generate']);assert.equal(r.data.certification,false);assert.equal(r.data.liveCallsAuthorized,false);assert.equal(JSON.stringify(h.db),before);assert.equal(h.counts.save,1);
+ for(let i=0;i<2;i++)assert.equal((await h.request('POST','/practice-ai',{body,headers})).status,200);assert.equal((await h.request('POST','/practice-ai',{body,headers})).status,429);
+ const disabled=harness();await disabled.request('POST','/window/start');assert.equal((await disabled.request('POST','/practice-ai',{body,headers})).status,503);
+ const noBudget=harness({aiPractice:createPractice({reserve:async()=>({ok:false}),generate:async()=>{throw Error('must not run')}})});await noBudget.request('POST','/window/start');assert.equal((await noBudget.request('POST','/practice-ai',{body,headers})).status,429);
+ const foreign=harness({tenant:2,aiPractice});assert.equal((await foreign.request('POST','/practice-ai',{body,headers})).status,403);
+ const owner=harness({role:'owner',aiPractice});assert.equal((await owner.request('POST','/practice-ai',{body,headers})).status,403);
+ const preview=harness({readonly:true,aiPractice});assert.equal((await preview.request('POST','/practice-ai',{body,headers})).status,423);
+});
+
+test('runtime AI adapter is opt-in and reserves through SBC global spend gate before any provider request',async()=>{
+ const {createRuntimePractice}=require('../enterprise/sbc-am-ai-practice-v1.cjs');
+ const env={SBC_ACADEMY_AI_ENABLED:'0',SBC_OPENAI_HARD_CAP_CONFIRMED:'YES',SBC_ACADEMY_AI_MODEL:'test-model',OPENAI_API_KEY:require('node:crypto').randomUUID()};
+ let blocked=false;const log=[];const gate={blocked:()=>blocked,recordSpend:async x=>{log.push('reserve');assert.equal(x.tenantId,1);assert.equal(x.amountUsd,0.05);assert.equal(x.provider,'openai');return {ok:true}}};
+ const p=createRuntimePractice({gate,env,fetcher:async(url,o)=>{log.push('provider');assert.equal(url,'https://api.openai.com/v1/responses');assert.equal(o.redirect,'error');const b=JSON.parse(o.body);assert.equal(b.store,false);assert.equal(b.max_output_tokens,300);assert.equal(b.model,'test-model');assert.equal(b.text.format.strict,true);return {ok:true,json:async()=>({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({customer:'May salon ako.',coach:'Linawin ang saklaw.'})}]}]})}}});
+ const ctx={tenant:1,user:{id:'am',role:'account_manager'},active:true},body={scenarioId:'s',language:'fil',turns:[{role:'learner',text:'Ano ang kailangan ninyo?'}]},scenarios=[{id:'s',title:'Fictional salon',turns:[{prompt:'Hello.'}]}];
+ assert.equal(p.available(),false);await assert.rejects(p.run(ctx,body,scenarios),/NOT_CONFIGURED/);assert.deepEqual(log,[]);
+ env.SBC_ACADEMY_AI_ENABLED='1';env.SBC_OPENAI_HARD_CAP_CONFIRMED='NO';assert.equal(p.available(),false);env.SBC_OPENAI_HARD_CAP_CONFIRMED='YES';assert.equal(p.available(),true);
+ const result=await p.run(ctx,body,scenarios);assert.deepEqual(log,['reserve','provider']);assert.equal(result.certification,false);
+ blocked=true;assert.equal(p.available(),false);await assert.rejects(p.run(ctx,body,scenarios),/NOT_CONFIGURED/);assert.deepEqual(log,['reserve','provider']);
+});
+
+test('all 60 official Filipino knowledge prompts preserve the same private answer indices and grading',async()=>{
+ for(const m of A.COURSE.modules){
+  const en=A.publicQuestions(m.id,'en'),fil=A.publicQuestions(m.id,'fil');
+  assert.equal(fil.length,5);assert.deepEqual(fil.map(q=>q.id),en.map(q=>q.id));assert(fil.every((q,i)=>q.prompt!==en[i].prompt&&q.choices.length===3&&!Object.hasOwn(q,'correct')));
+  const answers=A.QUESTIONS[m.id].map(q=>q.correct);const full=A.grade(m.id,answers,'fil');assert.equal(full.score,100);assert.equal(full.passed,true);
+  const wrong=[...answers];wrong[0]=(wrong[0]+1)%3;const fail=A.grade(m.id,wrong,'fil');assert.equal(fail.score,80);assert.equal(fail.passed,false);assert.match(fail.remediation,/Balikan/);
+ }
+ const h=harness();await h.request('POST','/window/start');const q=await h.request('GET','/quiz/:moduleId',{params:{moduleId:'am-01'},query:{lang:'fil'}});assert.equal(q.status,200);assert.equal(q.data.questions.length,5);
+ const grade=await h.request('POST','/quiz/:moduleId',{params:{moduleId:'am-01'},body:{lang:'fil',answers:A.QUESTIONS['am-01'].map(q=>q.correct)}});assert.equal(grade.status,200);assert.equal(grade.data.score,100);assert.equal(grade.data.certified,false);
+});
+
+test('Filipino practical assessments keep identical decision IDs, score and critical boundaries',async()=>{
+ const P=require('../enterprise/sbc-am-practice-v2.cjs'),D=require('../enterprise/sbc-am-dialogue-v2.cjs');
+ for(const m of A.COURSE.modules){const en=P.publicLab(m.id,'en'),fil=P.publicLab(m.id,'fil');assert.notEqual(fil.title,en.title);assert.deepEqual(fil.fields.map(x=>x.id),en.fields.map(x=>x.id));assert(fil.fields.every(x=>x.label&&x.options.length===3&&x.options.every(Boolean)));}
+ const h=harness();await h.request('POST','/window/start');const sample=await h.request('GET','/lab/:moduleId',{params:{moduleId:'am-01'},query:{lang:'fil'}});assert.equal(sample.status,200);assert.match(sample.data.lab.title,/Katawanin/);assert.match(sample.data.dialogue.start.prompt,/Instagram/);
+ const payload={decisions:{truth:1,approval:2,next:0},artifact:'Kathang-isip na negosyo; kailangan ng website; humingi ng approval bago ang quote; follow-up sa Lunes.',lang:'fil'};
+ const correct=P.gradeLab('am-01',payload);assert.equal(correct.score,100);assert.equal(correct.passed,true);const wrong=P.gradeLab('am-01',{...payload,decisions:{...payload.decisions,truth:0}});assert.equal(wrong.passed,false);assert(wrong.critical.includes('truth'));
+ const submitted=await h.request('POST','/lab/:moduleId',{params:{moduleId:'am-01'},body:payload});assert.equal(submitted.status,200);assert.equal(submitted.data.certified,false);assert.equal(G.hasClearance(T.ensureState(h.db),h.db,'am'),false);
+ assert.equal(D.grade([0,0,0],'fil').passed,true);assert.equal(D.grade([2,0],'fil').passed,false);assert(D.grade([2,0],'fil').critical.includes('truthfulness'));assert.equal(P.rubric('fil','senior').length,7);
 });
