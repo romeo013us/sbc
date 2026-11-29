@@ -1,6 +1,6 @@
 'use strict';
 const P=require('../enterprise/sbc-production-lifecycle.cjs');
-function register(app,{auth,getDb,tenantForRead,ownership,unique,writerReady,readReady,serialize,save}){
+function register(app,{auth,getDb,tenantForRead,ownership,unique,writerReady,readReady,serialize,save,verifyPaidOrder,verifyDelivery}){
  const path='/api/production-workstation';
  const error=(res,status,code)=>res.status(status).json({ok:false,error:code});
  const context=req=>{
@@ -29,6 +29,11 @@ function register(app,{auth,getDb,tenantForRead,ownership,unique,writerReady,rea
    const task=unique(ctx.db.tasks,req.params.id);
    if(!task||!scoped(ctx,task))return error(res,404,'PRODUCTION_ASSIGNMENT_NOT_FOUND');
    const result=P.transition({...task,tenantId:ctx.tenant},ctx.actor,req.body);
+   if(!result.replayed&&task.customerId){
+    const orderId=result.task.production?.orderId;
+    if(!orderId||typeof verifyPaidOrder!=='function'||await verifyPaidOrder(ctx.tenant,task.customerId,orderId)!==true)return error(res,409,'VERIFIED_CUSTOMER_ORDER_REQUIRED');
+    if(['record_delivery','complete'].includes(req.body.action)&&(typeof verifyDelivery!=='function'||await verifyDelivery(ctx.tenant,orderId)!==true))return error(res,409,'DURABLE_ORDER_DELIVERY_EVIDENCE_REQUIRED');
+   }
    if(result.replayed)return res.json({ok:true,replayed:true,task:P.view(task,ctx.actor)});
    const index=ctx.db.tasks.indexOf(task);
    ctx.db.tasks[index]=result.task;
