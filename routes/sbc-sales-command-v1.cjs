@@ -111,6 +111,8 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
   if(!o||TRUTH.isQaOrder(o))throw Error('REAL_ORDER_REQUIRED');
   if(!MONEY.providerCapturedSquare(o))throw Error('SQUARE_CAPTURE_UNVERIFIED');
   const proof=MONEY.proofFields(o);
+  const tenantOrders=(ctx.db.orders||[]).filter(x=>Number(x.tenantId??x.tenant_id)===t);
+  if(tenantOrders.filter(x=>String(x.id)===String(o.id)).length!==1||tenantOrders.filter(x=>MONEY.proofFields(x).id===proof.id).length!==1)throw Error('DUPLICATE_CAPTURE_RECONCILIATION_REQUIRED');
   if(NEGATIVE.has(val(o.paymentStatus).toUpperCase())||NEGATIVE.has(proof.state))
    throw Error('REFUNDED_ORDER_INELIGIBLE');
   const amount=Number(o.price??o.total);
@@ -572,6 +574,8 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
     throw Error('SALE_SOURCE_INVALID');
    const {order,proof,grossCents}=findOrder(ctx,t,orderId);
    const customerId=CALC.id(order.customerId);
+   const notes=TRUTH.parseNotes(order);
+   if(notes.smartCheckoutOwnerApproved===true&&(String(order.salesRepId||'')!==m||String(notes.salesRepId||'')!==m))throw Error('ORIGINAL_SALES_REP_MISMATCH');
    const month=CALC.miamiMonth(proof.completedAt);
    const result=await inTx(ctx,async conn=>{
     const [customers]=await conn.query('SELECT id,assigned_to FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1 FOR UPDATE',[t,customerId]);
