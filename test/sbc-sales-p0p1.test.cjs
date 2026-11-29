@@ -10,11 +10,11 @@ const actors={owner:{id:'boss',role:'owner',tenantId:1,active:true},am:{id:'am1'
 const customer=(id,extra={})=>({id,tenantId:1,assignedTo:'am1',businessName:'Synthetic '+id,verificationStatus:'Sales Ready',phone:'+13055550123',email:'synthetic@example.com',status:'Lead',leadIntelligence:{researchBrief:{websitePresence:'not_found',googleBusinessPresence:'found'}},...extra});
 function model(){return {customers:[customer('one'),customer('blocked',{doNotContact:true}),customer('other',{assignedTo:'am2'}),customer('foreign',{tenantId:2,assignedTo:'amX'})],appointments:[],callLogs:[]}}
 const agent=()=>({agents:[],called:0});
-async function harness({duringSave,economicPreview}={}){
+async function harness({duringSave,economicPreview,createCheckout,checkoutEnabled}={}){
  const db=model(),routes=[],saves=[];let writer=true;
  const app={};for(const method of ['get','post','put','delete'])app[method]=(path,...handlers)=>routes.push({method:method.toUpperCase(),path,handlers});
  const auth=(req,res,next)=>req.user?next():res.status(401).json({code:'LOGIN_REQUIRED'});
- register(app,{auth,requireTenant:req=>req.tenantId,db,economicPreview,save:async()=>{if(duringSave)duringSave(db);saves.push(structuredClone(db.appointments));return {ok:true,persisted:true}},writerReady:()=>writer,id:()=>`appt_${db.appointments.length+1}`,now:()=>base});
+ register(app,{auth,requireTenant:req=>req.tenantId,db,economicPreview,createCheckout,checkoutEnabled,save:async()=>{if(duringSave)duringSave(db);saves.push(structuredClone(db.appointments));return {ok:true,persisted:true}},writerReady:()=>writer,id:()=>`appt_${db.appointments.length+1}`,now:()=>base});
  const call=async(method,url,user,body)=>{
   const [pathname,queryString]=url.split('?');const query=Object.fromEntries(new URLSearchParams(queryString||''));
   let found=routes.find(r=>r.method===method&&r.path===pathname),params={};
@@ -290,4 +290,43 @@ test('checkout handoff storage failure cannot leave a phantom owner task',async(
  h.db.users=[actors.owner];h.db.quotes=[{id:'q1',tenantId:1,customerId:'one',status:'Won',total:499}];h.db.tasks=[];
  const r=await h.call('POST','/api/sbc/sales/checkout-handoff','am',{customerId:'one',quoteId:'q1'});
  assert.equal(r.status,503);assert.equal(h.db.tasks.length,0);
+});
+
+test('owner-approved fixed quote creates a single pending order using the existing guarded checkout adapter',async()=>{
+ let calls=0;let h;
+ h=await harness({checkoutEnabled:()=>true,economicPreview:async a=>({status:'ESTIMATE_MEETS_FLOOR',estimated:true,authorizationGranted:false,priceCents:a.price*100}),createCheckout:async o=>{
+  calls++;assert.equal(h.db.orders.length,1);assert.equal(o.price,499);assert.equal(o.salesRepId,'am1');assert.equal(o.paymentStatus,'Pending');
+  assert.ok(h.saves.length>=2,'order must be saved before provider call');
+  const parsed=JSON.parse(o.notes);
+  Object.assign(parsed,{squareOrderId:'fake-square-order',squarePaymentLinkId:'fake-link-id',squarePaymentStatus:'PENDING',squarePaymentLinkUrl:'https://square.link/u/SYNTHETIC',squarePaymentEnvironment:'production'});
+  o.notes=JSON.stringify(parsed);o.paymentUrl=parsed.squarePaymentLinkUrl;
+  h.db.squarePayments.push({sbcOrderId:o.id,customerId:o.customerId,squareOrderId:parsed.squareOrderId,squarePaymentLinkId:parsed.squarePaymentLinkId,paymentUrl:o.paymentUrl,amount:499,currency:'USD',status:'PENDING'});
+  return {url:o.paymentUrl};
+ }});
+ h.db.users=[actors.owner,actors.am];
+ h.db.quotes=[{id:'q1',tenantId:1,customerId:'one',status:'Won',total:499,items:[{name:'Business Custom',qty:1,unitPrice:499}],tax:0,discount:0}];
+ h.db.tasks=[];h.db.orders=[];h.db.squarePayments=[];
+ const req={customerId:'one',quoteId:'q1'};
+ await h.call('POST','/api/sbc/sales/checkout-handoff','am',req);
+ const url='/api/sbc/sales/checkout-approve',approve={...req,confirmCustomerAcceptance:true};
+ assert.equal((await h.call('POST',url,'am',approve)).status,403);
+ assert.equal((await h.call('POST',url,'owner',{...approve,price:1})).status,400);
+ assert.equal((await h.call('POST',url,'owner',req)).status,400);
+ const r=await h.call('POST',url,'owner',approve);assert.equal(r.status,201);assert.equal(r.body.paymentVerified,false);assert.equal(r.body.checkoutRecorded,true);assert.equal(calls,1);
+ assert.equal((await h.call('POST',url,'owner',approve)).status,409);assert.equal(calls,1);
+ const view=await h.call('GET','/api/sbc/sales/checkout-handoff?customerId=one','am');
+ assert.equal(view.body.quotes[0].state,'CHECKOUT_RECORDED');assert.equal(view.body.quotes[0].checkoutUrl,'https://square.link/u/SYNTHETIC');
+ assert.equal(h.db.orders[0].paymentStatus,'Pending');
+ assert.equal(ACCESS.allowed('POST',url),false);
+});
+test('provider uncertainty leaves a single recorded pending order, not another checkout attempt',async()=>{
+ let calls=0;
+ const h=await harness({checkoutEnabled:()=>true,economicPreview:async a=>({status:'ESTIMATE_MEETS_FLOOR',estimated:true,authorizationGranted:false,priceCents:a.price*100}),createCheckout:async()=>{calls++;throw Error('synthetic network uncertainty')}});
+ h.db.users=[actors.owner,actors.am];h.db.quotes=[{id:'q1',tenantId:1,customerId:'one',status:'Won',total:199,items:[{name:'Business Starter',qty:1,unitPrice:199}]}];h.db.tasks=[];h.db.orders=[];
+ const body={customerId:'one',quoteId:'q1'};
+ await h.call('POST','/api/sbc/sales/checkout-handoff','am',body);
+ const approve={...body,confirmCustomerAcceptance:true};
+ const first=await h.call('POST','/api/sbc/sales/checkout-approve','owner',approve);assert.equal(first.status,409);assert.equal(first.body.requiresReconciliation,true);
+ assert.equal((await h.call('POST','/api/sbc/sales/checkout-approve','owner',approve)).status,409);
+ assert.equal(calls,1);assert.equal(h.db.orders.length,1);assert.equal(h.db.orders[0].paymentStatus,'Pending');
 });
