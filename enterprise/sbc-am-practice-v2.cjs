@@ -63,16 +63,22 @@ const RUBRIC=[
  ['demo',L('Clear, honest website demonstration','Demostración web clara y honesta')],['objections',L('Respectful objection handling','Manejo respetuoso de objeciones')],
  ['controls',L('Payment, privacy and owner controls','Controles de pagos, privacidad y dueño')],['handoff',L('CRM evidence and delivery handoff','Evidencia CRM y entrega')],['bilingual',L('Professional English and Spanish','Inglés y español profesionales')]
 ];
-function gradeRubric(payload={}){
- const ratings=payload.ratings;
- if(!ratings||RUBRIC.some(([id])=>!Number.isInteger(ratings[id])||ratings[id]<0||ratings[id]>4))throw Object.assign(Error('ACADEMY_RUBRIC_ALL_DIMENSIONS_0_TO_4'),{status:422});
- if(!['live_observed','reviewed_recording'].includes(payload.method)||!Array.isArray(payload.languages)||!['en','es'].every(l=>payload.languages.includes(l)))throw Object.assign(Error('ACADEMY_BILINGUAL_OBSERVATION_REQUIRED'),{status:422});
+// The tier argument must come from server-owned policy, never from payload.tier.
+function rubricDimensions(tier){
+ if(!['standard','senior'].includes(tier))throw Object.assign(Error('ACADEMY_INVALID_RUBRIC_TIER'),{status:422});
+ return tier==='standard'?[...RUBRIC.slice(0,-1),['languageHandoff',L('Professional English and safe Spanish callback handoff','Inglés profesional y transferencia segura a devolución en español')]]:RUBRIC;
+}
+function gradeRubric(payload={},tier='senior'){
+ const dimensions=rubricDimensions(tier),ratings=payload.ratings;
+ if(!ratings||dimensions.some(([id])=>!Number.isInteger(ratings[id])||ratings[id]<0||ratings[id]>4))throw Object.assign(Error('ACADEMY_RUBRIC_ALL_DIMENSIONS_0_TO_4'),{status:422});
+ const required=tier==='standard'?['en']:['en','es'];
+ if(!['live_observed','reviewed_recording'].includes(payload.method)||!Array.isArray(payload.languages)||!required.every(l=>payload.languages.includes(l)))throw Object.assign(Error(tier==='standard'?'ACADEMY_ENGLISH_OBSERVATION_REQUIRED':'ACADEMY_BILINGUAL_OBSERVATION_REQUIRED'),{status:422});
  const notes=validateText(payload.notes,30,2000),evidence=validateText(payload.evidence,12,500);
  const criticalNames=['truthfulness','contactPermission','paymentAuthority','privacy'];
  if(!payload.critical||criticalNames.some(k=>typeof payload.critical[k]!=='boolean'))throw Object.assign(Error('ACADEMY_CRITICAL_CHECKS_REQUIRED'),{status:422});
- const score=Math.round(100*RUBRIC.reduce((s,[id])=>s+ratings[id],0)/(RUBRIC.length*4));
+ const score=Math.round(100*dimensions.reduce((s,[id])=>s+ratings[id],0)/(dimensions.length*4));
  const critical=criticalNames.filter(k=>payload.critical[k]);
- return {version:VERSION,score,passed:score>=90&&critical.length===0&&RUBRIC.every(([id])=>ratings[id]>=3),ratings:Object.fromEntries(RUBRIC.map(([id])=>[id,ratings[id]])),critical,notes,evidence,method:payload.method,languages:['en','es']};
+ return {version:VERSION,...(tier==='standard'?{tier}:{}),score,passed:score>=90&&critical.length===0&&dimensions.every(([id])=>ratings[id]>=3),ratings:Object.fromEntries(dimensions.map(([id])=>[id,ratings[id]])),critical,notes,evidence,method:payload.method,languages:required};
 }
-function rubric(lang='en'){const l=language(lang);return RUBRIC.map(([id,label])=>({id,label:label[l]}));}
+function rubric(lang='en',tier='senior'){const l=language(lang);return rubricDimensions(tier).map(([id,label])=>({id,label:label[l]}));}
 module.exports={VERSION,publicLab,gradeLab,validateText,gradeRubric,rubric,language};
