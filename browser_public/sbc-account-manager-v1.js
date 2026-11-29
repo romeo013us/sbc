@@ -395,7 +395,32 @@
    if(!safe||url.hash)continue;
    const a=document.createElement('a');a.className='button secondary';a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';
    a.textContent=String(item.title||'Approved offer')+' · $'+(item.priceCents/100).toFixed(2)+(item.kind==='subscription'?'/month · opt-in':item.kind==='quote'?' · request quote':' · review checkout');
-   list.append(a);
+   if(item.kind==='checkout'){
+    const row=document.createElement('div'),check=document.createElement('button'),status=document.createElement('span');
+    check.type='button';check.className='button secondary';check.textContent='Check margin · '+String(item.title||'Offer')+' · $'+(item.priceCents/100).toFixed(2);
+    status.setAttribute('role','status');status.className='muted';a.hidden=true;
+    // A stale response must not reveal a link after account changes or a payment hold.
+    const current=()=>host.isConnected&&row.isConnected&&host.dataset.paymentHold!=='true'&&String(state.selected)===String(account.id)&&state.accounts.some(c=>String(c.id)===String(account.id)&&!blockedAccount(c))&&['owner','account_manager'].includes(state.role);
+    check.addEventListener('click',async()=>{
+     if(!current())return;
+     a.hidden=true;check.disabled=true;status.textContent='Checking verified cost records…';
+     try{
+      const d=await salesJson('/api/sbc/sales/profit-preview?customerId='+encodeURIComponent(account.id)+'&offer='+encodeURIComponent(item.catalogId||''));
+      if(!current())return;
+      const v=d.assessment;
+      if(String(d.customerId)!==String(account.id)||d.offer!==item.catalogId||v?.authorizationGranted!==false||v?.estimated!==true||v?.priceCents!==item.priceCents)throw Error('PREVIEW_MISMATCH');
+      if(v.status==='ESTIMATE_MEETS_FLOOR'){status.textContent='Estimated margin meets policy. Confirm scope and complete the existing checkout approval; this is not authorization.';a.hidden=false;}
+      else status.textContent=v.status==='BELOW_MARGIN_FLOOR'?'Below minimum margin — ask the owner to review.':'Cost or financial data unavailable — ask the owner to review.';
+     }catch{if(current())status.textContent='Profit Guardian unavailable — owner review required.';}
+     finally{if(current())check.disabled=false;}
+    });
+    a.addEventListener('click',e=>{if(!current()||a.hidden)e.preventDefault();});
+    row.append(check,status,a);list.append(row);
+   }else{
+    // Recurring and custom-scope offers require the existing separate review workflow.
+    a.textContent+=' · confirm terms and costs';
+    list.append(a);
+   }
   }
   if(!list.children.length){const p=document.createElement('p');p.textContent='No verified offer links available.';host.append(p);return;}
   host.append(list);
