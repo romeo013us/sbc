@@ -237,3 +237,14 @@ test('payment reconciliation is internal and duplicate receipts never inflate po
  assert.equal(r.captureSummary.bankSettlementVerified,false);assert.equal(r.captureSummary.profitVerified,false);
  assert(!r.rows.some(x=>['qa','other','held'].includes(x.customerId)));
 });
+
+test('radar UI labels recorded captures honestly and holds new checkout during unresolved order review',()=>{
+ const root=path.join(__dirname,'..');
+ const ui=fs.readFileSync(path.join(root,'public/sbc-account-manager-v1.js'),'utf8');
+ assert.match(ui,/PAYMENT_REVIEW:'Payment evidence review'/);
+ assert.match(ui,/INBOUND_REVIEW:'Inbound customer request'/);
+ assert.match(ui,/Not bank settlement, profit, or individual commission/);
+ assert.match(ui,/dataset\.paymentHold=review\.length/);
+ assert.match(ui,/Checkout options held: review existing payment records/);
+ assert.equal(ui,fs.readFileSync(path.join(root,'browser_public/sbc-account-manager-v1.js'),'utf8'));
+});
