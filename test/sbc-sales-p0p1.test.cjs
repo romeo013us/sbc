@@ -202,3 +202,19 @@ test('closing cockpit retains source mirror, permissioned journey, and no inferr
  assert.match(ui,/No checkout, charge, message or order is created here/);
  assert.equal(ui,fs.readFileSync(path.join(root,'browser_public/sbc-account-manager-v1.js'),'utf8'));
 });
+
+test('closing offers match the canonical public catalog and owner-supplied opt-in care links',()=>{
+ const r=projectActions({customers:[customer('one')],actor:actors.am,tenantId:1,now:base});
+ const catalog=require('../enterprise/sbc-website-checkout-offers.cjs');
+ const app=fs.readFileSync(path.join(__dirname,'../public/app.js'),'utf8');
+ assert.equal(r.closingOffers.length,8);
+ for(const item of r.closingOffers){
+  assert(app.includes(item.url),'must reuse an existing owner storefront or care checkout URL');
+  assert.equal(item.autoCharge,false);
+  assert.equal(item.paymentVerified,false);
+  if(item.catalogId){assert.equal(item.priceCents,catalog.offer(item.catalogId).price*100);}
+  if(item.kind==='subscription')assert.equal(item.explicitOptInRequired,true);
+  if(item.kind==='quote')assert.equal(item.requiresOwnerScopeReview,true);
+ }
+ assert.throws(()=>projectActions({customers:[],actor:actors.researcher,tenantId:1,now:base}),/NOT_AUTHORIZED/);
+});
