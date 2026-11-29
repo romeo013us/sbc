@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id),status=$('status');
- let ready=false,readOnly=true,taskBusy=false,clockBusy=false,clockKnown=false,clockOpen=false;
+ let ready=false,readOnly=true,taskBusy=false,clockBusy=false,clockKnown=false,clockOpen=false,owner=false,mutationBusy=false;
  const deadline=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',dateStyle:'medium',timeStyle:'short'});
  async function api(url,body){
   const opt={credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}};
@@ -11,19 +11,41 @@
  function node(tag,text){const n=document.createElement(tag);n.textContent=text;return n}
  function due(t){const n=Date.parse(t.dueAt||'');return Number.isFinite(n)?n:Infinity}
  async function tasks(){
-  if(!ready||taskBusy)return;taskBusy=true;$('refresh').disabled=true;
+  if(!ready||taskBusy||mutationBusy)return;taskBusy=true;$('refresh').disabled=true;
   const host=$('tasks');$('count').textContent='Refreshing assigned work…';
   try{
-   const v=await api('/api/production-workstation/tasks');if(!ready)return;
+   const v=await api('/api/production-workstation/lifecycle');if(!ready)return;
    if(v.ok!==true||!Array.isArray(v.tasks)||!Number.isSafeInteger(v.total)||v.total<0||v.tasks.length!==Math.min(v.total,100)||v.tasks.some(t=>!t||typeof t.id!=='string'||!t.id.trim())||new Set(v.tasks.map(t=>t.id)).size!==v.tasks.length)throw Error('Unconfirmed assignment response');
-   const rows=v.tasks.slice().sort((a,b)=>(due(a)-due(b))||a.id.localeCompare(b.id));
+   readOnly=v.readOnly!==false;clockControls();const rows=v.tasks.slice().sort((a,b)=>(due(a)-due(b))||a.id.localeCompare(b.id));
    const cards=rows.map((t,i)=>{
     const card=document.createElement('article');card.className='task';
     const time=due(t),when=Number.isFinite(time)?(time<Date.now()?'Overdue: ':'Due: ')+deadline.format(time)+' ET':'No confirmed deadline';
-    card.append(node('h3',(i===0?'Next assignment · ':'')+(t.title||'Assignment')),node('p',[t.type,t.priority,t.status,when].filter(Boolean).join(' · ')),node('p',t.notes||'No instructions supplied.'));return card;
+    card.append(node('h3',(i===0?'Next assignment · ':'')+(t.title||'Assignment')),node('p',[t.type,t.priority,t.phase,when].filter(Boolean).join(' · ')),node('p',t.notes||'No instructions supplied.'));
+    if(owner)card.append(node('p','Assigned employee: '+t.assignedTo));
+    const history=document.createElement('details');history.append(node('summary','Evidence history · '+(t.events||[]).length+' recorded actions'));
+    for(const e of t.events||[])history.append(node('p',[e.action,e.at,e.actorId,e.note,e.reference].filter(Boolean).join(' · ')));
+    card.append(history);
+    for(const a of t.actions||[]){
+     const form=document.createElement('form'),label=node('label','Notes for '+a.action.replaceAll('_',' ')),notes=document.createElement('textarea'),ref=document.createElement('input'),refLabel=node('label','Evidence reference (existing file, checklist, approval or receipt ID; no secret links)'),button=node('button',a.action.replaceAll('_',' '));
+     notes.required=true;notes.minLength=12;notes.maxLength=1500;notes.rows=2;label.append(notes);ref.required=a.referenceRequired;ref.maxLength=250;refLabel.append(ref);
+     button.type='submit';button.disabled=readOnly;form.append(label,refLabel,button);
+     let pending=null;
+     form.onsubmit=async ev=>{
+      ev.preventDefault();if(mutationBusy||taskBusy||readOnly||!ready)return;
+      const data={action:a.action,expectedRevision:t.revision,note:notes.value.trim(),reference:ref.value.trim()};
+      const fingerprint=JSON.stringify(data);
+      if(!pending||pending.fingerprint!==fingerprint)pending={fingerprint,requestId:crypto.randomUUID().replaceAll('-','')};
+      mutationBusy=true;button.disabled=true;$('refresh').disabled=true;
+      try{const v=await api('/api/production-workstation/lifecycle/'+encodeURIComponent(t.id),{...data,requestId:pending.requestId});if(v.ok!==true)throw Error('Unconfirmed action');status.textContent='Action saved and confirmed.';}
+      catch(e){status.textContent='Action not confirmed: '+e.message+' · Reloading authoritative record.';}
+      finally{mutationBusy=false;await tasks();}
+     };
+     card.append(form);
+    }
+    return card;
    });
    host.replaceChildren(...(cards.length?cards:[node('p','No open assignments confirmed.')]));
-   $('count').textContent=v.total+' open assignments'+(v.total>rows.length?' (first '+rows.length+' shown)':'')+' · Earliest deadline first';
+   $('count').textContent=v.total+' assignments and retained lifecycle records'+(v.total>rows.length?' (first '+rows.length+' shown)':'')+' · Earliest deadline first';
   }catch(e){if(ready){host.replaceChildren();$('count').textContent='Assignments unavailable: '+e.message;}}
   finally{taskBusy=false;$('refresh').disabled=!ready;}
  }
@@ -46,5 +68,5 @@
  }
  $('refresh').onclick=tasks;$('in').onclick=()=>clockAction('in');$('out').onclick=()=>clockAction('out');clockControls();
  $('logout').onclick=async()=>{const b=$('logout');if(b.disabled)return;b.disabled=true;try{const result=await api('/api/logout',{});if(result.ok!==true||result.signedOut!==true)throw Error('Sign-out not confirmed');ready=false;clockKnown=false;clockControls();$('tasks').replaceChildren();$('desk').hidden=true;location.replace('/')}catch(e){b.disabled=false;status.textContent='Sign-out not confirmed. Please retry.'}};
- (async()=>{try{const me=await api('/api/me');if(!me.authenticated||me.user?.role!=='fulfillment'||me.user?.active===false)throw Error('Production staff access required');ready=true;readOnly=Boolean(me.readOnly);$('identity').textContent=me.user.name+' · Production & Fulfillment';$('desk').hidden=false;$('logout').hidden=false;status.textContent=readOnly?'Read-only session: time-clock changes unavailable.':'Verified production employee session.';await Promise.all([tasks(),clock()])}catch(e){status.textContent=e.message;$('access').hidden=false}})();
+ (async()=>{try{const me=await api('/api/me');if(!me.authenticated||!['fulfillment','owner'].includes(me.user?.role)||me.user?.active===false)throw Error('Production staff access required');ready=true;owner=me.user.role==='owner';$('clockSection').hidden=owner;$('ownerBack').hidden=!owner;readOnly=Boolean(me.readOnly);$('identity').textContent=me.user.name+' · Production & Fulfillment';$('desk').hidden=false;$('logout').hidden=false;status.textContent=readOnly?'Read-only session: time-clock changes unavailable.':'Verified production employee session.';await Promise.all([tasks(),owner?Promise.resolve():clock()])}catch(e){status.textContent=e.message;$('access').hidden=false}})();
 })();
