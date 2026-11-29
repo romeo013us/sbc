@@ -5783,6 +5783,8 @@ app.delete('/api/tasks/:id',auth,ownerOnly,async(req,res)=>sbcTaskSerialize(asyn
 const SBC_SALES_P0P1 = require('./enterprise/sbc-sales-p0p1.cjs');
 SBC_SALES_P0P1.register(app,{auth,requireTenant:requireRequestTenant,db:SBC_CUSTOMER_JOURNEY.db,serialize:SBC_CUSTOMER_JOURNEY.serialize,
  economicPreview:args=>FINANCIAL_GOVERNOR.preview(args),
+ checkoutEnabled:()=>process.env.SBC_SMART_CHECKOUT_ENABLED==='true'&&squareConfigured()&&!RUNTIME_GATE.blocked('NEW_CHECKOUTS'),
+ createCheckout:(order,req)=>createSquarePaymentLinkForOrder(order,req),
  save:()=>saveData(),id,now,addActivity,
  writerReady:()=>!SBC_RUNTIME_READ_ONLY&&!sbcShutdownStarted&&Boolean(mysqlPool)&&
   MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&sbcWriterLeaseReady});
