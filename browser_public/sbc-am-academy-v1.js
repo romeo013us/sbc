@@ -225,7 +225,7 @@
   const lang=$('expertLanguage').value; $('expertNotice').textContent=expertCopy[lang]||expertCopy.en;
   const list=$('expertList');list.replaceChildren();if(!expertStudy)return;
   for(const c of expertStudy.clips){if(!/^[A-Za-z0-9_-]{11}$/.test(c.video)||!Number.isSafeInteger(c.start)||c.start<0||c.end-c.start!==30)continue;
-   const li=document.createElement('li'),a=document.createElement('a');a.href='https://www.youtube.com/watch?v='+c.video+'&t='+c.start+'s';a.target='_blank';a.rel='noopener noreferrer';a.textContent=(c.title[lang]||c.title.en)+' — '+c.creator+' · '+c.start+'–'+c.end+'s';li.append(a);list.append(li);
+   const li=document.createElement('li'),a=document.createElement('a');a.href='https://www.youtube.com/watch?v='+c.video+'&t='+c.start+'s';a.target='_blank';a.rel='noopener noreferrer';a.textContent=(c.title[lang]||c.title.en)+' — '+c.creator+' · '+c.start+'–'+c.end+'s';li.append(a);if(c.sbcPractice){const note=document.createElement('p');note.className='expert-practice';note.textContent=c.sbcPractice[lang]||c.sbcPractice.en;li.append(note);}list.append(li);
   }
  }
  $('expertLanguage').onchange=renderExpertStudy;

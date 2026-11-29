@@ -215,8 +215,9 @@ test('expert study is authenticated, clock-gated, read-only and never confers ce
  await h.request('POST','/window/start');
  const r=await h.request('GET','/window',{query});assert.equal(r.status,200);
  const x=r.data.expertStudy;assert.equal(x.optional,true);assert.equal(x.playbackVerified,false);
- assert.equal(x.clips.length,57);assert.equal(new Set(x.clips.map(c=>c.video+':'+c.start+':'+c.end)).size,57);
- assert.equal(new Set(x.clips.map(c=>c.creator)).size,4);
+ assert.equal(x.clips.length,67);assert.equal(new Set(x.clips.map(c=>c.video+':'+c.start+':'+c.end)).size,67);
+ assert.equal(new Set(x.clips.map(c=>c.creator)).size,5);
+ const miner=x.clips.filter(c=>c.creator==='Jeremy Miner');assert.deepEqual(miner.map(c=>c.start),[114,298,366,956,2306,2387,2647,2780,2831,3022]);assert(miner.every(c=>c.video==='5O-sLe6iOns'&&c.sbcPractice.en&&c.sbcPractice.es&&c.sbcPractice.fil&&c.sourceReview.includes('playback pending')));
  assert(x.clips.every(c=>/^[a-zA-Z0-9_-]{11}$/.test(c.video)&&c.end-c.start===30&&c.start>=0&&c.title.en&&c.title.es&&c.title.fil));
  assert.equal(h.counts.save,1);assert.equal(G.hasClearance(T.ensureState(h.db),h.db,'am'),false);
  const other=harness({tenant:2});assert.equal((await other.request('GET','/window',{query})).status,403);
