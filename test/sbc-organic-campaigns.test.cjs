@@ -196,3 +196,45 @@ test('paid acquisition rejects missing, negative, invalid or unrealistic assumpt
  assert.equal(loss.paybackMonths,null);assert.equal(loss.maxCpl,0);assert.equal(loss.withinTarget,false);
  assert.equal(loss.canSpend,false);
 });
+
+
+function growthTools(){
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+ const src=fs.readFileSync(path.join(__dirname,'../public/sbc-v6567-marketing-hub.js'),'utf8');
+ assert.equal(src,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-v6567-marketing-hub.js'),'utf8'));
+ const window={};vm.runInNewContext(src,{window,document:{readyState:'loading',addEventListener(){}},localStorage:{getItem(){return null}},fetch(){throw Error('No provider calls allowed')}});
+ return window.SBCMarketingHub;
+}
+test('missed-call model uses unique missed inquiries, explicit recovery and close assumptions',()=>{
+ const calc=growthTools().calculateMissedCalls;
+ const x=calc({missed:'20',recover:'50',close:'25',value:'200',cost:'80'});
+ assert.equal(x.recoverableInquiries,10);
+ assert.equal(x.estimatedJobs,2.5);
+ assert.equal(x.estimatedRevenue,500);
+ assert.equal(x.estimatedContribution,300);
+ assert.equal(x.guaranteed,false);
+ assert.equal(x.canContact,false);
+ const zero=calc({missed:'0',recover:'50',close:'25',value:'200',cost:'80'});
+ assert.equal(zero.estimatedRevenue,0);
+ for(const patch of [{missed:'2.5'},{recover:'101'},{close:'-1'},{value:'Infinity'},{cost:''},{missed:'1e5'}]){
+  assert.throws(()=>calc({missed:'20',recover:'50',close:'25',value:'200',cost:'80',...patch}),/Invalid/);
+ }
+});
+test('organic creative brief creates platform-specific truthful copy, a verified site destination and no publication',()=>{
+ const brief=growthTools().organicCreativeBrief;
+ for(const industry of ['contractors','automotive','beauty','food','retail','professional']){
+  for(const platform of ['facebook','instagram','linkedin','google']){
+   const x=brief(industry,platform);
+   assert.equal(x.platform,platform);assert.equal(x.industry,industry);
+   assert.equal(x.canPublish,false);assert.match(x.body,/SBC/);
+   assert.doesNotMatch(x.body,/guaranteed|free website|\$297|client results/i);
+   assert.equal(new URL(x.url).origin,'https://sbcmia.com');
+   assert.equal(new URL(x.url).searchParams.get('utm_source'),platform);
+   assert.match(x.visual,/illustrative|permission/i);
+  }
+ }
+ assert.notEqual(brief('contractors','facebook').body,brief('contractors','linkedin').body);
+ assert.notEqual(brief('contractors','facebook').body,brief('food','facebook').body);
+ assert.throws(()=>brief('unknown','facebook'),/Invalid/);
+ assert.throws(()=>brief('food','tiktok'),/Invalid/);
+});
