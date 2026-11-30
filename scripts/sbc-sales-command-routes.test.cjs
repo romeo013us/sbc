@@ -411,3 +411,19 @@ test('capstone preview uses tenant-scoped SQL tier and revision, not caller-sele
  assert.equal(denied.code,422);assert.equal(senior.writes,0);
  assert(env.calls.every(c=>c.args[0]===1&&c.args[1]==='m1'));
 });
+
+test('current earnings progress is self-scoped and does not authorize or expose profit or payout',async()=>{
+ const env=setup(false,null,[],[],'standard_v2');
+ const month=require('../enterprise/sbc-sales-compensation-v1.cjs').miamiMonth(Date.now());
+ const m={id:'m1',role:'account_manager',tenantId:1};
+ const r=await env.call('GET','/api/sbc/sales/compensation/me',m,{}, {month,managerId:'m2'});
+ assert.equal(r.code,200);assert.equal(r.json.managerId,'m1');
+ const p=r.json.earningsProgress;
+ assert.equal(p.weekMinimumCents,50000);assert.equal(p.weekRevenueCents,0);
+ assert.equal(p.rollingRevenueCents,0);assert.equal(p.ledgerCompletenessVerified,false);
+ assert.equal(p.payoutCycle,'CALENDAR_MONTH');assert.equal(p.paymentInitiated,false);
+ assert.equal(p.profitCents,undefined);assert.equal(p.commissionCents,undefined);
+ assert(env.calls.every(c=>c.args[0]===1&&c.args[1]==='m1'));assert.equal(env.writes,0);
+ const history=await env.call('GET','/api/sbc/sales/compensation/me',m,{}, {month:'2020-01'});
+ assert.equal(history.json.earningsProgress,null);
+});
