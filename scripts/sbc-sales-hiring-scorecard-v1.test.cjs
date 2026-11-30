@@ -79,3 +79,14 @@ test('new-hire forecast uses signed V2 policy thresholds and rates, not legacy a
  assert.equal(H.forecast(senior).monthlyCommissionCents,20798);
  assert.equal(H.forecast({...senior,monthlyRevenueCents:433299}).monthlyCommissionCents,0);
 });
+
+test('capacity planning uses one researcher per two AMs and 40 selling days',()=>{
+ const r=H.capacity({standardManagers:2,seniorManagers:0,researchers:1,fulfillment:0,availableLeads:815,leadsPerManagerDay:10,researchLeadsPerDay:16,qualifiedYieldBps:10000,weeklyResearchCostCents:9000,weeklyFulfillmentCostCents:15000,monthlyRevenueCents:1300000,productGrossMarginBps:4000,fixedOverheadCents:10000});
+ assert.equal(r.recommendedResearchers,1);assert.equal(r.dailyDemand,20);assert.equal(r.dailySupply,16);assert.equal(r.leadsAfter40Days,655);assert.equal(r.runwayDays,203);assert.equal(r.alert,'HEALTHY');assert.equal(r.weeklyBasePayrollCents,39000);assert.equal(r.automaticHiring,false);
+});
+test('capacity shortage, qualification yield and zero burn are explicit',()=>{
+ const common={standardManagers:6,seniorManagers:0,researchers:1,fulfillment:1,availableLeads:100,leadsPerManagerDay:10,researchLeadsPerDay:20,qualifiedYieldBps:5000,weeklyResearchCostCents:9000,weeklyFulfillmentCostCents:15000,monthlyRevenueCents:2600000,productGrossMarginBps:4000,fixedOverheadCents:10000};
+ const r=H.capacity(common);assert.equal(r.recommendedResearchers,3);assert.equal(r.researcherGap,2);assert.equal(r.dailySupply,10);assert.equal(r.runwayDays,2);assert.equal(r.alert,'CRITICAL');assert.equal(r.shortfall40Days,1900);
+ const steady=H.capacity({...common,researchers:6,availableLeads:815});assert.equal(steady.runwayDays,null);assert.equal(steady.alert,'SUSTAINABLE');
+ assert.throws(()=>H.capacity({...common,qualifiedYieldBps:10001}),/INVALID_CAPACITY_INPUT/);
+});
