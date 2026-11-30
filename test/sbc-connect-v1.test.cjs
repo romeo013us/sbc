@@ -23,3 +23,40 @@ test('Connect rejects unauthenticated, cross-tenant, inactive and read-only writ
  const r=res();await runWithTenantContext({tenantId:1,actorId:'a',role:'account_manager'},()=>route(request(users[0]),r));assert.equal(r.code,423);
  assert.equal(calls,0);
 });
+
+async function exercise(assert,register,withIdentity){
+ const rows=new Map();let calls=0,writer=true;
+ const users=[{id:'am',tenantId:1,role:'account_manager'},{id:'prod',tenantId:1,role:'fulfillment'},{id:'owner',tenantId:1,role:'owner'},{id:'foreign',tenantId:2,role:'owner'}];
+ const pool={async query(sql,args){
+  calls++;const [tenant,x,y,z]=args;const matches=(fn)=>[...rows.values()].filter(r=>r.tenant_id===tenant&&fn(r));
+  if(sql.startsWith('INSERT INTO ')){const [t,id,sender,recipient,message,priority]=args,key=[t,sender,id].join('|');if(rows.has(key))throw Object.assign(Error('duplicate'),{code:'ER_DUP_ENTRY'});rows.set(key,{tenant_id:t,id,sender_id:sender,recipient_id:recipient,message,priority,created_at:'2026-11-30 12:00:00',read_at:null});return [{affectedRows:1}];}
+  if(sql.startsWith('UPDATE ')){const r=rows.get([tenant,y,z].join('|'));if(r&&r.recipient_id===x){r.read_at||='2026-11-30 12:05:00';return [{affectedRows:1}];}return [{affectedRows:0}];}
+  if(sql.startsWith('SELECT id,recipient_id,message,priority '))return [matches(r=>r.sender_id===x&&r.id===y)];
+  if(sql.startsWith('SELECT read_at '))return [matches(r=>r.recipient_id===x&&r.sender_id===y&&r.id===z)];
+  if(sql.includes('FROM sbc_customers'))return [[]];
+  if(sql.includes('COUNT(*)'))return [[{total:matches(r=>r.recipient_id===x&&!r.read_at).length}]];
+  if(sql.includes('recipient_id=?'))return [matches(r=>r.recipient_id===x)];
+  if(sql.includes('sender_id=?'))return [matches(r=>r.sender_id===x)];
+  throw Error('unexpected SQL '+sql);
+ }};
+ const handlers=new Map(),app={get:(p,...h)=>handlers.set(p,h.at(-1)),post:(p,...h)=>handlers.set(p,h.at(-1))};
+ register(app,{auth:()=>{},getContext:()=>({db:{users,tasks:[]},mysqlPool:pool,connectWriterReady:()=>writer}),tenantForRead:()=>1});
+ async function invoke(path,user,body,tenant=1,identity=true){
+  const res={code:200,status(n){this.code=n;return this;},json(v){this.body=v;return this;},setHeader(){}};
+  const fn=()=>handlers.get('/api/sbc/connect/v1/'+path)({user,body},res);
+  if(identity)await withIdentity({tenantId:tenant,actorId:user.id,role:user.role},fn);else await fn();return res;
+ }
+ const message={id:'a1234567-1234-4234-8234-123456789abc',to:'prod',message:'Order update',priority:'action'};
+ let r=await invoke('send',users[0],message,1,false);assert.equal(r.code,403);
+ r=await invoke('send',users[0],message,2);assert.equal(r.code,403);assert.equal(calls,0);
+ r=await invoke('send',users[0],message);assert.equal(r.body.stored,true);
+ r=await invoke('send',users[0],message);assert.equal(r.body.stored,true);assert.equal(rows.size,1);
+ r=await invoke('send',users[0],{...message,message:'Changed'});assert.equal(r.code,409);assert.equal(rows.size,1);
+ r=await invoke('inbox',users[1]);assert.equal(r.body.unread,1);assert.equal(r.body.received[0].message,'Order update');
+ r=await invoke('read',users[2],{id:message.id,sender:'am'});assert.equal(r.code,404);
+ r=await invoke('read',users[1],{id:message.id,sender:'am'});assert.equal(r.body.acknowledged,true);
+ r=await invoke('inbox',users[1]);assert.equal(r.body.unread,0);
+ r=await invoke('inbox',users[0]);assert.equal(r.body.sent[0].read_at,'2026-11-30 12:05:00');
+ writer=false;const previous=calls;r=await invoke('send',users[0],message);assert.equal(r.code,423);assert.equal(calls,previous);
+}
+test('Connect API round-trip, retry deduplication, participant read receipts and writer protection',()=>exercise(assert,require('../routes/sbc-connect-v1.cjs').register,require('../enterprise/tenant-context.cjs').runWithTenantContext));

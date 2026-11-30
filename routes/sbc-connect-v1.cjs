@@ -6,6 +6,7 @@ const deny=(status,code)=>Object.assign(Error(code),{status});
 function register(app,{auth,getContext,tenantForRead}){
  function context(req,write=false){
   const ctx=getContext(),tenant=tenantForRead(req),identity=requireTenantContext();
+  if(Number(identity.tenantId)!==tenant)throw deny(403,'CONNECT_TENANT_MISMATCH');
   const people=P.directory(ctx.db?.users,tenant);
   const actor=people.find(p=>p.id===String(req.user?.id)&&p.role===req.user?.role);
   if(!actor||req.user?.active===false||identity.actorId!==actor.id||identity.role!==actor.role)throw deny(403,'CONNECT_ACCESS_DENIED');
@@ -16,7 +17,7 @@ function register(app,{auth,getContext,tenantForRead}){
  function endpoint(method,path,write,fn){app[method](BASE+path,auth,async(req,res)=>{
   res.setHeader('Cache-Control','private, no-store');
   try{const c=context(req,write);return res.json({ok:true,...await fn(c,req)});}
-  catch(e){return res.status(e.status||503).json({ok:false,error:e.status?e.message:'CONNECT_UNAVAILABLE'});}
+  catch(e){const tenantDenied=['TENANT_CONTEXT_MISSING','VALID_TENANT_CONTEXT_REQUIRED','TENANT_DATABASE_ID_INVALID','TENANT_CONTEXT_MISMATCH'].includes(e?.code);return res.status(e.status||(tenantDenied?403:503)).json({ok:false,error:e.status?e.message:tenantDenied?'CONNECT_ACCESS_DENIED':'CONNECT_UNAVAILABLE'});}
  });}
  endpoint('get','/inbox',false,async({ctx,tenant,actor,people})=>{
   const [received]=await ctx.mysqlPool.query('SELECT id,sender_id,recipient_id,message,priority,created_at,read_at FROM '+TABLE+' WHERE tenant_id=? AND recipient_id=? ORDER BY created_at DESC,id DESC LIMIT 100',[tenant,actor.id]);
