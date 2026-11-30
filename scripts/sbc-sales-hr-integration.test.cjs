@@ -40,3 +40,17 @@ test('HR monthly ledger view sums canonical compensation without creating payrol
  assert.equal(POLICY.allowed('GET','/api/hr/sales-compensation'),true);
  assert.equal(POLICY.allowed('POST','/api/hr/sales-compensation'),false);
 });
+
+test('HR and owner UI use the same canonical payroll endpoint with mirrored assets',()=>{
+ const fs=require('node:fs'),path=require('node:path'),root=path.resolve(__dirname,'..');
+ const read=p=>fs.readFileSync(path.join(root,p),'utf8');
+ for(const name of ['hr-workstation.html','hr-department.html','hr-department.js','sbc-sales-command.html','sbc-sales-hiring-v1.js'])assert.equal(read('public/'+name),read('browser_public/'+name));
+ const hr=read('public/hr-workstation.html'),owner=read('public/hr-department.js'),capacity=read('public/sbc-sales-hiring-v1.js');
+ assert(hr.includes('/api/hr/sales-compensation?month='));
+ assert(owner.includes('/api/hr/sales-compensation?month='));
+ assert(hr.includes('id="hrSalesMonth"'));assert(read('public/hr-department.html').includes('id="hrSalesMonth"'));
+ assert(capacity.includes('/api/owner/sales-command/hiring/capacity'));
+ assert(read('public/sbc-sales-command.html').includes('id="capacityForm"'));
+ new (require('node:vm').Script)(owner);new (require('node:vm').Script)(capacity);
+ for(const script of hr.matchAll(/<script>([\s\S]*?)<\/script>/g))new (require('node:vm').Script)(script[1]);
+});
