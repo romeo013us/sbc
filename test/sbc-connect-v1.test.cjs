@@ -108,7 +108,9 @@ test('synthetic lifecycle: research handoff, customer inquiry, payment evidence,
  assert(db.tasks.some(t=>t.journeyTaskKey==='callback:'+customer.id&&t.assignedTo===am.id));
  // Synthetic capture record, never a real Square charge.
  const order={id:'order1',tenantId:1,customerId:customer.id,product:'Business Starter Website',price:199,paymentStatus:'Paid',notes:JSON.stringify({squareOrderId:'sqorder1',squarePaymentId:'sqpay1',squarePaymentStatus:'PAID',squarePaymentCompletedAt:at})};
- db.orders.push({...order,paymentStatus:'Pending'});await journey.reconcile(owner,1);assert.equal(db.tasks.filter(t=>t.journeyTaskKey==='delivery:order1').length,0);
+ db.orders.push({...order,paymentStatus:'Pending',notes:JSON.stringify({squareOrderId:'sqorder1',squarePaymentStatus:'PENDING'})});await journey.reconcile(owner,1);assert.equal(db.tasks.filter(t=>t.journeyTaskKey==='delivery:order1').length,0);
+  // A paid label without completed provider evidence must also fail closed.
+  db.orders[0].paymentStatus='Paid';await journey.reconcile(owner,1);assert.equal(db.tasks.filter(t=>t.journeyTaskKey==='delivery:order1').length,0);
  db.orders[0]=order;await journey.reconcile(owner,1);await journey.reconcile(owner,1);assert.equal(db.tasks.filter(t=>t.journeyTaskKey==='delivery:order1').length,1);assert.equal(db.customers[0].assignedTo,am.id);
  const act=(actor,step,more={})=>journey.progress(order.id,actor,1,{step,expectedRevision:detail().orders[0].revision,...more});
  await assert.rejects(act(am,'delivery',{deliveryUrl:'https://example.invalid/site'}),/PREVIOUS_STEPS_REQUIRED/);
