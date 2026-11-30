@@ -67,3 +67,20 @@ test('login contrast improvements are scoped and mirror safe',()=>{
  for(const pathSuffix of ['v32-2-upgrade.js','v56-13-3-owner-workspace-fix.js','sbc-light-contrast-v6601.css'])
   assert.equal(source('public/'+pathSuffix),source('browser_public/'+pathSuffix));
 });
+
+test('AM public website reference links remain available outside view tabs and open safely',()=>{
+ const name='sbc-account-manager-v1.html';
+ const html=source('public/'+name);
+ assert.equal(html,source('browser_public/'+name));
+ const panel=html.match(/<section id="sbcAmPublicSites"[^>]*>[\s\S]*?<\/section>/);
+ assert.ok(panel,'Missing public website reference panel');
+ assert.ok(html.indexOf(panel[0])<html.indexOf('id="view-accounts"'),'Reference must remain visible across views');
+ const links=[...panel[0].matchAll(/<a\b[^>]*>/g)].map(m=>m[0]);
+ assert.equal(links.length,2);
+ assert.deepEqual(links.map(a=>a.match(/href="([^"]+)"/)?.[1]),['https://sbcmia.com/','https://sbcwebsites.com/']);
+ for(const a of links){
+  assert.match(a,/target="_blank"/);
+  assert.match(a,/rel="noopener noreferrer"/);
+  assert.doesNotMatch(a,/\bdata-view=|\bonclick=|\bclass="tab\b/);
+ }
+});
