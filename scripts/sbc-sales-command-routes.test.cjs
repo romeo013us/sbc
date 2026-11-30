@@ -427,3 +427,19 @@ test('current earnings progress is self-scoped and does not authorize or expose 
  const history=await env.call('GET','/api/sbc/sales/compensation/me',m,{}, {month:'2020-01'});
  assert.equal(history.json.earningsProgress,null);
 });
+
+test('30-day cycle preview is owner-only, tenant-scoped, uses ledger not browser amounts, and cannot pay',async()=>{
+ const env=setup(true),owner={id:'owner',role:'owner',tenantId:1};
+ const uri='/api/owner/sales-command/cycle-preview',body={managerId:'m1',tier:'standard_v2',startDay:'2026-11-02',excludedDays:['2026-11-26'],revenueCents:99999999,commissionCents:99999999};
+ const r=await env.call('POST',uri,owner,body);
+ assert.equal(r.code,200);assert.equal(r.json.readOnly,true);assert.equal(r.json.result.minimumCents,210000);
+ assert.equal(r.json.result.revenueCents,0);assert.equal(r.json.result.conditionalCommissionCents,0);
+ assert.equal(r.json.result.payableCommissionCents,null);assert.equal(r.json.result.simulationOnly,true);
+ assert.equal(r.json.automaticTransfers,false);assert.equal(env.writes,0);
+ assert(env.calls.every(c=>c.args[0]===1&&c.args[1]==='m1'));
+ const denied=await env.call('POST',uri,{id:'m1',role:'account_manager',tenantId:1},body);
+ assert.equal(denied.code,403);
+ assert.equal((await env.call('POST',uri,owner,{...body,managerId:'m2'})).code,422);
+ assert.equal((await env.call('POST',uri,owner,{...body,startDay:'2026-11-31'})).code,422);
+ assert.equal(ROLE.allowed('POST',uri),false);
+});
