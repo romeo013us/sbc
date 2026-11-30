@@ -129,3 +129,12 @@ test('synthetic lifecycle: research handoff, customer inquiry, payment evidence,
  assert(alerts.alerts.some(a=>a.kind==='renewal'&&a.ref==='renew1'));
  // No live external replies, production autoassignment, actual database or renewal sale proved by this fixture.
 });
+
+test('Connect dialog explicitly isolates text and form contrast from dashboard themes',()=>{
+ const css=fs.readFileSync('public/sbc-connect-v1.css','utf8');
+ for(const token of ['color-scheme:light!important','dialog.sbc-connect-dialog :is(select,textarea,option)','-webkit-text-fill-color:#17273c!important','dialog.sbc-connect-dialog :is(select,textarea):disabled','dialog.sbc-connect-dialog button:disabled'])assert.ok(css.includes(token),token);
+ assert.equal(css,fs.readFileSync('browser_public/sbc-connect-v1.css','utf8'));
+ for(const name of ['index.html','lead-research.html','sbc-account-manager-v1.html','hr-workstation.html','sbc-production-workstation.html']){
+  for(const dir of ['public','browser_public'])assert.ok(fs.readFileSync(dir+'/'+name,'utf8').includes('sbc-connect-v1.css?v=20261130-r3'),dir+'/'+name);
+ }
+});
