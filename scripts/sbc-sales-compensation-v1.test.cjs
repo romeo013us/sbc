@@ -86,3 +86,28 @@ test('earnings progress measures Miami weeks and trailing 30 calendar days witho
  assert.equal(legacy.weekMinimumCents,null);assert.equal(legacy.weekMinimumMet,null);
  assert.throws(()=>POLICY.earningsProgress({tenantId:1,managerId:'mgr1',tier:'standard_v2',credits:[credits[0],credits[0]],asOf:'2026-11-29T20:00:00Z'}),/DUPLICATE_SALES_CREDIT/);
 });
+
+test('weekly sales goals stay uncapped and stretch goals never become commission gates',()=>{
+ const r=POLICY.earningsProgress({tenantId:1,managerId:'mgr1',tier:'standard_v2',credits:[paid('great','mgr1',160000,10000,'2026-11-23T05:00:00Z')],asOf:'2026-11-29T20:00:00Z'});
+ assert.equal(r.goals.minimumCents,50000);assert.equal(r.goals.growthCents,100000);assert.equal(r.goals.exceptionalCents,150000);
+ assert.equal(r.goals.attainmentPercent,320);assert.equal(r.goals.band,'EXCEPTIONAL');assert.equal(r.goals.remainingGrowthCents,0);assert.equal(r.goals.additionalCommissionGate,false);
+ assert.equal(r.goals.commissionCapCents,null);
+ const noTerms=POLICY.earningsProgress({tenantId:1,managerId:'mgr1',tier:null,credits:[],asOf:'2026-11-29T20:00:00Z'});
+ assert.equal(noTerms.goals,null);
+});
+test('30-day proposed cycle uses scheduled weekdays, net receipts and full eligible gross profit, never creates payable money',()=>{
+ const r=POLICY.previewCycle({tenantId:1,managerId:'mgr1',tier:'standard_v2',startDay:'2026-11-02',excludedDays:['2026-11-26'],asOf:'2026-12-02T05:00:00Z',credits:[
+ paid('prior','mgr1',100000,0,'2026-11-02T04:59:59Z'),
+ {...paid('in','mgr1',250000,80000,'2026-11-02T05:00:00Z'),refundCents:40000},
+ paid('next','mgr1',90000,0,'2026-12-02T05:00:00Z')]});
+ assert.equal(r.endDay,'2026-12-01');assert.equal(r.sellingDays,21);assert.equal(r.minimumCents,210000);
+ assert.equal(r.revenueCents,210000);assert.equal(r.profitCents,130000);assert.equal(r.conditionalCommissionCents,11700);
+ assert.equal(r.minimumMet,true);assert.equal(r.cycleEnded,true);assert.equal(r.payableCommissionCents,null);assert.equal(r.paymentInitiated,false);
+ assert.throws(()=>POLICY.previewCycle({tenantId:1,managerId:'mgr1',tier:'standard_v2',startDay:'2026-11-31',credits:[]}),/INVALID_CYCLE_DATE/);
+ assert.throws(()=>POLICY.previewCycle({tenantId:1,managerId:'mgr1',tier:'standard_v2',startDay:'2026-11-02',excludedDays:['2026-11-07'],credits:[]}),/INVALID_EXCLUDED_DAY/);
+});
+test('incomplete or below-minimum cycle is not presented as earned commission',()=>{
+ const r=POLICY.previewCycle({tenantId:1,managerId:'mgr1',tier:'senior_v2',startDay:'2026-11-02',asOf:'2026-11-03T18:00:00Z',credits:[paid('one','mgr1',100000,10000,'2026-11-02T05:00:00Z')]});
+ assert.equal(r.minimumMet,false);assert.equal(r.cycleEnded,false);assert.equal(r.conditionalCommissionCents,0);assert.equal(r.payableCommissionCents,null);
+ assert.equal(r.fulfillmentVerified,false);assert.equal(r.signedTermsVerified,false);
+});
