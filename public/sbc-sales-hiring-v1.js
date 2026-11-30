@@ -27,6 +27,28 @@
   }catch(err){output('hiringResult','Evaluation unavailable: '+err.message,true)}
  });
  const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100);
+ let commercialEpoch=0;
+ async function loadCommercial(){
+  const seq=++commercialEpoch,rows=$('commercialRows'),status=$('commercialStatus');
+  rows.replaceChildren();status.textContent='Reading daily operating snapshot…';
+  try{
+   const response=await fetch('/api/owner/sales-command/commercial-execution',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
+   const data=await response.json();
+   if(seq!==commercialEpoch)return;
+   if(!response.ok||data.ok!==true||data.readOnly!==true||data.result?.automaticOutreach!==false)throw Error(data.code||'Snapshot unavailable');
+   const r=data.result,lead=r.leads,w=r.workforce,v=r.revenue;
+   const add=(label,value)=>{const tr=document.createElement('tr'),th=document.createElement('th'),td=document.createElement('td');th.scope='row';th.textContent=label;td.textContent=value;tr.append(th,td);rows.append(tr);};
+   add('Revenue',money(v.todayCents)+' recorded today · '+money(v.dailyGapCents)+' remaining to '+money(v.dailyTargetCents)+' target · '+v.paidToday+' captured orders');
+   add('Customer acquisition',lead.unassignedPool+' qualified unassigned records (not confirmed untouched) · '+lead.assignedToActiveManagers+' assigned to active AM accounts · '+lead.dueFollowUps+' due callbacks · '+(lead.coverageWithoutReplenishmentDays===null?'No modeled demand':lead.coverageWithoutReplenishmentDays+' days without replenishment'));
+   add('Hiring and expansion',w.activeManagers+' active AM accounts · '+w.launchManagerGap+' gap to initial two · '+w.activeResearchers+' researcher accounts · '+w.recommendedResearchers+' recommended at 1:2 · review signed terms and reserve before hiring');
+   add('System reliability',(data.recoveryRequired===true?'Recovery hold':data.recoveryRequired===false?'Recovery not required by runtime':'Recovery state unavailable')+' · '+(data.writerReady===true?'Writer reports ready':data.writerReady===false?'Writer not ready':'Writer state unavailable')+' · authenticated live acceptance still required');
+   add('Customer delivery',r.fulfillment.capturedOrdersWithoutRecordedDelivery+' captured orders without recorded delivery stage · independently verify delivery evidence; customer satisfaction unavailable');
+   add('Recurring revenue','Not verified in this snapshot. Review active subscriptions and renewal evidence separately; do not treat one-time sales as MRR.');
+   add('Profitability','Review hiring economics, actual costs and signed compensation; no inferred net profit.');
+   status.textContent=r.date+' Miami · '+r.caveat;
+  }catch(e){if(seq===commercialEpoch){rows.replaceChildren();status.textContent='Commercial snapshot unavailable: '+e.message+'; missing data is not zero.';}}
+ }
+ if($('commercialRefresh')){$('commercialRefresh').addEventListener('click',loadCommercial);void loadCommercial();}
  const cents=id=>{const raw=$(id).value;if(!/^\d{1,8}(?:\.\d{1,2})?$/.test(raw))throw Error('Invalid amount: '+id);return Math.round(Number(raw)*100)};
  let capacityEpoch=0;
  const invalidate=()=>{capacityEpoch++;$('capacityResult').textContent='Inputs changed; calculate a new scenario.';};
