@@ -141,18 +141,29 @@
  }
  let cyclePreviewEpoch=0;
  function resetCyclePreview(){
-  cyclePreviewEpoch++;$('cyclePreviewResult').textContent='Select a manager, proposed tier and start date. Preview only; no payment or contract change.';
+  cyclePreviewEpoch++;$('cyclePreviewLines').replaceChildren();$('cyclePreviewResult').textContent='Select a manager, proposed tier and start date. Preview only; no payment or contract change.';
  }
  for(const id of ['cyclePreviewManager','cyclePreviewTier','cyclePreviewStart','cyclePreviewExclusions'])$(id).addEventListener('input',resetCyclePreview);
  $('cyclePreviewForm').addEventListener('submit',async e=>{
   e.preventDefault();const seq=++cyclePreviewEpoch,out=$('cyclePreviewResult');
   const b={managerId:$('cyclePreviewManager').value,tier:$('cyclePreviewTier').value,startDay:$('cyclePreviewStart').value,excludedDays:$('cyclePreviewExclusions').value.split(',').map(x=>x.trim()).filter(Boolean)};
-  out.textContent='Reading reconciled credits for proposed cycle…';
+  $('cyclePreviewLines').replaceChildren();out.textContent='Reading reconciled credits for proposed cycle…';
   try{const d=await api('/api/owner/sales-command/cycle-preview','POST',b),r=d.result;
    if(seq!==cyclePreviewEpoch)return;
    if(!r||r.simulationOnly!==true||r.payableCommissionCents!==null||r.paymentInitiated!==false)throw Error('UNEXPECTED_PREVIEW');
    out.textContent=r.startDay+' through '+r.endDay+' · '+r.sellingDays+' proposed selling days · '+r.remainingSellingDays+' remaining (today included in elapsed days) · Minimum '+money(r.minimumCents)+' · Growth '+money(r.growthCents)+' · Exceptional '+money(r.exceptionalCents)+' · Recorded net sales '+money(r.revenueCents)+' · Remaining minimum '+money(r.remainingMinimumCents)+' · Conditional commission '+money(r.conditionalCommissionCents)+' · '+(r.minimumMet?'Minimum met':'Minimum not met')+' · '+(r.cycleEnded?'Cycle ended':'Cycle not ended')+'. Simulation only: signed terms, fulfillment and ledger completeness not verified; payable amount unavailable.';
-  }catch(err){if(seq===cyclePreviewEpoch)out.textContent='Preview unavailable: '+err.message;}
+   const lines=$('cyclePreviewLines'),totals=r.reviewTotals;
+   if(!totals||!Array.isArray(r.lines)||r.lines.some(l=>l.payableCommissionCents!==null))throw Error('UNEXPECTED_RECONCILIATION_PREVIEW');
+   lines.append(make('p','Conditional estimates only: recorded delivery '+money(totals.recordedDeliveryCents)+' · fulfillment pending '+money(totals.pendingFulfillmentCents)+' · reconciliation hold '+money(totals.reconciliationHoldCents)+'. Nothing is payable or approved.'));
+   if(r.lines.length){
+    const table=make('table'),head=make('thead'),header=make('tr'),body=make('tbody');
+    for(const label of ['Order','Net collected','Conditional estimate','Evidence review'])header.append(make('th',label));
+    head.append(header);table.append(head,body);
+    const labels={RECORDED_DELIVERY_REVIEW_REQUIRED:'Recorded delivery; final review required',FULFILLMENT_PENDING:'Fulfillment pending',RECONCILIATION_HOLD:'Reconciliation hold'};
+    for(const l of r.lines){const row=make('tr');for(const value of [l.orderId,money(l.revenueCents),money(l.conditionalCommissionCents),labels[l.reviewStatus]||'Review required'])row.append(make('td',value));body.append(row);}
+    lines.append(table);
+   }
+  }catch(err){if(seq===cyclePreviewEpoch){$('cyclePreviewLines').replaceChildren();out.textContent='Preview unavailable: '+err.message;}}
  });
  const safeRun=async(action,message)=>{
   try{await action();notice(message);await refresh()}catch(e){notice('Action not completed: '+e.message,true)}
