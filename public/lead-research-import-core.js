@@ -10,7 +10,8 @@
  'googleBusinessUrl','googleListingAddress','streetAddressEvidenceUrl','googleAddressEvidenceUrl',
  'streetAddressVerification','googleAddressVerification','nextFollowupNote','leadStatusNote',
  'streetCity','streetState','streetZip','websitePresence','googleBusinessPresence','yearsInBusiness',
- 'specificServices','businessHistory','researchEvidenceUrl','suggestedSbcOffer','openingQuestion'];
+ 'specificServices','businessHistory','researchEvidenceUrl','suggestedSbcOffer','openingQuestion',
+ 'country','businessHours','businessLanguage','timeZone','socialMedia','secondaryPhone','combinedListing','ownerReviewNote'];
  var ALIASES={
   businessName:['business','businessname','businesslegalname','company','companyname','organization','storename','name'],
   contactName:['contact','contactname','contactperson','owner','ownername','decisionmaker','contactfullname'],
@@ -39,7 +40,15 @@
   suggestedSbcOffer:['suggestedsbcoffer','suggestedoffer'],
   openingQuestion:['openingquestion','suggestedopeningquestion'],
   notes:['notes','note','researchnotes','description','details'],
-  source:['source','leadsource','researchsource']
+  source:['source','leadsource','researchsource'],
+  country:['country','businesscountry'],
+  businessHours:['businesshours','openinghours','hoursofoperation'],
+  businessLanguage:['businesslanguage','language','preferredlanguage'],
+  timeZone:['timezone','businesstimezone'],
+  socialMedia:['facebooksocialmedialink','socialmedialink','socialmedia','facebook','facebookurl'],
+  secondaryPhone:['secondaryphone','alternatephone','otherphone'],
+  combinedListing:['googlebusinessprofileyelp','googlebusinessprofileoryelp','googlemapsyelp'],
+  ownerReviewNote:['forjonathansverification','ownerreview','ownerreviewnote']
  };
  function headerKey(label){
   var cleaned=String(label||'').replace(/^\uFEFF/,'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -100,16 +109,27 @@
   var isHeader=!!delimiter&&(recognized>=2 || (first.length===1&&['businessName','contactName'].includes(found[0]))) &&
     found.includes('businessName');
   // One-per-line list files never use a header unless explicitly CSV/TSV.
-  var keys=isHeader?found:(delimiter?ORDER:['businessName']);
-  if(isHeader){
-   if(keys.filter(Boolean).length!==new Set(keys.filter(Boolean)).size)throw Error('CSV has repeated column headers. Each column name must be unique.');
-   table=table.slice(1);
+  var keys=isHeader?found:(delimiter?ORDER:['businessName']),headerCount=0,entries=[];
+  function checkHeaders(mapped){
+   if(mapped.filter(Boolean).length!==new Set(mapped.filter(Boolean)).size)throw Error('CSV has repeated column headers. Each column name must be unique.');
   }
-  if(table.length>100)throw Error('For controlled imports, use a maximum of 100 businesses per batch. Split larger lists into separate batches.');
+  if(isHeader){checkHeaders(keys);headerCount=1;}
+  table.forEach(function(cells,i){
+   if(isHeader&&i===0)return;
+   var mapped=isHeader?cells.map(headerKey):[];
+   // Require a business-name label and at least two other recognized labels.
+   // The row must consist entirely of known header labels or empty cells.
+   if(isHeader&&mapped.includes('businessName')&&mapped.filter(Boolean).length>=3&&cells.every(function(v,n){return !v||mapped[n];})){
+    checkHeaders(mapped);keys=mapped;headerCount++;return;
+   }
+   entries.push({cells:cells,keys:keys.slice(),rowNumber:i+1});
+  });
+  if(entries.length>100)throw Error('For controlled imports, use a maximum of 100 businesses per batch. Split larger lists into separate batches.');
   var seenNames=new Set(),seenPhones=new Set(),seenEmails=new Set();
-  var records=table.map(function(cells,index){
+  var records=entries.map(function(entry,index){
+   var cells=entry.cells;
    var record={source:'Lead Research - Bulk Import',verificationSource:''},errors=[],warnings=[],suppliedSource='';
-   keys.forEach(function(key,n){
+   entry.keys.forEach(function(key,n){
     if(!key)return;
     var val=String(cells[n]||'').trim();
     if(key==='source'){suppliedSource=val;return;}
@@ -140,6 +160,40 @@
      }
     }
    }
+   // These are researcher-reported details, not independent verification.
+   // Keep international fields in the existing canonical Notes contract.
+   var additions=[];
+   function evidence(label,value){if(value)additions.push(label+': '+value);}
+   var originalStatus=record.websitePresence,normalized=originalStatus.toLowerCase().replace(/[_-]+/g,' ').trim();
+   if(['no website','not found','checked not found','no verified website found','none'].includes(normalized))record.websitePresence='not_found';
+   else if(['found','has website','existing website'].includes(normalized))record.websitePresence='found';
+   else if(['not checked','unknown',''].includes(normalized))record.websitePresence=record.website?'found':'not_checked';
+   else if(/broken|disconnect|inaccessible|outdated|free subdomain|placeholder/.test(normalized))record.websitePresence=record.website?'found':'not_checked';
+   else record.websitePresence=record.website?'found':'not_checked';
+   if(originalStatus&&originalStatus!==record.websitePresence)evidence('Reported website status',originalStatus);
+   if(record.website&&record.websitePresence==='not_found'){record.websitePresence='not_checked';warnings.push('Website URL conflicts with reported absence; review before outreach');}
+   var combined=record.combinedListing;
+   if(combined){
+    // A generic Google search or Yelp listing is evidence, not a direct Google profile.
+    var direct=/^https:\/\/(?:www\.)?google\.[a-z.]+\/maps(?:\/|\?)/i.test(combined)||/^https:\/\/(?:maps\.app\.goo\.gl|g\.page)\//i.test(combined);
+    if(direct&&!record.googleBusinessUrl&&combined.length<=500)record.googleBusinessUrl=combined;
+    else evidence('Listing research link (not independently verified)',combined);
+   }
+   if(/^https?:\/\/(?:www\.)?google\.[a-z.]+\/search(?:[?\/]|$)/i.test(record.googleBusinessUrl)){
+    evidence('Google search evidence (not a direct profile)',record.googleBusinessUrl);record.googleBusinessUrl='';
+   }
+   if(!record.secondaryPhone){
+    var phones=record.phone.split(/\s*\/\s*/);
+    if(phones.length>1&&phones.every(function(v){return /^\+?[\d\s().-]+$/.test(v)&&v.replace(/\D/g,'').length>=7;})){
+     record.phone=phones[0];record.secondaryPhone=phones.slice(1).join(' / ');
+    }
+   }
+   evidence('Country',record.country);evidence('Business hours',record.businessHours);evidence('Business language',record.businessLanguage);evidence('Time zone',record.timeZone);evidence('Social media (reported)',record.socialMedia);evidence('Additional phone (reported)',record.secondaryPhone);evidence('Owner review note',record.ownerReviewNote);
+   if(additions.length){
+    var enriched=(record.notes?record.notes+'\n\n':'')+additions.join('\n');
+    if(enriched.length>2000)errors.push('International research evidence exceeds available Notes space (2,000 characters max); shorten the evidence before saving');
+    else record.notes=enriched;
+   }
    if(!record.businessName)errors.push('Business name required');
    Object.keys(record).forEach(function(key){
     if(containsInvalidChars(record[key])||looksLikeSpreadsheetBytes(record[key]))
@@ -163,10 +217,10 @@
    if(name)seenNames.add(name);
    if(phone)seenPhones.add(phone);
    if(email)seenEmails.add(email);
-   return {index:index,rowNumber:index+1+(isHeader?1:0),record:record,errors:errors,warnings:warnings,status:errors.length?'invalid':'ready',message:''};
+   return {index:index,rowNumber:entry.rowNumber,record:record,errors:errors,warnings:warnings,status:errors.length?'invalid':'ready',message:''};
   });
   var ready=records.filter(function(r){return r.status==='ready';}).length;
-  return {records:records,total:records.length,ready:ready,rejected:records.length-ready,format:delimiter==='\t'?'TSV':delimiter===','?'CSV':'One business per line',headersDetected:isHeader};
+  return {records:records,total:records.length,ready:ready,rejected:records.length-ready,format:delimiter==='\t'?'TSV':delimiter===','?'CSV':'One business per line',headersDetected:isHeader,headerCount:headerCount};
  }
  return {preview:preview,parseDelimited:parseDelimited,delimiterFor:delimiterFor,headerKey:headerKey,ORDER:ORDER};
 });

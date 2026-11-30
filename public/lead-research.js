@@ -412,12 +412,13 @@ async function loadAssignedTasks(){
  var list=$('assigned-task-list'),status=$('assigned-task-status'),button=$('assigned-task-refresh');
  if(!list||!status||!button||!user)return;
  var seq=++assignedTaskSequence;
- button.disabled=true;list.replaceChildren();status.textContent='Loading assigned work…';
+ button.disabled=true;list.replaceChildren();status.textContent='Loading assigned work…';txt('market-assignment-preview','Checking owner-approved assignments…');
  try{
   var result=await api('/api/workforce/assigned-tasks');
   if(seq!==assignedTaskSequence)return;
   if(result.ok!==true||!Array.isArray(result.tasks)||!Number.isSafeInteger(result.total)||result.total<result.tasks.length)throw Error('Unconfirmed assignment response.');
   status.textContent=result.total?('Showing '+result.tasks.length+' of '+result.total+' open assignments.'+(result.readOnly?' Read-only workspace.':'')):'No open owner-assigned tasks.';
+  txt('market-assignment-preview',result.total?('Owner-approved work: '+result.total+' open assignment(s). '+(result.tasks[0]?.title||'Open My Tasks to review the approved instructions.')):'No open owner-approved assignments. Follow the suggested research plan.');
   result.tasks.forEach(function(task){
    var row=element('div','daily-task-row'),body=element('div','daily-task-body'),due=new Date(task.dueAt);
    body.append(element('strong',null,task.title||'Assigned task'),element('p',null,[task.type,task.priority,task.status].filter(Boolean).join(' · ')));
@@ -443,7 +444,7 @@ async function loadAssignedTasks(){
    }else row.append(body);
    list.append(row);
   });
- }catch(e){if(seq===assignedTaskSequence){list.replaceChildren();status.textContent='Assignments unavailable. Refresh to retry; absence of assignments cannot be confirmed.';}}
+ }catch(e){if(seq===assignedTaskSequence){list.replaceChildren();status.textContent='Assignments unavailable. Refresh to retry; absence of assignments cannot be confirmed.';txt('market-assignment-preview','Owner-approved assignments unavailable. Refresh before relying on this status.');}}
  finally{if(seq===assignedTaskSequence)button.disabled=false;}
 }
 
@@ -676,7 +677,7 @@ function importRowElement(row){
  var detail=element('small',null,[row.record.contactName,row.record.phone,row.record.email,row.record.website,row.record.address?'Address: '+row.record.address:'Address not recorded'].filter(Boolean).join(' · ')||'No verified contact details supplied');
  var result=element('span','result',rowResult(row));
  var missing=[!row.record.contactName?'contact person missing':null,!row.record.phone?'phone missing for calls':null,
-  !row.record.website?'website not checked':null,!row.record.googleBusinessUrl?'Google profile link missing':null,
+  (!row.record.website&&row.record.websitePresence!=='not_found')?'website not checked':null,!row.record.googleBusinessUrl?(row.record.combinedListing?'Direct Google profile not confirmed (listing research retained)':'Google profile link missing'):null,
   !row.record.googleListingAddress?'Google-listed street address not verified':null,
   !row.record.streetAddressEvidenceUrl?'Street address source not documented':null,
   !row.record.googleAddressEvidenceUrl?'Google address source not documented':null,
@@ -690,7 +691,7 @@ function drawImportPreview(){
  if(!importBatch){list.replaceChildren();return;}
  var rows=importBatch.records;
  var needingAddress=rows.filter(function(r){return !String(r.record&&r.record.address||'').trim();}).length;
- txt('import-details',importBatch.total+' businesses found · '+importBatch.format+(importBatch.headersDetected?' · column headers mapped':' · standard column order')+' · '+needingAddress+' missing address for later research');
+ txt('import-details',importBatch.total+' businesses found · '+importBatch.format+(importBatch.headersDetected?' · '+(importBatch.headerCount||1)+' header section(s) mapped':' · standard column order')+' · '+needingAddress+' missing address for later research');
  txt('import-ready',rows.filter(function(r){return r.status==='ready';}).length+' ready');
  txt('import-invalid',rows.filter(function(r){return r.status==='invalid';}).length+' invalid');
  txt('import-saved',rows.filter(function(r){return r.status==='saved';}).length+' saved · '+rows.filter(function(r){return r.status==='duplicate';}).length+' CRM duplicates');
@@ -789,7 +790,7 @@ async function confirmImport(){
   if(stopped){
    rows.filter(function(r){return r.status==='ready';}).forEach(function(r){r.status='pending';updateImportRow(r);});
    importStatus('Import stopped safely. '+saved+' saved, '+duplicates+' duplicates, '+errors+' unconfirmed errors. Remaining rows were not attempted. Check SBC CRM before attempting those rows again.');
-  }else importStatus('Import completed: '+saved+' saved, '+duplicates+' duplicates, '+errors+' errors. Invalid preview rows were never sent.');
+  }else importStatus('Import completed: '+importBatch.total+' reviewed, '+saved+' saved, '+duplicates+' duplicates, '+errors+' errors, '+rows.filter(function(r){return r.status==='invalid';}).length+' invalid. Invalid preview rows were never sent. Existing duplicates were not changed.');
   await Promise.allSettled([loadLeads(),loadProgress()]);
  }finally{
   importRunning=false;$('import-preview').disabled=false;$('import-reset').disabled=false;
