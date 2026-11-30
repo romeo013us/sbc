@@ -5,11 +5,12 @@ const STAGE=require('./v66160-stage-sales-command.cjs');
 const ROLE=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
 function setup(recovery=false,locked=null,profiles=[],trials=[],termsTier='standard',awards=[]){
  const handlers=new Map(),calls=[];
- const db={users:[{id:'m1',tenantId:1,role:'account_manager',name:'Manager One',active:true},
+ const db={creditFixtures:[],persistedOrderFixtures:[],users:[{id:'m1',tenantId:1,role:'account_manager',name:'Manager One',active:true},
                   {id:'m2',tenantId:2,role:'account_manager',name:'Foreign Worker',active:true}]};
  const pool={async query(sql,args){
   calls.push({sql,args});
-  if(sql.startsWith('SELECT * FROM sbc_sales_credit_v1'))return [[]];
+  if(sql.startsWith('SELECT * FROM sbc_sales_credit_v1'))return [db.creditFixtures.filter(c=>c.tenant_id===args[0]&&(args.length===1||c.manager_id===args[1]))];
+  if(sql.startsWith('SELECT id,customer_id,status,fulfillment_status FROM sbc_orders'))return [db.persistedOrderFixtures.filter(o=>o.tenant_id===args[0]&&args.slice(1).includes(o.id))];
   if(sql.startsWith('SELECT award_code,period_key,month_key,week_start,awarded_at FROM sbc_am_award_v2'))return [awards.filter(a=>a.tenant_id===args[0]&&a.manager_id===args[1])];
   if(sql.startsWith('SELECT m.tier,c.start_day,c.end_day FROM sbc_am_trial_member_v2'))return [trials.filter(p=>p.tenant_id===args[0]&&p.manager_id===args[1])];
   if(sql.startsWith('SELECT tier, revision FROM sbc_am_workstation_profile_v2'))return [profiles.filter(p=>p.tenant_id===args[0]&&p.manager_id===args[1])];
@@ -442,4 +443,23 @@ test('30-day cycle preview is owner-only, tenant-scoped, uses ledger not browser
  assert.equal((await env.call('POST',uri,owner,{...body,managerId:'m2'})).code,422);
  assert.equal((await env.call('POST',uri,owner,{...body,startDay:'2026-11-31'})).code,422);
  assert.equal(ROLE.allowed('POST',uri),false);
+});
+
+test('cycle preview separates durable delivered, unfinished and inconsistent orders without certifying payable commission',async()=>{
+ const env=setup(true),crypto=require('node:crypto'),owner={id:'owner',role:'owner',tenantId:1};
+ const capture='2026-11-03T16:00:00Z';
+ for(const [id,fulfillment,status] of [['delivered','Fulfilled','Delivered'],['pending','In Production','In Progress'],['changed','Fulfilled','Delivered']]){
+  const hash=crypto.createHash('sha256').update('sq-'+id).digest('hex');
+  env.db.creditFixtures.push({tenant_id:1,manager_id:'m1',order_id:id,customer_id:'c1',gross_cents:100000,direct_cost_cents:40000,labor_cents:0,processing_cents:0,refund_cents:0,captured_at:new Date(capture),source:'NEW_CUSTOMER',square_payment_hash:hash,owner_actor:'owner',owner_evidence:'Verified owner cost evidence'});
+  env.db.orders??=[];
+  env.db.orders.push({id,tenantId:1,customerId:'c1',price:id==='changed'?999:1000,paymentStatus:'PAID',squarePaymentId:'sq-'+id,squareOrderId:'sq-order-'+id,squarePaymentStatus:'COMPLETED',squarePaymentCompletedAt:capture,status,fulfillmentStatus:fulfillment});
+  env.db.persistedOrderFixtures.push({id,tenant_id:1,customer_id:'c1',status,fulfillment_status:fulfillment});
+ }
+ const r=await env.call('POST','/api/owner/sales-command/cycle-preview',owner,{managerId:'m1',tier:'standard_v2',startDay:'2026-11-02'});
+ assert.equal(r.code,200);
+ assert.equal(r.json.result.conditionalCommissionCents,16200);
+ const states=Object.fromEntries(r.json.result.lines.map(l=>[l.orderId,l.reviewStatus]));
+ assert.deepEqual(states,{changed:'RECONCILIATION_HOLD',delivered:'RECORDED_DELIVERY_REVIEW_REQUIRED',pending:'FULFILLMENT_PENDING'});
+ assert.deepEqual(r.json.result.reviewTotals,{recordedDeliveryCents:5400,pendingFulfillmentCents:5400,reconciliationHoldCents:5400});
+ assert.equal(r.json.result.payableCommissionCents,null);assert.equal(env.writes,0);
 });
