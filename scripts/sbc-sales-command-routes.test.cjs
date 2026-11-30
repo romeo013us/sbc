@@ -473,3 +473,12 @@ test('HR compensation read is tenant-scoped, includes inactive workers and canno
  assert.equal((await env.call('GET','/api/hr/sales-compensation',{id:'m1',role:'account_manager',tenantId:1})).code,403);
  assert.equal((await env.call('GET','/api/hr/sales-compensation',{id:'hr',role:'hr_manager',tenantId:2})).code,403);
 });
+
+test('workforce capacity planning is owner-only and never authorizes hiring',async()=>{
+ const env=setup(),uri='/api/owner/sales-command/hiring/capacity',owner={id:'owner',role:'owner',tenantId:1};
+ const input={standardManagers:2,seniorManagers:0,researchers:1,fulfillment:0,availableLeads:815,leadsPerManagerDay:10,researchLeadsPerDay:16,qualifiedYieldBps:10000,weeklyResearchCostCents:9000,weeklyFulfillmentCostCents:15000,monthlyRevenueCents:1300000,productGrossMarginBps:4000,fixedOverheadCents:10000};
+ const r=await env.call('POST',uri,owner,input);
+ assert.equal(r.code,200);assert.equal(r.json.result.recommendedResearchers,1);assert.equal(r.json.result.inventoryVerified,false);assert.equal(r.json.result.automaticHiring,false);assert.equal(env.writes,0);
+ assert.equal((await env.call('POST',uri,{id:'m1',role:'account_manager',tenantId:1},input)).code,403);
+ assert.equal((await env.call('POST',uri,{id:'hr',role:'hr_manager',tenantId:1},input)).code,403);
+});
