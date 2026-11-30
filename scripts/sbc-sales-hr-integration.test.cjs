@@ -27,3 +27,16 @@ test('HR cannot classify contractor or automatically initiate pay',()=>{
  assert(d.restrictions.neverAutomated.includes('External transfers'));
  assert(d.restrictions.ownerOnly.includes('Initiate external payment'));
 });
+
+test('HR monthly ledger view sums canonical compensation without creating payroll or counting estimates as approved',()=>{
+ const M=require('../enterprise/sbc-hr-compensation-v1.cjs');
+ const report={termsConfigured:true,termsTier:'standard_v2',revenueCents:500000,commissionCents:18000,lockedStatement:null};
+ const base=[{period_index:0,period_start:'2026-10-26',period_end:'2026-11-08',base_pay_cents:30000,status:'EXTERNAL_BASE_PAY_RECORDED',payment_hash:'x'},{period_index:1,period_start:'2026-11-09',period_end:'2026-11-22',base_pay_cents:30000,status:'APPROVED'},{period_index:2,period_start:'2026-11-23',period_end:'2026-12-06',base_pay_cents:30000,status:'APPROVED'}];
+ const r=M.monthly({month:'2026-11',report,base});
+ assert.equal(r.baseApprovedCents,30000);assert.equal(r.baseRecordedPaidCents,30000);assert.equal(r.commissionEstimateCents,18000);assert.equal(r.commissionApprovedCents,0);assert.equal(r.approvedUnpaidCents,30000);assert.equal(r.recordedPaidCents,30000);
+ assert.equal(r.paymentInitiated,false);assert.equal(r.baseCoverageComplete,false);
+ const paid=M.monthly({month:'2026-11',report:{...report,lockedStatement:{status:'PAID',commissionCents:18000,hasExternalPaymentReference:true}},base});
+ assert.equal(paid.recordedPaidCents,48000);assert.equal(paid.commissionEstimateCents,null);
+ assert.equal(POLICY.allowed('GET','/api/hr/sales-compensation'),true);
+ assert.equal(POLICY.allowed('POST','/api/hr/sales-compensation'),false);
+});
