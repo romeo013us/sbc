@@ -30,6 +30,28 @@ test('Connect migration and real MySQL messaging: five roles, isolation, replay,
   pool=connect();
   const [[db]]=await pool.query('SELECT DATABASE() AS name');assert.equal(db.name,database);
   assert.equal((await invoke('inbox',users[0])).code,503,'Missing migration fails closed');
+  const migrationRoutes=new Map();
+  const maintenance={get:(p,...h)=>migrationRoutes.set(p,h.at(-1)),post:(p,...h)=>migrationRoutes.set(p,h.at(-1))};
+  require('../routes/sbc-connect-migration-v1.cjs').register(maintenance,{auth,getContext:()=>({db:{users},mysqlPool:pool,connectWriterReady:()=>writer,connectMigrationWriterReady:async()=>writer}),tenantForRead:req=>req.user.tenantId});
+  async function migrate(user,body,identity=true){
+   const res={code:200,status(n){this.code=n;return this;},json(v){this.body=v;return this;},setHeader(){}};
+   const req={user,body,headers:{'sec-fetch-site':'same-origin','content-type':'application/json','x-sbc-connect-migration':'1'}};
+   const fn=()=>migrationRoutes.get('/api/owner/connect-v1/migrate')(req,res);
+   if(identity)await runWithTenantContext({tenantId:user.tenantId,actorId:user.id,role:user.role},fn);else await fn();
+   return res;
+  }
+  const confirmation={confirmation:'CREATE CONNECT TABLE',backupConfirmed:true};
+  await pool.query('CREATE TABLE migration_sentinel (id INT PRIMARY KEY) ENGINE=InnoDB');
+  await pool.query('INSERT INTO migration_sentinel VALUES (42)');
+  assert.equal((await migrate(users[1],confirmation)).code,403);
+  assert.equal((await migrate(users[0],confirmation,false)).code,403);
+  assert.equal((await migrate(users[0],{})).code,422);
+  writer=false;assert.equal((await migrate(users[0],confirmation)).code,423);writer=true;
+  assert.equal((await invoke('inbox',users[0])).code,503);
+  const migrationResult=await migrate(users[0],confirmation);assert.equal(migrationResult.body?.schemaVerified,true,JSON.stringify(migrationResult.body));assert.equal(migrationResult.body.created,true);
+  const repeated=await migrate(users[0],confirmation);assert.equal(repeated.body?.schemaVerified,true);assert.equal(repeated.body.created,false);
+  const [[sentinel]]=await pool.query('SELECT id FROM migration_sentinel');assert.equal(sentinel.id,42);
+
   const migration=fs.readFileSync(path.join(__dirname,'../migrations/20261130_001_sbc_connect_messages.sql'),'utf8');
   for(let i=0;i<2;i++)for(const sql of migration.split(';').map(s=>s.trim()).filter(Boolean))await pool.query(sql);
   const first={id:uuid(1),to:users[1].id,message:'Synthetic role message 1',priority:'action'};
