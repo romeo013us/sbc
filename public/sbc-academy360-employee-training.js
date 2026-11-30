@@ -23,10 +23,10 @@
  const allowedTracks=role=>role==='owner'?Object.keys(ROLE_GUIDES):Object.hasOwn(ROLE_GUIDES,roleAliases[role]||role)?[roleAliases[role]||role]:[];
  if(typeof module==='object'&&module.exports){module.exports={ROLE_GUIDES,EXPERT_CLIPS,allowedTracks};return;}
  const $=id=>document.getElementById(id),base='/academy-media/academy360/';
- const state={lang:'en',idx:0,mode:'video',allowed:false,ticket:0};
+ const state={lang:'en',idx:0,mode:'video',allowed:false,ticket:0,booting:false};
  const es=()=>state.lang==='es',tr=(en,spanish)=>es()?spanish:en;
  async function valid(url,mime){
-  try{const r=await fetch(url,{method:'HEAD',credentials:'same-origin',cache:'no-store',redirect:'error'});
+  try{const r=await fetch(url,{method:'HEAD',credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
    return r.ok&&(r.headers.get('content-type')||'').toLowerCase().split(';')[0].trim()===mime;
   }catch(_){return false;}
  }
@@ -49,7 +49,7 @@
   $('mediaStatus').textContent=tr('Checking available lesson media…','Verificando los medios de la lección…');
   const videoUrl=base+stem+'.mp4',audioUrl=base+stem+'-audio.webm',vttUrl=base+stem+'.vtt';
   const foundVideo=await valid(videoUrl,'video/mp4');if(ticket!==state.ticket)return;
-  if(foundVideo){$('academyVideo').src=videoUrl;if(await valid(vttUrl,'text/vtt')){const captions=document.createElement('track');captions.kind='captions';captions.srclang=lang;captions.label=lang==='es'?'Español':'English';captions.src=vttUrl;captions.default=true;$('academyVideo').append(captions);}}
+  if(foundVideo){$('academyVideo').src=videoUrl;if(await valid(vttUrl,'text/vtt')&&ticket===state.ticket){const captions=document.createElement('track');captions.kind='captions';captions.srclang=lang;captions.label=lang==='es'?'Español':'English';captions.src=vttUrl;captions.default=true;$('academyVideo').append(captions);}}
   const foundAudio=await valid(audioUrl,'audio/webm');if(ticket!==state.ticket)return;
   if(foundAudio)$('academyAudio').src=audioUrl;
   let photoCount=0;
@@ -79,18 +79,37 @@
   const requested=new URLSearchParams(location.search).get('track');if(tracks.includes(requested))pick.value=requested;
   pick.onchange=lang.onchange=filter.onchange=render;render();$('roleStudy').hidden=false;
  }
+ function accessMessage(message,signIn=false){
+  $('academyRoleMessage').textContent=message+' No lesson scores were changed.';
+  $('mediaStatus').textContent=message;
+  $('academyRetry').hidden=false;$('academySignIn').hidden=!signIn;
+  for(const id of ['lang-en','lang-es','mode-video','mode-audio','mode-photos','previousLesson','nextLesson'])$(id).disabled=true;
+ }
  async function boot(){
+  if(state.booting||state.allowed)return;
+  state.booting=true;$('academyRetry').hidden=true;$('academySignIn').hidden=true;
+  $('academyRetry').onclick=()=>{void boot();};
+  $('academyRoleMessage').textContent='Checking employee role and access…';
+  $('mediaStatus').textContent='Verifying your SBC workstation session…';
   let user=null;
   try{
-   const response=await fetch('/api/me',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
-   if(!response.ok)throw Error('LOGIN_REQUIRED');
-   const json=await response.json();user=json.user;
-  }catch(_){$('academyRoleMessage').textContent='Sign in to your SBC workstation to view training. No lesson scores were changed.';return;}
+   for(let attempt=0;attempt<3;attempt++){
+    try{
+     const response=await fetch('/api/me',{credentials:'same-origin',cache:'no-store',redirect:'error',headers:{Accept:'application/json'},signal:AbortSignal.timeout(12000)});
+     if(response.status===401){accessMessage('Sign in to your SBC workstation, then retry training.',true);return;}
+     if(response.status===403){accessMessage('Your session is not authorized for this training.');return;}
+     if(!response.ok)throw Error('SESSION_UNAVAILABLE');
+     const json=await response.json();if(json.ok!==true||json.authenticated!==true||!json.user)throw Error('SESSION_UNAVAILABLE');
+     user=json.user;break;
+    }catch(_){if(attempt===2){accessMessage('Session verification is temporarily unavailable. Retry training or return to your workstation.');return;}await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)));}
+   }
+  }finally{state.booting=false;}
   const role=String(user?.role||'').toLowerCase();
   if(user?.active===false||!allowedTracks(role).length){
-   $('academyRoleMessage').textContent='This employee role has no Academy multimedia access.';return;
+   accessMessage('This employee role has no Academy multimedia access.');return;
   }
   state.allowed=true;
+  for(const id of ['lang-en','lang-es','mode-video','mode-audio','mode-photos','previousLesson','nextLesson'])$(id).disabled=false;
   mountRoleStudy(role);
   $('academyRoleMessage').textContent=role==='account_manager'?
     'Account Manager: use the scored Academy panel in your official workstation to submit answers, progress and owner review. This view is media-only.':
