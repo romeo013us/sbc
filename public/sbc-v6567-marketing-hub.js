@@ -24,22 +24,24 @@ function mayAutoRefreshHub(view,doc,owner,dirty){
 }
 async function refreshVisibleHub(){
  const me=window.state?.me,tab=state.activeTab,ownerKey=String(me?.id)+':'+String(me?.tenantId);
- const allowed=()=>mayAutoRefreshHub(root,document,window.state?.me?.role==='owner',hubDirty)&&state.activeTab===tab&&String(window.state?.me?.id)+':'+String(window.state?.me?.tenantId)===ownerKey&&!campaignBusy&&!receiptBusy&&!creativeBusy&&!window.__SBC_V6567_ANALYTICS_LOADING__&&!marketCampaignDraft;
+ const revision=hubEditRevision,receiptSequence=receiptRequest,selectedDay=receiptDay;
+ const allowed=()=>mayAutoRefreshHub(root,document,window.state?.me?.role==='owner',hubDirty)&&state.activeTab===tab&&hubEditRevision===revision&&String(window.state?.me?.id)+':'+String(window.state?.me?.tenantId)===ownerKey&&(tab!=='receipts'||(receiptRequest===receiptSequence&&receiptDay===selectedDay))&&!campaignBusy&&!receiptBusy&&!creativeBusy&&!window.__SBC_V6567_ANALYTICS_LOADING__&&!marketCampaignDraft;
  const paths={campaigns:'/api/marketing/campaigns',receipts:receiptUrl(),creatives:'/api/marketing/creative-inventory',analytics:'/api/marketing/analytics'};
  if(hubPolling||!Object.hasOwn(paths,tab)||!allowed())return;
  const cadence=['analytics','receipts'].includes(tab)?14400000:300000;
  if(hubLastPoll[tab]&&Date.now()-hubLastPoll[tab]<cadence)return;
- hubPolling=true;hubLastPoll[tab]=Date.now();
+ const started=Date.now();hubPolling=true;hubLastPoll[tab]=started;
+ const clearOwnPoll=()=>{if(hubLastPoll[tab]===started&&(tab!=='receipts'||receiptRequest===receiptSequence))delete hubLastPoll[tab];};
  try{
   const r=await fetch(paths[tab],{credentials:'same-origin',headers:{Accept:'application/json'},signal:AbortSignal.timeout(60000)}),d=await r.json();
   if(!r.ok||d.ok!==true)throw Error('Refresh unavailable');
-  if(!allowed()){delete hubLastPoll[tab];return;}
+  if(!allowed()){clearOwnPoll();return;}
   if(tab==='campaigns'){if(!d.mode||!Array.isArray(d.plan)||!Array.isArray(d.history)||!Array.isArray(d.catalog)||!d.counts||!Array.isArray(d.approvedImages))throw Error('Invalid campaign report');campaignData=d;campaignError='';}
-  if(tab==='receipts'){if(!Array.isArray(d.channels))throw Error('Invalid receipt report');receiptReport=d;receiptDay=d.day;receiptError='';}
+  if(tab==='receipts'){if(!Array.isArray(d.channels)||(selectedDay&&d.day!==selectedDay))throw Error('Invalid receipt report');receiptReport=d;receiptDay=d.day;receiptError='';}
   if(tab==='creatives'){if(!Array.isArray(d.assets)||!Array.isArray(d.slots)||!Array.isArray(d.missing))throw Error('Invalid inventory report');creativeData=d;creativeError='';}
   if(tab==='analytics'){if(!d.platforms)throw Error('Invalid analytics report');window.__SBC_V6567_ANALYTICS__=d;}
   state.notice='Automatic '+tab+' refresh checked '+new Date().toLocaleTimeString()+'.';render();
- }catch{delete hubLastPoll[tab];if(allowed()){state.notice='Automatic '+tab+' refresh unavailable; previous report retained if available. Retrying in five minutes.';root.querySelector('.mh-notice').textContent=state.notice;}}
+ }catch{clearOwnPoll();if(allowed()){state.notice='Automatic '+tab+' refresh unavailable; previous report retained if available. Retrying in five minutes.';root.querySelector('.mh-notice').textContent=state.notice;}}
  finally{hubPolling=false;}
 }
 function scheduleHubPoll(delay=300000){
@@ -114,6 +116,7 @@ function receiptViewStamp(){const me=window.state?.me;return {revision:hubEditRe
 function receiptViewCurrent(stamp){const me=window.state?.me;return state.activeTab==='receipts'&&me?.role==='owner'&&stamp.revision===hubEditRevision&&stamp.owner===String(me.id)+':'+String(me.tenantId);}
 async function loadReceipts() {
   const sequence=++receiptRequest,stamp=receiptViewStamp();
+  delete hubLastPoll.receipts;
   receiptBusy=true;receiptError='';render();
   try {
     const r=await fetch(receiptUrl(),{credentials:'same-origin',headers:{Accept:'application/json'}});
