@@ -62,7 +62,7 @@
   const es=document.documentElement.lang==='es';
   if(!profile?.tier){profileNode.textContent=es?'Perfil de puesto sin verificar. Consulte al propietario.':'Workstation tier not verified. Ask the owner to configure your profile.';return;}
   const label=profile.tier==='senior'?(es?'Gerente de cuentas sénior':'Senior Account Manager'):(es?'Gerente de cuentas estándar':'Standard Account Manager');
-  profileNode.textContent=label+' · '+(es?'Meta semanal: ':'Weekly revenue target: ')+money(profile.weeklyQuotaCents)+' · '+(es?'Compensación y permisos por separado.':'Signed compensation and calling permissions are separate.');
+  profileNode.textContent=label+' · '+(es?'Mínimo semanal: ':'Weekly revenue minimum: ')+money(profile.weeklyQuotaCents)+' · '+(es?'Compensación y permisos por separado.':'Signed compensation and calling permissions are separate.');
  }
  async function loadProfile(){
   if(!profileNode)return;const seq=++profileRead;profile=null;renderProfile();
@@ -84,10 +84,27 @@
   root.replaceChildren();
   if(!current){status.textContent=t.unavailable;return;}
   root.style.display='grid';root.style.gridTemplateColumns='repeat(auto-fit,minmax(180px,1fr))';root.style.gap='12px';
-  for(const args of [[t.collected,money(current.revenueCents)],[t.goal,money(current.quotaCents)],
-   [t.progress,current.goalAttainmentPercent+'%'],[t.commission,money(current.lockedStatement?.commissionCents??current.commissionCents)]])
+  for(const args of [[t.collected,money(current.revenueCents)],[t.goal,current.termsConfigured?money(current.quotaCents):'—'],
+   [t.progress,current.termsConfigured?current.goalAttainmentPercent+'%':'—'],[t.commission,current.termsConfigured||current.lockedStatement?money(current.lockedStatement?.commissionCents??current.commissionCents):'—']])
    root.append(card(...args));
-  status.textContent=(current.termsConfigured?t.status:t.noTerms)+' '+(current.lockedStatement?.status||current.commissionStatus);
+  const p=current.earningsProgress,es=document.documentElement.lang==='es';
+  if(p){
+   root.append(card(es?'Ventas de esta semana':'Collected this week',money(p.weekRevenueCents)));
+   root.append(card(es?'Mínimo semanal (sin límite de ventas)':'Weekly minimum (not a cap)',p.weekMinimumCents===null?(es?'Sin confirmar':'Not confirmed'):money(p.weekMinimumCents)));
+   root.append(card(es?'Ventas de los últimos 30 días':'Trailing 30-day collected sales',money(p.rollingRevenueCents)));
+   if(p.goals){
+    const g=p.goals,band={BELOW_MINIMUM:es?'Por debajo del mínimo':'Below minimum',MINIMUM_MET:es?'Mínimo alcanzado; sigue vendiendo':'Minimum met — keep selling',GROWTH:es?'Meta de crecimiento alcanzada':'Growth goal met',EXCEPTIONAL:es?'Rendimiento excepcional':'Exceptional performance'};
+    root.append(card(es?'Meta semanal de crecimiento':'Weekly growth goal',money(g.growthCents)));
+    root.append(card(es?'Meta semanal excepcional':'Exceptional weekly goal',money(g.exceptionalCents)));
+    root.append(card(es?'Progreso del mínimo':'Minimum attainment',g.attainmentPercent+'%'));
+    root.append(card(es?'Falta para la meta de crecimiento':'Remaining to growth goal',money(g.remainingGrowthCents)));
+    root.append(card(es?'Nivel de rendimiento':'Performance level',band[g.band]||'—'));
+   }
+  }
+  const locked=current.lockedStatement,states={DRAFT:es?'Pendiente de aprobación':'Pending owner approval',APPROVED:es?'Aprobada; pago no registrado':'Approved; payment not recorded',PAID:es?'Pago externo registrado':'External payment recorded'};
+  if(locked&&states[locked.status])root.append(card(states[locked.status],money(locked.commissionCents)));
+  status.textContent=(current.termsConfigured?t.status:t.noTerms)+' '+(locked?.status||current.commissionStatus)
+   +(p?(es?' · Las ventas registradas pueden estar incompletas. Los últimos 30 días son informativos; el pago conserva el ciclo mensual firmado. Las metas de crecimiento y rendimiento excepcional son orientativas, no requisitos adicionales de comisión. Las comisiones elegibles no tienen límite.':' · Recorded sales may be incomplete. The 30-day view is informational; payout retains the signed calendar-month cycle. Growth and exceptional goals are coaching benchmarks, not additional commission gates. Eligible commissions are uncapped.'):'');
  }
  async function load(){
   try{

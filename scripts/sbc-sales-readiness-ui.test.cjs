@@ -105,13 +105,28 @@ test('new-hire economics uses V2 assumptions and defaults to two Standard manage
 
 test('workforce schema is checked even when commission schema is missing',async()=>{
  const js=fs.readFileSync(path.join(root,'public/sbc-sales-command-v1.js'),'utf8');
- const start=js.indexOf(' async function refresh(){'),end=js.indexOf(' const safeRun=',start);
+ const start=js.indexOf(' async function refresh(){'),end=js.indexOf(' let cyclePreviewEpoch=',start);
  const block=js.slice(start,end);
  const state={month:{value:'2026-11'},workforceLaunchSchema:{},kpis:{replaceChildren(){}},managers:{replaceChildren(){}}};
  const calls=[];
- const refresh=new Function('$','api','setActionButtons','resetProfile','resetRecognition','notice','managers','candidates',block+';return refresh')(
-  id=>state[id]||(state[id]={}),async path=>{calls.push(path);return path.endsWith('/workforce/readiness')?{schemaReady:false,writeReady:true,missingTables:['sbc_am_trial_member_v2']}:{ready:false,nextAction:'REVIEW_AND_APPLY_STAGING_MIGRATION',missingTables:['sbc_sales_credit_v1']};},()=>{},()=>{},()=>{},()=>{},[],[]);
+ const refresh=new Function('$','api','setActionButtons','resetProfile','resetRecognition','resetCyclePreview','notice','managers','candidates',block+';return refresh')(
+  id=>state[id]||(state[id]={}),async path=>{calls.push(path);return path.endsWith('/workforce/readiness')?{schemaReady:false,writeReady:true,missingTables:['sbc_am_trial_member_v2']}:{ready:false,nextAction:'REVIEW_AND_APPLY_STAGING_MIGRATION',missingTables:['sbc_sales_credit_v1']};},()=>{},()=>{},()=>{},()=>{},()=>{},[],[]);
  await assert.rejects(refresh(),/REVIEW_AND_APPLY_STAGING_MIGRATION/);
  assert(calls.includes('/api/owner/sales-command/workforce/readiness'));
  assert.match(state.workforceLaunchSchema.textContent,/sbc_am_trial_member_v2/);
+});
+
+test('cycle planning and goal reporting are wired into the mirrored existing workstations',()=>{
+ const read=p=>fs.readFileSync(path.join(root,p),'utf8');
+ const html=read('public/sbc-sales-command.html'),js=read('public/sbc-sales-command-v1.js'),manager=read('public/sbc-manager-sales-progress-v1.js');
+ for(const id of ['cyclePreviewForm','cyclePreviewManager','cyclePreviewTier','cyclePreviewStart','cyclePreviewExclusions','cyclePreviewRun','cyclePreviewResult','cyclePreviewLines'])assert(html.includes('id="'+id+'"'),id);
+ assert(js.includes('/api/owner/sales-command/cycle-preview'));
+ assert(js.includes('payableCommissionCents!==null'));
+ assert(js.includes('Nothing is payable or approved.'));
+ assert(manager.includes('Weekly growth goal'));
+ assert(manager.includes('Exceptional weekly goal'));
+ assert(manager.includes('Minimum met — keep selling'));
+ assert(!manager.includes('/api/owner/sales-command/cycle-preview'));
+ for(const name of ['sbc-sales-command.html','sbc-sales-command-v1.js','sbc-manager-sales-progress-v1.js'])assert.equal(read('public/'+name),read('browser_public/'+name));
+ new (require('node:vm').Script)(js);new (require('node:vm').Script)(manager);
 });

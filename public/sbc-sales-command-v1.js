@@ -66,8 +66,8 @@
    const cells=[
     r.name+(r.active?'':' · inactive'),
     r.termsTier||'Agreement needed',
-    money(r.revenueCents),
-    money(r.quotaCents),
+    money(r.revenueCents)+(r.earningsProgress?' · Week '+money(r.earningsProgress.weekRevenueCents)+' · Last 30 days '+money(r.earningsProgress.rollingRevenueCents):''),
+    money(r.quotaCents)+(r.earningsProgress?.weekMinimumCents!=null?' · Weekly minimum '+money(r.earningsProgress.weekMinimumCents)+' (not a cap)' +(r.earningsProgress.goals?' · Growth '+money(r.earningsProgress.goals.growthCents)+' · Exceptional '+money(r.earningsProgress.goals.exceptionalCents):''):''),
     money(r.profitCents),
     money(r.lockedStatement?.commissionCents??r.commissionCents),
     r.lockedStatement?.status||r.commissionStatus
@@ -91,6 +91,7 @@
   const month=$('month').value;
   if(!/^\d{4}-\d{2}$/.test(month))throw Error('SELECT_A_REPORTING_MONTH');
   setActionButtons(false);
+  $('cyclePreviewRun').disabled=true;resetCyclePreview();
   resetProfile();$('trialEnrollSave').disabled=true;$('trialEnrollReview').disabled=true;$('recognitionRun').disabled=true;resetRecognition();
   notice('Checking Sales Command database readiness…');
   try{const s=await api('/api/owner/sales-command/workforce/readiness');
@@ -128,6 +129,7 @@
   resetPayrollPreview();
   const active=managers.filter(r=>r.active);
   options('recognitionManager',active,r=>r.name+' · '+r.managerId);
+  options('cyclePreviewManager',active,r=>r.name+' · '+r.managerId);$('cyclePreviewRun').disabled=!active.length;resetCyclePreview();
   $('recognitionRun').disabled=!active.length;
   options('trialEnrollFirst',active,r=>r.name+' · '+r.managerId);
   options('trialEnrollSecond',[{managerId:'',name:'None'},...active],r=>r.name);
@@ -137,6 +139,32 @@
   notice('Loaded '+managers.length+' manager(s), '+candidates.length+
    ' eligible uncategorized paid order(s). No changes made. All figures remain subject to evidence review.');
  }
+ let cyclePreviewEpoch=0;
+ function resetCyclePreview(){
+  cyclePreviewEpoch++;$('cyclePreviewLines').replaceChildren();$('cyclePreviewResult').textContent='Select a manager, proposed tier and start date. Preview only; no payment or contract change.';
+ }
+ for(const id of ['cyclePreviewManager','cyclePreviewTier','cyclePreviewStart','cyclePreviewExclusions'])$(id).addEventListener('input',resetCyclePreview);
+ $('cyclePreviewForm').addEventListener('submit',async e=>{
+  e.preventDefault();const seq=++cyclePreviewEpoch,out=$('cyclePreviewResult');
+  const b={managerId:$('cyclePreviewManager').value,tier:$('cyclePreviewTier').value,startDay:$('cyclePreviewStart').value,excludedDays:$('cyclePreviewExclusions').value.split(',').map(x=>x.trim()).filter(Boolean)};
+  $('cyclePreviewLines').replaceChildren();out.textContent='Reading reconciled credits for proposed cycle…';
+  try{const d=await api('/api/owner/sales-command/cycle-preview','POST',b),r=d.result;
+   if(seq!==cyclePreviewEpoch)return;
+   if(!r||r.simulationOnly!==true||r.payableCommissionCents!==null||r.paymentInitiated!==false)throw Error('UNEXPECTED_PREVIEW');
+   out.textContent=r.startDay+' through '+r.endDay+' · '+r.sellingDays+' proposed selling days · '+r.remainingSellingDays+' remaining (today included in elapsed days) · Minimum '+money(r.minimumCents)+' · Growth '+money(r.growthCents)+' · Exceptional '+money(r.exceptionalCents)+' · Recorded net sales '+money(r.revenueCents)+' · Remaining minimum '+money(r.remainingMinimumCents)+' · Conditional commission '+money(r.conditionalCommissionCents)+' · '+(r.minimumMet?'Minimum met':'Minimum not met')+' · '+(r.cycleEnded?'Cycle ended':'Cycle not ended')+'. Simulation only: signed terms, fulfillment and ledger completeness not verified; payable amount unavailable.';
+   const lines=$('cyclePreviewLines'),totals=r.reviewTotals;
+   if(!totals||!Array.isArray(r.lines)||r.lines.some(l=>l.payableCommissionCents!==null))throw Error('UNEXPECTED_RECONCILIATION_PREVIEW');
+   lines.append(make('p','Conditional estimates only: recorded delivery '+money(totals.recordedDeliveryCents)+' · fulfillment pending '+money(totals.pendingFulfillmentCents)+' · reconciliation hold '+money(totals.reconciliationHoldCents)+'. Nothing is payable or approved.'));
+   if(r.lines.length){
+    const table=make('table'),head=make('thead'),header=make('tr'),body=make('tbody');
+    for(const label of ['Order','Net collected','Conditional estimate','Evidence review'])header.append(make('th',label));
+    head.append(header);table.append(head,body);
+    const labels={RECORDED_DELIVERY_REVIEW_REQUIRED:'Recorded delivery; final review required',FULFILLMENT_PENDING:'Fulfillment pending',RECONCILIATION_HOLD:'Reconciliation hold'};
+    for(const l of r.lines){const row=make('tr');for(const value of [l.orderId,money(l.revenueCents),money(l.conditionalCommissionCents),labels[l.reviewStatus]||'Review required'])row.append(make('td',value));body.append(row);}
+    lines.append(table);
+   }
+  }catch(err){if(seq===cyclePreviewEpoch){$('cyclePreviewLines').replaceChildren();out.textContent='Preview unavailable: '+err.message;}}
+ });
  const safeRun=async(action,message)=>{
   try{await action();notice(message);await refresh()}catch(e){notice('Action not completed: '+e.message,true)}
  };
@@ -339,7 +367,7 @@
  });
  async function workforcePolicy(){
   const r=await api('/api/owner/sales-command/workforce/policy'),p=r.policy;
-  const line=t=>money(t.hourlyCents)+'/hr · '+money(t.weeklyQuotaCents)+'/week · '+(t.commissionBps/100)+'% eligible gross profit · Spanish '+t.spanish;
+  const line=t=>money(t.hourlyCents)+'/hr · at least '+money(t.weeklyQuotaCents)+'/week · '+(t.commissionBps/100)+'% eligible gross profit · Spanish '+t.spanish;
   $('workforcePolicy').textContent='Proposed new agreements: Standard '+line(p.standard)+'; Senior '+line(p.senior)+'. Biweekly base pay; payout lag pending compliance review. Existing signed terms unchanged; new V2 terms require exact monthly quota and rate confirmation.';
  }
  $('workforceReview').addEventListener('submit',async e=>{

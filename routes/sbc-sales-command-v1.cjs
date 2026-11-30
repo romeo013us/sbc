@@ -132,7 +132,11 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
   if(credits.length>10000)throw Error('SALES_LEDGER_QUERY_TRUNCATED');
   const [terms]=await ctx.mysqlPool.query('SELECT tier FROM sbc_commission_terms_v1 WHERE tenant_id=? AND manager_id=? AND month_key=? LIMIT 1',[t,m,month]);
   const [locked]=await ctx.mysqlPool.query('SELECT * FROM sbc_commission_statement_v1 WHERE tenant_id=? AND manager_id=? AND month_key=? LIMIT 1',[t,m,month]);
-  return createReport(t,m,month,credits,terms[0],locked[0]);
+  const report=createReport(t,m,month,credits,terms[0],locked[0]);
+   // Current performance is informational; no changes to close/approve/pay.
+   const asOf=Date.now();
+   return {...report,earningsProgress:month===CALC.miamiMonth(asOf)?
+    CALC.earningsProgress({tenantId:t,managerId:m,tier:terms[0]?.tier??null,credits:credits.map(creditRow),asOf}):null};
  }
  // Stateless advisory endpoints: no applicant storage, no worker mutation or provider calls.
  app.post('/api/owner/sales-command/hiring/evaluate',auth,(req,res)=>{
@@ -546,6 +550,46 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    const visibleLocked=lockedStatement?((({profitCents,...fields})=>fields)(lockedStatement)):null;
    return res.json({ok:true,readOnly:true,...safe,lockedStatement:visibleLocked,managerId:actor,
      statusNote:'Estimated until month close and owner approval. No automatic payouts.'});
+  }catch(e){return error(res,e)}
+ });
+ // Proposed 30-day cycle planning against the canonical ledger. Not a new contract or payout.
+ app.post('/api/owner/sales-command/cycle-preview',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+   const {ctx,t}=gate(req),b=req.body||{},m=CALC.id(b.managerId);
+   staff(ctx,t,m);
+   const [rows]=await ctx.mysqlPool.query('SELECT * FROM sbc_sales_credit_v1 WHERE tenant_id=? AND manager_id=? ORDER BY captured_at DESC LIMIT 10001',[t,m]);
+   if(rows.length>10000)throw Error('SALES_LEDGER_QUERY_TRUNCATED');
+   const result=CALC.previewCycle({tenantId:t,managerId:m,tier:b.tier,startDay:b.startDay,excludedDays:b.excludedDays,credits:rows.map(creditRow)});
+   if(result.lines.length>500)throw Error('CYCLE_ITEM_REVIEW_LIMIT_REACHED');
+   const persisted=new Map(),creditsByOrder=new Map(rows.map(r=>[String(r.order_id),r]));
+   for(let i=0;i<result.lines.length;i+=100){
+    const ids=result.lines.slice(i,i+100).map(l=>l.orderId);
+    const [orders]=await ctx.mysqlPool.query('SELECT id,customer_id,status,fulfillment_status FROM sbc_orders WHERE tenant_id=? AND id IN ('+ids.map(()=>'?').join(',')+')',[t,...ids]);
+    for(const o of orders){const key=String(o.id);if(persisted.has(key))throw Error('DUPLICATE_PERSISTED_ORDER');persisted.set(key,o);}
+   }
+   const reviewTotals={recordedDeliveryCents:0,pendingFulfillmentCents:0,reconciliationHoldCents:0};
+   for(const line of result.lines){
+    const row=creditsByOrder.get(line.orderId),saved=persisted.get(line.orderId);
+    let reviewStatus='RECONCILIATION_HOLD';
+    try{
+     const {order,proof,grossCents}=findOrder(ctx,t,line.orderId);
+     if(saved&&row&&String(saved.customer_id)===String(row.customer_id)&&
+       String(order.customerId)===String(row.customer_id)&&grossCents===Number(row.gross_cents)&&
+       HASH(proof.id)===String(row.square_payment_hash)&&Date.parse(proof.completedAt)===Date.parse(line.capturedAt)&&
+       Number(row.refund_cents)===0&&String(row.owner_evidence||'').trim().length>=12&&String(row.owner_actor||'').trim()&&
+       String(saved.status)===String(order.status)&&String(saved.fulfillment_status)===String(order.fulfillmentStatus)){
+      reviewStatus=String(saved.status)==='Delivered'&&['Delivered','Fulfilled'].includes(String(saved.fulfillment_status))?
+        'RECORDED_DELIVERY_REVIEW_REQUIRED':'FULFILLMENT_PENDING';
+     }
+    }catch{/* evidence conflicts hold estimates; no payable claim */}
+    line.reviewStatus=reviewStatus;
+    const bucket=reviewStatus==='RECORDED_DELIVERY_REVIEW_REQUIRED'?'recordedDeliveryCents':reviewStatus==='FULFILLMENT_PENDING'?'pendingFulfillmentCents':'reconciliationHoldCents';
+    reviewTotals[bucket]+=line.conditionalCommissionCents;
+   }
+   result.reviewTotals=reviewTotals;
+   return res.json({ok:true,readOnly:true,result,automaticTransfers:false,
+    limitation:'Proposed 30-day terms only; current signed monthly agreements unchanged. Delivery labels are matched recorded evidence, not final cost or delivery certification. No payable allocation, payment or final reconciliation performed.'});
   }catch(e){return error(res,e)}
  });
  // Terms are entered only AFTER an actual written compensation agreement is confirmed.
