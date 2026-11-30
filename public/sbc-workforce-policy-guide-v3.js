@@ -68,4 +68,5 @@
  guide.addEventListener('toggle',()=>{if(guide.open)void load();else clear();});
  document.addEventListener('click',e=>{if(e.target.closest?.('#amSignOut,#sign-out,#logout,#logoutBtn,#logoutBtnHr,[data-action="logout"]')){guide.open=false;clear();}},true);
  window.addEventListener('pagehide',()=>{guide.open=false;clear();});
+ if(guide.open)void load();
 })();
