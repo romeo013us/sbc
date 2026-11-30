@@ -1,0 +1,50 @@
+'use strict';
+const P=require('../enterprise/sbc-connect-policy-v1.cjs');
+const {requireTenantContext}=require('../enterprise/tenant-context.cjs');
+const BASE='/api/sbc/connect/v1',TABLE='sbc_connect_messages_v1';
+const deny=(status,code)=>Object.assign(Error(code),{status});
+function register(app,{auth,getContext,tenantForRead}){
+ function context(req,write=false){
+  const ctx=getContext(),tenant=tenantForRead(req),identity=requireTenantContext();
+  const people=P.directory(ctx.db?.users,tenant);
+  const actor=people.find(p=>p.id===String(req.user?.id)&&p.role===req.user?.role);
+  if(!actor||req.user?.active===false||identity.actorId!==actor.id||identity.role!==actor.role)throw deny(403,'CONNECT_ACCESS_DENIED');
+  if(!ctx.mysqlPool||typeof ctx.mysqlPool.query!=='function')throw deny(503,'CONNECT_STORAGE_UNAVAILABLE');
+  if(write&&(typeof ctx.connectWriterReady!=='function'||ctx.connectWriterReady()!==true))throw deny(423,'CONNECT_WRITER_REQUIRED');
+  return {ctx,tenant,actor,people};
+ }
+ function endpoint(method,path,write,fn){app[method](BASE+path,auth,async(req,res)=>{
+  res.setHeader('Cache-Control','private, no-store');
+  try{const c=context(req,write);return res.json({ok:true,...await fn(c,req)});}
+  catch(e){return res.status(e.status||503).json({ok:false,error:e.status?e.message:'CONNECT_UNAVAILABLE'});}
+ });}
+ endpoint('get','/inbox',false,async({ctx,tenant,actor,people})=>{
+  const [received]=await ctx.mysqlPool.query('SELECT id,sender_id,recipient_id,message,priority,created_at,read_at FROM '+TABLE+' WHERE tenant_id=? AND recipient_id=? ORDER BY created_at DESC,id DESC LIMIT 100',[tenant,actor.id]);
+  const [sent]=await ctx.mysqlPool.query('SELECT id,sender_id,recipient_id,message,priority,created_at,read_at FROM '+TABLE+' WHERE tenant_id=? AND sender_id=? ORDER BY created_at DESC,id DESC LIMIT 100',[tenant,actor.id]);
+  const [counts]=await ctx.mysqlPool.query('SELECT COUNT(*) AS total FROM '+TABLE+' WHERE tenant_id=? AND recipient_id=? AND read_at IS NULL',[tenant,actor.id]);
+  const alerts=P.taskAlerts(ctx.db?.tasks,tenant,actor,people);
+  const sources={tasks:Array.isArray(ctx.db?.tasks)?'available':'unavailable',followups:'not_applicable',escalation:'not_applicable'};
+  if(actor.role==='account_manager'){try{const [rows]=await ctx.mysqlPool.query("SELECT id FROM sbc_customers WHERE tenant_id=? AND assigned_to=? AND follow_up<=UTC_DATE() AND LOWER(status) NOT IN ('deleted','archived','duplicate','lost','do not call','do not contact','dnc','opt out','closed') ORDER BY follow_up LIMIT 100",[tenant,actor.id]);for(const r of rows)alerts.push({kind:'followup',label:'Customer follow-up due; check contact permission',ref:String(r.id)});sources.followups='available';}catch(_){sources.followups='unavailable';}}
+  if(actor.role==='owner'){try{const [rows]=await ctx.mysqlPool.query("SELECT COUNT(*) AS total FROM "+TABLE+" WHERE tenant_id=? AND read_at IS NULL AND priority IN ('action','urgent') AND created_at<=UTC_TIMESTAMP()-INTERVAL 24 HOUR",[tenant]);if(Number(rows[0].total)>0)alerts.push({kind:'escalation',label:Number(rows[0].total)+' action/urgent messages unread for 24 hours; check with team',ref:''});sources.escalation='available';}catch(_){sources.escalation='unavailable';}}
+  return {received,sent,unread:Number(counts[0].total),people:people.filter(p=>p.id!==actor.id),alerts,sources,readOnly:typeof ctx.connectWriterReady!=='function'||ctx.connectWriterReady()!==true};
+ });
+ endpoint('post','/send',true,async({ctx,tenant,actor,people},req)=>{
+  const m=P.validate(req.body,actor,people);
+  if(!ctx.connectWriterReady())throw deny(423,'CONNECT_WRITER_REQUIRED');
+  try{await ctx.mysqlPool.query('INSERT INTO '+TABLE+' (tenant_id,id,sender_id,recipient_id,message,priority,created_at) VALUES (?,?,?,?,?,?,UTC_TIMESTAMP(3))',[tenant,m.id,actor.id,m.to,m.message,m.priority]);}
+  catch(e){if(e.code!=='ER_DUP_ENTRY')throw e;}
+  const [rows]=await ctx.mysqlPool.query('SELECT id,recipient_id,message,priority FROM '+TABLE+' WHERE tenant_id=? AND sender_id=? AND id=? LIMIT 1',[tenant,actor.id,m.id]);
+  if(rows.length!==1||rows[0].recipient_id!==m.to||rows[0].message!==m.message||rows[0].priority!==m.priority)throw deny(409,'CONNECT_MESSAGE_CONFLICT');
+  return {id:m.id,stored:true};
+ });
+ endpoint('post','/read',true,async({ctx,tenant,actor},req)=>{
+  const id=String(req.body?.id||''),sender=String(req.body?.sender||'');
+  if(!/^[a-f0-9-]{36}$/i.test(id)||!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(sender))throw deny(422,'INVALID_MESSAGE');
+  if(!ctx.connectWriterReady())throw deny(423,'CONNECT_WRITER_REQUIRED');
+  await ctx.mysqlPool.query('UPDATE '+TABLE+' SET read_at=COALESCE(read_at,UTC_TIMESTAMP(3)) WHERE tenant_id=? AND recipient_id=? AND sender_id=? AND id=?',[tenant,actor.id,sender,id]);
+  const [rows]=await ctx.mysqlPool.query('SELECT read_at FROM '+TABLE+' WHERE tenant_id=? AND recipient_id=? AND sender_id=? AND id=?',[tenant,actor.id,sender,id]);
+  if(rows.length!==1||!rows[0].read_at)throw deny(404,'CONNECT_MESSAGE_NOT_FOUND');
+  return {acknowledged:true};
+ });
+}
+module.exports={register};

@@ -298,6 +298,7 @@ function sbcLornaRole(user){return ['lead_researcher','lead_generator','research
 // SBC_LEAD_RESEARCH_ROLE_ISOLATION_V1
 function sbcLornaAllowedRequest(req,user){
  const p=String(req.path||''),m=String(req.method||'GET').toUpperCase();
+ if(require('./enterprise/sbc-connect-policy-v1.cjs').allowed(m,p))return true;
  if(!p.startsWith('/api/'))return !/^\/(?:office-box|ops-center|admin|settings|system-console|commercial-console)(?:\/|$)/i.test(p);
  if((p==='/api/login'||p==='/api/logout')&&['POST','GET'].includes(m))return true;
  if(p==='/api/me'||p==='/api/release-identity')return m==='GET';
@@ -2893,7 +2894,7 @@ if(e?.code==='SESSION_STORE_UNAVAILABLE'){
   req.user=u;
   if(u.role==='hr_manager'&&(u.active===false||!SBC_V66149_HR_POLICY.allowed(req.method,req.path)))
    return res.status(403).json({ok:false,error:'HR_WORKSTATION_ONLY'});
-  if(u.role==='fulfillment'&&(u.active===false||!((req.method==='GET'&&(['/api/me','/api/production-workstation/tasks','/api/production-workstation/lifecycle','/api/v9/time/status'].includes(req.path)||/^\/api\/production-workstation\/lifecycle\/[A-Za-z0-9_.:-]{1,120}\/artifacts(?:\/[a-f0-9]{64})?$/.test(req.path)))||(req.method==='POST'&&(req.path==='/api/v9/time/clock'||/^\/api\/production-workstation\/lifecycle\/[A-Za-z0-9_.:-]{1,120}(?:\/artifacts)?$/.test(req.path))))))return res.status(403).json({ok:false,error:'PRODUCTION_WORKSTATION_ONLY'});
+  if(u.role==='fulfillment'&&(u.active===false||!require('./enterprise/sbc-connect-policy-v1.cjs').allowed(req.method,req.path)&&!((req.method==='GET'&&(['/api/me','/api/production-workstation/tasks','/api/production-workstation/lifecycle','/api/v9/time/status'].includes(req.path)||/^\/api\/production-workstation\/lifecycle\/[A-Za-z0-9_.:-]{1,120}\/artifacts(?:\/[a-f0-9]{64})?$/.test(req.path)))||(req.method==='POST'&&(req.path==='/api/v9/time/clock'||/^\/api\/production-workstation\/lifecycle\/[A-Za-z0-9_.:-]{1,120}(?:\/artifacts)?$/.test(req.path))))))return res.status(403).json({ok:false,error:'PRODUCTION_WORKSTATION_ONLY'});
   if(u.role==='fulfillment'&&req.method==='POST'&&req.path==='/api/v9/time/clock'&&!sbcTaskWriterReady())return res.status(423).json({ok:false,error:'PUBLISHED_WRITER_REQUIRED'});
   if(u.role==='owner'&&!ADMIN_PASSWORD)return res.status(503).json({error:'Add SBC_ADMIN_PASSWORD in GoDaddy Secrets.'});
   if(u.role==='manager'||u.role==='sales_manager')return res.status(403).json({error:'This legacy management role is no longer an active SBC workforce position. Sign in again after the account role is corrected.'});if(u.role==='caller'&&(u.active===false||!SBC_V66101_CALLER_POLICY.allowed(req.method,req.path))){res.setHeader('Cache-Control','no-store');return res.status(403).json({ok:false,error:'CALLER_WORKSPACE_ONLY',message:'Sales callers only have access to their assigned workstation services.'});}
@@ -10707,7 +10708,7 @@ V563_MATURITY.registerRoutes(app,{
 /* V56.4 System Guardian — additive safety, integrity, dependency audit and quarantine. */
 SBC_GUARDIAN.registerRoutes(app,{auth,ownerOnly,rootDir:__dirname,__version:'56.7.0'});
 // V56.6 Scale + Revenue Rails — public domain controllers.
-registerCRMRoutes(app,{auth,getContext:()=>({db,mysqlPool,audit,saveData,user:null,recoveryRequired:()=>Boolean(MYSQL_RECOVERY_REQUIRED)})});
+registerCRMRoutes(app,{auth,getContext:()=>({db,mysqlPool,audit,saveData,user:null,connectWriterReady:sbcTaskWriterReady,recoveryRequired:()=>Boolean(MYSQL_RECOVERY_REQUIRED)})});
 /* SBC_V6606_CRM_EDIT_WORKFLOW */
 require('./routes/crm-edits-v6606')(app,{auth,getContext:()=>({db,mysqlPool,audit,recoveryRequired:()=>Boolean(MYSQL_RECOVERY_REQUIRED)})});
 registerIntelligenceRoutes(app,{auth,getContext:()=>({db,mysqlPool,audit,saveData,user:null})});

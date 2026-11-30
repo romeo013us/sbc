@@ -29,6 +29,7 @@ function positiveTenantIdOrZero(input) {
 }
 
 module.exports = function registerCRM(app, { auth, getContext }) {
+  require('./sbc-connect-v1.cjs').register(app,{auth,getContext,tenantForRead});
   // SBC_RENEWAL_CENTER_V1: authenticated tenant-scoped owner desk on existing sbc_renewals table.
   require('./sbc-renewal-center.cjs').register(app,{auth,getContext,tenantForRead});
   // SBC_CUSTOMER_DESIGN_REQUESTS_V1: tenant-scoped owner/manager requests, secure one-use customer forms.
