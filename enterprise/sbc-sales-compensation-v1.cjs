@@ -72,4 +72,40 @@ function statement({tenantId,managerId,month,tier,credits=[]}={}){
   eligible,commissionCents,commissionStatus:eligible?'ELIGIBLE_PENDING_OWNER_REVIEW':'BELOW_QUOTA',
   paymentInitiated:false,ownerApprovalRequired:true,proof:'OWNER_RECONCILED_SBC_RECORDED_SQUARE_CAPTURE; NOT BANK_SETTLEMENT'};
 }
-module.exports={TIERS,TEAM_DAILY_TARGET_CENTS,TEAM_MONTHLY_TARGET_CENTS,tenant,id,monthKey,miamiMonth,amount,credit,statement};
+// Reporting only: trailing days are NOT a payable commission cycle.
+const dayFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
+function miamiDay(value){
+ const d=new Date(value);
+ if(!Number.isFinite(d.getTime()))throw Error('INVALID_CAPTURE_TIMESTAMP');
+ const p=dayFormatter.formatToParts(d);
+ return ['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('-');
+}
+function shiftDay(day,offset){
+ const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+offset);
+ return d.toISOString().slice(0,10);
+}
+function earningsProgress({tenantId,managerId,tier,credits=[],asOf=Date.now()}={}){
+ const t=tenant(tenantId),m=id(managerId),now=new Date(asOf).getTime();
+ if(!Number.isFinite(now))throw Error('INVALID_CAPTURE_TIMESTAMP');
+ if(tier!==null&&tier!==undefined&&!Object.hasOwn(TIERS,tier))throw Error('INVALID_COMPENSATION_TIER');
+ if(!Array.isArray(credits)||credits.length>10000)throw Error('SALES_CREDIT_SNAPSHOT_INVALID');
+ const throughDay=miamiDay(now),rollingStart=shiftDay(throughDay,-29);
+ const weekStart=shiftDay(throughDay,-((new Date(throughDay+'T00:00:00Z').getUTCDay()+6)%7));
+ const seen=new Set();let weekRevenueCents=0,rollingRevenueCents=0;
+ for(const raw of credits){
+  const c=credit(raw,{tenantId:t,managerId:m});
+  if(seen.has(c.orderId))throw Error('DUPLICATE_SALES_CREDIT');
+  seen.add(c.orderId);
+  const day=miamiDay(c.capturedAt);
+  if(Date.parse(c.capturedAt)>now)continue;
+  if(day>=rollingStart&&day<=throughDay)rollingRevenueCents+=c.grossCents;
+  if(day>=weekStart&&day<=throughDay)weekRevenueCents+=c.grossCents;
+ }
+ if(![weekRevenueCents,rollingRevenueCents].every(Number.isSafeInteger))throw Error('SALES_TOTAL_OVERFLOW');
+ const weekMinimumCents=tier==='standard_v2'?50000:tier==='senior_v2'?100000:null;
+ return {weekStart,rollingStart,throughDay,weekRevenueCents,rollingRevenueCents,weekMinimumCents,
+  weekMinimumMet:weekMinimumCents===null?null:weekRevenueCents>=weekMinimumCents,
+  payoutCycle:'CALENDAR_MONTH',paymentInitiated:false,ledgerCompletenessVerified:false,
+  basis:'RECORDED_OWNER_RECONCILED_NET_SALES',timezone:'America/New_York'};
+}
+module.exports={TIERS,TEAM_DAILY_TARGET_CENTS,TEAM_MONTHLY_TARGET_CENTS,tenant,id,monthKey,miamiMonth,amount,credit,statement,earningsProgress};
