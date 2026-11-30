@@ -111,3 +111,16 @@ test('incomplete or below-minimum cycle is not presented as earned commission',(
  assert.equal(r.minimumMet,false);assert.equal(r.cycleEnded,false);assert.equal(r.conditionalCommissionCents,0);assert.equal(r.payableCommissionCents,null);
  assert.equal(r.fulfillmentVerified,false);assert.equal(r.signedTermsVerified,false);
 });
+
+test('cycle preview allocates rounded aggregate commission exactly, including loss orders, without payable claims',()=>{
+ const asOf='2026-12-02T06:00:00Z',captured='2026-11-03T16:00:00Z';
+ const input={tenantId:1,managerId:'mgr1',tier:'standard_v2',startDay:'2026-11-02',asOf,credits:[
+  paid('a','mgr1',100001,0,captured),paid('b','mgr1',150000,0,captured),paid('loss','mgr1',10000,20000,captured)]};
+ const r=POLICY.previewCycle(input);
+ assert.equal(r.minimumMet,true);assert.equal(r.profitCents,240001);
+ assert.equal(r.conditionalCommissionCents,21600);
+ assert.equal(r.lines.reduce((sum,line)=>sum+line.conditionalCommissionCents,0),21600);
+ assert.equal(r.lines.find(line=>line.orderId==='loss').conditionalCommissionCents,0);
+ assert(r.lines.every(line=>line.payableCommissionCents===null));
+ assert.deepEqual(r.lines,POLICY.previewCycle({...input,credits:input.credits.slice().reverse()}).lines);
+});
