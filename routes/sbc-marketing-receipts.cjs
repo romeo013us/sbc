@@ -51,7 +51,7 @@ async function recordSlot(pool, tenant, day, input) {
     throw e;
   } finally { tx.release(); }
 }
-async function reconcileSlots(pool, tenant, report) {
+async function reconcileSlots(pool, tenant, report, canWrite=()=>true) {
   const slots = await listSlots(pool,tenant,report.day);
   for (const row of slots) {
     if (!row.provider_id || row.verified_at) continue;
@@ -64,14 +64,46 @@ async function reconcileSlots(pool, tenant, report) {
       const posted=Date.parse(proof.publishedAt);
       if(!window||posted<window.at-300000||posted>=window.at+INTERVAL-300000)continue;
     }
+    if(canWrite()!==true)return;
     await pool.query('UPDATE '+TABLE+' SET verified_at=UTC_TIMESTAMP(3),published_at=?,permalink=? WHERE tenant_id=? AND day_et=? AND platform=? AND slot=? AND provider_id=? AND verified_at IS NULL',
       [proof.publishedAt,proof.link,tenant,report.day,row.platform,row.slot,row.provider_id]);
   }
 }
-function registerMarketingReceipts(app, {auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,getKey,clock=Date.now,request=fetch}) {
+// Read only from providers; verify already recorded slot IDs, never infer a slot from time or publish.
+function createReceiptRefresh({read,getPool,canWrite,tenant,reconcile=reconcileSlots,clock=Date.now,schedule=setTimeout,cancel=clearTimeout}) {
+  let enabled=false,running=false,timer=null,lastCompletedAt=null,lastOutcome=null,nextRunAt=null;
+  const permitted=()=>enabled&&canWrite()===true;
+  function enqueue(delay){
+    if(!enabled||running||timer!==null)return;
+    nextRunAt=new Date(clock()+delay).toISOString();
+    timer=schedule(async()=>{
+      timer=null;nextRunAt=null;if(!enabled||running)return;running=true;
+      let delay=3600000;
+      try{
+        if(!permitted()||!getPool()){lastOutcome='writer_unavailable';delay=300000;return;}
+        const today=businessDate(clock()),yesterday=new Date(Date.parse(today+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+        const channels=[];
+        for(const day of [today,yesterday]){
+          if(!permitted()){lastOutcome='writer_unavailable';delay=300000;return;}
+          const report=await read(day);channels.push(...report.channels);
+          const pool=getPool();if(!permitted()||!pool){lastOutcome='writer_unavailable';delay=300000;return;}
+          if(report.channels.some(c=>c.receipts.length))await reconcile(pool,tenant,report,permitted);
+        }
+        if(channels.length&&channels.every(c=>c.status==='ACCESS_UNCONFIGURED'))lastOutcome='access_unconfigured';
+        else if(channels.length&&channels.every(c=>['READ_BACK','NO_READBACK'].includes(c.status))){lastOutcome='readback_completed';delay=14400000;}
+        else lastOutcome='readback_partial';
+      }catch{lastOutcome='readback_unavailable';}
+      finally{running=false;lastCompletedAt=new Date(clock()).toISOString();enqueue(delay);}
+    },delay);timer?.unref?.();
+  }
+  return {start(){if(!enabled){enabled=true;enqueue(0);}},stop(){enabled=false;if(timer!==null)cancel(timer);timer=null;nextRunAt=null;},status(){return {mode:enabled?'enabled':'disabled',running,lastCompletedAt,lastOutcome,nextRunAt};}};
+}
+function registerMarketingReceipts(app, {auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,getKey,clock=Date.now,request=fetch,backgroundRefresh=process.env.NODE_ENV==='production'&&process.env.SBC_RUNTIME_ROLE==='writer'&&(process.env.SBC_MARKETING_READBACK_REFRESH===undefined||process.env.SBC_MARKETING_READBACK_REFRESH==='true')}) {
   require('./sbc-creative-inventory.cjs').registerCreativeInventory(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,clock});
   require('./sbc-creative-machine.cjs').registerCreativeMachine(app,{corporateTenant,getPool,canWrite,clock});
   const read = createReadback({getKey,clock,request});
+  const refresh=createReceiptRefresh({read,getPool,canWrite,tenant:corporateTenant,clock});
+  if(backgroundRefresh===true)refresh.start();
   const base = '/api/marketing/publication-receipts';
   function mount(method,path,handler) {
     app[method](base+path,auth,ownerOnly,...(method==='post'?[require('express').json({limit:'4kb'})]:[]),async (req,res) => {
@@ -94,7 +126,7 @@ function registerMarketingReceipts(app, {auth,ownerOnly,tenantOf,corporateTenant
   }
   mount('get','',async ({day,pool,tenant}) => {
     const [report,slots] = await Promise.all([read(day),pool ? listSlots(pool,tenant,day).catch(() => null) : null]);
-    return {...report,slots,canRecord:Boolean(pool && canWrite())};
+    return {...report,slots,canRecord:Boolean(pool && canWrite()),backgroundRefresh:refresh.status()};
   });
   mount('post','',async ({day,pool,tenant,input}) => {
     await recordSlot(pool,tenant,day,input);
@@ -102,8 +134,9 @@ function registerMarketingReceipts(app, {auth,ownerOnly,tenantOf,corporateTenant
   });
   mount('post','/reconcile',async ({day,pool,tenant}) => {
     const report = await read(day);
-    await reconcileSlots(pool,tenant,report);
+    await reconcileSlots(pool,tenant,report,canWrite);
     return {slots:await listSlots(pool,tenant,day)};
   });
+  return {stop:()=>refresh.stop()};
 }
-module.exports = {registerMarketingReceipts,recordSlot,listSlots,reconcileSlots,validateInput};
+module.exports = {registerMarketingReceipts,createReceiptRefresh,recordSlot,listSlots,reconcileSlots,validateInput};

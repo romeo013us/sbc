@@ -197,6 +197,7 @@
     const background=report?.backgroundRefresh;
     const outcomes={available:'All configured sources available',partial:'Partial source availability',unavailable:'Sources unavailable',writer_unavailable:'Waiting for authorized database writer',storage_unavailable:'Evidence storage unavailable',busy:'Another collector holds the database lock',not_due:'Durable schedule not yet due'};
     const worker=background?'<p class="mi-footnote">Unattended collection '+(background.mode==='enabled'?'enabled':'disabled')+' · '+(background.running?'Refresh running':escape(outcomes[background.lastOutcome]||'No background result yet'))+(background.nextRunAt?' · Next check '+escape(background.nextRunAt):'')+''+(background.persistence==='mysql_public_evidence'?' · MySQL public evidence '+(background.lastPersistedAt?'last recorded '+escape(background.lastPersistedAt):'not yet confirmed by this process'):' · State held in process memory; not durable evidence history.')+'</p>':'';
+    const cacheNotice=background?.lastCacheRefreshAt?'<p class="mi-footnote">Public cache refreshed '+escape(background.lastCacheRefreshAt)+' · '+escape(outcomes[background.lastCacheOutcome]||'Unknown')+' · cache only, not a durable history record.</p>':'';
     const history=report?.evidenceHistory;
     const metricLabels={license_records:'license records',active_license_records:'active license records',recent_start_records:'reported business-start records',event_permit_records:'upcoming permit records',calendar_events:'regional calendar records'};
     const historyRows=Array.isArray(history?.rows)?history.rows.slice(0,24):[];
@@ -211,13 +212,17 @@
     const rows=rankings.map(r=>'<tr><th scope="row">'+escape(r.state)+'</th><td>'+count.format(r.applications)+'</td><td>'+(r.crmEvidence?count.format(r.crmEvidence.newCrmRecords):'Not available')+'</td><td>'+(r.crmEvidence?money.format(r.crmEvidence.capturedCents/100):'Not available')+'</td></tr>').join('');
     const states=markets.map(x=>x.state).filter(x=>/^[A-Z]{2}$/.test(x));
     const research=markets.length?'<div class="mi-competitor"><h4>'+escape(report.research.target)+' research candidates</h4><p>'+markets.map(x=>escape(x.state)+': '+escape(x.target)).join(' · ')+'</p><p>Owner review required. This is a suggested allocation, not verified leads or a saved assignment.</p><button type="button" class="secondary" data-mi-briefing-research="'+escape(states.join(','))+'" data-mi-period-start="'+escape(report.research.periodStart||'')+'" data-mi-period-end="'+escape(report.research.periodEnd||'')+'" data-mi-target="'+escape(report.research.target)+'">Review suggested research plan</button></div>':'<p>No current national research plan can be confirmed.</p>';
-    return '<section class="mi-panel" aria-labelledby="mi-briefing-title"><h3 id="mi-briefing-title">Automatic opportunity briefing</h3><p class="mi-period">'+escape(report?.generatedAt||'Refresh to retrieve current evidence')+'</p>'+worker+'<p>Owner review required before assignments or campaigns. No automatic assignment, publication or customer contact.</p>'+decisionPanel(report?.decisionPlan)+
+    return '<section class="mi-panel" aria-labelledby="mi-briefing-title"><h3 id="mi-briefing-title">Automatic opportunity briefing</h3><p class="mi-period">'+escape(report?.generatedAt||'Refresh to retrieve current evidence')+'</p>'+worker+cacheNotice+'<p>Owner review required before assignments or campaigns. No automatic assignment, publication or customer contact.</p>'+decisionPanel(report?.decisionPlan)+
       (rankings.length?'<h4>Top US states by comparable business-application volume</h4><p class="mi-footnote">Census '+escape(report?.rankingPeriod?.start||'')+' to '+escape(report?.rankingPeriod?.end||'')+'; CRM evidence uses a separate 30-day window. These are research signals, not sales probabilities.</p><div style="overflow-x:auto"><table class="table"><thead><tr><th>State</th><th>Applications</th><th>Recorded CRM intake</th><th>Recorded captures</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p>National ranking unavailable.</p>')+
       '<h4>Suggested research allocation</h4>'+research+'<h4>Calendar campaign preparation</h4>'+
       (campaigns.length?'<ul>'+campaigns.map(x=>'<li>'+escape(x.eventDate)+' · '+escape(x.market)+' · '+escape(x.title)+' — review-only draft '+campaignReview(x)+'</li>').join('')+'</ul>':'<p>No verified calendar suggestions returned in the next 30 days.</p>')+
       (exceptions.length?'<h4>Evidence exceptions</h4><ul>'+exceptions.map(x=>'<li>'+escape(labels[x.code]||'Evidence unavailable')+' — '+escape(x.market)+'</li>').join('')+'</ul>':'')+
       historical+
       (report?.status==='unavailable'?'<p class="mi-alert">Evidence unavailable; no unverified ranking or draft is substituted.</p>':'')+'</section>';
+  }
+
+  function mayAutoRefresh(root,doc,owner){
+    return owner===true&&root.isConnected&&!doc.hidden&&!root.closest('[hidden]')&&!root.contains(doc.activeElement)&&!root.querySelector('details[open]');
   }
 
   function mount(content) {
@@ -235,12 +240,12 @@
     const active = () => root.isConnected && isOwner() && ownerKey() === account;
     let request = 0;
 
-    async function load() {
+    async function load(automatic=false) {
+      if(automatic===true&&(!mayAutoRefresh(root,document,active())||refresh.disabled))return;
       const sequence = ++request;
       refresh.disabled = true;
       results.setAttribute('aria-busy', 'true');
-      results.replaceChildren();
-      status.textContent = 'Loading market intelligence…';
+      if(automatic!==true){results.replaceChildren();status.textContent = 'Loading market intelligence…';}
       try {
         const response = await fetch(`/api/owner/market-intelligence?days=${windowSelect.value}`, {
           credentials: 'same-origin', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000)
@@ -248,13 +253,14 @@
         if (response.status === 401 || response.status === 403) throw Error('Sign in as the owner to view this report.');
         if (!response.ok) throw Error('Market Intelligence is temporarily unavailable. Refresh to try again.');
         const report = await response.json();
-        if (!active() || sequence !== request) return;
+        if (!active() || sequence !== request || (automatic===true&&!mayAutoRefresh(root,document,active()))) return;
         const actions = report.actions.length ? `<section class="mi-panel mi-actions" aria-labelledby="mi-actions-title"><h3 id="mi-actions-title">Recommended actions</h3>
           <ul>${report.actions.map(action => `<li>${escape(action)}</li>`).join('')}</ul></section>` : '';
         results.innerHTML = `<div class="mi-columns">${website(report.site)}${searchPanel(report.search)}</div>${actions}${marketPanel(report.market)}`;
         status.textContent = `Report refreshed ${new Date(report.generatedAt).toLocaleString()}.`;
       } catch (error) {
-        if (active() && sequence === request) status.textContent = error instanceof Error && /^(Sign in|Market Intelligence)/.test(error.message) ?
+        if(automatic===true){if(active()&&sequence===request)status.textContent='Automatic refresh unavailable; showing the previous report. Retrying in five minutes.';}
+        else if (active() && sequence === request) status.textContent = error instanceof Error && /^(Sign in|Market Intelligence)/.test(error.message) ?
           error.message : 'Market Intelligence is temporarily unavailable. Refresh to try again.';
       } finally {
         if (active() && sequence === request) {
@@ -382,16 +388,16 @@
     });
     const briefingResults=root.querySelector('[data-mi-briefing-results]');
     let briefingBusy=false,briefingTimer=null;
-    async function loadBriefing(){
-      if(!active()||briefingBusy)return;
+    async function loadBriefing(automatic=false){
+      if(!active()||briefingBusy||(automatic===true&&!mayAutoRefresh(root,document,active())))return;
       briefingBusy=true;briefingResults.setAttribute('aria-busy','true');
       if(!briefingResults.textContent)briefingResults.textContent='Preparing your opportunity briefing…';
       try{
         const response=await fetch('/api/owner/market-intelligence/briefing',{credentials:'same-origin',headers:{Accept:'application/json'},signal:AbortSignal.timeout(18000)});
         if(!response.ok)throw Error('Unavailable');
         const report=await response.json();
-        if(active())briefingResults.innerHTML=briefingPanel(report);
-      }catch{if(active())briefingResults.innerHTML=briefingPanel({status:'unavailable'});}
+        if(active()&&(automatic!==true||mayAutoRefresh(root,document,active())))briefingResults.innerHTML=briefingPanel(report);
+      }catch{if(active()&&automatic!==true)briefingResults.innerHTML=briefingPanel({status:'unavailable'});}
       finally{briefingBusy=false;if(active())briefingResults.removeAttribute('aria-busy');}
     }
     // Refresh only while this owner view remains mounted and visible. No
@@ -399,7 +405,7 @@
     function scheduleBriefing(){
       if(briefingTimer!==null)clearTimeout(briefingTimer);
       if(!active())return;
-      briefingTimer=setTimeout(async()=>{briefingTimer=null;if(!active())return;if(!document.hidden)await loadBriefing();scheduleBriefing();},300000);
+      briefingTimer=setTimeout(async()=>{briefingTimer=null;if(!active())return;if(mayAutoRefresh(root,document,active()))await Promise.allSettled([load(true),loadBriefing(true)]);scheduleBriefing();},300000);
     }
     briefingResults.addEventListener('click',async event=>{
       const action=event.target.closest('[data-mi-campaign-draft]');
