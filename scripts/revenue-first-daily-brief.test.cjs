@@ -2,7 +2,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {brief,isHumanCallCandidate,isQA,dayKey}=require('../enterprise/revenue-first-daily-brief.cjs');
 const lead=(changes={})=>({id:'lead_a',tenantId:1,businessName:'Neighborhood Shop',phone:'3055550102',verificationStatus:'Verified',leadTemperature:'Hot',status:'Lead',...changes});
-const square=(changes={})=>({id:'paid_a',tenantId:1,product:'SBC Service',customerName:'Real Customer',price:199,paymentStatus:'PAID',squareOrderId:'sqord_A',squarePaymentId:'sqpay_A',squarePaymentStatus:'COMPLETED',squarePaymentCompletedAt:'2026-11-09T20:00:00Z',...changes});
+const square=(changes={})=>({id:'paid_a',tenantId:1,product:'SBC Service',customerName:'Real Customer',price:199,paymentStatus:'PAID',squareOrderId:'sqord_A',squarePaymentId:changes.id?'sqpay_'+changes.id:'sqpay_A',squarePaymentStatus:'COMPLETED',squarePaymentCompletedAt:'2026-11-09T20:00:00Z',...changes});
 const scope=(customers=[],orders=[],revenueContactEvents=[])=>({customers,orders,revenueContactEvents});
 test('prioritizes verified prospects without making calls',()=>{
  const db=scope([lead(),lead({id:'lead_b',leadTemperature:'Warm',followUp:'2026-11-09T13:00:00Z'})]);
@@ -63,7 +63,7 @@ test('protected $1 owner checkout is excluded from customer sales',()=>{
 });
 
 test('duplicate receipts, future captures and future activity cannot inflate the daily brief',()=>{
- const db=scope([],[square(),square({id:'duplicate_receipt'}),square({id:'future',squarePaymentId:'future_pay',squarePaymentCompletedAt:'2026-11-09T23:00:00Z'}),square({id:'valid',squarePaymentId:'valid_pay'})],[{id:'future_call',tenantId:1,eventType:'CALL_ATTEMPT',createdAt:'2026-11-09T23:00:00Z'}]);
+ const db=scope([],[square(),square({id:'duplicate_receipt',squarePaymentId:'sqpay_A'}),square({id:'future',squarePaymentId:'future_pay',squarePaymentCompletedAt:'2026-11-09T23:00:00Z'}),square({id:'valid',squarePaymentId:'valid_pay'})],[{id:'future_call',tenantId:1,eventType:'CALL_ATTEMPT',createdAt:'2026-11-09T23:00:00Z'}]);
  const r=brief(db,{tenantId:1,now:'2026-11-09T21:00:00Z'});
  assert.equal(r.commerce.squareEvidencedCustomerRevenue,199);assert.equal(r.commerce.squareEvidencedRevenueToday,199);assert.equal(r.calling.records.attempts,0);assert.equal(r.commerce.reconciliation.paymentIdentityConflicts,1);
 });
