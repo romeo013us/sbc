@@ -27,6 +27,8 @@ function register(app,{auth,getContext,tenantForRead}){
   const sources={tasks:Array.isArray(ctx.db?.tasks)?'available':'unavailable',followups:'not_applicable',escalation:'not_applicable'};
   if(actor.role==='account_manager'){try{const [rows]=await ctx.mysqlPool.query("SELECT id FROM sbc_customers WHERE tenant_id=? AND assigned_to=? AND follow_up<=UTC_DATE() AND LOWER(status) NOT IN ('deleted','archived','duplicate','lost','do not call','do not contact','dnc','opt out','closed') ORDER BY follow_up LIMIT 100",[tenant,actor.id]);for(const r of rows)alerts.push({kind:'followup',label:'Customer follow-up due; check contact permission',ref:String(r.id)});sources.followups='available';}catch(_){sources.followups='unavailable';}}
   if(actor.role==='owner'){try{const [rows]=await ctx.mysqlPool.query("SELECT COUNT(*) AS total FROM "+TABLE+" WHERE tenant_id=? AND read_at IS NULL AND priority IN ('action','urgent') AND created_at<=UTC_TIMESTAMP()-INTERVAL 24 HOUR",[tenant]);if(Number(rows[0].total)>0)alerts.push({kind:'escalation',label:Number(rows[0].total)+' action/urgent messages unread for 24 hours; check with team',ref:''});sources.escalation='available';}catch(_){sources.escalation='unavailable';}}
+  const revenue=await require('../enterprise/sbc-connect-revenue-alerts.cjs').collect({pool:ctx.mysqlPool,tenant,actor});
+  alerts.push(...revenue.alerts);Object.assign(sources,revenue.sources);
   return {received,sent,unread:Number(counts[0].total),people:people.filter(p=>p.id!==actor.id),alerts,sources,readOnly:typeof ctx.connectWriterReady!=='function'||ctx.connectWriterReady()!==true};
  });
  endpoint('post','/send',true,async({ctx,tenant,actor,people},req)=>{

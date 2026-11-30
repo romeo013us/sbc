@@ -60,3 +60,26 @@ async function exercise(assert,register,withIdentity){
  writer=false;const previous=calls;r=await invoke('send',users[0],message);assert.equal(r.code,423);assert.equal(calls,previous);
 }
 test('Connect API round-trip, retry deduplication, participant read receipts and writer protection',()=>exercise(assert,require('../routes/sbc-connect-v1.cjs').register,require('../enterprise/tenant-context.cjs').runWithTenantContext));
+
+async function checkRevenueAlerts(assert,collect){
+ const calls=[];
+ const pool={async query(sql,args){calls.push({sql,args});if(sql.includes('FROM sbc_renewals'))return [[
+ {id:'r1',customer_id:'c1',tenant_id:1,assigned_to:'am',due_date:'2026-12-04',status:'Upcoming'},
+ {id:'r2',customer_id:'c2',tenant_id:1,assigned_to:'other',due_date:'2026-12-05',status:'Upcoming'},
+ {id:'r3',customer_id:'c3',tenant_id:2,assigned_to:'am',due_date:'2026-12-05',status:'Upcoming'},
+ {id:'r4',customer_id:'c4',tenant_id:1,assigned_to:'am',due_date:'2026-12-06',status:'Paid'},
+ {id:'r5',customer_id:'c5',tenant_id:1,assigned_to:'am',due_date:'2027-07-01',status:'Upcoming'}]];
+ if(sql.includes('FROM sbc_research_feedback_v1'))return [[{id:'f1',tenant_id:1,researcher_id:'lorna',status:'OPEN'},{id:'f2',tenant_id:1,researcher_id:'other',status:'OPEN'},{id:'f3',tenant_id:2,researcher_id:'lorna',status:'OPEN'}]];
+ if(sql.includes('FROM sbc_lead_handoffs_v1'))return [[{id:'h1',tenant_id:1,status:'ASSIGNED',manager_id:'am',assigned_to:'am',ownership_manager:'am'},{id:'h2',tenant_id:1,status:'ASSIGNED',manager_id:'am',assigned_to:'other',ownership_manager:'am'},{id:'h3',tenant_id:1,status:'READY_FOR_REVIEW'},{id:'h4',tenant_id:2,status:'READY_FOR_REVIEW'}]];
+ throw Error('unexpected query');}};
+ let r=await collect({pool,tenant:1,actor:{id:'am',role:'account_manager'},today:'2026-11-30'});
+ assert.deepEqual(r.alerts.map(a=>a.ref),['r1','h1']);
+ assert.equal(r.sources.renewals,'available');assert.equal(r.sources.handoffs,'available');
+ assert(calls.every(c=>c.args[0]===1));
+ assert(calls.some(c=>c.sql.includes('c.assigned_to=?')&&c.args.includes('am')));
+ r=await collect({pool,tenant:1,actor:{id:'lorna',role:'lead_researcher'},today:'2026-11-30'});assert.deepEqual(r.alerts.map(a=>a.ref),['f1']);
+ r=await collect({pool,tenant:1,actor:{id:'owner',role:'owner'},today:'2026-11-30'});assert.deepEqual(r.alerts.map(a=>a.ref),['r1','r2','h3']);
+ const start=calls.length;r=await collect({pool,tenant:1,actor:{id:'hr',role:'hr_manager'},today:'2026-11-30'});assert.equal(r.alerts.length,0);assert.equal(calls.length,start);
+ r=await collect({pool:{query:async()=>{throw Error('missing table');}},tenant:1,actor:{id:'am',role:'account_manager'},today:'2026-11-30'});assert.equal(r.sources.renewals,'unavailable');assert.equal(r.sources.handoffs,'unavailable');assert.equal(r.alerts.length,0);
+}
+test('revenue alerts project renewals and research work to the responsible role without contact or assignment changes',()=>checkRevenueAlerts(assert,require('../enterprise/sbc-connect-revenue-alerts.cjs').collect));
