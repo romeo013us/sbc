@@ -478,7 +478,7 @@ function createDurableMarketCycle({getPool,canWrite,readNational,readRadar,clock
    const row=await query('INSERT INTO '+MARKET_TABLE+' (slot_ms,completed_ms,next_ms,outcome,evidence_json,degraded) VALUES (?,?,?,?,?,?)',[slot,done,done+delay,outcome,payload,degraded]);
    if(row?.affectedRows!==1)throw Error('MARKET_INSERT');
    return {outcome,delay,persisted:true,completedAt:new Date(done).toISOString(),degraded};
-  }catch{return deferred('storage_unavailable');}
+  }catch(e){return {...deferred('storage_unavailable'),reason:e?.code==='ER_NO_SUCH_TABLE'?'schema_missing':'storage_error'};}
   finally{
    if(cx){
     if(acquired)try{const [rows]=await cx.query({sql:'SELECT RELEASE_LOCK(?) AS released',timeout:5000},[MARKET_LOCK]);discard=Number(rows?.[0]?.released)!==1;}catch{discard=true;}
@@ -510,8 +510,17 @@ async function readMarketEvidenceHistory(pool){
 // Public-data refresh only; never schedules assignments, billing or outbound campaigns.
 // Each process has one timer and at most one in-flight refresh; it shares the
 // same bounded source readers as interactive requests.
-function createMarketRefreshWorker({readNational,readRadar,clock=Date.now,schedule=setTimeout,cancel=clearTimeout,durableCycle=null}){
- let enabled=false,running=false,timer=null,nextRunAt=null,lastStartedAt=null,lastCompletedAt=null,lastOutcome=null,consecutiveDegraded=0,lastPersistedAt=null;
+function defaultMarketRefresh(env,marketCanWrite){
+ return env.NODE_ENV==='production'&&env.SBC_RUNTIME_ROLE==='writer'&&typeof marketCanWrite==='function'&&(env.SBC_MARKET_BACKGROUND_REFRESH===undefined||env.SBC_MARKET_BACKGROUND_REFRESH==='true');
+}
+function createMarketRefreshWorker({readNational,readRadar,clock=Date.now,schedule=setTimeout,cancel=clearTimeout,durableCycle=null,canWarmPublicCache=()=>false}){
+ let enabled=false,running=false,timer=null,nextRunAt=null,lastStartedAt=null,lastCompletedAt=null,lastOutcome=null,consecutiveDegraded=0,lastPersistedAt=null,lastCacheRefreshAt=null,lastCacheOutcome=null;
+ async function warm(){
+  const results=await Promise.allSettled([Promise.resolve().then(readNational),Promise.resolve().then(readRadar)]);
+  const states=results.map(r=>r.status==='fulfilled'?r.value?.status:'unavailable');
+  lastCacheOutcome=states.every(v=>v==='available')?'available':states.some(v=>v==='available'||v==='partial')?'partial':'unavailable';
+  lastCacheRefreshAt=new Date(clock()).toISOString();return lastCacheOutcome;
+ }
  function enqueue(delay){
   if(!enabled||running||timer!==null)return;
   nextRunAt=new Date(clock()+delay).toISOString();
@@ -521,12 +530,10 @@ function createMarketRefreshWorker({readNational,readRadar,clock=Date.now,schedu
    running=true;lastStartedAt=new Date(clock()).toISOString();
    let nextDelay=null;
    try{
-    if(durableCycle){const result=await durableCycle();lastOutcome=result.outcome;nextDelay=result.delay;if(result.persisted){lastPersistedAt=result.completedAt;consecutiveDegraded=result.degraded;}return;}
-    const results=await Promise.allSettled([Promise.resolve().then(readNational),Promise.resolve().then(readRadar)]);
-    const states=results.map(r=>r.status==='fulfilled'?r.value?.status:'unavailable');
-    lastOutcome=states.every(v=>v==='available')?'available':states.some(v=>v==='available'||v==='partial')?'partial':'unavailable';
+    if(durableCycle){const result=await durableCycle();lastOutcome=result.outcome;nextDelay=result.delay;if(result.persisted){lastPersistedAt=result.completedAt;consecutiveDegraded=result.degraded;}else if(result.reason==='schema_missing'&&enabled&&canWarmPublicCache()===true){await warm();}return;}
+    lastOutcome=await warm();
     consecutiveDegraded=lastOutcome==='available'?0:Math.min(consecutiveDegraded+1,1000000);
-   }finally{
+   }catch{lastOutcome='unavailable';nextDelay=300000;}finally{
     running=false;lastCompletedAt=new Date(clock()).toISOString();
     enqueue(nextDelay??(lastOutcome==='available'?3600000:Math.min(3600000,300000*2**Math.min(Math.max(consecutiveDegraded-1,0),4))));
    }
@@ -536,11 +543,11 @@ function createMarketRefreshWorker({readNational,readRadar,clock=Date.now,schedu
  return {
   start(){if(enabled)return;enabled=true;enqueue(0);},
   stop(){enabled=false;if(timer!==null)cancel(timer);timer=null;nextRunAt=null;},
-  status(){return {mode:enabled?'enabled':'disabled',running,lastStartedAt,lastCompletedAt,lastOutcome,consecutiveDegraded,nextRunAt,lastPersistedAt,persistence:durableCycle?'mysql_public_evidence':'process_memory'};}
+  status(){return {mode:enabled?'enabled':'disabled',running,lastStartedAt,lastCompletedAt,lastOutcome,consecutiveDegraded,nextRunAt,lastPersistedAt,lastCacheRefreshAt,lastCacheOutcome,persistence:durableCycle?'mysql_public_evidence':'process_memory'};}
  };
 }
 
-function register(app, { auth, ownerOnly, requireTenant, isSiteTenant, getPool, readSearchCredential, fetcher, nationalFetcher=globalThis.fetch, radarFetcher=globalThis.fetch, clock = Date.now, backgroundRefresh=process.env.NODE_ENV==='production'&&process.env.SBC_MARKET_BACKGROUND_REFRESH==='true', marketCanWrite=null }) {
+function register(app, { auth, ownerOnly, requireTenant, isSiteTenant, getPool, readSearchCredential, fetcher, nationalFetcher=globalThis.fetch, radarFetcher=globalThis.fetch, clock = Date.now, marketCanWrite=null, backgroundRefresh=defaultMarketRefresh(process.env,marketCanWrite) }) {
   const readRadar=createRadarReader(radarFetcher,clock);
   app.get('/api/owner/market-intelligence/radar',auth,ownerOnly,async(req,res)=>{
     res.setHeader('Cache-Control','no-store');
@@ -577,7 +584,7 @@ function register(app, { auth, ownerOnly, requireTenant, isSiteTenant, getPool, 
 
   const readNational=createNationalReader(nationalFetcher,clock);
   const durableCycle=typeof marketCanWrite==='function'?createDurableMarketCycle({getPool,canWrite:marketCanWrite,readNational,readRadar,clock}):null;
-  const marketRefresh=createMarketRefreshWorker({readNational,readRadar,clock,durableCycle});
+  const marketRefresh=createMarketRefreshWorker({readNational,readRadar,clock,durableCycle,canWarmPublicCache:()=>typeof marketCanWrite==='function'&&marketCanWrite()===true});
   if(backgroundRefresh===true)marketRefresh.start();
   app.get('/api/owner/market-intelligence/briefing',auth,ownerOnly,async(req,res)=>{
     res.setHeader('Cache-Control','no-store');
@@ -632,4 +639,4 @@ function register(app, { auth, ownerOnly, requireTenant, isSiteTenant, getPool, 
   return {stopMarketRefresh:()=>marketRefresh.stop()};
 }
 
-module.exports = { register, createMarketRefreshWorker, createDurableMarketCycle, buildDecisionPlan };
+module.exports = { register, defaultMarketRefresh, createMarketRefreshWorker, createDurableMarketCycle, buildDecisionPlan };

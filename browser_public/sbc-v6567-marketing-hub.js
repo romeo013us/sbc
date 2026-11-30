@@ -16,9 +16,40 @@ function id(){return 'mh-'+Date.now().toString(36)+'-'+Math.random().toString(36
 function itemStatus(x){return x.status==='approved'?'Approved':x.status==='scheduled'?'Scheduled':x.status==='published'?'Published':x.status==='publishing'?'Publishing':x.status==='failed'?'Publish failed':x.status==='pending'?'Awaiting approval':x.status==='rejected'?'Needs edits':'Draft'}
 function badge(status){const cls=status==='approved'||status==='published'?'good':status==='scheduled'?'blue':status==='rejected'?'warn':'neutral';return '<span class="mh-badge '+cls+'">'+esc(itemStatus({status}))+'</span>'}
 function navButton(){let nav=document.querySelector('.sidebar nav, aside nav, .sidebar .nav, #sidebar nav, nav[aria-label="Main navigation"]');if(!nav)nav=document.querySelector('.sidebar');if(!nav)return false;if(document.getElementById('sbcMarketingHubNav'))return true;const b=document.createElement('button');b.id='sbcMarketingHubNav';b.type='button';b.className='mh-nav-button';b.innerHTML='<span aria-hidden="true">◈</span><span>Marketing Hub</span>';b.addEventListener('click',openHub);nav.appendChild(b);return true}
-function closeHub(){if(!root)return;root.hidden=true;const prior=previousFocus;previousFocus=null;if(prior&&prior.isConnected&&typeof prior.focus==='function')prior.focus()}
-function openHub(){previousFocus=document.activeElement;if(root){root.hidden=false;render();root.querySelector('.mh-close')?.focus();return}root=document.createElement('section');root.id='sbcMarketingHubV6567';root.setAttribute('aria-label','SBC Marketing Hub');root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.innerHTML='<div class="mh-shell"><header class="mh-header"><div><div class="mh-eyebrow">SUCCESSFUL BY CHOICE · GROWTH SYSTEM</div><h1>Marketing Hub</h1><p>Plan campaigns and track posts, inquiries, and collected sales.</p></div><button type="button" class="mh-close" aria-label="Close Marketing Hub">Back to Command Center</button></header><div class="mh-truth"><strong>Publishing safeguard</strong><span>Open Organic campaigns to see who owns the schedule, inspect the upcoming posts, and verify delivery.</span></div><nav class="mh-tabs" aria-label="Marketing Hub sections"></nav><div class="mh-notice" role="status" aria-live="polite"></div><div class="mh-content"></div><footer>SBC database sync is used when the published writer API is ready; browser-local fallback is clearly indicated. Live publishing remains gated.</footer></div>';
-document.body.appendChild(root);root.querySelector('.mh-close').addEventListener('click',closeHub);root.querySelector('.mh-tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b){state.activeTab=b.dataset.tab;persist();render();root.querySelector('.mh-tabs [data-tab="'+state.activeTab+'"]')?.focus();if(state.activeTab==='analytics')loadMarketingAnalytics();if(state.activeTab==='campaigns')void campaignRequest();if(state.activeTab==='receipts')void loadReceipts();if(state.activeTab==='creatives')void loadCreatives()}});root.addEventListener('click',handleClick);
+// Refresh only the currently visible owner reporting tab, without mutating drafts.
+let hubPollTimer=null,hubPolling=false,hubDirty=false,hubEditRevision=0;
+const hubLastPoll=Object.create(null);
+function mayAutoRefreshHub(view,doc,owner,dirty){
+ return owner===true&&!!view?.isConnected&&!view.hidden&&!doc.hidden&&!dirty&&!view.querySelector('.mh-content details[open]')&&!view.querySelector('.mh-content :focus');
+}
+async function refreshVisibleHub(){
+ const me=window.state?.me,tab=state.activeTab,ownerKey=String(me?.id)+':'+String(me?.tenantId);
+ const allowed=()=>mayAutoRefreshHub(root,document,window.state?.me?.role==='owner',hubDirty)&&state.activeTab===tab&&String(window.state?.me?.id)+':'+String(window.state?.me?.tenantId)===ownerKey&&!campaignBusy&&!receiptBusy&&!creativeBusy&&!window.__SBC_V6567_ANALYTICS_LOADING__&&!marketCampaignDraft;
+ const paths={campaigns:'/api/marketing/campaigns',receipts:receiptUrl(),creatives:'/api/marketing/creative-inventory',analytics:'/api/marketing/analytics'};
+ if(hubPolling||!Object.hasOwn(paths,tab)||!allowed())return;
+ const cadence=['analytics','receipts'].includes(tab)?14400000:300000;
+ if(hubLastPoll[tab]&&Date.now()-hubLastPoll[tab]<cadence)return;
+ hubPolling=true;hubLastPoll[tab]=Date.now();
+ try{
+  const r=await fetch(paths[tab],{credentials:'same-origin',headers:{Accept:'application/json'},signal:AbortSignal.timeout(60000)}),d=await r.json();
+  if(!r.ok||d.ok!==true)throw Error('Refresh unavailable');
+  if(!allowed()){delete hubLastPoll[tab];return;}
+  if(tab==='campaigns'){if(!d.mode||!Array.isArray(d.plan)||!Array.isArray(d.history)||!Array.isArray(d.catalog)||!d.counts||!Array.isArray(d.approvedImages))throw Error('Invalid campaign report');campaignData=d;campaignError='';}
+  if(tab==='receipts'){if(!Array.isArray(d.channels))throw Error('Invalid receipt report');receiptReport=d;receiptDay=d.day;receiptError='';}
+  if(tab==='creatives'){if(!Array.isArray(d.assets)||!Array.isArray(d.slots)||!Array.isArray(d.missing))throw Error('Invalid inventory report');creativeData=d;creativeError='';}
+  if(tab==='analytics'){if(!d.platforms)throw Error('Invalid analytics report');window.__SBC_V6567_ANALYTICS__=d;}
+  state.notice='Automatic '+tab+' refresh checked '+new Date().toLocaleTimeString()+'.';render();
+ }catch{delete hubLastPoll[tab];if(allowed()){state.notice='Automatic '+tab+' refresh unavailable; previous report retained if available. Retrying in five minutes.';root.querySelector('.mh-notice').textContent=state.notice;}}
+ finally{hubPolling=false;}
+}
+function scheduleHubPoll(delay=300000){
+ if(hubPollTimer!==null)clearTimeout(hubPollTimer);hubPollTimer=null;
+ if(!root||root.hidden||!root.isConnected)return;
+ hubPollTimer=setTimeout(async()=>{hubPollTimer=null;try{await refreshVisibleHub();}finally{scheduleHubPoll();}},delay);
+}
+function closeHub(){if(!root)return;root.hidden=true;if(hubPollTimer!==null)clearTimeout(hubPollTimer);hubPollTimer=null;hubDirty=false;hubEditRevision++;const prior=previousFocus;previousFocus=null;if(prior&&prior.isConnected&&typeof prior.focus==='function')prior.focus()}
+function openHub(){previousFocus=document.activeElement;if(root){root.hidden=false;render();root.querySelector('.mh-close')?.focus();scheduleHubPoll(0);return}root=document.createElement('section');root.id='sbcMarketingHubV6567';root.setAttribute('aria-label','SBC Marketing Hub');root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.innerHTML='<div class="mh-shell"><header class="mh-header"><div><div class="mh-eyebrow">SUCCESSFUL BY CHOICE · GROWTH SYSTEM</div><h1>Marketing Hub</h1><p>Plan campaigns and track posts, inquiries, and collected sales.</p></div><button type="button" class="mh-close" aria-label="Close Marketing Hub">Back to Command Center</button></header><div class="mh-truth"><strong>Publishing safeguard</strong><span>Open Organic campaigns to see who owns the schedule, inspect the upcoming posts, and verify delivery.</span></div><nav class="mh-tabs" aria-label="Marketing Hub sections"></nav><div class="mh-notice" role="status" aria-live="polite"></div><div class="mh-content"></div><footer>SBC database sync is used when the published writer API is ready; browser-local fallback is clearly indicated. Live publishing remains gated.</footer></div>';
+document.body.appendChild(root);root.querySelector('.mh-close').addEventListener('click',closeHub);root.querySelector('.mh-tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b){hubDirty=false;hubEditRevision++;state.activeTab=b.dataset.tab;persist();render();root.querySelector('.mh-tabs [data-tab="'+state.activeTab+'"]')?.focus();if(state.activeTab==='analytics')loadMarketingAnalytics();if(state.activeTab==='campaigns')void campaignRequest();if(state.activeTab==='receipts')void loadReceipts();if(state.activeTab==='creatives')void loadCreatives()}});root.addEventListener('click',handleClick);
 root.addEventListener('keydown',e=>{
  if(e.key==='Escape'){e.preventDefault();closeHub();return}
  if(e.key!=='Tab')return;
@@ -28,9 +59,9 @@ root.addEventListener('keydown',e=>{
  if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
  else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
 });
-root.addEventListener('submit',handleSubmit);render();root.querySelector('.mh-close')?.focus();loadIntegrationStatus();loadHubData();if(state.activeTab==='campaigns')void campaignRequest();if(state.activeTab==='receipts')void loadReceipts();if(state.activeTab==='creatives')void loadCreatives()}
-function loadMarketingAnalytics(){window.__SBC_V6567_ANALYTICS_LOADING__=true;state.notice='Loading verified provider insights…';render();fetch('/api/marketing/analytics',{credentials:'same-origin',headers:{Accept:'application/json'}}).then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok||d.ok!==true)throw new Error(d.error||('HTTP '+r.status));window.__SBC_V6567_ANALYTICS__=d;state.notice='Provider insights refreshed from official APIs.'}).catch(e=>{window.__SBC_V6567_ANALYTICS__={ok:false,error:String(e.message||'Analytics unavailable')};state.notice='Provider metrics unavailable: '+String(e.message||'API error')}).finally(()=>{window.__SBC_V6567_ANALYTICS_LOADING__=false;render()})}
-function renderProviderInsights(data){if(!data||!data.platforms)return '<section class="mh-panel"><h2>Platform insights</h2><p>Load verified metrics from Meta and Google Business Profile. Missing credentials or permissions are shown as unavailable, not as zero.</p><button data-action="refresh-analytics">Refresh provider insights</button></section>';return '<section class="mh-panel"><h2>Provider insights</h2><p>Period: '+(data.periodDays?esc(data.periodDays+' days'):'provider-specific')+'. Missing values indicate unavailable API metrics.</p><div class="mh-integrations">'+[['facebook','Facebook Page'],['instagram','Instagram Professional'],['google','Google Business Profile']].map(([k,n])=>{const p=data.platforms[k]||{},m=p.metrics;return '<article class="mh-integration"><div class="mh-integration-copy"><strong>'+n+'</strong><small>'+(p.verified?'Verified API response':esc(p.errorCode||'Metrics unavailable'))+'</small>'+(m?'<div class="mh-metric-list">'+Object.entries(m).map(([key,val])=>'<span><b>'+esc(key.replaceAll('_',' '))+'</b>: '+esc(val===null?'Unavailable':Number(val).toLocaleString())+'</span>').join('')+'</div>':'<small>No verified metrics returned.</small>')+'</div></article>'}).join('')+'</div><button class="secondary" data-action="refresh-analytics">Refresh provider insights</button></section>'}
+root.addEventListener('input',()=>{hubDirty=true;hubEditRevision++});root.addEventListener('change',()=>{hubDirty=true;hubEditRevision++});root.addEventListener('submit',handleSubmit);render();root.querySelector('.mh-close')?.focus();loadIntegrationStatus();loadHubData();if(state.activeTab==='campaigns')void campaignRequest();if(state.activeTab==='receipts')void loadReceipts();if(state.activeTab==='creatives')void loadCreatives();if(state.activeTab==='analytics')loadMarketingAnalytics();scheduleHubPoll()}
+function loadMarketingAnalytics(){if(window.__SBC_V6567_ANALYTICS_LOADING__)return;window.__SBC_V6567_ANALYTICS_LOADING__=true;state.notice='Loading verified provider insights…';render();fetch('/api/marketing/analytics',{credentials:'same-origin',headers:{Accept:'application/json'}}).then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok||d.ok!==true)throw new Error(d.error||('HTTP '+r.status));window.__SBC_V6567_ANALYTICS__=d;hubLastPoll.analytics=Date.now();state.notice='Provider insights checked. Missing access remains unavailable.'}).catch(e=>{window.__SBC_V6567_ANALYTICS__={ok:false,error:String(e.message||'Analytics unavailable')};state.notice='Provider metrics unavailable: '+String(e.message||'API error')}).finally(()=>{window.__SBC_V6567_ANALYTICS_LOADING__=false;render()})}
+function renderProviderInsights(data){if(!data||!data.platforms)return '<section class="mh-panel"><h2>Platform insights</h2><p>Load verified metrics from Meta and Google Business Profile. Missing credentials or permissions are shown as unavailable, not as zero.</p><button data-action="refresh-analytics">Refresh provider insights</button></section>';return '<section class="mh-panel"><h2>Provider insights</h2>'+(data.contentStorage==='schema_missing'?'<p>Content storage migration pending. Provider insights are checked independently.</p>':'')+'<p>Period: '+(data.periodDays?esc(data.periodDays+' days'):'provider-specific')+'. Missing values indicate unavailable API metrics.</p><div class="mh-integrations">'+[['facebook','Facebook Page'],['instagram','Instagram Professional'],['google','Google Business Profile']].map(([k,n])=>{const p=data.platforms[k]||{},m=p.metrics;return '<article class="mh-integration"><div class="mh-integration-copy"><strong>'+n+'</strong><small>'+(p.verified?'Verified API response':esc(p.errorCode||'Metrics unavailable'))+'</small>'+(m?'<div class="mh-metric-list">'+Object.entries(m).map(([key,val])=>'<span><b>'+esc(key.replaceAll('_',' '))+'</b>: '+esc(val===null?'Unavailable':Number(val).toLocaleString())+'</span>').join('')+'</div>':'<small>No verified metrics returned.</small>')+'</div></article>'}).join('')+'</div><button class="secondary" data-action="refresh-analytics">Refresh provider insights</button></section>'}
 function mapServerItem(x){const raw=String(x.status||'draft').toLowerCase();const status=raw==='pending_approval'?'pending':raw;return {...x,status,durable:true,serverId:x.id};}
 async function loadHubData(){try{const r=await fetch('/api/marketing/content',{credentials:'same-origin',headers:{Accept:'application/json'}});if(!r.ok)throw new Error('HTTP '+r.status);const d=await r.json();hubPublisher=d.publisher==='internal'?'internal':'windsor';const remote=(d.items||[]).map(mapServerItem);const local=state.items.filter(x=>!x.durable&&!remote.some(y=>y.id===x.id));state.items=remote.concat(local);state.notice='Content sync checked against the SBC database.';persist();render()}catch(_){state.notice='Server-side content storage is not ready in this runtime. Drafts can still be prepared locally, but they will not sync across devices.';render()}}
 function loadIntegrationStatus(){const cards=[['facebook','Facebook Page'],['instagram','Instagram Professional'],['google','Google Business Profile']];Promise.all(cards.map(async ([key])=>{try{const r=await fetch('/api/marketing/integrations/status?platform='+encodeURIComponent(key),{credentials:'same-origin',headers:{Accept:'application/json'}});if(!r.ok)return [key,'not_configured'];const d=await r.json();return [key,{status:d.status==='connected'&&d.verified===true?'connected':d.configured===true?'configured':'not_configured',missingSecrets:d.missingSecrets||[],verificationErrorCode:d.verificationErrorCode||''}]}catch(_){return [key,'not_configured']}})).then(rows=>{window.__SBC_V6567_INTEGRATIONS__=Object.fromEntries(rows);if(root&&!root.hidden&&state.activeTab==='integrations')render()})}
@@ -79,28 +110,32 @@ let receiptReport, receiptDay='', receiptBusy=false, receiptError='', receiptReq
 function receiptUrl(suffix='') {
   return '/api/marketing/publication-receipts'+suffix+(receiptDay?'?day='+encodeURIComponent(receiptDay):'');
 }
+function receiptViewStamp(){const me=window.state?.me;return {revision:hubEditRevision,owner:String(me?.id)+':'+String(me?.tenantId)};}
+function receiptViewCurrent(stamp){const me=window.state?.me;return state.activeTab==='receipts'&&me?.role==='owner'&&stamp.revision===hubEditRevision&&stamp.owner===String(me.id)+':'+String(me.tenantId);}
 async function loadReceipts() {
-  const sequence=++receiptRequest;
+  const sequence=++receiptRequest,stamp=receiptViewStamp();
   receiptBusy=true;receiptError='';render();
   try {
     const r=await fetch(receiptUrl(),{credentials:'same-origin',headers:{Accept:'application/json'}});
     const data=await r.json();
     if(!r.ok || data.ok!==true || !Array.isArray(data.channels)) throw Error('Receipt report unavailable.');
-    if(sequence===receiptRequest){receiptReport=data;receiptDay=data.day;}
+    if(sequence===receiptRequest&&receiptViewCurrent(stamp)){receiptReport=data;receiptDay=data.day;hubLastPoll.receipts=Date.now();hubDirty=false;}
   } catch {
-    if(sequence===receiptRequest){receiptReport=null;receiptError='Receipt report unavailable. Refresh to check again.';}
-  } finally {if(sequence===receiptRequest){receiptBusy=false;render();}}
+    if(sequence===receiptRequest&&receiptViewCurrent(stamp)){receiptReport=null;receiptError='Receipt report unavailable. Refresh to check again.';}
+  } finally {if(sequence===receiptRequest){receiptBusy=false;if(receiptViewCurrent(stamp))render();}}
 }
 async function saveReceipt(suffix,body) {
   if(receiptBusy)return;
+  const stamp=receiptViewStamp();
   receiptBusy=true;receiptError='';render();
   try {
     const r=await fetch(receiptUrl(suffix),{method:'POST',credentials:'same-origin',
       headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body)});
     const data=await r.json();
     if(!r.ok||data.ok!==true)throw Error(data.error||'Receipt could not be saved.');
-    await loadReceipts();
-  } catch(e) {receiptError=String(e.message);receiptBusy=false;render();}
+    if(!receiptViewCurrent(stamp)){receiptBusy=false;return;}
+    hubDirty=false;await loadReceipts();
+  } catch(e) {receiptBusy=false;if(receiptViewCurrent(stamp)){receiptError=String(e.message);render();}}
 }
 let campaignData=null,campaignError='',campaignBusy=false,campaignChecks=null;
 let marketCampaignDraft=null,marketCampaignOwner=null;
@@ -193,7 +228,7 @@ function campaignPanel(){
  if(campaignError)html+='<p role="alert">'+esc(campaignError)+'</p>';
  if(!d)return html+'<p>Campaign data unavailable or loading.</p></section>';
  const mode=d.mode.mode==='native'?'Native publisher starts '+date(d.mode.from)+' ET':d.mode.mode==='external'?'External schedule active. SBC is planning the next 24 hours.':'Native cutover configuration invalid.';
- html+='<p>'+esc(mode)+'</p><div class="mh-metrics">'+card('Verified',d.counts.VERIFIED||0,'Provider readback · 30 days')+card('Awaiting readback',(d.counts.ACCEPTED||0)+(d.counts.UNKNOWN||0),'Native deliveries')+card('Missed windows',d.counts.MISSED||0,'Native deliveries')+'</div>';
+ html+='<p>'+esc(mode)+'</p><div class="mh-metrics">'+card('Verified native',d.counts.VERIFIED||0,'Native deliveries · 30 days; external posts in Publication receipts')+card('Awaiting readback',(d.counts.ACCEPTED||0)+(d.counts.UNKNOWN||0),'Native deliveries')+card('Missed windows',d.counts.MISSED||0,'Native deliveries')+'</div>';
  if(d.canWrite)html+='<button data-action="check-campaigns">Check provider access</button>';
  if(campaignChecks)html+='<ul>'+Object.entries(campaignChecks).map(([k,v])=>'<li>'+esc(k)+' · '+esc(v)+'</li>').join('')+'</ul>';
  html+='<h3>Next 24 hours</h3><p>One post per channel every four hours. Times shown in Miami.</p>';
@@ -221,13 +256,14 @@ function receiptPanel() {
   if(receiptBusy)html+='<p role="status">Checking receipts…</p>';
   if(receiptError)html+='<p role="alert">'+esc(receiptError)+'</p>';
   if(!report)return html+'</section>';
+  const bg=report.backgroundRefresh;if(bg)html+='<p>Unattended receipt check: '+esc(bg.mode)+' · '+esc(bg.lastOutcome||'No background result yet')+(bg.nextRunAt?' · Next check '+esc(bg.nextRunAt):'')+'. Only existing exact receipt IDs are reconciled; no publishing.</p>';
   const messages={ACCESS_UNCONFIGURED:'The server needs its SBC Windsor API key.',PROVIDER_UNAVAILABLE:'Provider readback unavailable.',
     NO_READBACK:'No matching provider record returned yet.',INCONCLUSIVE:'Returned records lack required evidence.'};
   for(const channel of report.channels) {
     const saved=(report.slots||[]).filter(row=>row.platform===channel.platform);
     const ids=new Set(channel.receipts.map(row=>row.id));
     for(const row of saved)if(row.verified_at)ids.add(row.provider_id);
-    html+='<article class="mh-item"><strong>'+esc(channel.name)+'</strong><p>'+ids.size+' verified feed posts · '+esc(saved.filter(r=>r.verified_at).length)+' assigned slots verified · '+esc(channel.target)+' planned</p>';
+    html+='<article class="mh-item"><strong>'+esc(channel.name)+'</strong><p>'+((ids.size===0&&['ACCESS_UNCONFIGURED','PROVIDER_UNAVAILABLE','INCONCLUSIVE','NO_READBACK'].includes(channel.status))?'No verified count available':ids.size+' verified feed posts')+' · '+esc(saved.filter(r=>r.verified_at).length)+' assigned slots verified · '+esc(channel.target)+' planned</p>';
     if(messages[channel.status])html+='<small>'+messages[channel.status]+'</small>';
     for(const row of channel.receipts)html+='<p><a href="'+esc(row.link)+'" target="_blank" rel="noopener noreferrer">'+esc(row.id)+'</a> · '+esc(new Date(row.publishedAt).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'}))+' ET</p>';
     for(const row of saved){

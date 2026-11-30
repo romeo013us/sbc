@@ -17,10 +17,24 @@ function patchMarketWriter(source){
 }
 
 
+// A missing draft table must not suppress separately authorized provider reads.
+function patchMarketingAnalytics(source){
+ const marker='/* SBC_MARKETING_ANALYTICS_STORAGE_ISOLATED */';
+ if(source.includes(marker))return source;
+ const before="const [rows]=await mysqlPool.query('SELECT status,COUNT(*) AS count FROM sbc_marketing_content WHERE tenant_id=? GROUP BY status',[tenantId]);const counts={";
+ const after=marker+"let rows=null;try{[rows]=await mysqlPool.query('SELECT status,COUNT(*) AS count FROM sbc_marketing_content WHERE tenant_id=? GROUP BY status',[tenantId]);}catch(e){if(e.code!=='ER_NO_SUCH_TABLE')throw e;}const contentStorage=rows===null?'schema_missing':'available';const counts=rows===null?null:{";
+ assert.equal(source.split(before).length-1,1,'Unique marketing analytics counts anchor required');
+ const tail="for(const row of rows){const k=String(row.status||'').toLowerCase(),key=k==='pending_approval'?'pendingApproval':k;";
+ assert.equal(source.split(tail).length-1,1,'Unique marketing analytics count loop required');
+ const output="periodDays:28,counts,platforms,attribution:";
+ assert.equal(source.split(output).length-1,1,'Unique marketing analytics response required');
+ return source.replace(before,after).replace(tail,tail.replace('of rows)','of rows||[])')).replace(output,'periodDays:28,counts,contentStorage,platforms,attribution:');
+}
+
 // These replacements run on the disposable release checkout before the existing
 // pipeline hashes server.js and publishes the compiled runtime.
 function patchServer(source) {
-  if (source.includes(MARK)) return patchMarketWriter(source);
+  if (source.includes(MARK)) return patchMarketingAnalytics(patchMarketWriter(source));
   const replacements = [
     [
     "const SBC_V6660_BRIDGE=require('./enterprise/v6660-website-bridge.cjs');",
@@ -156,7 +170,7 @@ function patchServer(source) {
     source = source.replace(before, () => after);
   }
   assert(source.includes(MARK));
-  return patchMarketWriter(source);
+  return patchMarketingAnalytics(patchMarketWriter(source));
 }
 
 if (require.main === module) {
