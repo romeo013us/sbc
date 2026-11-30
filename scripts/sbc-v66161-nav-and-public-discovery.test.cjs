@@ -114,3 +114,39 @@ test('first-day AM has a dedicated searchable resource tab, owner preview and pr
  assert.match(guide,/Glossary/);
  assert.match(guide,/Quote checklist/);
 });
+
+test('AM resource search reveals relevant answers, clears on empty search, and owner sees identical topics',async()=>{
+ class Node{
+  constructor(tag){this.tag=tag;this.children=[];this.listeners={};this.style={};this.hidden=false;this.open=false;this.value='';this._text='';}
+  set textContent(v){this._text=String(v);this.children=[];}
+  get textContent(){return this._text+this.children.map(x=>x.textContent).join(' ');}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=nodes;this._text='';}
+  addEventListener(event,fn){this.listeners[event]=fn;}
+  setAttribute(){}
+ }
+ const flatten=n=>[n,...n.children.flatMap(flatten)];
+ async function mount(role){
+  const guide=new Node('details'),body=new Node('div'),status=new Node('p'),handlers={};guide.open=true;
+  guide.querySelector=s=>s==='[data-policy-body]'?body:status;
+  const document={getElementById:id=>id==='sbcPolicyGuide'?guide:id==='view-resources'?new Node('section'):null,createElement:tag=>new Node(tag),addEventListener(){}};
+  const window={addEventListener:(name,fn)=>handlers[name]=fn};
+  const fetch=async url=>url==='/api/me'?{ok:true,json:async()=>({authenticated:true,user:{id:'sample',role,active:true}})}:{ok:false,json:async()=>({})};
+  vm.runInNewContext(source('public/sbc-workforce-policy-guide-v3.js'),{document,window,fetch,Intl});
+  await new Promise(resolve=>setImmediate(resolve));return {body,guide,status,handlers};
+ }
+ const am=await mount('account_manager'),owner=await mount('owner'),hr=await mount('hr_manager');
+ const topics=x=>flatten(x.body).find(n=>n.id==='sbcAmSalesSuccess')?.children.filter(n=>n.tag==='details')||[];
+ assert.equal(topics(am).length,20);
+ assert.deepEqual(topics(owner).map(n=>n.children[0].textContent),topics(am).map(n=>n.children[0].textContent));
+ assert.equal(topics(hr).length,0);
+ const search=flatten(am.body).find(n=>n.id==='sbcAmResourceSearch');
+ search.value='refund';search.listeners.input();
+ assert(topics(am).some(n=>n.hidden)&&topics(am).some(n=>!n.hidden&&n.open));
+ assert(topics(am).filter(n=>!n.hidden).every(n=>n.textContent.toLowerCase().includes('refund')));
+ search.value='not-a-real-sbc-topic-0000';search.listeners.input();
+ assert(topics(am).every(n=>n.hidden));assert.match(am.body.textContent,/No results/);
+ search.value='';search.listeners.input();
+ assert(topics(am).every(n=>!n.hidden&&!n.open));
+ am.handlers.pagehide();assert.equal(am.body.children.length,0);
+});
