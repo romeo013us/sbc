@@ -1,0 +1,5 @@
+# Academy 360 — strict curriculum acceptance
+
+All 67 existing expert excerpts have distinct original bilingual SBC coaching. The official learner sees each module's coaching before practical assessment, and native media playback stops an expert player. No new score, time, role or certification credit. Existing lesson videos are synthetic; MP4 recordings are unchanged. Excerpt selection and original-source playback boundaries are not independently reverified. Original YouTube content is not downloaded or redistributed.
+
+Before a 9.5+ rating, verify each source and excerpt start/end, embedding, captions and blocked-player fallback; complete a real authenticated owner and employee session on desktop and mobile; observe the whole standard and senior AM curriculum, with the owner-approved conversational opener, verified previews, current approved offers, follow-up, payment and production handoff; preserve real customer data isolation and certification gates. Record actual competency and usability evidence, not only CI status.
