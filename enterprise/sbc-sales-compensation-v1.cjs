@@ -84,6 +84,19 @@ function shiftDay(day,offset){
  const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+offset);
  return d.toISOString().slice(0,10);
 }
+// Coaching thresholds, not additional compensation gates or a cap.
+const WEEK_MINIMUMS=Object.freeze({standard_v2:50000,senior_v2:100000});
+function goalsFor(tier,revenueCents){
+ const minimumCents=Object.hasOwn(WEEK_MINIMUMS,tier)?WEEK_MINIMUMS[tier]:null;
+ if(minimumCents===null)return null;
+ const growthCents=minimumCents*2,exceptionalCents=minimumCents*3;
+ return {minimumCents,growthCents,exceptionalCents,
+  attainmentPercent:Math.round(revenueCents/minimumCents*10000)/100,
+  band:revenueCents>=exceptionalCents?'EXCEPTIONAL':revenueCents>=growthCents?'GROWTH':revenueCents>=minimumCents?'MINIMUM_MET':'BELOW_MINIMUM',
+  remainingMinimumCents:Math.max(0,minimumCents-revenueCents),remainingGrowthCents:Math.max(0,growthCents-revenueCents),
+  remainingExceptionalCents:Math.max(0,exceptionalCents-revenueCents),
+  commissionCapCents:null,additionalCommissionGate:false};
+}
 function earningsProgress({tenantId,managerId,tier,credits=[],asOf=Date.now()}={}){
  const t=tenant(tenantId),m=id(managerId),now=new Date(asOf).getTime();
  if(!Number.isFinite(now))throw Error('INVALID_CAPTURE_TIMESTAMP');
@@ -102,10 +115,59 @@ function earningsProgress({tenantId,managerId,tier,credits=[],asOf=Date.now()}={
   if(day>=weekStart&&day<=throughDay)weekRevenueCents+=c.grossCents;
  }
  if(![weekRevenueCents,rollingRevenueCents].every(Number.isSafeInteger))throw Error('SALES_TOTAL_OVERFLOW');
- const weekMinimumCents=tier==='standard_v2'?50000:tier==='senior_v2'?100000:null;
+ const goals=goalsFor(tier,weekRevenueCents),weekMinimumCents=goals?.minimumCents??null;
  return {weekStart,rollingStart,throughDay,weekRevenueCents,rollingRevenueCents,weekMinimumCents,
-  weekMinimumMet:weekMinimumCents===null?null:weekRevenueCents>=weekMinimumCents,
+  weekMinimumMet:weekMinimumCents===null?null:weekRevenueCents>=weekMinimumCents,goals,
   payoutCycle:'CALENDAR_MONTH',paymentInitiated:false,ledgerCompletenessVerified:false,
   basis:'RECORDED_OWNER_RECONCILED_NET_SALES',timezone:'America/New_York'};
 }
-module.exports={TIERS,TEAM_DAILY_TARGET_CENTS,TEAM_MONTHLY_TARGET_CENTS,tenant,id,monthKey,miamiMonth,amount,credit,statement,earningsProgress};
+// Proposed V3 cycle simulation. Does not sign terms, freeze a statement,
+// verify completion, allocate credits, authorize payment or supersede V1/V2.
+function validDay(v){
+ if(typeof v!=='string'||!/^20\d{2}-\d{2}-\d{2}$/.test(v))throw Error('INVALID_CYCLE_DATE');
+ const d=new Date(v+'T00:00:00Z');
+ if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==v)throw Error('INVALID_CYCLE_DATE');
+ return v;
+}
+function previewCycle({tenantId,managerId,tier,startDay,excludedDays=[],credits=[],asOf=Date.now()}={}){
+ const t=tenant(tenantId),m=id(managerId),start=validDay(startDay);
+ if(!Object.hasOwn(WEEK_MINIMUMS,tier))throw Error('INVALID_COMPENSATION_TIER');
+ const now=new Date(asOf).getTime(),throughDay=miamiDay(now),endDay=shiftDay(start,29);
+ if(!Array.isArray(excludedDays)||excludedDays.length>30)throw Error('INVALID_EXCLUDED_DAY');
+ const weekday=d=>{const n=new Date(d+'T00:00:00Z').getUTCDay();return n>=1&&n<=5;};
+ const excluded=new Set();
+ for(const day of excludedDays){
+  validDay(day);
+  if(day<start||day>endDay||!weekday(day)||excluded.has(day))throw Error('INVALID_EXCLUDED_DAY');
+  excluded.add(day);
+ }
+ let sellingDays=0,elapsedSellingDays=0;
+ for(let i=0;i<30;i++){
+  const d=shiftDay(start,i);
+  if(weekday(d)&&!excluded.has(d)){sellingDays++;if(d<=throughDay)elapsedSellingDays++;}
+ }
+ if(!sellingDays)throw Error('INVALID_SELLING_DAY_COUNT');
+ if(!Array.isArray(credits)||credits.length>10000)throw Error('SALES_CREDIT_SNAPSHOT_INVALID');
+ const seen=new Set();let revenueCents=0,profitCents=0,orderCount=0;
+ for(const raw of credits){
+  const c=credit(raw,{tenantId:t,managerId:m});
+  if(seen.has(c.orderId))throw Error('DUPLICATE_SALES_CREDIT');
+  seen.add(c.orderId);
+  const day=miamiDay(c.capturedAt);
+  if(day<start||day>endDay||Date.parse(c.capturedAt)>now)continue;
+  revenueCents+=c.grossCents;profitCents+=c.profitCents;orderCount++;
+ }
+ if(![revenueCents,profitCents].every(Number.isSafeInteger))throw Error('SALES_TOTAL_OVERFLOW');
+ const minimumCents=WEEK_MINIMUMS[tier]/5*sellingDays,minimumMet=revenueCents>=minimumCents;
+ const commissionBps=TIERS[tier].commissionBps;
+ const conditionalCommissionCents=minimumMet?Number((BigInt(Math.max(0,profitCents))*BigInt(commissionBps)+5000n)/10000n):0;
+ if(!Number.isSafeInteger(conditionalCommissionCents))throw Error('SALES_TOTAL_OVERFLOW');
+ return {tenantId:t,managerId:m,tier,startDay:start,endDay,throughDay,sellingDays,elapsedSellingDays,
+  remainingSellingDays:sellingDays-elapsedSellingDays,minimumCents,growthCents:minimumCents*2,exceptionalCents:minimumCents*3,
+  revenueCents,profitCents,orderCount,minimumMet,commissionBps,conditionalCommissionCents,
+  cycleEnded:throughDay>endDay,remainingMinimumCents:Math.max(0,minimumCents-revenueCents),
+  payableCommissionCents:null,fulfillmentVerified:false,signedTermsVerified:false,
+  ledgerCompletenessVerified:false,simulationOnly:true,paymentInitiated:false,
+  timezone:'America/New_York'};
+}
+module.exports={TIERS,TEAM_DAILY_TARGET_CENTS,TEAM_MONTHLY_TARGET_CENTS,tenant,id,monthKey,miamiMonth,amount,credit,statement,earningsProgress,previewCycle};
