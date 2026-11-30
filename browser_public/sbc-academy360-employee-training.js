@@ -43,7 +43,7 @@
   if(!state.allowed)return;
   state.idx=Math.min(COURSE.length-1,Math.max(0,index));
   const ticket=++state.ticket,[id,titleEn,titleEs]=COURSE[state.idx],title=tr(titleEn,titleEs),lang=state.lang,stem=id+'-'+lang;
-  hideMedia();$('lessonTitle').textContent=title;$('lessonDescription').textContent=tr('Module '+(state.idx+1)+' of 12 · Narrated interface walkthrough','Módulo '+(state.idx+1)+' de 12 · Demostración narrada');
+  hideMedia();globalThis.SBC_AM_EXPERT_CLASSROOM?.render($('academyExpertClassroom'),id,lang);$('lessonTitle').textContent=title;$('lessonDescription').textContent=tr('Module '+(state.idx+1)+' of 12 · Narrated interface walkthrough','Módulo '+(state.idx+1)+' de 12 · Demostración narrada');
   $('previousLesson').disabled=state.idx===0;$('nextLesson').disabled=state.idx===COURSE.length-1;
   for(const b of $('lessonList').querySelectorAll('button')){b.classList.toggle('active',b.dataset.lesson===id);b.setAttribute('aria-current',b.dataset.lesson===id?'step':'false');}
   $('mediaStatus').textContent=tr('Checking available lesson media…','Verificando los medios de la lección…');
