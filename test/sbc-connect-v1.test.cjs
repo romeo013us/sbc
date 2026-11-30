@@ -8,4 +8,18 @@ test('all five workstations include mirrored Connect UI',()=>{for(const name of 
 test('routes mount behind authenticated CRM boundary',()=>{const seen=[],app={get:(...x)=>seen.push(x),post:(...x)=>seen.push(x)},auth=()=>{};require('../routes/sbc-connect-v1.cjs').register(app,{auth,getContext:()=>({}),tenantForRead:()=>1});assert.equal(seen.length,3);assert(seen.every(r=>r[1]===auth));});
 
 test('default CRM route contract unchanged; explicit opt-in mounts precisely three authenticated Connect endpoints',()=>{const register=require('../routes/crm.js'),auth=()=>{},getContext=()=>({}),make=()=>{const seen=[];return {seen,get:(...x)=>seen.push(x),post:(...x)=>seen.push(x)}};const off=make(),on=make();register(off,{auth,getContext,connectEnabled:false});register(on,{auth,getContext,connectEnabled:true});const added=on.seen.filter(x=>x[0].startsWith('/api/sbc/connect/v1/'));assert.equal(off.seen.filter(x=>x[0].startsWith('/api/sbc/connect/v1/')).length,0);assert.deepEqual(added.map(x=>x[0]).sort(),['/api/sbc/connect/v1/inbox','/api/sbc/connect/v1/read','/api/sbc/connect/v1/send']);assert(added.every(x=>x[1]===auth));});
-test('AM Connect entry does not occupy tablet header action row',()=>{for(const dir of ['public','browser_public']){const a=fs.readFileSync(dir+'/sbc-account-manager-v1.html','utf8');assert(!a.slice(a.indexOf('<div class="top-actions">'),a.indexOf('</header>')).includes('sbcConnectEntry'));assert.match(a,/<div class="sidebar-bottom"><span id="sbcConnectEntry"/);}});
+test('AM Connect entry does not occupy tablet header action row',()=>{for(const dir of ['public','browser_public']){const a=fs.readFileSync(dir+'/sbc-account-manager-v1.html','utf8');assert(!a.slice(a.indexOf('<div class="top-actions">'),a.indexOf('</header>')).includes('sbcConnectEntry'));assert.match(a,/<div class="sidebar-bottom"><a class="back"[^>]*#sbc-team-handbook[^>]*>[^<]*<\/a><span id="sbcConnectEntry"/);}});
+
+test('combined release retains the handbook and communication access for every workstation',()=>{for(const name of ['index.html','lead-research.html','sbc-account-manager-v1.html','hr-workstation.html','sbc-production-workstation.html']){const a=fs.readFileSync('public/'+name,'utf8');assert.match(a,/href="\/sbc-academy360-employee-training\.html#sbc-team-handbook"/);assert.match(a,/id="sbcConnectEntry"/);}});
+test('Connect rejects unauthenticated, cross-tenant, inactive and read-only writes before SQL',async()=>{
+ const {runWithTenantContext}=require('../enterprise/tenant-context.cjs');let calls=0,writer=false;
+ const users=[{id:'a',tenantId:1,role:'account_manager'},{id:'b',tenantId:1,role:'fulfillment'},{id:'x',tenantId:2,role:'owner'},{id:'z',tenantId:1,role:'owner',active:false}];
+ const map=new Map(),app={get:(p,...h)=>map.set(p,h.at(-1)),post:(p,...h)=>map.set(p,h.at(-1))};
+ const context={db:{users,tasks:[]},mysqlPool:{query:async()=>{calls++;throw Error('unexpected SQL');}},connectWriterReady:()=>writer};
+ require('../routes/sbc-connect-v1.cjs').register(app,{auth:()=>{},getContext:()=>context,tenantForRead:()=>1});
+ const res=()=>({code:200,status(n){this.code=n;return this;},json(v){this.body=v;return this;},setHeader(){}});
+ const route=map.get('/api/sbc/connect/v1/send'),request=(u)=>({user:u,body:{id:'a1234567-1234-4234-8234-123456789abc',to:'b',message:'hi',priority:'action'}});
+ for(const u of [users[2],users[3]]){const r=res();await runWithTenantContext({tenantId:1,actorId:u.id,role:u.role},()=>route(request(u),r));assert.equal(r.code,403);}
+ const r=res();await runWithTenantContext({tenantId:1,actorId:'a',role:'account_manager'},()=>route(request(users[0]),r));assert.equal(r.code,423);
+ assert.equal(calls,0);
+});
