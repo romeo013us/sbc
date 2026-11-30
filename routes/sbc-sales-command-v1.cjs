@@ -561,8 +561,35 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    const [rows]=await ctx.mysqlPool.query('SELECT * FROM sbc_sales_credit_v1 WHERE tenant_id=? AND manager_id=? ORDER BY captured_at DESC LIMIT 10001',[t,m]);
    if(rows.length>10000)throw Error('SALES_LEDGER_QUERY_TRUNCATED');
    const result=CALC.previewCycle({tenantId:t,managerId:m,tier:b.tier,startDay:b.startDay,excludedDays:b.excludedDays,credits:rows.map(creditRow)});
+   if(result.lines.length>500)throw Error('CYCLE_ITEM_REVIEW_LIMIT_REACHED');
+   const persisted=new Map(),creditsByOrder=new Map(rows.map(r=>[String(r.order_id),r]));
+   for(let i=0;i<result.lines.length;i+=100){
+    const ids=result.lines.slice(i,i+100).map(l=>l.orderId);
+    const [orders]=await ctx.mysqlPool.query('SELECT id,customer_id,status,fulfillment_status FROM sbc_orders WHERE tenant_id=? AND id IN ('+ids.map(()=>'?').join(',')+')',[t,...ids]);
+    for(const o of orders){const key=String(o.id);if(persisted.has(key))throw Error('DUPLICATE_PERSISTED_ORDER');persisted.set(key,o);}
+   }
+   const reviewTotals={recordedDeliveryCents:0,pendingFulfillmentCents:0,reconciliationHoldCents:0};
+   for(const line of result.lines){
+    const row=creditsByOrder.get(line.orderId),saved=persisted.get(line.orderId);
+    let reviewStatus='RECONCILIATION_HOLD';
+    try{
+     const {order,proof,grossCents}=findOrder(ctx,t,line.orderId);
+     if(saved&&row&&String(saved.customer_id)===String(row.customer_id)&&
+       String(order.customerId)===String(row.customer_id)&&grossCents===Number(row.gross_cents)&&
+       HASH(proof.id)===String(row.square_payment_hash)&&Date.parse(proof.completedAt)===Date.parse(line.capturedAt)&&
+       Number(row.refund_cents)===0&&String(row.owner_evidence||'').trim().length>=12&&String(row.owner_actor||'').trim()&&
+       String(saved.status)===String(order.status)&&String(saved.fulfillment_status)===String(order.fulfillmentStatus)){
+      reviewStatus=String(saved.status)==='Delivered'&&['Delivered','Fulfilled'].includes(String(saved.fulfillment_status))?
+        'RECORDED_DELIVERY_REVIEW_REQUIRED':'FULFILLMENT_PENDING';
+     }
+    }catch{/* evidence conflicts hold estimates; no payable claim */}
+    line.reviewStatus=reviewStatus;
+    const bucket=reviewStatus==='RECORDED_DELIVERY_REVIEW_REQUIRED'?'recordedDeliveryCents':reviewStatus==='FULFILLMENT_PENDING'?'pendingFulfillmentCents':'reconciliationHoldCents';
+    reviewTotals[bucket]+=line.conditionalCommissionCents;
+   }
+   result.reviewTotals=reviewTotals;
    return res.json({ok:true,readOnly:true,result,automaticTransfers:false,
-    limitation:'Proposed 30-day terms only; current signed monthly agreements unchanged. Recorded credits may be incomplete or stale. No final fulfillment, payment or cost reconciliation performed.'});
+    limitation:'Proposed 30-day terms only; current signed monthly agreements unchanged. Delivery labels are matched recorded evidence, not final cost or delivery certification. No payable allocation, payment or final reconciliation performed.'});
   }catch(e){return error(res,e)}
  });
  // Terms are entered only AFTER an actual written compensation agreement is confirmed.
