@@ -62,7 +62,7 @@
   const es=document.documentElement.lang==='es';
   if(!profile?.tier){profileNode.textContent=es?'Perfil de puesto sin verificar. Consulte al propietario.':'Workstation tier not verified. Ask the owner to configure your profile.';return;}
   const label=profile.tier==='senior'?(es?'Gerente de cuentas sénior':'Senior Account Manager'):(es?'Gerente de cuentas estándar':'Standard Account Manager');
-  profileNode.textContent=label+' · '+(es?'Meta semanal: ':'Weekly revenue target: ')+money(profile.weeklyQuotaCents)+' · '+(es?'Compensación y permisos por separado.':'Signed compensation and calling permissions are separate.');
+  profileNode.textContent=label+' · '+(es?'Mínimo semanal: ':'Weekly revenue minimum: ')+money(profile.weeklyQuotaCents)+' · '+(es?'Compensación y permisos por separado.':'Signed compensation and calling permissions are separate.');
  }
  async function loadProfile(){
   if(!profileNode)return;const seq=++profileRead;profile=null;renderProfile();
@@ -87,7 +87,16 @@
   for(const args of [[t.collected,money(current.revenueCents)],[t.goal,money(current.quotaCents)],
    [t.progress,current.goalAttainmentPercent+'%'],[t.commission,money(current.lockedStatement?.commissionCents??current.commissionCents)]])
    root.append(card(...args));
-  status.textContent=(current.termsConfigured?t.status:t.noTerms)+' '+(current.lockedStatement?.status||current.commissionStatus);
+  const p=current.earningsProgress,es=document.documentElement.lang==='es';
+  if(p){
+   root.append(card(es?'Ventas de esta semana':'Collected this week',money(p.weekRevenueCents)));
+   root.append(card(es?'Mínimo semanal (sin límite de ventas)':'Weekly minimum (not a cap)',p.weekMinimumCents===null?(es?'Sin confirmar':'Not confirmed'):money(p.weekMinimumCents)));
+   root.append(card(es?'Ventas de los últimos 30 días':'Trailing 30-day collected sales',money(p.rollingRevenueCents)));
+  }
+  const locked=current.lockedStatement,states={DRAFT:es?'Pendiente de aprobación':'Pending owner approval',APPROVED:es?'Aprobada; pago no registrado':'Approved; payment not recorded',PAID:es?'Pago externo registrado':'External payment recorded'};
+  if(locked&&states[locked.status])root.append(card(states[locked.status],money(locked.commissionCents)));
+  status.textContent=(current.termsConfigured?t.status:t.noTerms)+' '+(locked?.status||current.commissionStatus)
+   +(p?(es?' · Las ventas registradas pueden estar incompletas. Los últimos 30 días son informativos; el pago conserva el ciclo mensual firmado.':' · Recorded sales may be incomplete. The 30-day view is informational; payout retains the signed calendar-month cycle.'):'');
  }
  async function load(){
   try{
