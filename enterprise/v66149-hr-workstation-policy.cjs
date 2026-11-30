@@ -10,6 +10,7 @@ const METHODS=new Set(['Remitly Business','Payoneer','Business bank transfer','O
 const API_RULES=new Set([
  'GET /api/me',
  'GET /api/hr/overview',
+ 'GET /api/hr/sales-compensation',
  'GET /api/hr/drafts',
  'POST /api/hr/drafts',
  'POST /api/hr/payout-preferences',

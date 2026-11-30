@@ -9,6 +9,7 @@ function setup(recovery=false,locked=null,profiles=[],trials=[],termsTier='stand
                   {id:'m2',tenantId:2,role:'account_manager',name:'Foreign Worker',active:true}]};
  const pool={async query(sql,args){
   calls.push({sql,args});
+  if(sql.startsWith('SELECT * FROM sbc_am_base_payroll_v2'))return [[]];
   if(sql.startsWith('SELECT * FROM sbc_sales_credit_v1'))return [db.creditFixtures.filter(c=>c.tenant_id===args[0]&&(args.length===1||c.manager_id===args[1]))];
   if(sql.startsWith('SELECT id,customer_id,status,fulfillment_status FROM sbc_orders'))return [db.persistedOrderFixtures.filter(o=>o.tenant_id===args[0]&&args.slice(1).includes(o.id))];
   if(sql.startsWith('SELECT award_code,period_key,month_key,week_start,awarded_at FROM sbc_am_award_v2'))return [awards.filter(a=>a.tenant_id===args[0]&&a.manager_id===args[1])];
@@ -462,4 +463,22 @@ test('cycle preview separates durable delivered, unfinished and inconsistent ord
  assert.deepEqual(states,{changed:'RECONCILIATION_HOLD',delivered:'RECORDED_DELIVERY_REVIEW_REQUIRED',pending:'FULFILLMENT_PENDING'});
  assert.deepEqual(r.json.result.reviewTotals,{recordedDeliveryCents:5400,pendingFulfillmentCents:5400,reconciliationHoldCents:5400});
  assert.equal(r.json.result.payableCommissionCents,null);assert.equal(env.writes,0);
+});
+
+test('HR compensation read is tenant-scoped, includes inactive workers and cannot authorize payment',async()=>{
+ const env=setup(false,null,[],[],'standard_v2');
+ const r=await env.call('GET','/api/hr/sales-compensation',{id:'hr',role:'hr_manager',tenantId:1}, {},{month:'2026-11'});
+ assert.equal(r.code,200);assert.equal(r.json.people.length,1);assert.equal(r.json.people[0].managerId,'m1');assert.equal(r.json.people[0].profitCents,undefined);assert.equal(r.json.paymentInitiated,false);assert.equal(env.writes,0);
+ assert(env.calls.every(c=>c.args[0]===1));
+ assert.equal((await env.call('GET','/api/hr/sales-compensation',{id:'m1',role:'account_manager',tenantId:1})).code,403);
+ assert.equal((await env.call('GET','/api/hr/sales-compensation',{id:'hr',role:'hr_manager',tenantId:2})).code,403);
+});
+
+test('workforce capacity planning is owner-only and never authorizes hiring',async()=>{
+ const env=setup(),uri='/api/owner/sales-command/hiring/capacity',owner={id:'owner',role:'owner',tenantId:1};
+ const input={standardManagers:2,seniorManagers:0,researchers:1,fulfillment:0,availableLeads:815,leadsPerManagerDay:10,researchLeadsPerDay:16,qualifiedYieldBps:10000,weeklyResearchCostCents:9000,weeklyFulfillmentCostCents:15000,monthlyRevenueCents:1300000,productGrossMarginBps:4000,fixedOverheadCents:10000};
+ const r=await env.call('POST',uri,owner,input);
+ assert.equal(r.code,200);assert.equal(r.json.result.recommendedResearchers,1);assert.equal(r.json.result.inventoryVerified,false);assert.equal(r.json.result.automaticHiring,false);assert.equal(env.writes,0);
+ assert.equal((await env.call('POST',uri,{id:'m1',role:'account_manager',tenantId:1},input)).code,403);
+ assert.equal((await env.call('POST',uri,{id:'hr',role:'hr_manager',tenantId:1},input)).code,403);
 });

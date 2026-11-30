@@ -27,3 +27,30 @@ test('HR cannot classify contractor or automatically initiate pay',()=>{
  assert(d.restrictions.neverAutomated.includes('External transfers'));
  assert(d.restrictions.ownerOnly.includes('Initiate external payment'));
 });
+
+test('HR monthly ledger view sums canonical compensation without creating payroll or counting estimates as approved',()=>{
+ const M=require('../enterprise/sbc-hr-compensation-v1.cjs');
+ const report={termsConfigured:true,termsTier:'standard_v2',revenueCents:500000,commissionCents:18000,lockedStatement:null};
+ const base=[{period_index:0,period_start:'2026-10-26',period_end:'2026-11-08',base_pay_cents:30000,status:'EXTERNAL_BASE_PAY_RECORDED',payment_hash:'x'},{period_index:1,period_start:'2026-11-09',period_end:'2026-11-22',base_pay_cents:30000,status:'APPROVED'},{period_index:2,period_start:'2026-11-23',period_end:'2026-12-06',base_pay_cents:30000,status:'APPROVED'}];
+ const r=M.monthly({month:'2026-11',report,base});
+ assert.equal(r.baseApprovedCents,30000);assert.equal(r.baseRecordedPaidCents,30000);assert.equal(r.commissionEstimateCents,18000);assert.equal(r.commissionApprovedCents,0);assert.equal(r.approvedUnpaidCents,30000);assert.equal(r.recordedPaidCents,30000);
+ assert.equal(r.paymentInitiated,false);assert.equal(r.baseCoverageComplete,false);
+ const paid=M.monthly({month:'2026-11',report:{...report,lockedStatement:{status:'PAID',commissionCents:18000,hasExternalPaymentReference:true}},base});
+ assert.equal(paid.recordedPaidCents,48000);assert.equal(paid.commissionEstimateCents,null);
+ assert.equal(POLICY.allowed('GET','/api/hr/sales-compensation'),true);
+ assert.equal(POLICY.allowed('POST','/api/hr/sales-compensation'),false);
+});
+
+test('HR and owner UI use the same canonical payroll endpoint with mirrored assets',()=>{
+ const fs=require('node:fs'),path=require('node:path'),root=path.resolve(__dirname,'..');
+ const read=p=>fs.readFileSync(path.join(root,p),'utf8');
+ for(const name of ['hr-workstation.html','hr-department.html','hr-department.js','sbc-sales-command.html','sbc-sales-hiring-v1.js'])assert.equal(read('public/'+name),read('browser_public/'+name));
+ const hr=read('public/hr-workstation.html'),owner=read('public/hr-department.js'),capacity=read('public/sbc-sales-hiring-v1.js');
+ assert(hr.includes('/api/hr/sales-compensation?month='));
+ assert(owner.includes('/api/hr/sales-compensation?month='));
+ assert(hr.includes('id="hrSalesMonth"'));assert(read('public/hr-department.html').includes('id="hrSalesMonth"'));
+ assert(capacity.includes('/api/owner/sales-command/hiring/capacity'));
+ assert(read('public/sbc-sales-command.html').includes('id="capacityForm"'));
+ new (require('node:vm').Script)(owner);new (require('node:vm').Script)(capacity);
+ for(const script of hr.matchAll(/<script>([\s\S]*?)<\/script>/g))new (require('node:vm').Script)(script[1]);
+});

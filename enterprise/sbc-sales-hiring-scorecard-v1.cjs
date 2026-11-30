@@ -97,4 +97,24 @@ function evaluateTier(tier,scores={},evidence={}){
   ownerReviewRequired:true,automaticHiring:false,notice:'Owner-entered interview observations only; no automated selection, rejection, or employment decision.'};
 }
 
-module.exports={RUBRIC,EVIDENCE,TIER_RUBRIC,evaluate,evaluateTier,probation,forecast};
+// Planning assumptions, never a hiring authorization or a verified inventory count.
+const CAPACITY_POLICY=Object.freeze({managersPerResearcher:2,leadsPerManagerDay:10,researchMinimum:16,researchStretch:20,horizonDays:40,alertDays:[30,15,7]});
+function capacity(b={}){
+ const bounded=(key,max,min=0)=>{const v=b[key];if(!Number.isSafeInteger(v)||v<min||v>max)throw Error('INVALID_CAPACITY_INPUT');return v;};
+ const standardManagers=bounded('standardManagers',100),seniorManagers=bounded('seniorManagers',100),researchers=bounded('researchers',100),fulfillment=bounded('fulfillment',100);
+ const availableLeads=bounded('availableLeads',10000000),leadsPerManagerDay=bounded('leadsPerManagerDay',100,1),researchLeadsPerDay=bounded('researchLeadsPerDay',100,1),qualifiedYieldBps=bounded('qualifiedYieldBps',10000);
+ const weeklyResearchCostCents=bounded('weeklyResearchCostCents',1000000),weeklyFulfillmentCostCents=bounded('weeklyFulfillmentCostCents',1000000);
+ const monthlyRevenueCents=bounded('monthlyRevenueCents',10000000000),productGrossMarginBps=bounded('productGrossMarginBps',10000),fixedOverheadCents=bounded('fixedOverheadCents',10000000000);
+ const ams=standardManagers+seniorManagers;if(ams>100)throw Error('INVALID_CAPACITY_INPUT');
+ const recommendedResearchers=Math.ceil(ams/2),dailyDemand=ams*leadsPerManagerDay,dailySupply=Math.floor(researchers*researchLeadsPerDay*qualifiedYieldBps/10000),netBurn=dailyDemand-dailySupply;
+ const runwayDays=netBurn>0?Math.floor(availableLeads/netBurn):null;
+ const projected=availableLeads-netBurn*40;
+ const alert=ams===0?'NO_AMS':availableLeads===0?'CRITICAL':runwayDays===null?'SUSTAINABLE':runwayDays<=7?'CRITICAL':runwayDays<=15?'LOW':runwayDays<=30?'WATCH':'HEALTHY';
+ const weeklyBasePayrollCents=standardManagers*15000+seniorManagers*18000+researchers*weeklyResearchCostCents+fulfillment*weeklyFulfillmentCostCents;
+ const economics=forecast({monthlyRevenueCents,productGrossMarginBps,standardManagers,seniorManagers,fixedOverheadCents:fixedOverheadCents+Math.round((researchers*weeklyResearchCostCents+fulfillment*weeklyFulfillmentCostCents)*52/12)});
+ const conservativeMargin=productGrossMarginBps*(1-(seniorManagers?0.12:0.09))/10000;
+ const monthlyFixedCents=Math.round(weeklyBasePayrollCents*52/12)+fixedOverheadCents;
+ const breakEvenMonthlyRevenueCents=conservativeMargin>0?Math.ceil(monthlyFixedCents/conservativeMargin):null;
+ return {policy:CAPACITY_POLICY,ams,researchers,fulfillment,recommendedResearchers,researcherGap:Math.max(0,recommendedResearchers-researchers),availableLeads,dailyDemand,dailySupply,netBurn,runwayDays,alert,leadsAfter40Days:Math.max(0,projected),shortfall40Days:Math.max(0,-projected),weeklyBasePayrollCents,monthlyFixedCents,breakEvenMonthlyRevenueCents,economics,automaticHiring:false,inventoryVerified:false,simulationOnly:true};
+}
+module.exports={RUBRIC,EVIDENCE,TIER_RUBRIC,evaluate,evaluateTier,probation,forecast,capacity,CAPACITY_POLICY};
