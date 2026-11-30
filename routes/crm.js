@@ -28,7 +28,9 @@ function positiveTenantIdOrZero(input) {
   try { return positiveTenantId(input); } catch (_) { return 0; }
 }
 
-module.exports = function registerCRM(app, { auth, getContext }) {
+module.exports = function registerCRM(app, { auth, getContext, connectEnabled = process.env.SBC_CONNECT_V1 === '1' }) {
+  // Explicit rollout gate: migration and staging acceptance precede activation.
+  if(connectEnabled === true)require('./sbc-connect-v1.cjs').register(app,{auth,getContext,tenantForRead});
   // SBC_RENEWAL_CENTER_V1: authenticated tenant-scoped owner desk on existing sbc_renewals table.
   require('./sbc-renewal-center.cjs').register(app,{auth,getContext,tenantForRead});
   // SBC_CUSTOMER_DESIGN_REQUESTS_V1: tenant-scoped owner/manager requests, secure one-use customer forms.
