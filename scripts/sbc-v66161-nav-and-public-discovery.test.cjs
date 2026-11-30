@@ -95,3 +95,22 @@ test('authenticated AM policy guide includes all ten sales success topics and se
  assert.match(f,/actual customer-specific preview exists/);
  for(const dir of ['public','browser_public'])assert.match(source(dir+'/sbc-account-manager-v1.html'),/sbc-workforce-policy-guide-v3\.js\?v=20261130-sales-r1/);
 });
+
+test('first-day AM has a dedicated searchable resource tab, owner preview and practical answers',()=>{
+ const html=source('public/sbc-account-manager-v1.html'),guide=source('public/sbc-workforce-policy-guide-v3.js'),am=source('public/sbc-account-manager-v1.js');
+ assert.equal(html,source('browser_public/sbc-account-manager-v1.html'));
+ assert.equal(guide,source('browser_public/sbc-workforce-policy-guide-v3.js'));
+ assert.equal(am,source('browser_public/sbc-account-manager-v1.js'));
+ assert.match(html,/class="tab" data-view="resources"/);
+ assert.match(html,/<section id="view-resources"[^>]*>[\s\S]*?id="sbcPolicyGuide"/);
+ assert.match(am,/view==='resources'[\s\S]{0,220}guide\.open=true/);
+ assert.match(guide,/id='sbcAmResourceSearch'/);
+ assert.match(guide,/addEventListener\('input',filter\)/);
+ assert.match(guide,/First shift/);
+ assert.match(guide,/No results/);
+ assert.match(guide,/Owner preview/);
+ assert.match(guide,/Customer update template/);
+ assert.match(guide,/Escalation template/);
+ assert.match(guide,/Glossary/);
+ assert.match(guide,/Quote checklist/);
+});
