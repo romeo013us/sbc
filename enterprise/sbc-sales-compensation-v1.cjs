@@ -129,6 +129,22 @@ function validDay(v){
  if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==v)throw Error('INVALID_CYCLE_DATE');
  return v;
 }
+// Largest remainder distribution of the *aggregate* conditional estimate.
+ // Loss-making orders reduce the aggregate before allocation; estimates are never payable balances.
+function estimateLines(included,total){
+ const positive=included.reduce((sum,c)=>sum+BigInt(Math.max(0,c.profitCents)),0n);
+ const lines=included.map(c=>{
+  const numerator=BigInt(Math.max(0,c.profitCents))*BigInt(total);
+  return {orderId:c.orderId,capturedAt:c.capturedAt,source:c.source,revenueCents:c.grossCents,
+   profitCents:c.profitCents,conditionalCommissionCents:positive?Number(numerator/positive):0,
+   remainder:positive?numerator%positive:0n,payableCommissionCents:null};
+ });
+ const rank=lines.slice().sort((a,b)=>a.remainder>b.remainder?-1:a.remainder<b.remainder?1:a.orderId<b.orderId?-1:a.orderId>b.orderId?1:0);
+ const leftover=total-lines.reduce((sum,l)=>sum+l.conditionalCommissionCents,0);
+ if(leftover<0||leftover>rank.length)throw Error('COMMISSION_ALLOCATION_MISMATCH');
+ for(let i=0;i<leftover;i++)rank[i].conditionalCommissionCents++;
+ return lines.sort((a,b)=>a.orderId<b.orderId?-1:a.orderId>b.orderId?1:0).map(({remainder,...line})=>line);
+}
 function previewCycle({tenantId,managerId,tier,startDay,excludedDays=[],credits=[],asOf=Date.now()}={}){
  const t=tenant(tenantId),m=id(managerId),start=validDay(startDay);
  if(!Object.hasOwn(WEEK_MINIMUMS,tier))throw Error('INVALID_COMPENSATION_TIER');
@@ -148,14 +164,14 @@ function previewCycle({tenantId,managerId,tier,startDay,excludedDays=[],credits=
  }
  if(!sellingDays)throw Error('INVALID_SELLING_DAY_COUNT');
  if(!Array.isArray(credits)||credits.length>10000)throw Error('SALES_CREDIT_SNAPSHOT_INVALID');
- const seen=new Set();let revenueCents=0,profitCents=0,orderCount=0;
+ const seen=new Set(),included=[];let revenueCents=0,profitCents=0,orderCount=0;
  for(const raw of credits){
   const c=credit(raw,{tenantId:t,managerId:m});
   if(seen.has(c.orderId))throw Error('DUPLICATE_SALES_CREDIT');
   seen.add(c.orderId);
   const day=miamiDay(c.capturedAt);
   if(day<start||day>endDay||Date.parse(c.capturedAt)>now)continue;
-  revenueCents+=c.grossCents;profitCents+=c.profitCents;orderCount++;
+  revenueCents+=c.grossCents;profitCents+=c.profitCents;orderCount++;included.push(c);
  }
  if(![revenueCents,profitCents].every(Number.isSafeInteger))throw Error('SALES_TOTAL_OVERFLOW');
  const minimumCents=WEEK_MINIMUMS[tier]/5*sellingDays,minimumMet=revenueCents>=minimumCents;
@@ -165,6 +181,7 @@ function previewCycle({tenantId,managerId,tier,startDay,excludedDays=[],credits=
  return {tenantId:t,managerId:m,tier,startDay:start,endDay,throughDay,sellingDays,elapsedSellingDays,
   remainingSellingDays:sellingDays-elapsedSellingDays,minimumCents,growthCents:minimumCents*2,exceptionalCents:minimumCents*3,
   revenueCents,profitCents,orderCount,minimumMet,commissionBps,conditionalCommissionCents,
+  lines:estimateLines(included,conditionalCommissionCents),
   cycleEnded:throughDay>endDay,remainingMinimumCents:Math.max(0,minimumCents-revenueCents),
   payableCommissionCents:null,fulfillmentVerified:false,signedTermsVerified:false,
   ledgerCompletenessVerified:false,simulationOnly:true,paymentInitiated:false,
