@@ -65,3 +65,19 @@ test('confirmed receipt operations resume polling without clearing newer unsaved
  const rejected=setup(async()=>reply({ok:false,error:'not saved'},false));rejected.edit();await rejected.saveReceipt('',{});assert.equal(rejected.dirty(),true,'failed save must not clear dirty state');
  let finish;const pending=setup(()=>new Promise(resolve=>{finish=resolve}));pending.edit();const action=pending.loadReceipts();pending.edit();finish(reply(report));await action;assert.equal(pending.dirty(),true,'later edit remains protected');
 });
+
+test('stale automatic receipts never overwrite a completed manual date selection or its polling cadence',async()=>{
+ const source=fs.readFileSync(path.join(root,'public/sbc-v6567-marketing-hub.js'),'utf8');
+ for(const reject of [false,true]){
+  const requests=[],window={state:{me:{id:'owner',tenantId:1,role:'owner'}}};
+  const sandbox={window,document:{readyState:'loading',hidden:false,addEventListener(){}},localStorage:{getItem(){return null},setItem(){}},AbortSignal,fetch(url){return new Promise((resolve,reject)=>requests.push({url,resolve,reject}));}};
+  vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,"render=()=>{};root={isConnected:true,hidden:false,querySelector(){return null}};state.activeTab='receipts';receiptDay='2026-11-29';window.receiptTest={refreshVisibleHub,select(day){hubDirty=true;hubEditRevision++;receiptDay=day;return loadReceipts();},current(){return {day:receiptDay,report:receiptReport,notice:state.notice,poll:hubLastPoll.receipts};}};})();"),sandbox);
+  const api=window.receiptTest,reply=day=>({ok:true,json:async()=>({ok:true,day,channels:[]})});
+  const pending=api.refreshVisibleHub();assert.equal(requests.length,1);
+  const manual=api.select('2026-11-28');assert.equal(requests.length,2);
+  requests[1].resolve(reply('2026-11-28'));await manual;
+  const before=api.current();assert.equal(before.day,'2026-11-28');assert.equal(before.report.day,'2026-11-28');assert(before.poll);
+  if(reject)requests[0].reject(Error('stale failure'));else requests[0].resolve(reply('2026-11-29'));
+  await pending;const after=api.current();assert.equal(after.day,before.day);assert.equal(after.report,before.report);assert.equal(after.notice,before.notice);assert.equal(after.poll,before.poll);
+ }
+});
