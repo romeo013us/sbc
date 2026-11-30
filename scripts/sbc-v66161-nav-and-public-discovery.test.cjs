@@ -84,3 +84,14 @@ test('AM public website reference links remain available outside view tabs and o
   assert.doesNotMatch(a,/\bdata-view=|\bonclick=|\bclass="tab\b/);
  }
 });
+
+test('authenticated AM policy guide includes all ten sales success topics and secondary source pricing rules',()=>{
+ const f=source('public/sbc-workforce-policy-guide-v3.js');
+ assert.equal(f,source('browser_public/sbc-workforce-policy-guide-v3.js'));
+ assert.match(f,/if\(role==='account_manager'\)salesSuccess\(\)/);
+ for(let i=1;i<=10;i++)assert.ok(f.includes("part('"+i+" ·"),'missing topic '+i);
+ assert.match(f,/GoDaddy is an internal secondary reference/);
+ assert.match(f,/Reseller checkout total is not automatically SBC revenue/);
+ assert.match(f,/actual customer-specific preview exists/);
+ for(const dir of ['public','browser_public'])assert.match(source(dir+'/sbc-account-manager-v1.html'),/sbc-workforce-policy-guide-v3\.js\?v=20261130-sales-r1/);
+});
