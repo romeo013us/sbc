@@ -181,7 +181,7 @@ html[data-sbc-owner-routine="true"] body #sbcConsultativeRevenueMount{display:no
 const host=document.getElementById('sbcConnectEntry'),launch=document.getElementById('sbcConnectLaunch');if(!host||!launch)return;
 let loading=false;
 launch.addEventListener('click',async()=>{if(loading||window.state?.me?.role!=='owner')return;loading=true;launch.disabled=true;
-try{if(!document.getElementById('sbcConnectStyle'))await new Promise((resolve,reject)=>{const link=document.createElement('link');link.id='sbcConnectStyle';link.rel='stylesheet';link.href='/sbc-connect-v1.css?v=20261130-r2';link.onload=resolve;link.onerror=()=>{link.remove();reject(Error('STYLE_UNAVAILABLE'));};document.head.appendChild(link);});
+try{if(!document.getElementById('sbcConnectStyle'))await new Promise((resolve,reject)=>{const link=document.createElement('link');link.id='sbcConnectStyle';link.rel='stylesheet';link.href='/sbc-connect-v1.css?v=20261130-r3';link.onload=resolve;link.onerror=()=>{link.remove();reject(Error('STYLE_UNAVAILABLE'));};document.head.appendChild(link);});
 if(typeof window.SBCConnect360?.open!=='function'){if(typeof window.sbcLoadWorkstation!=='function')throw Error('LOADER_UNAVAILABLE');await window.sbcLoadWorkstation('connect-360');}
 if(window.state?.me?.role!=='owner')return;if(typeof window.SBCConnect360?.open!=='function')throw Error('CONNECT_UNAVAILABLE');window.SBCConnect360.open();
 }catch(e){launch.textContent='Retry Messages & alerts';}finally{loading=false;launch.disabled=false;}
@@ -333,7 +333,7 @@ if(app)new MutationObserver(schedule).observe(app,{attributes:true,attributeFilt
 <script src="/sbc-v6559-ui.js?v=66.0.13-profile-stability" defer></script>
 <!-- SBC_V6559_LAUNCH_PHONE_THEME_LAYOUT -->
 <script defer src="/sbc-v6563-sales-operating-model.js?v=66.0.13-profile-stability"></script>
-<script defer src="/sbc-workstation-loader-v1.js?v=20261130-connect-policy"></script>
+<script defer src="/sbc-workstation-loader-v1.js?v=20261130-connect-contrast"></script>
 <script defer src="/sbc-v6571-bilingual-sales-ops.js?v=66.0.13-profile-stability"></script>
 <script id="sbc-v6600-form-field-identity" data-sbc-v6600-form-field-identity="true">(function(){
 "use strict";
