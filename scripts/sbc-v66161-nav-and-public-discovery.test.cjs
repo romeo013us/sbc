@@ -93,7 +93,7 @@ test('authenticated AM policy guide includes all ten sales success topics and se
  assert.match(f,/GoDaddy is an internal secondary reference/);
  assert.match(f,/Reseller checkout total is not automatically SBC revenue/);
  assert.match(f,/actual customer-specific preview exists/);
- for(const dir of ['public','browser_public'])assert.match(source(dir+'/sbc-account-manager-v1.html'),/sbc-workforce-policy-guide-v3\.js\?v=20261130-sales-r1/);
+ for(const dir of ['public','browser_public'])assert.match(source(dir+'/sbc-account-manager-v1.html'),/sbc-workforce-policy-guide-v3\.js\?v=20261130-sales-r2/);
 });
 
 test('first-day AM has a dedicated searchable resource tab, owner preview and practical answers',()=>{
