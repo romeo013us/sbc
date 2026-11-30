@@ -16,3 +16,25 @@ test('approved video exposes exact scene-text captions; unapproved or revoked vi
 test('website ZIP is owner-approved, real, scope-bound and blocked after revocation',async t=>{const f=await fixture(t),params={id:'site-a'};const j=(await f.call('POST',rootRoute+'/jobs',params,brief)).body.job;await f.runtime.runner.runOnce();const p={...params,jobId:j.id},route=rootRoute+'/jobs/:jobId';assert.equal((await f.call('GET',route+'/website-zip',p)).statusCode,409);assert.equal((await f.call('POST',route+'/review',p,{decision:'approved',expectedVersion:0,rightsConfirmed:true,contentConfirmed:true})).body.review.state,'approved');const zip=await f.call('GET',route+'/website-zip',p);assert.equal(zip.statusCode,200);assert.equal(zip.headers['Content-Type'],'application/zip');assert.equal(zip.body.readUInt32LE(0),0x04034b50);assert(zip.body.includes(Buffer.from('assets/sbc-creative-')));assert.equal((await f.call('GET',route+'/website-zip',{...p,id:'another-site'})).statusCode,404);await f.call('POST',route+'/review',p,{decision:'rejected',expectedVersion:1});assert.equal((await f.call('GET',route+'/website-zip',p)).statusCode,409);});
 
 test('Brand Growth Desk appears only in SBC marketing and prepares private drafts without new routes',async t=>{const f=await fixture(t);const m=await f.call('GET',market),s=await f.call('GET',rootRoute,{id:'site-a'});assert.match(m.body,/Brand Growth Desk/);assert.match(m.body,/data-brand-draft=/);assert.match(m.body,/Draft only/);assert.doesNotMatch(s.body,/Brand Growth Desk/);assert.equal((await f.call('GET',market+'/jobs')).body.jobs.length,0);});
+
+
+test('marketing-only fifteen-second portrait campaign renders three reviewed scenes, without automatic publication',async t=>{
+ const f=await fixture(t),m=await f.call('GET',market);
+ assert.match(m.body,/15-second vertical reel/);
+ assert.match(m.body,/Contractor estimate inquiries/);
+ const body={...brief,kind:'template-video',format:'portrait',secondHeadline:'Make services clear',secondDetail:'Show accurate service information',thirdHeadline:'Request a consultation',thirdDetail:'Talk to SBC about your website',key:'reel-15'};
+ for(const patch of [{format:'square'},{secondHeadline:''},{thirdDetail:''},{kind:'template-image'}]){
+  assert.equal((await f.call('POST',market+'/jobs',{}, {...body,...patch})).statusCode,400);
+ }
+ assert.equal((await f.call('POST',rootRoute+'/jobs',{id:'site-a'},body)).statusCode,400);
+ const response=await f.call('POST',market+'/jobs',{},body);assert.equal(response.statusCode,202);
+ const j=response.body.job;assert.equal((await f.runtime.runner.runOnce()).status,'completed');
+ const route=market+'/jobs/:jobId',params={jobId:j.id};
+ assert.equal((await f.call('GET',route+'/download',params)).statusCode,409);
+ assert.equal((await f.call('POST',route+'/review',params,{decision:'approved',expectedVersion:0,rightsConfirmed:true,contentConfirmed:true})).statusCode,200);
+ const captions=await f.call('GET',route+'/captions',params);
+ assert.match(captions.body,/00:00:00\.000 --> 00:00:05\.000/);
+ assert.match(captions.body,/00:00:05\.000 --> 00:00:10\.000/);
+ assert.match(captions.body,/00:00:10\.000 --> 00:00:15\.000/);
+ const media=await f.call('GET',route+'/download',params);assert.equal(media.statusCode,200);assert.equal(media.body.toString('ascii',4,8),'ftyp');
+});
