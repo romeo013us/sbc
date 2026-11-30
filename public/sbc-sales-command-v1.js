@@ -66,8 +66,8 @@
    const cells=[
     r.name+(r.active?'':' · inactive'),
     r.termsTier||'Agreement needed',
-    money(r.revenueCents),
-    money(r.quotaCents),
+    money(r.revenueCents)+(r.earningsProgress?' · Week '+money(r.earningsProgress.weekRevenueCents)+' · Last 30 days '+money(r.earningsProgress.rollingRevenueCents):''),
+    money(r.quotaCents)+(r.earningsProgress?.weekMinimumCents!=null?' · Weekly minimum '+money(r.earningsProgress.weekMinimumCents)+' (not a cap)':''),
     money(r.profitCents),
     money(r.lockedStatement?.commissionCents??r.commissionCents),
     r.lockedStatement?.status||r.commissionStatus
@@ -339,7 +339,7 @@
  });
  async function workforcePolicy(){
   const r=await api('/api/owner/sales-command/workforce/policy'),p=r.policy;
-  const line=t=>money(t.hourlyCents)+'/hr · '+money(t.weeklyQuotaCents)+'/week · '+(t.commissionBps/100)+'% eligible gross profit · Spanish '+t.spanish;
+  const line=t=>money(t.hourlyCents)+'/hr · at least '+money(t.weeklyQuotaCents)+'/week · '+(t.commissionBps/100)+'% eligible gross profit · Spanish '+t.spanish;
   $('workforcePolicy').textContent='Proposed new agreements: Standard '+line(p.standard)+'; Senior '+line(p.senior)+'. Biweekly base pay; payout lag pending compliance review. Existing signed terms unchanged; new V2 terms require exact monthly quota and rate confirmation.';
  }
  $('workforceReview').addEventListener('submit',async e=>{
