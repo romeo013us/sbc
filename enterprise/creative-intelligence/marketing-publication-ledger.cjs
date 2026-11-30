@@ -4,7 +4,7 @@ const lock='sbc:runtime:writer:v1',channels=['facebook','instagram','linkedin','
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),ref=x=>typeof x==='string'&&/^[A-Za-z0-9_:/.-]{1,255}$/.test(x),id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(x),slug=x=>typeof x==='string'&&/^[a-z0-9][a-z0-9_-]{0,63}$/.test(x);
 const epoch=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString()===x?Date.parse(x):NaN;
 const sqlTime=x=>new Date(x).toISOString().replace('T',' ').replace('Z','');
-const validSlot=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T(?:10:00|22:00)$/.test(x)&&Number.isFinite(Date.parse(x.slice(0,10)))&&new Date(x.slice(0,10)).toISOString().slice(0,10)===x.slice(0,10);
+const {validLedgerSlot:validSlot}=require('./marketing-cadence.cjs');
 function createPublicationLedger({conn,tenantId,accounts,assertWriter,loadSubmission,readProviderPost,clock=Date.now}={}){
  if(!Number.isSafeInteger(tenantId)||tenantId<1||!accounts||Object.keys(accounts).length<1||Object.entries(accounts).some(([k,v])=>!channels.includes(k)||!ref(v))||!['execute','beginTransaction','commit','rollback','destroy'].every(k=>typeof conn?.[k]==='function')||![assertWriter,loadSubmission,readProviderPost,clock].every(x=>typeof x==='function'))throw Error('INVALID_PUBLICATION_CONFIG');
  const pinned=Object.freeze({...accounts});let busy=false;
