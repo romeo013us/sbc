@@ -70,7 +70,23 @@ test('shared policy guide distinguishes signed monthly terms from proposed 30-da
 test('all retained workstation and Academy pages mount one shared policy guide, not independent pay rules',()=>{
  const fs=require('node:fs'),path=require('node:path'),root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
  const pages=['index.html','sbc-sales-command.html','sbc-account-manager-v1.html','lead-research.html','hr-workstation.html','hr-department.html','sbc-production-workstation.html','sbc-academy360-employee-training.html','sbc-am-academy.html'];
- for(const p of pages){const html=read('public/'+p);assert(html.includes('id="sbcPolicyGuide"'),p);assert(html.includes('/sbc-workforce-policy-guide-v3.js'),p);assert.equal(html,read('browser_public/'+p),p);}
+ for(const p of pages){const html=read('public/'+p);assert(html.includes('id="sbcPolicyGuide"'),p);if(p==='index.html'){assert(html.includes('id="sbc-lazy-policy-guide"'));assert(!/<script\b[^>]*\bsrc="\/sbc-workforce-policy-guide-v3\.js/.test(html));}else assert(html.includes('/sbc-workforce-policy-guide-v3.js'),p);assert.equal(html,read('browser_public/'+p),p);}
  const js=read('public/sbc-workforce-policy-guide-v3.js');assert.equal(js,read('browser_public/sbc-workforce-policy-guide-v3.js'));new (require('node:vm').Script)(js);
  assert(js.includes('/api/me'));assert(js.includes('/api/sbc/workforce/policy-guide'));assert(!js.includes('innerHTML'));
+});
+
+test('owner policy guide preserves startup budget and lazy loads only on deliberate opening',async()=>{
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),root=path.resolve(__dirname,'..');
+ const read=p=>fs.readFileSync(path.join(root,p),'utf8');
+ const html=read('public/index.html'),loader=read('public/sbc-workstation-loader-v1.js');
+ assert.equal([...html.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*><\/script>/g)].length,76);
+ assert.equal(loader,read('browser_public/sbc-workstation-loader-v1.js'));
+ assert(loader.includes("'policy-guide':Object.freeze(['/sbc-workforce-policy-guide-v3.js?v=20261130'])"));
+ const stub=html.match(/<script id="sbc-lazy-policy-guide">([\s\S]*?)<\/script>/)[1];
+ let toggle,removed=false,loads=[];const g={open:false,querySelector:()=>({textContent:''}),addEventListener:(_,fn)=>{toggle=fn},removeEventListener:()=>{removed=true}};
+ const w={state:{me:{role:'owner'}},sbcLoadWorkstation:async key=>{loads.push(key)}};
+ vm.runInNewContext(stub,{window:w,document:{getElementById:()=>g}});
+ await toggle();assert.deepEqual(loads,[]);
+ g.open=true;w.state.me={role:'lead_researcher'};await toggle();assert.deepEqual(loads,[]);
+ w.state.me={role:'owner'};await toggle();assert.deepEqual(loads,['policy-guide']);assert(removed);
 });
