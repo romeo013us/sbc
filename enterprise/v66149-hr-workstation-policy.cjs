@@ -24,7 +24,7 @@ function tenant(n){const id=Number(n);if(!Number.isSafeInteger(id)||id<1)throw O
 function staff(users,tid){
  return (Array.isArray(users)?users:[]).filter(u=>u&&STAFF_ROLES.has(text(u.role))&&Number(u.tenantId??u.tenant_id)===tenant(tid));
 }
-function allowed(method,url){return API_RULES.has(text(method).toUpperCase()+' '+text(url).split('?')[0]);}
+function allowed(method,url){return require('./sbc-connect-policy-v1.cjs').allowed(text(method).toUpperCase(),text(url).split('?')[0])||API_RULES.has(text(method).toUpperCase()+' '+text(url).split('?')[0]);}
 function method(v){return METHODS.has(text(v))?text(v):null;}
 function makeDraft({input={},worker,actor,tenantId,estimatedGrossPay}={}){
  const tid=tenant(tenantId),body=input||{};

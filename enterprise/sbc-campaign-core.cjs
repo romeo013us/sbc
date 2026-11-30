@@ -3,19 +3,8 @@
 const {CHANNELS,businessDate}=require('./sbc-marketing-readback.cjs');
 const Revenue=require('./sbc-revenue-reporting-truth-v66142.cjs');
 const {proofFields}=require('./v6640-payment-evidence.cjs');
-const INTERVAL=4*3600000;
-const ANCHOR=Date.parse('2026-11-27T18:39:00Z');
+const {INTERVAL,ANCHOR,currentSlot,daySlots}=require('./creative-intelligence/marketing-cadence.cjs');
 const channels=Object.keys(CHANNELS);
-const hour=new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',hourCycle:'h23'});
-const currentSlot=time=>ANCHOR+Math.floor((time-ANCHOR)/INTERVAL)*INTERVAL;
-function daySlots(day){
-  const slots=[];
-  const midnight=Date.parse(day+'T00:00:00Z');
-  for(let at=currentSlot(midnight);at<midnight+32*3600000;at+=INTERVAL){
-    if(at>=ANCHOR&&businessDate(at)===day)slots.push({at,slot:hour.format(at),label:hour.format(at)+':39 ET'});
-  }
-  return slots;
-}
 // Exact image files previously authorized for the SBC Instagram feed.
 const approvedImages=['website','branding','visibility','officebox'].map(topic=>'https://sbcmia.com/assets/social/SBC_'+topic+'_instagram_feed.jpg');
 const evergreen=[

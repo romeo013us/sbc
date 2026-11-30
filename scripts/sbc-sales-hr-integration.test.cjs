@@ -55,6 +55,17 @@ test('HR and owner UI use the same canonical payroll endpoint with mirrored asse
  for(const script of hr.matchAll(/<script>([\s\S]*?)<\/script>/g))new (require('node:vm').Script)(script[1]);
 });
 
+test('commercial execution card is mirrored and calls only read-only owner route',()=>{
+ const fs=require('node:fs'),path=require('node:path'),root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
+ for(const name of ['sbc-sales-command.html','sbc-sales-hiring-v1.js'])assert.equal(read('public/'+name),read('browser_public/'+name));
+ const html=read('public/sbc-sales-command.html'),js=read('public/sbc-sales-hiring-v1.js');
+ for(const id of ['commercialRefresh','commercialStatus','commercialRows'])assert(html.includes('id="'+id+'"'));
+ assert(js.includes("fetch('/api/owner/sales-command/commercial-execution'"));
+ assert(js.includes('Activity evidence unavailable'));
+ new (require('node:vm').Script)(js);
+});
+
+
 test('shared policy guide distinguishes signed monthly terms from proposed 30-day rules and protects roles',()=>{
  const P=require('../enterprise/sbc-workforce-policy-guide-v3.cjs');
  const am=P.guide({role:'account_manager',signedTier:'standard_v2',month:'2026-11'});

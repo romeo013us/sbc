@@ -27,3 +27,5 @@ test('long copy is wrapped or explicitly rejected, never silently truncated',()=
  assert.match(svg,/entrepreneurs/);assert.match(svg,/<tspan/);
  assert.throws(()=>renderVector({...input,headline:'X'.repeat(100)}),/INVALID_VECTOR_COPY_FIT/);
 });
+
+test('five new visual styles produce deterministic distinct illuminated SVGs without changing the legacy format',()=>{const styles=['miami','electric','cinema','gold','sunset'],assets=styles.map(palette=>renderVector({...input,palette}));assert.equal(new Set(assets.map(a=>a.sha256)).size,5);for(const a of assets){assert.match(a.svg,/id="creative-light"/);assert.match(a.svg,/url\(#creative-light\)/);assert.equal(a.width,1080);}assert.doesNotMatch(renderVector(input).svg,/creative-light/);});

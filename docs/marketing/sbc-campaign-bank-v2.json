@@ -1,0 +1,3432 @@
+{
+  "schemaVersion": 2,
+  "brand": "Successful By Choice",
+  "signature": "Because Why Not?",
+  "timezone": "America/New_York",
+  "status": "draft_content_only",
+  "firstEvergreenDate": "2026-12-01",
+  "requiredReview": "Current claims, official logo, rights, source review, exact-byte approval and publication verification",
+  "holiday": [],
+  "campaigns": [
+    {
+      "slug": "money-d01-s1",
+      "day": 1,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Website design: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Get found online",
+          "detail": "Make hours, services and contact information easy to find.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d01-s2",
+      "day": 1,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Website design: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Make hours, services and contact information easy to find.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d01-s3",
+      "day": 1,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Website design: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Website overview",
+          "detail": "Make hours, services and contact information easy to find.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d01-s4",
+      "day": 1,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Website design: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Starter website",
+          "detail": "Ask SBC about starter website. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d01-s5",
+      "day": 1,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Website design: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Mobile website",
+          "detail": "Make hours, services and contact information easy to find.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d01-s6",
+      "day": 1,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Website design: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What would you improve first?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d02-s1",
+      "day": 2,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Business cards: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Make a memorable first impression",
+          "detail": "Use a readable name, one contact method and a clear next step.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d02-s2",
+      "day": 2,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Business cards: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Use a readable name, one contact method and a clear next step.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d02-s3",
+      "day": 2,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Business cards: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Card design overview",
+          "detail": "Use a readable name, one contact method and a clear next step.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d02-s4",
+      "day": 2,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Business cards: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Business cards",
+          "detail": "Ask SBC about business cards. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d02-s5",
+      "day": 2,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Business cards: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Print design showcase",
+          "detail": "Use a readable name, one contact method and a clear next step.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d02-s6",
+      "day": 2,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Business cards: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "Which card style fits your business?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d03-s1",
+      "day": 3,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Office Box: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Keep every customer conversation organized",
+          "detail": "Record the next follow-up date when a lead requests a quote.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d03-s2",
+      "day": 3,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Office Box: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Record the next follow-up date when a lead requests a quote.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d03-s3",
+      "day": 3,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Office Box: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Office Box overview",
+          "detail": "Record the next follow-up date when a lead requests a quote.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d03-s4",
+      "day": 3,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Office Box: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Office Box CRM",
+          "detail": "Ask SBC about office box crm. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d03-s5",
+      "day": 3,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Office Box: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Lead follow-up overview",
+          "detail": "Record the next follow-up date when a lead requests a quote.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d03-s6",
+      "day": 3,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Office Box: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What task takes up your day?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d04-s1",
+      "day": 4,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Domains and hosting: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Own your online address",
+          "detail": "Choose a domain that is easy to spell and remember.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d04-s2",
+      "day": 4,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Domains and hosting: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Choose a domain that is easy to spell and remember.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d04-s3",
+      "day": 4,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Domains and hosting: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Domain setup concept",
+          "detail": "Choose a domain that is easy to spell and remember.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d04-s4",
+      "day": 4,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Domains and hosting: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Web hosting",
+          "detail": "Ask SBC about web hosting. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d04-s5",
+      "day": 4,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Domains and hosting: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Business email concept",
+          "detail": "Choose a domain that is easy to spell and remember.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d04-s6",
+      "day": 4,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Domains and hosting: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What would you name your business?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d05-s1",
+      "day": 5,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Website redesign: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Build a stronger first impression",
+          "detail": "Check your website on a phone before sharing it with a customer.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d05-s2",
+      "day": 5,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Website redesign: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Check your website on a phone before sharing it with a customer.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d05-s3",
+      "day": 5,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Website redesign: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Design transformation",
+          "detail": "Check your website on a phone before sharing it with a customer.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d05-s4",
+      "day": 5,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Website redesign: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Custom website design",
+          "detail": "Ask SBC about custom website design. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d05-s5",
+      "day": 5,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Website redesign: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Before and after concept",
+          "detail": "Check your website on a phone before sharing it with a customer.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d05-s6",
+      "day": 5,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Website redesign: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What makes you trust a website?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d06-s1",
+      "day": 6,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Barbershops: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Make the next appointment easy",
+          "detail": "Put the booking link beside your hours and service list.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d06-s2",
+      "day": 6,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Barbershops: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Put the booking link beside your hours and service list.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d06-s3",
+      "day": 6,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Barbershops: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Barbershop website concept",
+          "detail": "Put the booking link beside your hours and service list.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d06-s4",
+      "day": 6,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Barbershops: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Barbershop website design",
+          "detail": "Ask SBC about barbershop website design. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d06-s5",
+      "day": 6,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Barbershops: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Mobile booking concept",
+          "detail": "Put the booking link beside your hours and service list.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d06-s6",
+      "day": 6,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Barbershops: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What makes a great barbershop?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d07-s1",
+      "day": 7,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Small business: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Celebrate independent businesses",
+          "detail": "Keep your online hours and contact details current.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d07-s2",
+      "day": 7,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Small business: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Keep your online hours and contact details current.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d07-s3",
+      "day": 7,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Small business: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Entrepreneur motivation",
+          "detail": "Keep your online hours and contact details current.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d07-s4",
+      "day": 7,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Small business: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Digital presence services",
+          "detail": "Ask SBC about digital presence services. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d07-s5",
+      "day": 7,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Small business: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Website design overview",
+          "detail": "Keep your online hours and contact details current.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d07-s6",
+      "day": 7,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Small business: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What did you learn this week?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d08-s1",
+      "day": 8,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Restaurants: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Let customers discover your menu",
+          "detail": "Make your menu, address and opening hours easy to find.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d08-s2",
+      "day": 8,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Restaurants: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Make your menu, address and opening hours easy to find.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d08-s3",
+      "day": 8,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Restaurants: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Restaurant website concept",
+          "detail": "Make your menu, address and opening hours easy to find.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d08-s4",
+      "day": 8,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Restaurants: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Restaurant website design",
+          "detail": "Ask SBC about restaurant website design. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d08-s5",
+      "day": 8,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Restaurants: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Mobile menu concept",
+          "detail": "Make your menu, address and opening hours easy to find.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d08-s6",
+      "day": 8,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Restaurants: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What makes you choose a restaurant?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d09-s1",
+      "day": 9,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Signs and printing: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Make your storefront recognizable",
+          "detail": "Choose readable sign lettering with strong contrast.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d09-s2",
+      "day": 9,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Signs and printing: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Choose readable sign lettering with strong contrast.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d09-s3",
+      "day": 9,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Signs and printing: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Sign design concept",
+          "detail": "Choose readable sign lettering with strong contrast.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d09-s4",
+      "day": 9,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Signs and printing: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "LED and neon signs",
+          "detail": "Ask SBC about led and neon signs. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d09-s5",
+      "day": 9,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Signs and printing: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Product design overview",
+          "detail": "Choose readable sign lettering with strong contrast.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d09-s6",
+      "day": 9,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Signs and printing: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What sign style catches your eye?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d10-s1",
+      "day": 10,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Office Box: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Turn inquiries into organized follow-ups",
+          "detail": "Give every active inquiry a next action.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d10-s2",
+      "day": 10,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Office Box: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Give every active inquiry a next action.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d10-s3",
+      "day": 10,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Office Box: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "CRM overview",
+          "detail": "Give every active inquiry a next action.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d10-s4",
+      "day": 10,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Office Box: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Office Box CRM",
+          "detail": "Ask SBC about office box crm. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d10-s5",
+      "day": 10,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Office Box: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Sales pipeline overview",
+          "detail": "Give every active inquiry a next action.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d10-s6",
+      "day": 10,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Office Box: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "How do you organize your day?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d11-s1",
+      "day": 11,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Business email: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Give your business a professional address",
+          "detail": "Use an email on your domain where appropriate.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d11-s2",
+      "day": 11,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Business email: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Use an email on your domain where appropriate.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d11-s3",
+      "day": 11,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Business email: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Business email concept",
+          "detail": "Use an email on your domain where appropriate.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d11-s4",
+      "day": 11,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Business email: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Domain and email services",
+          "detail": "Ask SBC about domain and email services. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d11-s5",
+      "day": 11,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Business email: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Hosting storefront overview",
+          "detail": "Use an email on your domain where appropriate.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d11-s6",
+      "day": 11,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Business email: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What is your ideal business name?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d12-s1",
+      "day": 12,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Websites: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Make your online presence clear",
+          "detail": "Use one prominent action on each important page.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d12-s2",
+      "day": 12,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Websites: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Use one prominent action on each important page.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d12-s3",
+      "day": 12,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Websites: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Brand makeover concept",
+          "detail": "Use one prominent action on each important page.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d12-s4",
+      "day": 12,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Websites: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Custom website design",
+          "detail": "Ask SBC about custom website design. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d12-s5",
+      "day": 12,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Websites: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Responsive website concept",
+          "detail": "Use one prominent action on each important page.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d12-s6",
+      "day": 12,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Websites: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What is your next milestone?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d13-s1",
+      "day": 13,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Automotive shops: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Help drivers find the right service",
+          "detail": "Show service categories and how to request an estimate.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d13-s2",
+      "day": 13,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Automotive shops: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Show service categories and how to request an estimate.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d13-s3",
+      "day": 13,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Automotive shops: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Automotive website concept",
+          "detail": "Show service categories and how to request an estimate.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d13-s4",
+      "day": 13,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Automotive shops: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Auto business website design",
+          "detail": "Ask SBC about auto business website design. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d13-s5",
+      "day": 13,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Automotive shops: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Service page concept",
+          "detail": "Show service categories and how to request an estimate.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d13-s6",
+      "day": 13,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Automotive shops: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What is your dream car?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d14-s1",
+      "day": 14,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Business visibility: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Make your local information accurate",
+          "detail": "Check your business address, phone and hours.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d14-s2",
+      "day": 14,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Business visibility: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Check your business address, phone and hours.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d14-s3",
+      "day": 14,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Business visibility: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Visibility checklist overview",
+          "detail": "Check your business address, phone and hours.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d14-s4",
+      "day": 14,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Business visibility: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Google Business Profile services",
+          "detail": "Ask SBC about google business profile services. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d14-s5",
+      "day": 14,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Business visibility: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Business profile concept",
+          "detail": "Check your business address, phone and hours.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d14-s6",
+      "day": 14,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Business visibility: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What makes a local shop stand out?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d15-s1",
+      "day": 15,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "SBC: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Start, run and grow your business",
+          "detail": "Make a simple plan for your next digital improvement.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d15-s2",
+      "day": 15,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "SBC: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Make a simple plan for your next digital improvement.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d15-s3",
+      "day": 15,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "SBC: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "SBC service overview",
+          "detail": "Make a simple plan for your next digital improvement.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d15-s4",
+      "day": 15,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "SBC: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Business solutions",
+          "detail": "Ask SBC about business solutions. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d15-s5",
+      "day": 15,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "SBC: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Website design concepts",
+          "detail": "Make a simple plan for your next digital improvement.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d15-s6",
+      "day": 15,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "SBC: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What is your business ambition?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d16-s1",
+      "day": 16,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Printing: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Get your message noticed",
+          "detail": "Give a flyer one main message and a readable call to action.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d16-s2",
+      "day": 16,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Printing: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Give a flyer one main message and a readable call to action.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d16-s3",
+      "day": 16,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Printing: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Print concept overview",
+          "detail": "Give a flyer one main message and a readable call to action.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d16-s4",
+      "day": 16,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Printing: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Promotional flyers",
+          "detail": "Ask SBC about promotional flyers. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d16-s5",
+      "day": 16,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Printing: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Branding design concept",
+          "detail": "Give a flyer one main message and a readable call to action.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d16-s6",
+      "day": 16,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Printing: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What colors represent your brand?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d17-s1",
+      "day": 17,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Office Box: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Spend less time searching for information",
+          "detail": "Keep customer details and next steps in one place.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d17-s2",
+      "day": 17,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Office Box: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Keep customer details and next steps in one place.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d17-s3",
+      "day": 17,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Office Box: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Office Box feature overview",
+          "detail": "Keep customer details and next steps in one place.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d17-s4",
+      "day": 17,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Office Box: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "CRM solutions",
+          "detail": "Ask SBC about crm solutions. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d17-s5",
+      "day": 17,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Office Box: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Dashboard overview",
+          "detail": "Keep customer details and next steps in one place.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d17-s6",
+      "day": 17,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Office Box: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What would save you time?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d18-s1",
+      "day": 18,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Hosting: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Understand your digital foundation",
+          "detail": "Know who controls your domain and hosting account.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d18-s2",
+      "day": 18,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Hosting: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Know who controls your domain and hosting account.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d18-s3",
+      "day": 18,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Hosting: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Hosting explainer",
+          "detail": "Know who controls your domain and hosting account.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d18-s4",
+      "day": 18,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Hosting: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Web hosting",
+          "detail": "Ask SBC about web hosting. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d18-s5",
+      "day": 18,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Hosting: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Website launch concept",
+          "detail": "Know who controls your domain and hosting account.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d18-s6",
+      "day": 18,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Hosting: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What hosting question do you have?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d19-s1",
+      "day": 19,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Website design: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Make your next step obvious",
+          "detail": "Use a clear contact button and consistent navigation.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d19-s2",
+      "day": 19,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Website design: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Use a clear contact button and consistent navigation.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d19-s3",
+      "day": 19,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Website design: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Website redesign concept",
+          "detail": "Use a clear contact button and consistent navigation.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d19-s4",
+      "day": 19,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Website design: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Advanced website design",
+          "detail": "Ask SBC about advanced website design. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d19-s5",
+      "day": 19,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Website design: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Before and after concept",
+          "detail": "Use a clear contact button and consistent navigation.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d19-s6",
+      "day": 19,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Website design: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What website style do you prefer?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d20-s1",
+      "day": 20,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Salons: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Make appointment information easy to find",
+          "detail": "Show your services and booking options on mobile.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d20-s2",
+      "day": 20,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Salons: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Show your services and booking options on mobile.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d20-s3",
+      "day": 20,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Salons: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Salon website concept",
+          "detail": "Show your services and booking options on mobile.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d20-s4",
+      "day": 20,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Salons: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Salon website design",
+          "detail": "Ask SBC about salon website design. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d20-s5",
+      "day": 20,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Salons: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Mobile booking concept",
+          "detail": "Show your services and booking options on mobile.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d20-s6",
+      "day": 20,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Salons: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What makes a salon experience great?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d21-s1",
+      "day": 21,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Entrepreneurship: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Build a business you are proud of",
+          "detail": "Choose one realistic growth action for this week.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d21-s2",
+      "day": 21,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Entrepreneurship: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Choose one realistic growth action for this week.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d21-s3",
+      "day": 21,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Entrepreneurship: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Entrepreneur motivation",
+          "detail": "Choose one realistic growth action for this week.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d21-s4",
+      "day": 21,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Entrepreneurship: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Business support services",
+          "detail": "Ask SBC about business support services. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d21-s5",
+      "day": 21,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Entrepreneurship: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "SBC services overview",
+          "detail": "Choose one realistic growth action for this week.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d21-s6",
+      "day": 21,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Entrepreneurship: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What got you started?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d22-s1",
+      "day": 22,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Contractors: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Show homeowners what you offer",
+          "detail": "Describe your services and service area clearly.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d22-s2",
+      "day": 22,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Contractors: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Describe your services and service area clearly.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d22-s3",
+      "day": 22,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Contractors: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Contractor website concept",
+          "detail": "Describe your services and service area clearly.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d22-s4",
+      "day": 22,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Contractors: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Contractor website design",
+          "detail": "Ask SBC about contractor website design. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d22-s5",
+      "day": 22,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Contractors: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Project gallery concept",
+          "detail": "Describe your services and service area clearly.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d22-s6",
+      "day": 22,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Contractors: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What project are you planning?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d23-s1",
+      "day": 23,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Branding: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Make your brand recognizable everywhere",
+          "detail": "Use consistent colors and contact information across print and web.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d23-s2",
+      "day": 23,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Branding: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Use consistent colors and contact information across print and web.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d23-s3",
+      "day": 23,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Branding: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Business card animation concept",
+          "detail": "Use consistent colors and contact information across print and web.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d23-s4",
+      "day": 23,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Branding: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Printing services",
+          "detail": "Ask SBC about printing services. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d23-s5",
+      "day": 23,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Branding: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Stationery showcase concept",
+          "detail": "Use consistent colors and contact information across print and web.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d23-s6",
+      "day": 23,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Branding: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What makes a logo memorable?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d24-s1",
+      "day": 24,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Office Box: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Make follow-up a repeatable habit",
+          "detail": "Set a next action for each unresolved customer request.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d24-s2",
+      "day": 24,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Office Box: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Set a next action for each unresolved customer request.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d24-s3",
+      "day": 24,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Office Box: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Office Box workflow overview",
+          "detail": "Set a next action for each unresolved customer request.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d24-s4",
+      "day": 24,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Office Box: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "CRM solutions",
+          "detail": "Ask SBC about crm solutions. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d24-s5",
+      "day": 24,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Office Box: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Lead organization concept",
+          "detail": "Set a next action for each unresolved customer request.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d24-s6",
+      "day": 24,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Office Box: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What is your favorite productivity habit?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d25-s1",
+      "day": 25,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Domains and hosting: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Get your business online",
+          "detail": "A domain points visitors toward your online presence.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d25-s2",
+      "day": 25,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Domains and hosting: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "A domain points visitors toward your online presence.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d25-s3",
+      "day": 25,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Domains and hosting: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Domain search concept",
+          "detail": "A domain points visitors toward your online presence.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d25-s4",
+      "day": 25,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Domains and hosting: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Website hosting",
+          "detail": "Ask SBC about website hosting. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d25-s5",
+      "day": 25,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Domains and hosting: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Business email concept",
+          "detail": "A domain points visitors toward your online presence.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d25-s6",
+      "day": 25,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Domains and hosting: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What is your website question?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d26-s1",
+      "day": 26,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Website design: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Design for phones first",
+          "detail": "Check text readability and navigation on a small screen.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d26-s2",
+      "day": 26,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Website design: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Check text readability and navigation on a small screen.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d26-s3",
+      "day": 26,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Website design: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Website makeover concept",
+          "detail": "Check text readability and navigation on a small screen.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d26-s4",
+      "day": 26,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Website design: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Custom design",
+          "detail": "Ask SBC about custom design. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d26-s5",
+      "day": 26,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Website design: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Responsive design concept",
+          "detail": "Check text readability and navigation on a small screen.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d26-s6",
+      "day": 26,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Website design: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "Which design looks clearer?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d27-s1",
+      "day": 27,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Retail: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Help shoppers discover your products",
+          "detail": "Make product details and purchase steps easy to understand.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d27-s2",
+      "day": 27,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Retail: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Make product details and purchase steps easy to understand.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d27-s3",
+      "day": 27,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Retail: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Retail website concept",
+          "detail": "Make product details and purchase steps easy to understand.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d27-s4",
+      "day": 27,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Retail: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "E-commerce website services",
+          "detail": "Ask SBC about e-commerce website services. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d27-s5",
+      "day": 27,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Retail: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Storefront concept",
+          "detail": "Make product details and purchase steps easy to understand.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d27-s6",
+      "day": 27,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Retail: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What makes you shop online?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d28-s1",
+      "day": 28,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Business community: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Make marketing a regular habit",
+          "detail": "Review your online contact details and update old information.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d28-s2",
+      "day": 28,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Business community: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Review your online contact details and update old information.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d28-s3",
+      "day": 28,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Business community: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Small business motivation",
+          "detail": "Review your online contact details and update old information.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d28-s4",
+      "day": 28,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Business community: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "SBC business solutions",
+          "detail": "Ask SBC about sbc business solutions. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d28-s5",
+      "day": 28,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Business community: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Service portfolio concept",
+          "detail": "Review your online contact details and update old information.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d28-s6",
+      "day": 28,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Business community: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What business lesson would you share?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d29-s1",
+      "day": 29,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "Growth: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Prepare your business for its next stage",
+          "detail": "Set one measurable customer acquisition goal.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d29-s2",
+      "day": 29,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "Growth: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Set one measurable customer acquisition goal.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d29-s3",
+      "day": 29,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "Growth: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "SBC brand overview",
+          "detail": "Set one measurable customer acquisition goal.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d29-s4",
+      "day": 29,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "Growth: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Website packages",
+          "detail": "Ask SBC about website packages. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d29-s5",
+      "day": 29,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "Growth: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "SBC service showcase",
+          "detail": "Set one measurable customer acquisition goal.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d29-s6",
+      "day": 29,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "Growth: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What is your next business goal?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d30-s1",
+      "day": 30,
+      "slot": "01:39",
+      "category": "motivation",
+      "preferredMedia": "image",
+      "palette": "miami",
+      "artDirection": "SBC: cinematic high-contrast business scene",
+      "copy": {
+        "en": {
+          "headline": "Because Why Not?",
+          "detail": "Review what worked and choose one improvement for next month.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d30-s2",
+      "day": 30,
+      "slot": "05:39",
+      "category": "education",
+      "preferredMedia": "image",
+      "palette": "electric",
+      "artDirection": "SBC: mobile-readable educational graphic",
+      "copy": {
+        "en": {
+          "headline": "Review what worked and choose one improvement for next month.",
+          "detail": "A practical step for your business from SBC.",
+          "cta": "Learn with SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d30-s3",
+      "day": 30,
+      "slot": "09:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "cinema",
+      "artDirection": "SBC: vertical product motion with clear first frame",
+      "copy": {
+        "en": {
+          "headline": "Brand highlights",
+          "detail": "Review what worked and choose one improvement for next month.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d30-s4",
+      "day": 30,
+      "slot": "13:39",
+      "category": "sales",
+      "preferredMedia": "image",
+      "palette": "gold",
+      "artDirection": "SBC: premium commercial product image",
+      "copy": {
+        "en": {
+          "headline": "Business solutions",
+          "detail": "Ask SBC about business solutions. Confirm scope and current terms.",
+          "cta": "Discuss your project"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d30-s5",
+      "day": 30,
+      "slot": "17:39",
+      "category": "showcase",
+      "preferredMedia": "video",
+      "palette": "electric",
+      "artDirection": "SBC: vertical device or product demonstration",
+      "copy": {
+        "en": {
+          "headline": "Approved design showcase concept",
+          "detail": "Review what worked and choose one improvement for next month.",
+          "cta": "Explore SBC"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    },
+    {
+      "slug": "money-d30-s6",
+      "day": 30,
+      "slot": "21:39",
+      "category": "engagement",
+      "preferredMedia": "image",
+      "palette": "sunset",
+      "artDirection": "SBC: colorful discussion visual",
+      "copy": {
+        "en": {
+          "headline": "What progress are you proud of?",
+          "detail": "Share a practical idea from your experience.",
+          "cta": "Share your perspective"
+        }
+      },
+      "requiresOriginalLogo": true,
+      "reviewRequired": true,
+      "publicationReady": false
+    }
+  ]
+}

@@ -483,6 +483,17 @@ test('workforce capacity planning is owner-only and never authorizes hiring',asy
  assert.equal((await env.call('POST',uri,{id:'hr',role:'hr_manager',tenantId:1},input)).code,403);
 });
 
+test('commercial execution refuses non-owner and incomplete source snapshots',async()=>{
+ const env=setup(),uri='/api/owner/sales-command/commercial-execution',owner={id:'owner',role:'owner',tenantId:1};
+ assert.equal((await env.call('GET',uri,owner)).code,503);
+ Object.assign(env.db,{customers:[],orders:[],revenueContactEvents:[]});
+ const r=await env.call('GET',uri,owner);
+ assert.equal(r.code,200);assert.equal(r.json.result.workforce.activeManagers,1);assert.equal(r.json.result.automaticHiring,false);assert.equal(r.cache,'no-store');assert.equal(env.writes,0);
+ assert.equal((await env.call('GET',uri,{id:'m1',tenantId:1,role:'account_manager'})).code,403);
+ assert.equal((await env.call('GET',uri,{id:'owner',tenantId:2,role:'owner'})).code,403);
+});
+
+
 test('workforce policy guide returns own signed terms only; HR and owner see proposed tiers',async()=>{
  const env=setup(false,null,[],[],'standard_v2'),uri='/api/sbc/workforce/policy-guide';
  const am=await env.call('GET',uri,{id:'m1',tenantId:1,role:'account_manager'}, {},{month:'2026-11'});

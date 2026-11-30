@@ -42,9 +42,13 @@ assert(patched.includes(stage.MARK));
 const start=patched.indexOf('function sbcLornaAllowedRequest(req,user){');
 const end=patched.indexOf('app.use(async function sbcLornaLeastPrivilegeGate',start);
 assert(start>=0&&end>start,'fail closed if role gate is not present');
-const allow=(new Function(patched.slice(start,end)+';return sbcLornaAllowedRequest;'))();
+// Isolated source evaluation needs the same module resolution as root server.js.
+const rootRequire=require('node:module').createRequire(path.join(root,'server.js'));
+const allow=(new Function('require',patched.slice(start,end)+';return sbcLornaAllowedRequest;'))(rootRequire);
 const req=(method,path)=>({method,path});
 const me={id:'lorna1',role:'lead_researcher'};
+for(const [method,p] of [['GET','/api/sbc/connect/v1/inbox'],['POST','/api/sbc/connect/v1/send'],['POST','/api/sbc/connect/v1/read']])assert.equal(allow(req(method,p),me),true,'explicit Connect endpoint allowed');
+for(const [method,p] of [['GET','/api/sbc/connect/v1/send'],['POST','/api/sbc/connect/v1/admin'],['DELETE','/api/sbc/connect/v1/read'],['POST','/api/sbc/connect/v1/send/other']])assert.equal(allow(req(method,p),me),false,'unexpected Connect route denied');
 assert(allow(req('POST','/api/v9/lead-verification/lead-1/resolve-notice'),me),'existing safe notice route must work');
 assert(allow(req('GET','/api/v9/lead-verification'),me),'research queue stays available');
 assert(allow(req('POST','/api/v9/lead-verification/lead-1'),me),'research correction stays available');

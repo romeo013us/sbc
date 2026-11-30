@@ -150,6 +150,15 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
   try{gate(req);return res.json({ok:true,readOnly:true,result:HIRING.forecast(req.body||{})});}
   catch(e){return error(res,e)}
  });
+ // Commercial execution: authenticated, aggregate-only, no CRM or payment writes.
+ app.get('/api/owner/sales-command/commercial-execution',auth,(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+   const {ctx,t}=gate(req);
+   const result=require('../enterprise/revenue-first-daily-brief.cjs').commercialExecution(ctx.db,{tenantId:t});
+   return res.json({ok:true,readOnly:true,result,recoveryRequired:typeof ctx.recoveryRequired==='function'?ctx.recoveryRequired():null,writerReady:typeof ctx.canWrite==='function'?ctx.canWrite():null});
+  }catch(e){return error(res,e)}
+ });
  // Read-only policy reference, not an activation or compensation mutation.
  app.get('/api/sbc/workforce/policy-guide',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
