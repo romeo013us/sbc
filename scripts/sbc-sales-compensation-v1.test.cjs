@@ -68,3 +68,21 @@ test('explicit V2 terms use new rates while all legacy terms remain unchanged',(
  assert.equal(below.eligible,false);assert.equal(below.commissionCents,0);
  assert.equal(POLICY.TIERS.standard.commissionBps,1000);assert.equal(POLICY.TIERS.senior.commissionBps,1500);
 });
+
+test('earnings progress measures Miami weeks and trailing 30 calendar days without changing payout terms',()=>{
+ const credits=[
+  paid('outside','mgr1',10000,0,'2026-10-30T03:59:59Z'),
+  paid('start','mgr1',20000,0,'2026-10-31T04:00:00Z'),
+  {...paid('week','mgr1',60000,10000,'2026-11-23T05:00:00Z'),refundCents:5000},
+  paid('future','mgr1',90000,0,'2026-11-30T05:00:00Z')
+ ];
+ const r=POLICY.earningsProgress({tenantId:1,managerId:'mgr1',tier:'standard_v2',credits,asOf:'2026-11-29T20:00:00Z'});
+ assert.equal(r.weekStart,'2026-11-23');assert.equal(r.rollingStart,'2026-10-31');
+ assert.equal(r.weekRevenueCents,55000);assert.equal(r.rollingRevenueCents,75000);
+ assert.equal(r.weekMinimumCents,50000);assert.equal(r.weekMinimumMet,true);
+ assert.equal(r.payoutCycle,'CALENDAR_MONTH');assert.equal(r.paymentInitiated,false);
+ assert.equal(r.profitCents,undefined);
+ const legacy=POLICY.earningsProgress({tenantId:1,managerId:'mgr1',tier:'standard',credits,asOf:'2026-11-29T20:00:00Z'});
+ assert.equal(legacy.weekMinimumCents,null);assert.equal(legacy.weekMinimumMet,null);
+ assert.throws(()=>POLICY.earningsProgress({tenantId:1,managerId:'mgr1',tier:'standard_v2',credits:[credits[0],credits[0]],asOf:'2026-11-29T20:00:00Z'}),/DUPLICATE_SALES_CREDIT/);
+});
