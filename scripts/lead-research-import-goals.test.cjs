@@ -121,3 +121,5 @@ assert.equal(broken.ready,1);assert.equal(broken.records[0].record.websitePresen
 const exact=core.preview('Business Name,Phone,Country\nTest Shop,3055550100,United States\nBusiness Name,Phone,Address\nAnother Shop,3055550101,Miami');
 assert.equal(exact.ready,2);assert.equal(exact.records[1].record.address,'Miami');
 assert.throws(()=>core.preview('Business Name,Phone,Country\nTest Shop,3055550100,United States\nBusiness Name,Phone,Phone\nAnother Shop,3055550101,3055550102'),/repeated column headers/);
+
+assert.match(js,/Owner-approved work:/);assert.match(html,/id="market-assignment-preview"/);assert.match(js,/Existing duplicates were not changed/);
