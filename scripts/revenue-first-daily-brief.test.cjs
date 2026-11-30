@@ -73,7 +73,8 @@ test('missing or null costs are not zero-cost profit',()=>{
 });
 test('daily execution counts only unique qualified contactable records, no permission to call or hire',()=>{
  const {commercialExecution}=require('../enterprise/revenue-first-daily-brief.cjs');
- const customers=[lead({id:'available'}),lead({id:'assigned',phone:'3055550103',assignedTo:'am'}),lead({id:'duplicate1',phone:'3055550104'}),lead({id:'duplicate2',phone:'3055550104'}),lead({id:'hold',phone:'3055550105',salesQueueState:'phone_hold'}),lead({id:'foreign',phone:'3055550106',tenantId:2}),lead({id:'callback',phone:'3055550107',followUpAt:'2026-11-09T15:00:00Z',assignedTo:'am'}),lead({id:'qa',phone:'3055550108',businessName:'SBC SYSTEM TEST'})];
+ const dueAt='2026-11-09T15:00:00Z';
+ const customers=[lead({id:'available'}),lead({id:'assigned',phone:'3055550103',assignedTo:'am'}),lead({id:'duplicate1',phone:'3055550104'}),lead({id:'duplicate2',phone:'3055550104'}),lead({id:'hold',phone:'3055550105',salesQueueState:'phone_hold'}),lead({id:'foreign',phone:'3055550106',tenantId:2}),lead({id:'callback',phone:'3055550107',followUpAt:dueAt,assignedTo:'am'}),lead({id:'qa',phone:'3055550108',businessName:'SBC SYSTEM TEST'})];
  const db={...scope(customers,[square()],[]),users:[{id:'am',tenantId:1,role:'account_manager',active:true},{id:'r',tenantId:1,role:'lead_researcher',active:true},{id:'foreign',tenantId:2,role:'account_manager'}]};
  const r=commercialExecution(db,{tenantId:1,now:'2026-11-09T21:00:00Z'});
  assert.equal(r.leads.unassignedPool,1);assert.equal(r.leads.assignedToActiveManagers,2);assert.equal(r.leads.dueFollowUps,1);assert.equal(r.workforce.activeManagers,1);assert.equal(r.workforce.recommendedResearchers,1);
