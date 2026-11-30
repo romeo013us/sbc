@@ -9,6 +9,7 @@ const STAFF_ROLES=new Set(['caller','account_manager','lead_researcher','fulfill
 const METHODS=new Set(['Remitly Business','Payoneer','Business bank transfer','Other owner-approved provider']);
 const API_RULES=new Set([
  'GET /api/me',
+ 'GET /api/sbc/workforce/policy-guide',
  'GET /api/hr/overview',
  'GET /api/hr/sales-compensation',
  'GET /api/hr/drafts',
