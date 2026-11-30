@@ -48,3 +48,25 @@ test('booked consultation links only to local sales guide for internal review, n
  assert.match(js,/href="\/miami-next-level\.html#sales-presentation"/);
  assert.match(js,/Verify public access before sharing/);
 });
+
+
+test('website transformation gallery shows fictional before and after concepts without exposing customer data',()=>{
+ const html=read('public/miami-next-level.html');
+ assert.equal(html,read('browser_public/miami-next-level.html'));
+ const gallery=html.match(/<section[^>]*id="website-transformations"[\s\S]*?<\/section>/)?.[0];
+ assert.ok(gallery);
+ assert.match(gallery,/fictional/i);
+ assert.match(gallery,/not customer results/i);
+ for(const key of ['contractor','auto','salon']){
+  assert.match(gallery,new RegExp('id="transform-'+key+'-before"'));
+  assert.match(gallery,new RegExp('id="transform-'+key+'-after"'));
+  assert.match(gallery,new RegExp('for="transform-'+key+'-before"'));
+  assert.match(gallery,new RegExp('for="transform-'+key+'-after"'));
+  assert.equal((gallery.match(new RegExp('name="transform-'+key+'"','g'))||[]).length,2);
+ }
+ assert.match(gallery,/utm_campaign=sbc_transformations/);
+ assert.doesNotMatch(gallery,/<iframe|<script|<img|\/api\/|\/demo\/|customerId|tel:|mailto:/i);
+ assert.match(html,/\.transform-toggle:checked/);
+ assert.match(html,/\.transform-toggle:focus-visible/);
+ assert.match(html,/href="#website-transformations"/);
+});
