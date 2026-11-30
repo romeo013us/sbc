@@ -552,6 +552,19 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
      statusNote:'Estimated until month close and owner approval. No automatic payouts.'});
   }catch(e){return error(res,e)}
  });
+ // Proposed 30-day cycle planning against the canonical ledger. Not a new contract or payout.
+ app.post('/api/owner/sales-command/cycle-preview',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+   const {ctx,t}=gate(req),b=req.body||{},m=CALC.id(b.managerId);
+   staff(ctx,t,m);
+   const [rows]=await ctx.mysqlPool.query('SELECT * FROM sbc_sales_credit_v1 WHERE tenant_id=? AND manager_id=? ORDER BY captured_at DESC LIMIT 10001',[t,m]);
+   if(rows.length>10000)throw Error('SALES_LEDGER_QUERY_TRUNCATED');
+   const result=CALC.previewCycle({tenantId:t,managerId:m,tier:b.tier,startDay:b.startDay,excludedDays:b.excludedDays,credits:rows.map(creditRow)});
+   return res.json({ok:true,readOnly:true,result,automaticTransfers:false,
+    limitation:'Proposed 30-day terms only; current signed monthly agreements unchanged. Recorded credits may be incomplete or stale. No final fulfillment, payment or cost reconciliation performed.'});
+  }catch(e){return error(res,e)}
+ });
  // Terms are entered only AFTER an actual written compensation agreement is confirmed.
  app.post('/api/owner/sales-command/terms',auth,async(req,res)=>{
   try{
