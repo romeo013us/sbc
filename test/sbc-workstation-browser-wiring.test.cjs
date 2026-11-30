@@ -33,3 +33,5 @@ test('all five workstations open the same read-only handbook and SOP reference',
  assert.match(html,/Operational reference draft/);
  assert.match(html,/Current approved policies, signed agreements and applicable law control/);
 });
+
+test('account manager handbook does not increase the tablet header action width',()=>{for(const dir of ['public','browser_public']){const html=file(dir,'sbc-account-manager-v1.html');const header=html.slice(html.indexOf('<div class="top-actions">'),html.indexOf('</header>'));assert(!header.includes('#sbc-team-handbook'));assert.match(html,/<div class="sidebar-bottom"><a class="back" href="\/sbc-academy360-employee-training\.html#sbc-team-handbook"/);}});
