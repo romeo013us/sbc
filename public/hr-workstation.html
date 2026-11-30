@@ -77,7 +77,7 @@ footer{font-size:12px;color:#839ab1;text-align:center;margin-top:24px}
 <div class="notice warning">Before making a real payment, verify business-account eligibility, fees and the recipient's supported payout method directly with the provider.</div></section>
 <section class="panel" data-hr-panel="time" hidden><h2 data-sbc-en="🧾 Prepare Payroll / Contractor Draft" data-sbc-fil="🧾 Ihanda ang draft ng payroll / contractor">🧾 Prepare Payroll / Contractor Draft</h2>
 <p class="muted tiny">This is an administrative draft. Recorded hours are not necessarily approved. No calculation here is legal payroll, tax withholding or proof of payment.</p>
-<form id="draftForm"><div class="formgrid">
+<div class="panel" aria-label="Canonical Account Manager compensation"><h3>Account Manager monthly compensation · automatic ledger totals</h3><p>Current signed monthly commission terms apply. Base pay remains biweekly; the report groups saved base-pay periods by their end month, not the dates worked or paid. Estimates and drafts are not payable approvals.</p><label>Reporting month <input type="month" id="hrSalesMonth"></label> <button type="button" id="hrSalesRefresh">Refresh compensation</button><p id="hrSalesSummary" role="status" aria-live="polite">Loading canonical ledger…</p><div id="hrSalesPeople"></div><p id="hrAttendancePolicy">Attendance policy unavailable until the ledger loads.</p></div><p class="muted">Account Manager base pay and commission are already tracked in Sales Command. Do not duplicate them as generic HR drafts.</p><form id="draftForm"><div class="formgrid">
 <label>Staff member<select id="draftWorker" required></select></label>
 <label>Suggested payout service<select id="draftProvider" required></select></label>
 <label>Period start<input type="date" id="periodStart" required></label>
@@ -139,7 +139,35 @@ function render(){
  (model.actor?.role==='owner'&&d.status==='Pending Owner Review'?'<div class="actions" style="margin-top:10px"><button data-sbc-en="Approve draft" data-sbc-fil="Aprubahan ang draft" data-draft="'+escape(d.id)+'" data-decision="approve">Approve draft</button><button data-draft="'+escape(d.id)+'" data-decision="reject">Reject draft</button></div>':'')+'</div>').join('')||'<p class="muted">No payroll review drafts yet.</p>');
  persons();
 }
-async function reload(){model=await api('/api/hr/overview');render();}
+let hrSalesSequence=0;
+ const hrMonthNow=()=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit'}).formatToParts(new Date());return p.find(x=>x.type==='year').value+'-'+p.find(x=>x.type==='month').value;};
+ $('hrSalesMonth').value=hrMonthNow();
+ const hrDollars=n=>n===null?'Not available':new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100);
+ async function loadHrSales(){
+  const seq=++hrSalesSequence,month=$('hrSalesMonth').value,out=$('hrSalesPeople'),status=$('hrSalesSummary');
+  out.replaceChildren();status.textContent='Reading canonical compensation ledger…';$('hrAttendancePolicy').textContent='Attendance policy loading…';
+  try{
+   const d=await api('/api/hr/sales-compensation?month='+encodeURIComponent(month));
+   if(seq!==hrSalesSequence)return;
+   if(d.ok!==true||d.readOnly!==true||d.month!==month||d.paymentInitiated!==false)throw Error('Unverified compensation response');
+   const t=d.totals;
+   status.textContent='Commission estimate (unlocked): '+hrDollars(t.commissionEstimateCents)+' · Draft '+hrDollars(t.commissionDraftCents)+' · Approved unpaid base + commission '+hrDollars(t.approvedUnpaidCents)+' · Externally recorded paid '+hrDollars(t.recordedPaidCents)+'. '+d.limitations;
+   for(const p of d.people){
+    const section=document.createElement('section'),title=document.createElement('h4'),body=document.createElement('p');
+    title.textContent=p.name+(p.active?'':' (inactive)');
+    body.textContent='Recorded sales '+hrDollars(p.creditedRevenueCents)+' · Commission '+p.commissionStatus+' · Estimate '+hrDollars(p.commissionEstimateCents)+' · Draft '+hrDollars(p.commissionDraftCents)+' · Approved commission '+hrDollars(p.commissionApprovedCents)+' · Recorded commission paid '+hrDollars(p.commissionRecordedPaidCents)+' · Approved base '+hrDollars(p.baseApprovedCents)+' · Recorded base paid '+hrDollars(p.baseRecordedPaidCents);
+    section.append(title,body);
+    for(const row of p.basePeriods){const line=document.createElement('p');line.textContent=row.periodStart+' – '+row.periodEnd+' · '+hrDollars(row.basePayCents)+' · '+row.status;section.append(line);}
+    out.append(section);
+   }
+   if(!d.people.length)out.textContent='No Account Managers in this tenant roster. Missing records do not prove no pay is owed.';
+   const policy=d.attendancePolicy;
+   $('hrAttendancePolicy').textContent='Proposed attendance standards (pending signed terms and compliance review): '+[policy.accountManagerSchedule,policy.notice,policy.time,policy.exceptions,policy.review,policy.pay].join(' ');
+  }catch(e){if(seq===hrSalesSequence){out.replaceChildren();status.textContent='Compensation unavailable: '+e.message+' · Do not infer zero earnings.';$('hrAttendancePolicy').textContent='Policy read unavailable; review individual signed agreements.';}}
+ }
+ $('hrSalesRefresh').addEventListener('click',loadHrSales);
+ $('hrSalesMonth').addEventListener('change',loadHrSales);
+async function reload(){model=await api('/api/hr/overview');render();void loadHrSales();}
 async function action(fn){if(busy)return;busy=true;try{await fn();await reload();notice('Saved. No external payment was made.');}catch(e){notice(e.message,true)}finally{busy=false}}
 $('loginForm').onsubmit=e=>{e.preventDefault();action(async()=>{
  await api('/api/login','POST',{username:$('username').value.trim(),password:$('password').value});
