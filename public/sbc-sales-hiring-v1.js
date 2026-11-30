@@ -28,6 +28,20 @@
  });
  const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100);
  const cents=id=>{const raw=$(id).value;if(!/^\d{1,8}(?:\.\d{1,2})?$/.test(raw))throw Error('Invalid amount: '+id);return Math.round(Number(raw)*100)};
+ let capacityEpoch=0;
+ const invalidate=()=>{capacityEpoch++;$('capacityResult').textContent='Inputs changed; calculate a new scenario.';};
+ $('capacityForm').addEventListener('input',invalidate);$('forecastForm').addEventListener('input',invalidate);
+ $('capacityForm').addEventListener('submit',async e=>{
+  e.preventDefault();const seq=++capacityEpoch;
+  output('capacityResult','Calculating planning scenario…',false);
+  try{
+   const n=id=>{if($(id).value.trim()==='')throw Error('Required: '+id);return Number($(id).value);};
+   const r=await api('/api/owner/sales-command/hiring/capacity',{standardManagers:n('forecastStandard'),seniorManagers:n('forecastSenior'),researchers:n('capacityResearchers'),fulfillment:n('capacityFulfillment'),availableLeads:n('capacityLeads'),leadsPerManagerDay:n('capacityDemand'),researchLeadsPerDay:n('capacitySupply'),qualifiedYieldBps:Math.round(n('capacityYield')*100),weeklyResearchCostCents:cents('capacityResearchCost'),weeklyFulfillmentCostCents:cents('capacityFulfillmentCost'),monthlyRevenueCents:cents('forecastRevenue'),productGrossMarginBps:Math.round(n('forecastMargin')*100),fixedOverheadCents:cents('forecastOverhead')});
+   if(seq!==capacityEpoch)return;
+   if(r.simulationOnly!==true||r.automaticHiring!==false)throw Error('Unverified scenario');
+   output('capacityResult','Researchers recommended: '+r.recommendedResearchers+' · Gap: '+r.researcherGap+' · New qualified leads/day: '+r.dailySupply+' · Demand/day: '+r.dailyDemand+' · Runway: '+(r.runwayDays===null?'No modeled depletion':r.runwayDays+' selling days')+' · '+r.alert+' · Leads after 40 days: '+r.leadsAfter40Days+' · Shortfall: '+r.shortfall40Days+' · Weekly base payroll: '+money(r.weeklyBasePayrollCents)+' · Monthly fixed cost: '+money(r.monthlyFixedCents)+' · Conservative break-even monthly revenue: '+(r.breakEvenMonthlyRevenueCents===null?'Unavailable':money(r.breakEvenMonthlyRevenueCents))+' · Forecast contribution: '+money(r.economics.estimatedOperatingContributionCents)+'. Reviewed inputs only; alerts are scenario-based, not live inventory or hiring clearance.',false);
+  }catch(err){if(seq===capacityEpoch)output('capacityResult','Scenario unavailable: '+err.message,true);}
+ });
  $('forecastForm').addEventListener('submit',async e=>{
   e.preventDefault();
   try{
