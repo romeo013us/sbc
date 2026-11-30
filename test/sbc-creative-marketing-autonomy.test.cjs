@@ -49,3 +49,19 @@ test('marketing tab polling pauses for editing, hidden views and non-owner sessi
  assert.equal(may(view,{hidden:false},true,false),true);assert.equal(may(view,{hidden:false},true,true),false);assert.equal(may(view,{hidden:true},true,false),false);assert.equal(may(view,{hidden:false},false,false),false);assert.equal(may({...view,hidden:true},{hidden:false},true,false),false);assert.equal(may({...view,querySelector:()=>({})},{hidden:false},true,false),false);
  assert.equal(source,fs.readFileSync(path.join(root,'browser_public/sbc-v6567-marketing-hub.js'),'utf8'));
 });
+
+test('confirmed receipt operations resume polling without clearing newer unsaved edits',async()=>{
+ const source=fs.readFileSync(path.join(root,'public/sbc-v6567-marketing-hub.js'),'utf8');
+ function setup(fetch){
+  const window={state:{me:{id:'owner',tenantId:1,role:'owner'}}};
+  const sandbox={window,document:{readyState:'loading',addEventListener(){}},localStorage:{getItem(){return null},setItem(){}},fetch};
+  vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,"render=()=>{};state.activeTab='receipts';window.receiptTest={loadReceipts,saveReceipt,dirty(){return hubDirty},edit(){hubDirty=true;if(typeof hubEditRevision!=='undefined')hubEditRevision++;}};})();"),sandbox);
+  return window.receiptTest;
+ }
+ const reply=(body,ok=true)=>({ok,json:async()=>body});
+ const report={ok:true,channels:[],day:'2026-11-29'};
+ const read=setup(async()=>reply(report));read.edit();await read.loadReceipts();assert.equal(read.dirty(),false,'confirmed date read resumes polling');
+ const save=setup(async(url,opts)=>reply(opts.method==='POST'?{ok:true}:report));save.edit();await save.saveReceipt('',{});assert.equal(save.dirty(),false,'confirmed save resumes polling');
+ const rejected=setup(async()=>reply({ok:false,error:'not saved'},false));rejected.edit();await rejected.saveReceipt('',{});assert.equal(rejected.dirty(),true,'failed save must not clear dirty state');
+ let finish;const pending=setup(()=>new Promise(resolve=>{finish=resolve}));pending.edit();const action=pending.loadReceipts();pending.edit();finish(reply(report));await action;assert.equal(pending.dirty(),true,'later edit remains protected');
+});
