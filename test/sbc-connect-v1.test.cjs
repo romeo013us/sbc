@@ -78,8 +78,47 @@ async function checkRevenueAlerts(assert,collect){
  assert(calls.every(c=>c.args[0]===1));
  assert(calls.some(c=>c.sql.includes('c.assigned_to=?')&&c.args.includes('am')));
  r=await collect({pool,tenant:1,actor:{id:'lorna',role:'lead_researcher'},today:'2026-11-30'});assert.deepEqual(r.alerts.map(a=>a.ref),['f1']);
- r=await collect({pool,tenant:1,actor:{id:'owner',role:'owner'},today:'2026-11-30'});assert.deepEqual(r.alerts.map(a=>a.ref),['r1','r2','h3']);
+ r=await collect({pool,tenant:1,actor:{id:'owner',role:'owner'},today:'2026-11-30'});assert.deepEqual(r.alerts.map(a=>a.ref),['r1','r2','h2','h3']);
  const start=calls.length;r=await collect({pool,tenant:1,actor:{id:'hr',role:'hr_manager'},today:'2026-11-30'});assert.equal(r.alerts.length,0);assert.equal(calls.length,start);
  r=await collect({pool:{query:async()=>{throw Error('missing table');}},tenant:1,actor:{id:'am',role:'account_manager'},today:'2026-11-30'});assert.equal(r.sources.renewals,'unavailable');assert.equal(r.sources.handoffs,'unavailable');assert.equal(r.alerts.length,0);
 }
 test('revenue alerts project renewals and research work to the responsible role without contact or assignment changes',()=>checkRevenueAlerts(assert,require('../enterprise/sbc-connect-revenue-alerts.cjs').collect));
+
+function checkFollowup(assert,p){const staff=p.directory([{id:'am',tenantId:1,role:'account_manager'},{id:'owner',tenantId:1,role:'owner'},{id:'other',tenantId:1,role:'account_manager'}],1);const t={id:'review',tenantId:1,assignedTo:'am',status:'Open',dueAt:'2026-12-02T15:00:00Z',productionFollowUp:{orderId:'order1',contactAuthorized:false}};const now=Date.parse('2026-11-30T15:00:00Z');assert.deepEqual(p.taskAlerts([t],1,staff[0],staff,now).map(x=>x.kind),['postdelivery_review']);assert.equal(p.taskAlerts([t],1,staff[2],staff,now).length,0);assert.equal(p.taskAlerts([{...t,tenantId:2}],1,staff[0],staff,now).length,0);assert.equal(p.taskAlerts([{...t,status:'Completed'}],1,staff[0],staff,now).length,0);assert.equal(p.taskAlerts([t],1,staff[0],staff,Date.parse('2026-12-03T15:00:00Z'))[0].kind,'postdelivery_overdue');}
+async function checkMismatch(assert,collect){const queries=[];const pool={async query(sql,args){queries.push({sql,args});if(sql.includes('FROM sbc_renewals'))return [[]];return [[{id:'h-bad',tenant_id:1,status:'ASSIGNED',manager_id:'am',assigned_to:'lorna',ownership_manager:'am'},{id:'h-good',tenant_id:1,status:'ASSIGNED',manager_id:'am',assigned_to:'am',ownership_manager:'am'},{id:'h-missing',tenant_id:1,status:'ASSIGNED',manager_id:'am',assigned_to:null,ownership_manager:null},{id:'h-foreign',tenant_id:2,status:'ASSIGNED',manager_id:'am',assigned_to:'other',ownership_manager:'am'}]];}};const out=await collect({pool,tenant:1,actor:{id:'owner',role:'owner'},today:'2026-11-30'});assert.deepEqual(out.alerts.map(x=>[x.kind,x.ref]),[['ownership_review','h-bad'],['ownership_review','h-missing']]);assert(queries.every(q=>q.args[0]===1));assert(queries.some(q=>q.sql.includes('LEFT JOIN sbc_account_ownership_v1')));}
+test('postdelivery alerts are visible immediately, scoped and become overdue',()=>checkFollowup(assert,P));
+test('owner sees conflicting research and CRM assignment without changing it',()=>checkMismatch(assert,require('../enterprise/sbc-connect-revenue-alerts.cjs').collect));
+
+test('synthetic lifecycle: research handoff, customer inquiry, payment evidence, approval, delivery, retention and renewal alert',async()=>{
+ const H=require('../enterprise/sbc-lorna-handoff-v1.cjs'),J=require('../enterprise/sbc-connected-journey.cjs'),F=require('../enterprise/sbc-production-followup.cjs'),P=require('../enterprise/sbc-connect-policy-v1.cjs'),A=require('../enterprise/sbc-connect-revenue-alerts.cjs');
+ const at='2026-11-30T15:00:00.000Z',owner={id:'boss',tenantId:1,role:'owner',active:true},am={id:'am',tenantId:1,role:'account_manager',active:true},lorna={id:'lorna',tenantId:1,role:'lead_researcher',active:true};
+ const customer={id:'c1',tenantId:1,assignedTo:'lorna',status:'Lead',businessName:'Synthetic business',email:'buyer@example.invalid',phone:'+13055550123',verificationStatus:'verified'};
+ const hand=H.createMemoryHandoffRepository({customers:[customer],workers:[owner,am,lorna]}),service=H.createHandoffService({repository:hand,clock:()=>new Date(at)});
+ const h=await service.submit(lorna,{customerId:customer.id,summary:'Synthetic research verified'});assert.equal(h.status,'READY_FOR_REVIEW');
+ assert.equal((await service.assign(owner,{handoffId:h.id,managerId:am.id})).status,'ASSIGNED');
+ assert.equal((await service.queue(am)).length,1);
+ // Explicit test fixture boundary: simulate a separately authorized canonical CRM transfer.
+ // Research assignment alone intentionally does NOT write sbc_customers.assigned_to.
+ const db={users:[owner,am,lorna],customers:[{...customer,assignedTo:am.id}],orders:[],appointments:[],tasks:[],activities:[]};let seq=0;
+ const journey=J.createService({db,id:p=>p+'_'+(++seq),now:()=>at,writerReady:()=>true,save:async()=>({persisted:true})});
+ const inquiry={requestId:'synthetic_callback_123456789012',businessName:customer.businessName,contactName:'Synthetic buyer',email:customer.email,phone:customer.phone,intent:'callback',preferredWindow:'Monday afternoon',timeZone:'America/New_York',message:'Please call about website services.',serviceSlug:'website-design',packageId:'starter'};
+ await journey.intake(1,inquiry);await journey.intake(1,inquiry);assert.equal(db.customers.length,1);assert.equal(db.tasks.length,1);assert.equal(db.tasks[0].assignedTo,am.id);
+ const detail=()=>journey.detail(customer.id,am,1);
+ await journey.review(customer.id,am,1,{inquiryId:detail().inquiries[0].id,verified:true});
+ assert(db.tasks.some(t=>t.journeyTaskKey==='callback:'+customer.id&&t.assignedTo===am.id));
+ // Synthetic capture record, never a real Square charge.
+ const order={id:'order1',tenantId:1,customerId:customer.id,product:'Business Starter Website',price:199,paymentStatus:'Paid',notes:JSON.stringify({squareOrderId:'sqorder1',squarePaymentId:'sqpay1',squarePaymentStatus:'PAID',squarePaymentCompletedAt:at})};
+ db.orders.push({...order,paymentStatus:'Pending'});await journey.reconcile(owner,1);assert.equal(db.tasks.filter(t=>t.journeyTaskKey==='delivery:order1').length,0);
+ db.orders[0]=order;await journey.reconcile(owner,1);await journey.reconcile(owner,1);assert.equal(db.tasks.filter(t=>t.journeyTaskKey==='delivery:order1').length,1);assert.equal(db.customers[0].assignedTo,am.id);
+ const act=(actor,step,more={})=>journey.progress(order.id,actor,1,{step,expectedRevision:detail().orders[0].revision,...more});
+ await assert.rejects(act(am,'delivery',{deliveryUrl:'https://example.invalid/site'}),/PREVIOUS_STEPS_REQUIRED/);
+ await act(am,'intake');await act(am,'build');await act(am,'preview',{previewUrl:'https://example.invalid/preview'});await act(am,'qa');
+ await journey.approve({portalCustomer:db.customers[0],portalAccount:{id:'portal1',customerId:customer.id,tenantId:1,active:true}},order.id,{expectedRevision:detail().orders[0].revision,decision:'approve'});
+ await assert.rejects(act(am,'release'),/OWNER_REQUIRED/);await act(owner,'release');await act(owner,'delivery',{deliveryUrl:'https://example.invalid/site'});
+ assert.equal(detail().orders[0].status,'Delivered');assert.equal(db.customers[0].assignedTo,am.id);assert(db.tasks.some(t=>t.journeyTaskKey==='handoff:order1'&&t.assignedTo===am.id));
+ const review=F.plan({task:{id:'prod1',tenantId:1,customerId:customer.id,production:{orderId:order.id,phase:'DELIVERY_RECORDED'}},owner,manager:am,now:at});
+ assert.equal(review.productionFollowUp.contactAuthorized,false);assert.equal(P.taskAlerts([review],1,am,P.directory(db.users,1),Date.parse(at))[0].kind,'postdelivery_review');
+ const alerts=await A.collect({pool:{query:async(sql)=>sql.includes('FROM sbc_renewals')?[[{id:'renew1',customer_id:customer.id,tenant_id:1,assigned_to:am.id,due_date:'2026-12-07',status:'Upcoming'}]]:[[]]},tenant:1,actor:am,today:'2026-11-30'});
+ assert(alerts.alerts.some(a=>a.kind==='renewal'&&a.ref==='renew1'));
+ // No live external replies, production autoassignment, actual database or renewal sale proved by this fixture.
+});

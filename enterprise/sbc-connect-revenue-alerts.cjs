@@ -24,7 +24,11 @@ async function collect({pool,tenant,actor,today=new Date().toISOString().slice(0
   });
  }
  if(owner){
-  await read('handoffs',"SELECT id,tenant_id,status FROM sbc_lead_handoffs_v1 WHERE tenant_id=? AND status IN ('READY_FOR_REVIEW','NEEDS_OWNER_REVIEW') ORDER BY updated_at,id LIMIT 51",[tenant],r=>['READY_FOR_REVIEW','NEEDS_OWNER_REVIEW'].includes(r.status)?{kind:'research_review',label:'Research handoff requires owner review',ref:r.id}:null);
+  await read('handoffs',"SELECT h.id,h.tenant_id,h.status,h.manager_id,c.assigned_to,o.manager_id AS ownership_manager FROM sbc_lead_handoffs_v1 h LEFT JOIN sbc_customers c ON c.tenant_id=h.tenant_id AND c.id=h.customer_id LEFT JOIN sbc_account_ownership_v1 o ON o.tenant_id=h.tenant_id AND o.customer_id=h.customer_id WHERE h.tenant_id=? AND (h.status IN ('READY_FOR_REVIEW','NEEDS_OWNER_REVIEW') OR (h.status='ASSIGNED' AND (h.manager_id IS NULL OR h.manager_id='' OR NOT (c.assigned_to <=> h.manager_id) OR NOT (o.manager_id <=> h.manager_id)))) ORDER BY h.updated_at,h.id LIMIT 51",[tenant],r=>{
+   if(['READY_FOR_REVIEW','NEEDS_OWNER_REVIEW'].includes(r.status))return {kind:'research_review',label:'Research handoff requires owner review',ref:r.id};
+   if(r.status==='ASSIGNED'&&(!id(r.manager_id)||[r.assigned_to,r.ownership_manager].some(x=>String(x??'')!==r.manager_id)))return {kind:'ownership_review',label:'Research and CRM ownership disagree; owner reconciliation required',ref:r.id};
+   return null;
+  });
  }else if(am){
   await read('handoffs',"SELECT h.id,h.tenant_id,h.status,h.manager_id,c.assigned_to,o.manager_id AS ownership_manager FROM sbc_lead_handoffs_v1 h INNER JOIN sbc_customers c ON c.tenant_id=h.tenant_id AND c.id=h.customer_id INNER JOIN sbc_account_ownership_v1 o ON o.tenant_id=h.tenant_id AND o.customer_id=h.customer_id WHERE h.tenant_id=? AND h.manager_id=? AND c.assigned_to=? AND o.manager_id=? AND h.status='ASSIGNED' ORDER BY h.updated_at DESC,h.id LIMIT 51",[tenant,actor.id,actor.id,actor.id],r=>r.status==='ASSIGNED'&&[r.manager_id,r.assigned_to,r.ownership_manager].every(x=>String(x)===actor.id)?{kind:'research_assigned',label:'Assigned research handoff available; review account queue',ref:r.id}:null);
  }else if(research){
