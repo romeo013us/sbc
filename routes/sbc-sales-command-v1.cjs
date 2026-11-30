@@ -6,6 +6,7 @@
 const crypto=require('node:crypto');
 const CALC=require('../enterprise/sbc-sales-compensation-v1.cjs');
 const HIRING=require('../enterprise/sbc-sales-hiring-scorecard-v1.cjs');
+const HR_COMP=require('../enterprise/sbc-hr-compensation-v1.cjs');
 const WORKFORCE=require('../enterprise/sbc-workforce-performance-v2.cjs');
 const ACADEMY_GATES=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const ACADEMY_BUDGET=require('../enterprise/sbc-am-training-budget-v1.cjs');
@@ -148,6 +149,40 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
   res.setHeader('Cache-Control','no-store');
   try{gate(req);return res.json({ok:true,readOnly:true,result:HIRING.forecast(req.body||{})});}
   catch(e){return error(res,e)}
+ });
+ // Owner capacity simulation; inventory is a reviewed planning input, not an automatic clearance.
+ app.post('/api/owner/sales-command/hiring/capacity',auth,(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{gate(req);return res.json({ok:true,readOnly:true,result:HIRING.capacity(req.body||{})});}
+  catch(e){return error(res,e)}
+ });
+ // HR and owner see the same canonical statements and approved base-pay records.
+ // No duplicate ledger, approval, inferred earned pay or payment provider action.
+ app.get('/api/hr/sales-compensation',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+   if(!req.user||!['owner','hr_manager'].includes(req.user.role)||req.user.active===false)throw Object.assign(Error('HR_ROLE_DENIED'),{status:403});
+   const t=CALC.tenant(tenantForRead(req));
+   if(Number(req.user.tenantId??req.user.tenant_id)!==t)throw Object.assign(Error('HR_TENANT_MISMATCH'),{status:403});
+   const ctx=getContext(),month=monthReq(req);
+   if(!ctx?.mysqlPool||!Array.isArray(ctx.db?.users))throw Error('HR_LEDGER_UNAVAILABLE');
+   const managers=ctx.db.users.filter(u=>u.role==='account_manager'&&Number(u.tenantId??u.tenant_id)===t);
+   if(managers.length>100)throw Error('HR_ROSTER_LIMIT_REACHED');
+   const people=[];
+   for(const u of managers){
+    const m=CALC.id(u.id),report=await read(ctx,t,m,month);
+    const [base]=await ctx.mysqlPool.query('SELECT * FROM sbc_am_base_payroll_v2 WHERE tenant_id=? AND manager_id=? ORDER BY period_index LIMIT 1001',[t,m]);
+    const summary=HR_COMP.monthly({month,report,base});
+    people.push({managerId:m,name:val(u.name||u.username||m,130),active:u.active!==false,...summary});
+   }
+   const totals={};
+   for(const k of ['commissionEstimateCents','commissionDraftCents','commissionApprovedCents','commissionRecordedPaidCents','baseApprovedCents','baseRecordedPaidCents','approvedUnpaidCents','recordedPaidCents']){
+    totals[k]=people.reduce((n,p)=>n+(p[k]??0),0);if(!Number.isSafeInteger(totals[k]))throw Error('HR_LEDGER_TOTAL_OVERFLOW');
+   }
+   return res.json({ok:true,readOnly:true,month,people,totals,attendancePolicy:HR_COMP.ATTENDANCE_POLICY,
+    monthEnded:month<CALC.miamiMonth(Date.now()),baseCoverageComplete:false,commissionCycle:'SIGNED_CALENDAR_MONTH',paymentInitiated:false,
+    limitations:'Automatically calculated from recorded sales credits and saved base payroll periods ending in the selected month. Estimates and drafts are not approved; recorded payments are not bank confirmation. Missing payroll, cost, and fulfillment evidence require review. Not a complete earned-pay accrual.'});
+  }catch(e){return error(res,e)}
  });
  // V2 workforce policy and owner-only revenue checkpoint; no signed terms or payroll mutations.
  app.get('/api/owner/sales-command/workforce/policy',auth,(req,res)=>{
