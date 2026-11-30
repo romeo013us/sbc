@@ -90,7 +90,7 @@ function brief(db,{tenantId,now=new Date().toISOString(),callTarget=20,monthlyEx
 // An unassigned qualified lead is not necessarily a never-contacted lead.
 function commercialExecution(db,{tenantId,now=new Date().toISOString()}={}){
  const t=requireTenant(tenantId),cutoff=Date.parse(now),date=dayKey(now);
- if(!date||!['customers','orders','users','revenueContactEvents'].every(k=>Array.isArray(db?.[k])))throw Error('COMMERCIAL_SOURCE_UNAVAILABLE');
+ if(!date||!['customers','orders','users'].every(k=>Array.isArray(db?.[k])))throw Error('COMMERCIAL_SOURCE_UNAVAILABLE');
  const scoped=scopeRevenueDb(db,t);
  const people=db.users.filter(u=>Number(u?.tenantId??u?.tenant_id)===t&&u.active!==false&&(!u.expiresAt||(Number.isFinite(Date.parse(u.expiresAt))&&Date.parse(u.expiresAt)>cutoff)));
  const idCounts=new Map(),phoneCounts=new Map(),emailCounts=new Map();
@@ -115,7 +115,7 @@ function commercialExecution(db,{tenantId,now=new Date().toISOString()}={}){
   revenue:{todayCents,dailyTargetCents,dailyGapCents:Math.max(0,dailyTargetCents-todayCents),paidToday:daily.commerce.squareEvidencedToday,reconciliation:revenue.reconciliation},
   leads:{unassignedPool:unassigned.length,assignedToActiveManagers:assigned.length,dueFollowUps:due.length,eligibleTotal:eligible.length,excludedOrUnqualified:scoped.customers.length-eligible.length,dailyNewDemand,coverageWithoutReplenishmentDays:dailyNewDemand?Math.floor(unassigned.length/dailyNewDemand):null,inventoryVerified:false},
   workforce:{activeManagers:managerIds.size,activeResearchers:researchers,recommendedResearchers,researcherGap:Math.max(0,recommendedResearchers-researchers),launchManagerGap:Math.max(0,2-managerIds.size),countsAreAccountsNotCertifiedStaff:true},
-  activity:daily.calling.records,fulfillment:{capturedOrdersWithoutRecordedDelivery:pending.length,recordedDeliveryNotIndependentProof:true},customerSatisfaction:null,recurringRevenue:null,
+  activity:Array.isArray(db.revenueContactEvents)?daily.calling.records:null,fulfillment:{capturedOrdersWithoutRecordedDelivery:pending.length,recordedDeliveryNotIndependentProof:true},customerSatisfaction:null,recurringRevenue:null,
   automaticOutreach:false,automaticHiring:false,automaticPayment:false,liveReadinessVerified:false,
   caveat:'Cache-based planning counts only. No outreach clearance, inventory freshness proof, employee readiness certification, verified fulfillment, customer satisfaction, recurring revenue, or independent payment settlement.'};
 }
