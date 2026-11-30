@@ -132,7 +132,11 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
   if(credits.length>10000)throw Error('SALES_LEDGER_QUERY_TRUNCATED');
   const [terms]=await ctx.mysqlPool.query('SELECT tier FROM sbc_commission_terms_v1 WHERE tenant_id=? AND manager_id=? AND month_key=? LIMIT 1',[t,m,month]);
   const [locked]=await ctx.mysqlPool.query('SELECT * FROM sbc_commission_statement_v1 WHERE tenant_id=? AND manager_id=? AND month_key=? LIMIT 1',[t,m,month]);
-  return createReport(t,m,month,credits,terms[0],locked[0]);
+  const report=createReport(t,m,month,credits,terms[0],locked[0]);
+   // Current performance is informational; no changes to close/approve/pay.
+   const asOf=Date.now();
+   return {...report,earningsProgress:month===CALC.miamiMonth(asOf)?
+    CALC.earningsProgress({tenantId:t,managerId:m,tier:terms[0]?.tier??null,credits:credits.map(creditRow),asOf}):null};
  }
  // Stateless advisory endpoints: no applicant storage, no worker mutation or provider calls.
  app.post('/api/owner/sales-command/hiring/evaluate',auth,(req,res)=>{
