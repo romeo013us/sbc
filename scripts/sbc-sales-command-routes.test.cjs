@@ -482,3 +482,14 @@ test('workforce capacity planning is owner-only and never authorizes hiring',asy
  assert.equal((await env.call('POST',uri,{id:'m1',role:'account_manager',tenantId:1},input)).code,403);
  assert.equal((await env.call('POST',uri,{id:'hr',role:'hr_manager',tenantId:1},input)).code,403);
 });
+
+test('workforce policy guide returns own signed terms only; HR and owner see proposed tiers',async()=>{
+ const env=setup(false,null,[],[],'standard_v2'),uri='/api/sbc/workforce/policy-guide';
+ const am=await env.call('GET',uri,{id:'m1',tenantId:1,role:'account_manager'}, {},{month:'2026-11'});
+ assert.equal(am.code,200);assert.equal(am.json.policy.activeTerms.quotaCents,216700);assert.equal(am.json.policy.proposed.active,false);assert.equal(am.json.policy.proposed.senior,undefined);assert.equal(am.cache,'no-store');
+ const hr=await env.call('GET',uri,{id:'hr',tenantId:1,role:'hr_manager'});
+ assert.equal(hr.code,200);assert.equal(hr.json.policy.proposed.senior.commissionBps,1200);assert.equal(hr.json.policy.activeTerms,null);
+ assert.equal((await env.call('GET',uri,{id:'m2',tenantId:2,role:'account_manager'})).code,403);
+ assert.equal((await env.call('GET',uri,{id:'r',tenantId:1,role:'lead_researcher'})).code,403);assert.equal(env.writes,0);
+ assert(ROLE.allowed('GET',uri));assert(!ROLE.allowed('POST',uri));
+});
