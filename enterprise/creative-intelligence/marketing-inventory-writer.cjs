@@ -1,5 +1,6 @@
 'use strict';
 // Offline trusted operator; a dedicated, non-reconnecting connection must own the runtime writer lock.
+const {MAX_CAMPAIGNS}=require('./marketing-cadence.cjs');
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(x),slug=x=>typeof x==='string'&&/^[a-z0-9][a-z0-9_-]{0,63}$/.test(x);
 const sizes={square:[1080,1080],landscape:[1200,628],portrait:[1080,1920]},lock='sbc:runtime:writer:v1';
 const latestSql='SELECT revision,job_id,sha256,source_asset_id,logo_sha256,review_version,final_approved_sha256 FROM sbc_core_marketing_inventory WHERE tenant_id=? AND slug=? AND format=? ORDER BY revision DESC LIMIT 1';
@@ -7,7 +8,7 @@ const cas='IS_USED_LOCK(?)=CONNECTION_ID() AND (SELECT COALESCE(MAX(revision),0)
 const unused='NOT EXISTS (SELECT 1 FROM sbc_core_marketing_source_history WHERE tenant_id=? AND (source_asset_id=? OR sha256=?))';
 const time=n=>new Date(n).toISOString().replace('T',' ').replace('Z','');
 function createInventoryWriter({conn,tenantId,logoSha256,campaignSlugs,reviews,assertWriter,clock=Date.now,verify}={}){
- if(!Number.isSafeInteger(tenantId)||tenantId<1||!hash(logoSha256)||!Array.isArray(campaignSlugs)||!campaignSlugs.length||campaignSlugs.length>63||campaignSlugs.some(x=>!slug(x))||new Set(campaignSlugs).size!==campaignSlugs.length||typeof conn?.execute!=='function'||typeof reviews?.get!=='function'||typeof assertWriter!=='function')throw Error('INVALID_INVENTORY_WRITER');
+ if(!Number.isSafeInteger(tenantId)||tenantId<1||!hash(logoSha256)||!Array.isArray(campaignSlugs)||!campaignSlugs.length||campaignSlugs.length>MAX_CAMPAIGNS||campaignSlugs.some(x=>!slug(x))||new Set(campaignSlugs).size!==campaignSlugs.length||typeof conn?.execute!=='function'||typeof reviews?.get!=='function'||typeof assertWriter!=='function')throw Error('INVALID_INVENTORY_WRITER');
  const allowed=new Set(campaignSlugs),scope={tenantId,projectId:'sbc-marketing'};
  const guard=async()=>{if(await assertWriter()!==true)throw Error('INVENTORY_WRITER_REQUIRED');};
  function key(x){if(!x||!allowed.has(x.slug)||!Object.hasOwn(sizes,x.format)||!id(x.jobId)||!Number.isInteger(x.expectedRevision)||x.expectedRevision<0||x.expectedRevision>=4294967295)throw Error('INVALID_INVENTORY_WRITE');return [tenantId,x.slug,x.format];}
