@@ -72,3 +72,20 @@
  .section-head{flex-wrap:wrap}
  .grid,.safety-grid{grid-template-columns:repeat(auto-fit,minmax(min(265px,100%),1fr))}
 }
+
+/* AM-only workspace focus; retain existing workforce palette. */
+body[data-workspace-role="account_manager"] .sidebar{gap:16px;padding:20px 16px}
+body[data-workspace-role="account_manager"] .sidebar nav{gap:4px}
+body[data-workspace-role="account_manager"] .sidebar .tab{padding:10px 11px;min-height:40px}
+body[data-workspace-role="account_manager"] .sidebar-bottom{gap:12px}
+.sbc-am-side-group{border-top:1px solid #344967;padding:10px 3px;color:#d9e8ff;font-size:12px;display:grid;gap:7px}
+.sbc-am-side-group h3{font-size:12px;margin:0;font-weight:750;color:#b7c9e4}
+.sbc-am-side-group a{display:block;padding:4px 0;color:#f5f8ff!important}
+.sbc-am-side-group summary{cursor:pointer;font-weight:700;padding:4px 0}
+.sbc-am-side-group #sbcMyAwards{padding:8px;margin:8px 0;background:#152138;color:#f5f8ff;border-color:#344967}
+.sbc-am-side-group :is(p,.muted){font-size:11px;line-height:1.5;color:#b7c9e4!important;margin:7px 0;overflow-wrap:anywhere}
+body[data-workspace-role="account_manager"] .top-actions{flex-wrap:wrap;justify-content:flex-end}
+body[data-workspace-role="account_manager"] .topbar{align-items:flex-start}
+body[data-workspace-role="account_manager"] #metrics[hidden]{display:none!important}
+body[data-workspace-role="account_manager"] #view-calls .sbc-cc-v3-keys button:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:850px){body[data-workspace-role="account_manager"] .sidebar{gap:10px}body[data-workspace-role="account_manager"] .top-actions{justify-content:flex-start}.sbc-am-side-group{display:block}.sbc-am-side-group a{display:inline-block;margin-right:16px}}
