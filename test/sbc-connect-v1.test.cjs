@@ -4,7 +4,7 @@ const people=P.directory([{id:'a',tenantId:1,role:'account_manager'},{id:'b',ten
 test('directory and recipient validation isolate tenants and active roles',()=>{assert.deepEqual(people.map(x=>x.id),['a','b']);const m={id:'a1234567-1234-4234-8234-123456789abc',to:'b',message:'test',priority:'action'};assert.equal(P.validate(m,people[0],people).to,'b');for(const to of ['a','x','z'])assert.throws(()=>P.validate({...m,to},people[0],people));});
 test('exact route allowlist does not grant general access',()=>{assert(P.allowed('GET','/api/sbc/connect/v1/inbox'));assert(P.allowed('POST','/api/sbc/connect/v1/send'));assert(!P.allowed('GET','/api/sbc/connect/v1/send'));assert(!P.allowed('POST','/api/sbc/connect/v1/admin'));});
 test('automatic alerts stay inside assigned work and tenant',()=>{const tasks=[{id:'a1',tenantId:1,assignedTo:'a',dueAt:'2020-01-01'},{id:'b1',tenantId:1,assignedTo:'b',dueAt:'2020-01-01'},{id:'foreign',tenantId:2,assignedTo:'a',dueAt:'2020-01-01'}];assert.deepEqual(P.taskAlerts(tasks,1,people[0],people).map(x=>x.ref),['a1']);});
-test('all five workstations include mirrored Connect UI',()=>{for(const name of ['index.html','lead-research.html','sbc-account-manager-v1.html','hr-workstation.html','sbc-production-workstation.html','sbc-connect-v1.js','sbc-connect-v1.css']){const a=fs.readFileSync('public/'+name,'utf8'),b=fs.readFileSync('browser_public/'+name,'utf8');assert.equal(a,b);if(name.endsWith('.html')){assert.match(a,/id="sbcConnectEntry"/);if(name==='index.html'){assert.match(a,/id="sbc-lazy-connect-360"/);assert.doesNotMatch(a,/<script\b[^>]*src="\/sbc-connect-v1\.js/);assert.equal([...a.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*><\/script>/g)].length,76);assert.equal([...a.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)].length,5);}else assert.match(a,/src="\/sbc-connect-v1\.js\?v=20261130-r5"/);}}});
+test('all five workstations include mirrored Connect UI',()=>{for(const name of ['index.html','lead-research.html','sbc-account-manager-v1.html','hr-workstation.html','sbc-production-workstation.html','sbc-connect-v1.js','sbc-connect-v1.css']){const a=fs.readFileSync('public/'+name,'utf8'),b=fs.readFileSync('browser_public/'+name,'utf8');assert.equal(a,b);if(name.endsWith('.html')){assert.match(a,/id="sbcConnectEntry"/);if(name==='index.html'){assert.match(a,/id="sbc-lazy-connect-360"/);assert.doesNotMatch(a,/<script\b[^>]*src="\/sbc-connect-v1\.js/);assert.equal([...a.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*><\/script>/g)].length,76);assert.equal([...a.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)].length,5);}else assert.match(a,/src="\/sbc-connect-v1\.js\?v=20261130-r6"/);}}});
 test('routes mount behind authenticated CRM boundary',()=>{const seen=[],app={get:(...x)=>seen.push(x),post:(...x)=>seen.push(x)},auth=()=>{};require('../routes/sbc-connect-v1.cjs').register(app,{auth,getContext:()=>({}),tenantForRead:()=>1});assert.equal(seen.length,3);assert(seen.every(r=>r[1]===auth));});
 
 test('default CRM route contract unchanged; explicit opt-in mounts precisely three authenticated Connect endpoints',()=>{const register=require('../routes/crm.js'),auth=()=>{},getContext=()=>({}),make=()=>{const seen=[];return {seen,get:(...x)=>seen.push(x),post:(...x)=>seen.push(x)}};const off=make(),on=make();register(off,{auth,getContext,connectEnabled:false});register(on,{auth,getContext,connectEnabled:true});const added=on.seen.filter(x=>x[0].startsWith('/api/sbc/connect/v1/'));assert.equal(off.seen.filter(x=>x[0].startsWith('/api/sbc/connect/v1/')).length,0);assert.deepEqual(added.map(x=>x[0]).sort(),['/api/sbc/connect/v1/inbox','/api/sbc/connect/v1/read','/api/sbc/connect/v1/send']);assert(added.every(x=>x[1]===auth));});
@@ -135,7 +135,7 @@ test('Connect dialog explicitly isolates text and form contrast from dashboard t
  for(const token of ['color-scheme:light!important','dialog.sbc-connect-dialog :is(select,textarea,option)','-webkit-text-fill-color:#17273c!important','dialog.sbc-connect-dialog :is(select,textarea):disabled','dialog.sbc-connect-dialog button:disabled'])assert.ok(css.includes(token),token);
  assert.equal(css,fs.readFileSync('browser_public/sbc-connect-v1.css','utf8'));
  for(const name of ['index.html','lead-research.html','sbc-account-manager-v1.html','hr-workstation.html','sbc-production-workstation.html']){
-  for(const dir of ['public','browser_public'])assert.ok(fs.readFileSync(dir+'/'+name,'utf8').includes('sbc-connect-v1.css?v=20261130-r3'),dir+'/'+name);
+  for(const dir of ['public','browser_public'])assert.ok(fs.readFileSync(dir+'/'+name,'utf8').includes('sbc-connect-v1.css?v=20261130-r4'),dir+'/'+name);
  }
 });
 
@@ -158,4 +158,32 @@ test('runtime activation mounts all five authenticated endpoints without new env
  const invoke=async()=>{const r=res();await require('../enterprise/tenant-context.cjs').runWithTenantContext({tenantId:1,actorId:'owner',role:'owner'},()=>map.get('GET /api/sbc/connect/v1/inbox').at(-1)({user:users[0]},r));return r;};
  let r=await invoke();assert.equal(r.code,423);assert.equal(r.body.error,'CONNECT_ACTIVATION_REQUIRED');assert.equal(queries,0);active=true;r=await invoke();assert.equal(r.code,503);assert.equal(queries,1);
  const server=fs.readFileSync('server.js','utf8');assert.match(server,/connectRequireActivation:true/);assert.match(server,/connectActivation:\{read:/);
+});
+
+
+test('non-expiring workforce accounts using the canonical empty expiry can exchange messages',()=>{
+ const now=Date.parse('2026-11-30T20:00:00Z');
+ const users=[{id:'owner',tenantId:1,role:'owner',expiresAt:null},{id:'lorna',tenantId:1,role:'lead_researcher',active:true,expiresAt:''},{id:'new-am',tenantId:1,role:'account_manager',active:true,expiresAt:''},{id:'future',tenantId:1,role:'fulfillment',expiresAt:'2026-12-31'},{id:'expired',tenantId:1,role:'hr_manager',expiresAt:'2026-11-29'},{id:'invalid',tenantId:1,role:'account_manager',expiresAt:'invalid'},{id:'inactive',tenantId:1,role:'lead_researcher',active:false,expiresAt:''},{id:'demo',tenantId:1,role:'demo',expiresAt:''},{id:'foreign',tenantId:2,role:'owner',expiresAt:''},{id:'conflict',tenantId:1,tenant_id:2,role:'owner',expiresAt:''},{id:'duplicate',tenantId:1,role:'owner',expiresAt:''},{id:'duplicate',tenantId:1,role:'owner',expiresAt:''}];
+ const staff=P.directory(users,1,now);
+ assert.deepEqual(staff.map(x=>x.id),['owner','lorna','new-am','future']);
+ const message={id:'a1234567-1234-4234-8234-123456789abc',message:'Synthetic internal message',priority:'normal'};
+ assert.equal(P.validate({...message,to:'lorna'},staff[0],staff).to,'lorna');
+ assert.equal(P.validate({...message,to:'owner'},staff[1],staff).to,'owner');
+ for(const to of ['expired','invalid','inactive','demo','foreign','conflict','duplicate'])assert.throws(()=>P.validate({...message,to},staff[0],staff),/RECIPIENT_UNAVAILABLE/);
+});
+
+
+test('Connect has one owner launcher, blocks unverified writes, reports alert sources, and clears on logout',async()=>{
+ const nodes=[],listeners={};function node(tag){const n={tag,children:[],hidden:false,disabled:false,value:'',textContent:'',open:false,dataset:{},append(...a){this.children.push(...a)},insertBefore(a,b){this.children.splice(this.children.indexOf(b),0,a)},replaceChildren(...a){this.children=a},setAttribute(k,v){this[k]=v},querySelectorAll(){return this.children.flatMap(c=>[c,...c.querySelectorAll()]).filter(c=>['select','textarea','button'].includes(c.tag))},showModal(){this.open=true},close(){this.open=false},focus(){}};nodes.push(n);return n;}
+ const host=node('span'),launcher=node('button');host.append(launcher);const doc={body:node('body'),getElementById:id=>id==='sbcConnectEntry'?host:id==='sbcConnectLaunch'?launcher:null,createElement:node,addEventListener(k,fn){listeners[k]=fn},hidden:false};
+ let mode='missing',sent=0;const response=(status,value)=>({ok:status===200,status,json:async()=>value});
+ const fetch=async(path)=>{if(path.endsWith('/migrate'))return response(200,{ok:true,enabled:false,exists:false,writerReady:false});if(path.endsWith('/send')){sent++;return response(200,{ok:true,stored:true})}return mode==='missing'?response(404,{ok:false}):response(200,{ok:true,unread:0,alerts:[],received:[],sent:[],people:mode==='empty'?[]:[{id:'lorna',name:'Lorna',role:'lead_researcher'}],sources:{handoffs:'unavailable',tasks:'available'},readOnly:mode==='locked'});};
+ const win={state:{me:{role:'owner',id:'owner'}}};new Function('document','window','fetch','setInterval','crypto',fs.readFileSync('public/sbc-connect-v1.js','utf8'))(doc,win,fetch,()=>{}, {randomUUID:()=> 'a1234567-1234-4234-8234-123456789abc'});
+ const flush=()=>new Promise(setImmediate);await flush();win.SBCConnect360.open();await flush();
+ const form=nodes.find(n=>n.tag==='form'),submit=nodes.find(n=>n.type==='submit'),status=nodes.find(n=>n.role==='status'),to=nodes.find(n=>n.tag==='select'),body=nodes.find(n=>n.tag==='textarea'),event={preventDefault(){}};
+ assert.equal(host.children.length,1);assert.equal(form.hidden,true);assert.equal(submit.disabled,true);await form.onsubmit(event);assert.equal(sent,0);
+ mode='locked';await win.SBCConnect360.refresh();assert.equal(submit.disabled,true);
+ mode='empty';await win.SBCConnect360.refresh();assert.equal(submit.disabled,true);assert.match(status.textContent,/no eligible team members/i);assert.match(status.textContent,/handoffs/);
+ mode='ready';await win.SBCConnect360.refresh();assert.equal(submit.disabled,true);to.value='lorna';body.value='Hello';form.oninput();assert.equal(submit.disabled,false);await form.onsubmit(event);assert.equal(sent,1);
+ listeners.click({target:{closest:()=>true}});assert.equal(form.hidden,true);assert.equal(body.value,'');assert.equal(submit.disabled,true);
 });

@@ -76,10 +76,10 @@ test('both account administration surfaces offer the same four staff roles and l
 const vm=require('node:vm');
 const source=fs.readFileSync(path.resolve(__dirname,'../public/sbc-production-workstation.js'),'utf8');
 function element(){return {children:[],textContent:'',disabled:false,hidden:false,setAttribute(){},addEventListener(){},append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items}}}
-async function desk({assignments,clockStatus=()=>({open:null}),post=()=>({id:'clock1'}),readOnly=false,role='fulfillment'}={}){
+async function desk({assignments,clockStatus=()=>({open:null}),post=()=>({id:'clock1'}),readOnly=false,role='fulfillment',theme}={}){
  const nodes=Object.fromEntries(['status','tasks','count','clock','in','out','refresh','logout','desk','access','identity','clockSection','ownerBack'].map(k=>[k,element()]));
  let posts=0,reads=0;
- vm.runInNewContext(source,{document:{getElementById:id=>nodes[id],createElement:element},location:{replace(){}},fetch:async(url,opt)=>{
+ vm.runInNewContext(source,{SBCWorkforceTheme:theme,document:{getElementById:id=>nodes[id],createElement:element},location:{replace(){}},fetch:async(url,opt)=>{
   let v;if(url==='/api/me')v={authenticated:true,user:{id:'p',role,active:true,name:'Fixture'},readOnly};
   else if(url==='/api/production-workstation/lifecycle'){reads++;v=typeof assignments==='function'?await assignments():assignments;v={readOnly,...v};}
   else if(url==='/api/v9/time/status')v=clockStatus();
@@ -91,6 +91,13 @@ async function desk({assignments,clockStatus=()=>({open:null}),post=()=>({id:'cl
  return {nodes,posts:()=>posts,reads:()=>reads};
 }
 const assignment=(id,dueAt)=>({id,title:id,dueAt,status:'Open'});
+test('optional workforce theme attaches to the verified identity and cannot block assignments or the clock',async()=>{
+ const calls=[],assignments={ok:true,total:0,tasks:[]};
+ const themed=await desk({assignments,theme:{attach(...args){calls.push(args);}}});
+ assert.deepEqual(calls,[['fulfillment','p']]);assert.equal(themed.reads(),1);assert.match(themed.nodes.clock.textContent,/clocked out/i);
+ const failedTheme=await desk({assignments,theme:{attach(){throw Error('Theme unavailable');}}});
+ assert.equal(failedTheme.reads(),1);assert.match(failedTheme.nodes.count.textContent,/0 assignments/);assert.match(failedTheme.nodes.clock.textContent,/clocked out/i);
+});
 test('production desk rejects a duplicate or unconfirmed task response, not a fake empty queue',async()=>{
  for(const assignments of [{ok:true,total:2,tasks:[assignment('a',''),assignment('a','')]},{ok:true,total:1,tasks:[]},{total:0,tasks:[]},{ok:true,total:0,tasks:[assignment('a','')]}]){
   const {nodes}=await desk({assignments});assert.match(nodes.count.textContent,/unavailable/i);assert.equal(nodes.tasks.children.length,0);

@@ -1,0 +1,65 @@
+/* Office Box workforce visual parity. Presentation only; existing role and session gates are unchanged.
+   Source palette: sbc-office-box/public/styles.css. Scoped to the three standalone workstations.
+   Lorna and the owner retain their existing theme implementation. */
+:root{color-scheme:dark;--ob-bg:#080e1b;--ob-sidebar:#0a111f;--ob-surface:#101a2b;--ob-surface2:#152138;--ob-surface3:#192843;--ob-line:#344967;--ob-text:#f5f8ff;--ob-muted:#a9bad3;--ob-brand:#218bff;--ob-primary:#1761d1;--ob-accent:#64b2ff;--ob-field:#0a111f;--ob-focus:#ff8c42;--ob-ok:#43dfa8;--ob-danger:#ffc8d2;--ob-danger-bg:#381d29;--ob-warn:#ffdfab;--ob-warn-bg:#32291d}
+html[data-sbc-theme="light"]{color-scheme:light;--ob-bg:#eef4fb;--ob-sidebar:#101a2b;--ob-surface:#fff;--ob-surface2:#f7faff;--ob-surface3:#ecf3fd;--ob-line:#a6b8d0;--ob-text:#13253c;--ob-muted:#53657f;--ob-accent:#1654a4;--ob-field:#fff;--ob-ok:#146344;--ob-danger:#a62038;--ob-danger-bg:#fff0f2;--ob-warn:#744600;--ob-warn-bg:#fff1d8}
+html{background:var(--ob-bg);color:var(--ob-text)}
+body[data-workspace-role]{min-height:100vh;background:var(--ob-bg);color:var(--ob-text)}
+body[data-workspace-role] :is(.metric,.panel,.account-card,.detail,.handoff-row,.post-row,.sbc-account-search,.sbc-quick-action,.worker,.draft,.empty,.timeline-row){background:var(--ob-surface);color:var(--ob-text);border-color:var(--ob-line)}
+body[data-workspace-role] :is(.metric strong,.metric small,.metric span,.section-head p,.topbar p:not(.eyebrow),.meta,.muted,.sub,.worker .line,footer,#sbcQuickStatus,#sbcAccountCount,.sbc-quick-action p,.sbc-account-search label){color:var(--ob-muted)}
+body[data-workspace-role] :is(.metric strong,.sbc-quick-action h3,.sbc-account-search label){color:var(--ob-text)}
+body[data-workspace-role] :is(.eyebrow,.sbc-cc-eyebrow,.sbc-cc-v3-kicker){color:var(--ob-accent)!important}
+body[data-workspace-role] :is(.pill,.tag,.account-card .status){background:var(--ob-surface3);color:var(--ob-accent);border-color:var(--ob-line)}
+body[data-workspace-role] :is(label,input,select,textarea,option):not(dialog *){color:var(--ob-text)}
+body[data-workspace-role] :is(input:not([type=checkbox]):not([type=radio]),select,textarea,option):not(dialog *){background:var(--ob-field);color:var(--ob-text);border-color:var(--ob-line);color-scheme:inherit}
+body[data-workspace-role] :is(input,textarea):not(dialog *)::placeholder{color:var(--ob-muted);opacity:1}
+body[data-workspace-role] :is(button,a.button):not(dialog *):focus-visible{outline:3px solid var(--ob-focus);outline-offset:3px}
+body[data-workspace-role] :is(.button,button.primary):not(.secondary):not(.danger):not(dialog *){background:var(--ob-primary);border-color:var(--ob-primary);color:#fff}
+body[data-workspace-role] :is(.button.secondary,.sbc-theme-toggle):not(dialog *){background:var(--ob-surface2);border:1px solid var(--ob-line);color:var(--ob-text)}
+body[data-workspace-role] .sbc-theme-toggle{min-height:40px;padding:8px 12px;border-radius:9px;font-weight:750;white-space:nowrap;cursor:pointer}
+body[data-workspace-role="account_manager"] .sidebar{background:var(--ob-sidebar);color:#f5f8ff;border-color:#344967;gap:24px;overflow-y:auto}
+body[data-workspace-role="account_manager"] .sidebar :is(.logo small,.connection,.back){color:#b7c9e4}
+body[data-workspace-role="account_manager"] .sidebar .tab{color:#d9e8ff}
+body[data-workspace-role="account_manager"] .sidebar .tab:is(.active,:hover,:focus-visible){background:#192843;color:#fff;border-color:#3979c9}
+body[data-workspace-role="account_manager"] .sidebar .lang{background:#152138}
+body[data-workspace-role="account_manager"] .sidebar .lang button{color:#b7c9e4}
+body[data-workspace-role="account_manager"] .sidebar .lang button[aria-pressed=true]{background:#245a9e;color:white}
+body[data-workspace-role="account_manager"] .sidebar .sbc-theme-toggle{background:#152138;color:#f5f8ff;border-color:#59799e}
+body[data-workspace-role="account_manager"] .timeline-row{border-left-color:var(--ob-brand)}
+body[data-workspace-role="account_manager"] #alert:not(:empty){background:var(--ob-surface3);border-color:var(--ob-line);color:var(--ob-text)}
+body[data-workspace-role="account_manager"] :is(#sbcAccountSearch,.sbc-one-action-grid input,.sbc-one-action-grid select,.sbc-one-action-grid textarea){background:var(--ob-field);color:var(--ob-text);border-color:var(--ob-line)}
+body[data-workspace-role="account_manager"] #sbcAccountSearch::placeholder{color:var(--ob-muted)}
+body[data-workspace-role="account_manager"] #view-academy .academy360-embedded-frame{background:var(--ob-surface);border-color:var(--ob-line)}
+body[data-workspace-role="hr_manager"] header{flex-wrap:wrap}
+body[data-workspace-role="hr_manager"] :is(button:not(.primary):not(.danger),.sbc-hr-tabs button):not(dialog *){background:var(--ob-surface2);color:var(--ob-text);border-color:var(--ob-line)}
+body[data-workspace-role="hr_manager"] .sbc-hr-tabs{background:var(--ob-bg)}
+body[data-workspace-role="hr_manager"] .sbc-hr-tabs button[aria-selected=true]{background:var(--ob-primary);border-color:var(--ob-brand);color:#fff}
+body[data-workspace-role="hr_manager"] :is(.notice,.sbc-hr-holiday){background:var(--ob-surface3);color:var(--ob-text);border-color:var(--ob-brand)}
+body[data-workspace-role="hr_manager"] .notice.warning{background:var(--ob-warn-bg);color:var(--ob-warn);border-color:var(--ob-focus)}
+body[data-workspace-role="hr_manager"] button.danger{background:var(--ob-danger-bg);color:var(--ob-danger);border-color:var(--ob-danger)}
+body[data-workspace-role="hr_manager"] #message{color:var(--ob-text)}
+body[data-workspace-role="hr_manager"] #ownerHome{color:var(--ob-accent)!important}
+body[data-workspace-role="fulfillment"]{--ink:var(--ob-text);--muted:var(--ob-muted);--line:var(--ob-line);--blue:var(--ob-primary)}
+body[data-workspace-role="fulfillment"] header{background:var(--ob-sidebar);color:#f5f8ff}
+body[data-workspace-role="fulfillment"] header .sbc-theme-toggle{background:#152138;color:#f5f8ff;border-color:#59799e}
+body[data-workspace-role="fulfillment"] main section{background:var(--ob-surface);border-color:var(--ob-line);color:var(--ob-text)}
+body[data-workspace-role="fulfillment"] .task :is(input,textarea){background:var(--ob-field);color:var(--ob-text)}
+body[data-workspace-role="fulfillment"] #ownerBack{color:var(--ob-accent)}
+/* AM dialer: blue chrome, preserve semantic readiness, warning and end-call states. */
+body[data-workspace-role="account_manager"] :is(.sbc-call-command,.sbc-cc-v3,.sbc-cc-side,.sbc-cc-facts>div,.sbc-cc-script,.sbc-cc-v3-focus,.sbc-cc-v3-control,.sbc-cc-v3-guidance,.sbc-cc-v3-owner,.sbc-cc-v3-history){background:var(--ob-surface2);border-color:var(--ob-line);color:var(--ob-text)}
+body[data-workspace-role="account_manager"] :is(.sbc-cc-top h3,.sbc-cc-main h4,.sbc-cc-facts dd,.sbc-cc-side strong,.sbc-cc-next-name,.sbc-cc-v3-focus strong,.sbc-cc-v3-owner summary,.sbc-cc-v3-history summary,.sbc-cc-v3-owner label,#sbcCcV3Timer,.sbc-cc-v3-history-row){color:var(--ob-text)}
+body[data-workspace-role="account_manager"] :is(.sbc-cc-top p,.sbc-cc-small,.sbc-cc-facts dt,.sbc-cc-side>p,.sbc-cc-v3-focus small,.sbc-cc-v3-head p,.sbc-cc-v3-owner p,.sbc-cc-v3-disclaimer){color:var(--ob-muted)}
+body[data-workspace-role="account_manager"] :is(.sbc-cc-v3-stage span,.sbc-cc-actions button,.sbc-cc-dial,.sbc-cc-side button,.sbc-cc-v3-control button,.sbc-cc-v3-keys button,.sbc-cc-v3-history button){background:var(--ob-surface3);color:var(--ob-text);border-color:var(--ob-line)}
+body[data-workspace-role="account_manager"] :is(.sbc-cc-side .sbc-cc-save,.sbc-cc-v3-control .sbc-cc-v3-start){background:var(--ob-primary);color:#fff;border-color:var(--ob-brand)}
+body[data-workspace-role="account_manager"] .sbc-cc-v3-control .sbc-cc-v3-end{background:var(--ob-danger-bg);color:var(--ob-danger);border-color:var(--ob-danger)}
+body[data-workspace-role="account_manager"] :is(.sbc-cc-preflight,.sbc-cc-preflight p,.sbc-cc-status,#sbcCcV3Status){color:var(--ob-warn)}
+body[data-workspace-role="account_manager"] .sbc-cc-preflight{background:var(--ob-warn-bg)}
+body[data-workspace-role="account_manager"] #sbcCcV3Status[data-error=true]{color:var(--ob-danger)}
+body[data-workspace-role="account_manager"] :is(.sbc-cc-ready,.sbc-cc-v3-pill[data-ready=true],#sbcCcV3Active){background:var(--ob-surface3);color:var(--ob-ok);border-color:var(--ob-ok)}
+body[data-workspace-role="account_manager"] .sbc-actions-board{--ink:var(--ob-text);--muted:var(--ob-muted);--line:var(--ob-line);--surface:var(--ob-surface2);--accent:var(--ob-accent);--sbc-ds-selected:var(--ob-surface3);--sbc-ds-focus:var(--ob-focus);background:var(--ob-surface);color:var(--ob-text)}
+body[data-workspace-role="account_manager"] .sbc-actions-board :is(.sbc-actions-business,.sbc-actions-due,.sbc-actions-refresh,.sbc-actions-close){color:var(--ob-text)}
+body[data-workspace-role="account_manager"] :is(.sbc-actions-go,.sbc-actions-open){background:var(--ob-primary);color:white;border-color:var(--ob-brand)}
+body[data-workspace-role="account_manager"] .sbc-actions-dialog{background:var(--ob-surface);color:var(--ob-text);border-color:var(--ob-line)}
+/* Connect and website production dialogs retain their independently tested readable palettes. */
+@media(max-width:850px){body[data-workspace-role="account_manager"] .sidebar{overflow-y:visible}}
+@media(forced-colors:active){body[data-workspace-role] .sbc-theme-toggle:focus-visible{outline:3px solid Highlight}}
