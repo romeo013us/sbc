@@ -159,3 +159,15 @@ test('runtime activation mounts all five authenticated endpoints without new env
  let r=await invoke();assert.equal(r.code,423);assert.equal(r.body.error,'CONNECT_ACTIVATION_REQUIRED');assert.equal(queries,0);active=true;r=await invoke();assert.equal(r.code,503);assert.equal(queries,1);
  const server=fs.readFileSync('server.js','utf8');assert.match(server,/connectRequireActivation:true/);assert.match(server,/connectActivation:\{read:/);
 });
+
+
+test('non-expiring workforce accounts using the canonical empty expiry can exchange messages',()=>{
+ const now=Date.parse('2026-11-30T20:00:00Z');
+ const users=[{id:'owner',tenantId:1,role:'owner',expiresAt:null},{id:'lorna',tenantId:1,role:'lead_researcher',active:true,expiresAt:''},{id:'new-am',tenantId:1,role:'account_manager',active:true,expiresAt:''},{id:'future',tenantId:1,role:'fulfillment',expiresAt:'2026-12-31'},{id:'expired',tenantId:1,role:'hr_manager',expiresAt:'2026-11-29'},{id:'invalid',tenantId:1,role:'account_manager',expiresAt:'invalid'},{id:'inactive',tenantId:1,role:'lead_researcher',active:false,expiresAt:''},{id:'demo',tenantId:1,role:'demo',expiresAt:''},{id:'foreign',tenantId:2,role:'owner',expiresAt:''},{id:'conflict',tenantId:1,tenant_id:2,role:'owner',expiresAt:''},{id:'duplicate',tenantId:1,role:'owner',expiresAt:''},{id:'duplicate',tenantId:1,role:'owner',expiresAt:''}];
+ const staff=P.directory(users,1,now);
+ assert.deepEqual(staff.map(x=>x.id),['owner','lorna','new-am','future']);
+ const message={id:'a1234567-1234-4234-8234-123456789abc',message:'Synthetic internal message',priority:'normal'};
+ assert.equal(P.validate({...message,to:'lorna'},staff[0],staff).to,'lorna');
+ assert.equal(P.validate({...message,to:'owner'},staff[1],staff).to,'owner');
+ for(const to of ['expired','invalid','inactive','demo','foreign','conflict','duplicate'])assert.throws(()=>P.validate({...message,to},staff[0],staff),/RECIPIENT_UNAVAILABLE/);
+});
