@@ -45,7 +45,7 @@ assert.match(cleanStyle,/html\[data-sbc-owner-clean="true"\]/);
 assert(!/sbc-revenue-today-owner|sbcProductionControlDashboard|sbc-quick-checkout|sbcThemeToggle|mobileMenu/.test(cleanStyle),'critical controls cannot be hidden by cleanup');
 assert.match(html,/sbc-command-center-focus-v1\.js\?v=20261126-owner-clean/);
 // Exercise the real preference and role boundary using a minimal DOM.
-const store=new Map([['sbc-focus-workspace-v1','all']]),dataset={},tog={setAttribute(){},textContent:''},adv={open:false};
+const store=new Map([['sbc-focus-workspace-v1','all']]),dataset={},tog={attrs:{},setAttribute(k,v){this.attrs[k]=String(v)},getAttribute(k){return this.attrs[k]??null},textContent:''},adv={open:false};
 const content={querySelectorAll:()=>[],querySelector:()=>null};
 const context={window:{state:{me:{role:'owner'},view:'dashboard'}},document:{readyState:'loading',addEventListener(){},querySelector:()=>null,documentElement:{dataset},getElementById(id){return id==='content'?content:id==='sbcFocusToggle'?tog:id==='sbcAdvancedNav'?adv:null;}},localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},console};
 require('node:vm').runInNewContext(js,context);
