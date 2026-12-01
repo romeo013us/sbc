@@ -17,7 +17,21 @@ test('film copy never embeds customer identifiers or a fake preview claim',()=>{
  const msg=mod.presaleFilmMessage({film,appointment:appt,customer,me:{role:'owner',active:true},data:{}});
  assert.doesNotMatch(msg,/Example Shop|customerId|built you/);
 });
-test('mirrored appointment scripts match and film stays disabled until approved asset exists',()=>{
+test('mirrored appointment scripts match and film uses the owner-approved canonical public landing page',()=>{
  assert.equal(fs.readFileSync(require.resolve('../public/sbc-appointment-workflow-v1.js'),'utf8'),fs.readFileSync(require.resolve('../browser_public/sbc-appointment-workflow-v1.js'),'utf8'));
- assert.equal(mod.presaleFilmMessage({film:mod.PRESALE_FILM,appointment:appt,customer,me:{role:'owner',active:true},data:{}}),'');
+ assert.equal(mod.PRESALE_FILM.approved,true);
+ assert.equal(mod.PRESALE_FILM.url,'https://sbcmia.com/sales/website-introduction/');
+ assert.match(mod.presaleFilmMessage({film:mod.PRESALE_FILM,appointment:appt,customer,me:{role:'owner',active:true},data:{}}),/website-introduction/);
+});
+
+test('commercial is available from owner Sales and Growth and AM Sales Resources and Call Center',()=>{
+ const url='https://sbcmia.com/sales/website-introduction/';
+ for(const dir of ['public','browser_public']){
+  const owner=fs.readFileSync(dir+'/index.html','utf8');
+  const am=fs.readFileSync(dir+'/sbc-account-manager-v1.html','utf8');
+  for(const [html,start,end] of [[owner,'id="sbcNavSales"','id="sbcNavGrowth"'],[owner,'id="sbcNavGrowth"','id="sbcNavOperations"'],[am,'id="view-calls"','id="view-sales"'],[am,'id="sbcAmSalesFilm"','id="sbcPolicyGuide"']]){
+   const section=html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start)));
+   assert.ok(section.includes(url));assert.ok(section.includes('target="_blank" rel="noopener noreferrer"'));
+  }
+ }
 });
