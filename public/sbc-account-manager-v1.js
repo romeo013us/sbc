@@ -704,13 +704,13 @@
    openAccount(matches[0].id);
    manualSay('Matched '+String(matches[0].businessName||'assigned account')+'. Review server call readiness below and press Call Now when permitted.');
   };
-  $('sbcAmManualRequest').onclick=()=>{
+  $('sbcAmManualRequest').onclick=async()=>{
    const phone=window.SBCCallCommand?.cleanPhone(manualNumber.value);
    if(!phone)return manualSay('Enter a valid callback number first.');
    if(!['account_manager','owner'].includes(state.role))return manualSay('Verify your employee session first.');
    const selected=state.accounts.find(a=>a.id===state.selected);
    const msg='Alternate callback number verification requested: '+phone+(selected?' · account '+String(selected.businessName||selected.id):' · account not yet selected')+'. Please confirm customer identity, contact permission and number before authorizing.';
-   if(window.SBCConnect360?.open){window.SBCConnect360.open();manualSay('Messaging opened. Send the owner this verification request: '+msg);}else manualSay(msg);
+   let copied=false;try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(msg);copied=true;}}catch{}manualSay(copied?'Verification request copied. Open Messaging 360, choose the owner and paste it. Nothing has been sent.':msg);if(copied)window.SBCConnect360?.open();
   };
  }
  document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>page(b.dataset.view)));
