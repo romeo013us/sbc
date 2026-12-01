@@ -7,3 +7,10 @@ dialog.sbc-connect-dialog textarea::placeholder{color:#52657b!important;-webkit-
 dialog.sbc-connect-dialog :is(select,textarea):disabled{background:#e9eef4!important;color:#34465b!important;-webkit-text-fill-color:#34465b!important;opacity:1;cursor:not-allowed}
 dialog.sbc-connect-dialog button{background:#194c86!important;color:#fff!important;-webkit-text-fill-color:#fff!important}
 dialog.sbc-connect-dialog button:disabled{background:#dce5ee!important;color:#34465b!important;-webkit-text-fill-color:#34465b!important;opacity:1;cursor:not-allowed}
+
+/* Preserve visibility and state contrast independently of all workstation themes. */
+dialog.sbc-connect-dialog [hidden]{display:none!important}
+dialog.sbc-connect-dialog::backdrop{background:#071424b3!important}
+dialog.sbc-connect-dialog [role="status"]{padding:10px 12px;border-radius:7px;background:#eaf2fc!important;border:1px solid #8daaca}
+dialog.sbc-connect-dialog [role="status"][data-state="error"]{background:#fff1f2!important;color:#881337!important;-webkit-text-fill-color:#881337!important;border-color:#be123c}
+dialog.sbc-connect-dialog [role="status"][data-state="readonly"]{background:#fff4db!important;color:#624100!important;-webkit-text-fill-color:#624100!important;border-color:#ad7921}
