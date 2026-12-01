@@ -37,7 +37,7 @@
   board.append(header,status,summary,laneBar,coverage,items,node('p','sbc-actions-safety','Review and act in the authorized CRM. No automated outreach or paid AI.'));
   if(am){
    var search=am.querySelector('.sbc-account-search');
-   if(search)am.insertBefore(board,search);else am.prepend(board);
+   if(search&&search.parentElement)search.parentElement.insertBefore(board,search);else (document.getElementById('sbcAmPortfolioContent')||am).prepend(board);
    load();
   }else{
    var opener=newButton('Today’s priorities','sbc-actions-open',function(){
