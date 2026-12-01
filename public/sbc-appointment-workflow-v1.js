@@ -41,9 +41,9 @@
  function presaleFilmMessage({film,appointment,customer,me,data}={}){
   if(film?.approved!==true||me?.active!==true||!canWriteAppointment(me,data))return '';
   if(!customer?.id||!appointment?.id||String(customer.id)!==String(appointment.customerId)||appointment.status!=='Scheduled')return '';
-  let url;try{url=new URL(film.url);}catch{return '';}
-  if(url.origin!=='https://sbcmia.com'||url.username||url.password||url.search||url.hash||!/^\/sales\/[a-z0-9-]+\/?$/.test(url.pathname))return '';
-  return 'Thanks for speaking with SBC! Before our appointment, here is a short introduction to our website services and dedicated account support: '+url.href+'\nWatch when convenient. During our meeting, we will focus on your business, your questions and your goals. Looking forward to speaking with you.';
+  const url=film.url;
+  if(typeof url!=='string'||url!==url.trim()||!/^https:\/\/sbcmia\.com\/sales\/[a-z0-9-]+\/?$/.test(url))return '';
+  return 'Thanks for speaking with SBC! Before our appointment, here is a short introduction to our website services and dedicated account support: ' +url+'\nWatch when convenient. During our meeting, we will focus on your business, your questions and your goals. Looking forward to speaking with you.';
  }
  function install(win){
   const doc=win.document;if(!doc||!win.MutationObserver)return;
