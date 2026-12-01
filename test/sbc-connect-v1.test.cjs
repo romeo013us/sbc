@@ -8,7 +8,7 @@ test('all five workstations include mirrored Connect UI',()=>{for(const name of 
 test('routes mount behind authenticated CRM boundary',()=>{const seen=[],app={get:(...x)=>seen.push(x),post:(...x)=>seen.push(x)},auth=()=>{};require('../routes/sbc-connect-v1.cjs').register(app,{auth,getContext:()=>({}),tenantForRead:()=>1});assert.equal(seen.length,3);assert(seen.every(r=>r[1]===auth));});
 
 test('default CRM route contract unchanged; explicit opt-in mounts precisely three authenticated Connect endpoints',()=>{const register=require('../routes/crm.js'),auth=()=>{},getContext=()=>({}),make=()=>{const seen=[];return {seen,get:(...x)=>seen.push(x),post:(...x)=>seen.push(x)}};const off=make(),on=make();register(off,{auth,getContext,connectEnabled:false});register(on,{auth,getContext,connectEnabled:true});const added=on.seen.filter(x=>x[0].startsWith('/api/sbc/connect/v1/'));assert.equal(off.seen.filter(x=>x[0].startsWith('/api/sbc/connect/v1/')).length,0);assert.deepEqual(added.map(x=>x[0]).sort(),['/api/sbc/connect/v1/inbox','/api/sbc/connect/v1/read','/api/sbc/connect/v1/send']);assert(added.every(x=>x[1]===auth));});
-test('AM Connect entry does not occupy tablet header action row',()=>{for(const dir of ['public','browser_public']){const a=fs.readFileSync(dir+'/sbc-account-manager-v1.html','utf8');assert(!a.slice(a.indexOf('<div class="top-actions">'),a.indexOf('</header>')).includes('sbcConnectEntry'));assert.match(a,/<div class="sidebar-bottom"><a class="back"[^>]*#sbc-team-handbook[^>]*>[^<]*<\/a><span id="sbcConnectEntry"/);}});
+test('AM Connect entry does not occupy tablet header action row',()=>{for(const dir of ['public','browser_public']){const a=fs.readFileSync(dir+'/sbc-account-manager-v1.html','utf8');assert(!a.slice(a.indexOf('<div class="top-actions">'),a.indexOf('</header>')).includes('sbcConnectEntry'));assert.match(a,/<\/nav><div id="sbcConnectEntry" class="sbc-connect-sidebar" aria-label="Team Messaging 360"><\/div>/);assert.equal((a.match(/id="sbcConnectEntry"/g)||[]).length,1);}});
 
 test('combined release retains the handbook and communication access for every workstation',()=>{for(const name of ['index.html','lead-research.html','sbc-account-manager-v1.html','hr-workstation.html','sbc-production-workstation.html']){const a=fs.readFileSync('public/'+name,'utf8');assert.match(a,/href="\/sbc-academy360-employee-training\.html#sbc-team-handbook"/);assert.match(a,/id="sbcConnectEntry"/);}});
 test('Connect rejects unauthenticated, cross-tenant, inactive and read-only writes before SQL',async()=>{
@@ -186,4 +186,44 @@ test('Connect has one owner launcher, blocks unverified writes, reports alert so
  mode='empty';await win.SBCConnect360.refresh();assert.equal(submit.disabled,true);assert.match(status.textContent,/no eligible team members/i);assert.match(status.textContent,/handoffs/);
  mode='ready';await win.SBCConnect360.refresh();assert.equal(submit.disabled,true);to.value='lorna';body.value='Hello';form.oninput();assert.equal(submit.disabled,false);await form.onsubmit(event);assert.equal(sent,1);
  listeners.click({target:{closest:()=>true}});assert.equal(form.hidden,true);assert.equal(body.value,'');assert.equal(submit.disabled,true);
+});
+
+test('AM training gate allows exactly three internal messaging operations without opening customer or owner routes',()=>{
+ const G=require('../enterprise/sbc-am-academy-gates-v1.cjs'),R=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
+ const user={id:'am',role:'account_manager',active:true};
+ for(const [method,route] of [['GET','inbox'],['POST','send'],['POST','read']]){
+  const p='/api/sbc/connect/v1/'+route;
+  assert.equal(G.isTrainingSafeRoute(method,p),true,p);
+  assert.equal(R.allowAccountManager(user,method,p),true,p);
+  assert.equal(R.allowAccountManager({...user,active:false},method,p),false,p);
+ }
+ for(const [method,p] of [['GET','/api/v6606/crm/account-portfolios/mine'],['POST','/api/v6606/crm/account-portfolios/c1/call-start'],['POST','/api/sbc/sales/checkout-handoff'],['POST','/api/owner/connect-v1/migrate'],['GET','/api/sbc/connect/v1/send'],['POST','/api/sbc/connect/v1/admin'],['GET','/api/sbc/connect/v1/%69nbox']])assert.equal(G.isTrainingSafeRoute(method,p),false,p);
+});
+test('trainee inbox exposes internal team directory but never customer workflow alerts',async()=>{
+ const {runWithTenantContext}=require('../enterprise/tenant-context.cjs');
+ const users=[{id:'am',tenantId:1,role:'account_manager'},{id:'owner',tenantId:1,role:'owner'},{id:'lorna',tenantId:1,role:'lead_researcher'},{id:'foreign',tenantId:2,role:'owner'}];
+ const queries=[],handlers=new Map();
+ const app={get:(p,...h)=>handlers.set(p,h.at(-1)),post:(p,...h)=>handlers.set(p,h.at(-1))};
+ const db={users,tasks:[{id:'customer-task',tenantId:1,assignedTo:'am',dueAt:'2020-01-01'}]};
+ const pool={query:async(sql)=>{queries.push(sql);if(!sql.includes('sbc_connect_messages_v1'))throw Error('unexpected customer query');return sql.includes('COUNT(*)')?[[{total:0}]]:[[]];}};
+ require('../routes/sbc-connect-v1.cjs').register(app,{auth:()=>{},getContext:()=>({db,mysqlPool:pool,connectWriterReady:()=>true}),tenantForRead:()=>1});
+ const r={code:200,status(n){this.code=n;return this},json(v){this.body=v;return this},setHeader(){}};
+ await runWithTenantContext({tenantId:1,actorId:'am',role:'account_manager'},()=>handlers.get('/api/sbc/connect/v1/inbox')({user:users[0]},r));
+ assert.equal(r.code,200);assert.equal(r.body.ok,true);assert.equal(r.body.readOnly,false);assert.deepEqual(r.body.people.map(p=>p.id),['owner','lorna']);
+ assert.deepEqual(r.body.alerts,[]);assert.equal(r.body.sources.customerWorkflows,'training_required');assert.equal(queries.length,3);
+});
+test('six website value reasons include complete discovery guidance and mirrored EN/ES/Filipino copy',()=>{
+ for(const dir of ['public','browser_public']){
+  const h=fs.readFileSync(dir+'/sbc-account-manager-v1.html','utf8'),js=fs.readFileSync(dir+'/sbc-account-manager-v1.js','utf8');
+  const section=h.slice(h.indexOf('id="view-website-value"'),h.indexOf('id="view-academy"'));
+  assert.equal((section.match(/data-sbc-website-reason="/g)||[]).length,6);
+  assert.match(section,/6 reasons any business may benefit/);
+  for(const key of ['find','trust','contact','showcase','control','grow']){
+   for(const suffix of ['Title','Text','Example','Question']){
+    assert(section.includes('data-t="'+key+suffix+'"'),key+suffix);
+    assert(js.includes(key+suffix+':'),key+suffix+' Spanish');
+   }
+  }
+  assert.match(section,/under owner review/);assert.match(section,/do not quote it as active/);
+ }
 });
