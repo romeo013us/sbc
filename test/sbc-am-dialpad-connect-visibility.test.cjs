@@ -13,3 +13,14 @@ test('Lorna Connect entry is in sidebar and unread styling uses existing server 
  assert.match(read('public','sbc-connect-v1.css'),/data-connect-attention="unread"/);
 });
 test('changed files mirror browser assets',()=>{for(const n of ['sbc-account-manager-v1.html','sbc-account-manager-v1.js','sbc-account-manager-v1.css','lead-research.html','sbc-connect-v1.js','sbc-connect-v1.css'])assert.equal(read('public',n),read('browser_public',n));});
+
+test('sidebar website and Office Box links have separate sections and readiness disclosure is valid',()=>{
+ const h=read('public','sbc-account-manager-v1.html');const publicSites=h.match(/<section id="sbcAmPublicSites"[^>]*>[\s\S]*?<\/section>/);
+ assert.ok(publicSites);assert.equal([...publicSites[0].matchAll(/<a\b/g)].length,2);
+ assert.match(h,/<section id="sbcAmOfficeBoxLinks"[^>]*>[\s\S]*?id="sbcAmOfficeBoxApp"/);
+ assert.match(h,/<details class="sbc-am-side-group" id="sbcAmMyProgress">/);
+});
+test('priority board insertion uses actual search parent after portfolio nesting',()=>{
+ const js=read('public','sbc-free-actions-v1.js');assert.match(js,/search\.parentElement\.insertBefore\(board,search\)/);
+ assert.equal(js,read('browser_public','sbc-free-actions-v1.js'));
+});
