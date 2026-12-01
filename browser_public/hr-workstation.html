@@ -171,7 +171,7 @@ async function reload(){model=await api('/api/hr/overview');render();void loadHr
 async function action(fn){if(busy)return;busy=true;try{await fn();await reload();notice('Saved. No external payment was made.');}catch(e){notice(e.message,true)}finally{busy=false}}
 $('loginForm').onsubmit=e=>{e.preventDefault();action(async()=>{
  await api('/api/login','POST',{username:$('username').value.trim(),password:$('password').value});
- $('password').value='';const me=await api('/api/me');current=me.user;if(current?.id&&['owner','hr_manager'].includes(current.role))window.SBCWorkforceTheme?.attach(current.role,current.id);await reload();});
+ $('password').value='';const me=await api('/api/me');current=me.user;if(current?.id&&['owner','hr_manager'].includes(current.role))try{globalThis.SBCWorkforceTheme?.attach(current.role,current.id);}catch(_){/* Theme cannot block HR access. */}await reload();});
 };
 $('reload').onclick=()=>action(async()=>{await reload();});
 $('signout').onclick=async()=>{const b=$('signout');if(b.disabled||busy)return;b.disabled=true;try{const result=await api('/api/logout','POST');if(result.ok!==true||result.signedOut!==true)throw Error('Sign-out not confirmed.');current=null;model=null;$('workspace').hidden=true;location.replace('/');}catch(e){b.disabled=false;notice('Sign-out not confirmed. Please retry.',true);}};
@@ -194,7 +194,7 @@ for(const tab of hrTabs)tab.addEventListener('click',()=>{
  const label=$('sbc-hr-section-status');if(label)label.textContent='Showing '+tab.textContent.trim()+'.';
 });
 (async()=>{try{const m=await api('/api/me');current=m.user;
- if(current?.id&&['owner','hr_manager'].includes(current.role))window.SBCWorkforceTheme?.attach(current.role,current.id);
+ if(current?.id&&['owner','hr_manager'].includes(current.role))try{globalThis.SBCWorkforceTheme?.attach(current.role,current.id);}catch(_){/* Theme cannot block HR access. */}
  if(!['owner','hr_manager'].includes(m.user?.role)){showLogin();return notice('This account has no HR Department permissions.',true)}
  await reload();}catch(e){showLogin();notice('Sign in to access the HR Department.');}})();
 })();
