@@ -36,6 +36,15 @@
   return ['owner','account_manager'].includes(role)&&me?.active!==false&&
    !data?.readOnly&&!data?.recoveryRequired&&!data?.mysqlRecoveryRequired&&!data?.recovery?.required;
  }
+ // Release-owned configuration: never enable before the real film and its public page pass QA.
+ const PRESALE_FILM=Object.freeze({approved:false,url:''});
+ function presaleFilmMessage({film,appointment,customer,me,data}={}){
+  if(film?.approved!==true||me?.active!==true||!canWriteAppointment(me,data))return '';
+  if(!customer?.id||!appointment?.id||String(customer.id)!==String(appointment.customerId)||appointment.status!=='Scheduled')return '';
+  const url=film.url;
+  if(typeof url!=='string'||url!==url.trim()||!/^https:\/\/sbcmia\.com\/sales\/[a-z0-9-]+\/?$/.test(url))return '';
+  return 'Thanks for speaking with SBC! Before our appointment, here is a short introduction to our website services and dedicated account support: ' +url+'\nWatch when convenient. During our meeting, we will focus on your business, your questions and your goals. Looking forward to speaking with you.';
+ }
  function install(win){
   const doc=win.document;if(!doc||!win.MutationObserver)return;
   const getData=()=>{try{return win.state?.data||{};}catch{return {};}};
@@ -46,13 +55,17 @@
   const accountHost=()=>doc.getElementById('sbcLeadAccount360');
   let callCustomer='',lastContext='',submitting=false,queued=false;
   const pickId=id=>customers().some(c=>String(c.id)===String(id))?String(id):'';
+  function filmMessage(appointment,customerId){
+   return presaleFilmMessage({film:PRESALE_FILM,appointment,customer:selected(customerId),me:win.state?.me,data:getData()});
+  }
   function rows(customerId){
    const a=forCustomer(records(),customerId);
    return a.length?a.map(x=>'<div class="sbc-appt-row"><div><strong>'+escapeHtml(x.title||'Appointment')+'</strong>'+
     '<p>'+escapeHtml(displayTime(x.startAt))+(x.endAt?' – '+escapeHtml(displayTime(x.endAt)):'')+' · '+escapeHtml(x.status||'Scheduled')+'</p>'+
     (x.location?'<p>Location: '+escapeHtml(x.location)+'</p>':'')+
     (x.notes?'<p>Notes: '+escapeHtml(x.notes)+'</p>':'')+'</div>'+
-    '<button type="button" class="btn small" data-sbc-appt-edit="'+escapeHtml(x.id)+'"'+(!canWrite()?' disabled':'')+'>Edit</button></div>').join(''):
+    '<button type="button" class="btn small" data-sbc-appt-edit="'+escapeHtml(x.id)+'"'+(!canWrite()?' disabled':'')+'>Edit</button>'+
+    (filmMessage(x,customerId)?'<button type="button" class="btn small" data-sbc-presale-copy="'+escapeHtml(x.id)+'">Copy pre-meeting video message</button>':'')+'</div>').join(''):
     '<p class="mini">No appointments currently loaded for this account.</p>';
   }
   function mountAccount(){
@@ -131,6 +144,17 @@
   }
   win.sbcBookWebsiteDemo=function(customerId){return openEditor(customerId,'','website-demo');};
   function click(event){
+   const copy=event.target.closest?.('[data-sbc-presale-copy]');
+   if(copy&&copy.closest('#sbcCallAppointments,#sbcAccountAppointments')){
+    event.preventDefault();
+    const customerId=copy.closest('#sbcAccountAppointments')?accountHost()?.dataset.sbcLeadId:callCustomer;
+    const appointment=forCustomer(records(),customerId).find(a=>String(a.id)===copy.dataset.sbcPresaleCopy);
+    const message=filmMessage(appointment,customerId);
+    if(!message)return win.toast?.('Approved video is not available for this appointment.');
+    if(!win.navigator?.clipboard?.writeText)return win.toast?.('Clipboard unavailable. No message sent.');
+    Promise.resolve().then(()=>win.navigator.clipboard.writeText(message)).then(()=>win.toast?.('Video message copied. Review consent and send manually.')).catch(()=>win.toast?.('Clipboard copy failed. No message sent.'));
+    return;
+   }
    const btn=event.target.closest?.('[data-sbc-appt-new],[data-sbc-appt-edit]');if(!btn)return;
    if(!btn.closest('#sbcCallAppointments,#sbcAccountAppointments'))return;
    event.preventDefault();const account=Boolean(btn.closest('#sbcAccountAppointments'));
@@ -147,5 +171,5 @@
   new win.MutationObserver(schedule).observe(doc.documentElement,{childList:true,subtree:true});
   refresh();
  }
- return Object.freeze({forCustomer,payload,localInput,displayTime,canWriteAppointment,websiteDemoDefaults,install});
+ return Object.freeze({forCustomer,payload,localInput,displayTime,canWriteAppointment,websiteDemoDefaults,presaleFilmMessage,PRESALE_FILM,install});
 });
