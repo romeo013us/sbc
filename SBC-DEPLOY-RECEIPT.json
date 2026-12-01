@@ -1,8 +1,8 @@
 {
-  "sourceCommit": "fce9aca82bc1948e703e35e349c88ef2edd6553a",
-  "sourceFingerprint": "ae890700d8e65e9bf489de45d326868344e45e6e79a6ac3b1b1c272916d91848",
+  "sourceCommit": "592eaba31ffd004671c8ae3c5833fd9a01f41bf0",
+  "sourceFingerprint": "3642716d712f58ed165911288b65c6e0b7d78c484d15bc5d2af6c8308012ea98",
   "artifactType": "server.js",
-  "artifactSha256": "46274d64627a8fe7a5b929dce484022c688d9f7496dfe9c9ccacbc70d7dfa64e",
+  "artifactSha256": "49cb18d681053ff8f5e6f0d99b200db273c2ee3fbe8b5c68fa9b574320af8030",
   "buildBranch": "a-sbc-master",
   "deployBranch": "a-sbc-master",
   "createdBy": "SBC V66 Verified Master Release GitHub Actions"
