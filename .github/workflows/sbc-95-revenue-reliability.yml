@@ -229,6 +229,11 @@ jobs:
           SBC_CALL_ARCHIVE_MYSQL_CI: 'YES'
           SBC_V6682_CI_MYSQL_PASSWORD: local_ci_only_sbc_6682
         run: node --test scripts/sbc-call-archive-v1.test.cjs scripts/sbc-call-archive-mysql.test.cjs
+      - name: Connect 360 migration, five-role messaging and tenant isolation on disposable MySQL 8
+        env:
+          SBC_CONNECT_MYSQL_CI: 'YES'
+          SBC_V6682_CI_MYSQL_PASSWORD: local_ci_only_sbc_6682
+        run: node --test scripts/sbc-connect-mysql.test.cjs
 
   recovery-snapshot-mysql:
     runs-on: ubuntu-latest
