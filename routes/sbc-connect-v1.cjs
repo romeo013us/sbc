@@ -3,7 +3,7 @@ const P=require('../enterprise/sbc-connect-policy-v1.cjs');
 const {requireTenantContext}=require('../enterprise/tenant-context.cjs');
 const BASE='/api/sbc/connect/v1',TABLE='sbc_connect_messages_v1';
 const deny=(status,code)=>Object.assign(Error(code),{status});
-function register(app,{auth,getContext,tenantForRead}){
+function register(app,{auth,getContext,tenantForRead,requireActivation=false}){
  function context(req,write=false){
   const ctx=getContext(),tenant=tenantForRead(req),identity=requireTenantContext();
   if(Number(identity.tenantId)!==tenant)throw deny(403,'CONNECT_TENANT_MISMATCH');
@@ -16,7 +16,7 @@ function register(app,{auth,getContext,tenantForRead}){
  }
  function endpoint(method,path,write,fn){app[method](BASE+path,auth,async(req,res)=>{
   res.setHeader('Cache-Control','private, no-store');
-  try{const c=context(req,write);return res.json({ok:true,...await fn(c,req)});}
+  try{const c=context(req,write);if(requireActivation&&(typeof c.ctx.connectActivation?.read!=='function'||await c.ctx.connectActivation.read(c.tenant)!==true))throw deny(423,'CONNECT_ACTIVATION_REQUIRED');return res.json({ok:true,...await fn(c,req)});}
   catch(e){const tenantDenied=['TENANT_CONTEXT_MISSING','VALID_TENANT_CONTEXT_REQUIRED','TENANT_DATABASE_ID_INVALID','TENANT_CONTEXT_MISMATCH'].includes(e?.code);return res.status(e.status||(tenantDenied?403:503)).json({ok:false,error:e.status?e.message:tenantDenied?'CONNECT_ACCESS_DENIED':'CONNECT_UNAVAILABLE'});}
  });}
  endpoint('get','/inbox',false,async({ctx,tenant,actor,people})=>{
