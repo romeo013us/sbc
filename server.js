@@ -10708,7 +10708,7 @@ V563_MATURITY.registerRoutes(app,{
 /* V56.4 System Guardian — additive safety, integrity, dependency audit and quarantine. */
 SBC_GUARDIAN.registerRoutes(app,{auth,ownerOnly,rootDir:__dirname,__version:'56.7.0'});
 // V56.6 Scale + Revenue Rails — public domain controllers.
-registerCRMRoutes(app,{auth,getContext:()=>({db,mysqlPool,audit,saveData,user:null,connectWriterReady:sbcTaskWriterReady,recoveryRequired:()=>Boolean(MYSQL_RECOVERY_REQUIRED)})});
+registerCRMRoutes(app,{auth,getContext:()=>({db,mysqlPool,audit,saveData,user:null,connectWriterReady:sbcTaskWriterReady,connectMigrationWriterReady:async conn=>{if(!sbcTaskWriterReady()||!Number.isSafeInteger(sbcWriterLeaseConnectionId))return false;const expected=sbcWriterLeaseConnectionId;const [[lease]]=await conn.query('SELECT IS_USED_LOCK(?) AS owner',[SBC_RUNTIME_WRITER_LOCK_NAME]);return sbcTaskWriterReady()&&expected===sbcWriterLeaseConnectionId&&Number(lease?.owner)===expected;},recoveryRequired:()=>Boolean(MYSQL_RECOVERY_REQUIRED)})});
 /* SBC_V6606_CRM_EDIT_WORKFLOW */
 require('./routes/crm-edits-v6606')(app,{auth,getContext:()=>({db,mysqlPool,audit,recoveryRequired:()=>Boolean(MYSQL_RECOVERY_REQUIRED)})});
 registerIntelligenceRoutes(app,{auth,getContext:()=>({db,mysqlPool,audit,saveData,user:null})});
