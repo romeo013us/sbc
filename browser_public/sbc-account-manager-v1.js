@@ -118,7 +118,14 @@
   const d=await r.json().catch(()=>({}));if(!r.ok||d.ok!==true)throw Error(String(d.error||'REQUEST_NOT_AUTHORIZED'));
   return d.data;
  }
- function page(view){state.view=view;document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===view);b.setAttribute('aria-current',b.dataset.view===view?'page':'false')});
+ function page(view){
+  if(!document.getElementById('view-'+view))return;
+  if(view!==state.view&&window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before switching workspace tabs.',true);return;}
+  const wasCalls=state.view==='calls';state.view=view;
+  const content=$('sbcAmPortfolioContent'),host=$(view==='calls'?'sbcAmCallsHost':'sbcAmPortfolioHome');
+  if(content&&host&&content.parentElement!==host)host.appendChild(content);
+  $('metrics').hidden=!['accounts','calls'].includes(view);
+  if(wasCalls!==(view==='calls'))renderAccountGrid();document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===view);b.setAttribute('aria-current',b.dataset.view===view?'page':'false')});
   document.querySelectorAll('main .view').forEach(el=>el.hidden=el.id!==`view-${view}`);$('pageTitle').textContent=document.querySelector(`[data-view="${view}"] span`)?.textContent||view;
   const guide=$('sbcPolicyGuide');if(guide){if(view==='resources')guide.open=true;else guide.open=false;}
   if(view==='social')socialLoad().catch(showSocialUnavailable);if(view==='handoffs')void loadHandoffs();
@@ -243,7 +250,8 @@
  }
  function renderAccountGrid(){
   const term=String($('sbcAccountSearch')?.value||'').trim().toLowerCase();
-  const matches=state.accounts.filter(a=>!term||
+  const source=state.view==='calls'?(window.SBCCallCommand?.reviewQueue(state.accounts)||[]):state.accounts;
+  const matches=source.filter(a=>!term||
    [a.businessName,a.contactName,a.phone,a.id,a.city].some(v=>String(v??'').toLowerCase().includes(term)));
   const shown=matches.slice(0,80),count=matches.length,spanish=state.lang==='es';
   if(state.accounts.length===0){
@@ -257,6 +265,7 @@
     (spanish?'Mostrando '+shown.length+' de '+count+' cuentas. Busque para encontrar otra empresa.':'Showing '+shown.length+' of '+count+' accounts. Search to find another business.'):
     (spanish?count+' cuentas asignadas.':count+' assigned accounts.'));
   if(!shown.length){
+   if(state.view==='calls'&&!term){$('sbcAccountCount').textContent='No assigned leads with usable phone numbers for review.';$('accountGrid').innerHTML='<p class="empty">No reviewable leads. Ask the owner to assign verified leads. Calling still requires server authorization.</p>';return;}
    $('accountGrid').innerHTML='<p class="empty">'+(spanish?
     'No se encontraron cuentas asignadas con esa búsqueda.':'No matching assigned accounts. Try a business name, phone or CRM ID.')+'</p>';
    return;
@@ -266,7 +275,7 @@
    '<h3>'+escapeHtml(a.businessName||'Business name not recorded')+'</h3>'+
    '<div class="meta">Account: '+escapeHtml(a.id)+'</div>'+
    '<div class="meta">'+escapeHtml(a.phone||'No verified phone')+'</div>'+productionReview(a)+
-   '<button class="button secondary" data-action="open-account" data-id="'+escapeHtml(a.id)+'">Open account</button></article>'
+   '<button class="button secondary" data-action="open-account" data-id="'+escapeHtml(a.id)+'">'+(state.view==='calls'?'Open call console':'Open account')+'</button></article>'
   ).join('');
  }
  async function signOut(){
@@ -319,7 +328,10 @@
   }
   $('sbcAccountCount').textContent='Account list unavailable. Sign in or ask the owner for access.';
   $('accountGrid').innerHTML='<p class="empty">Account data could not be verified. Check your login or ask the owner to enable the workstation.</p>';
-  message('Workspace unavailable: '+e.message,true);$('rolePill').textContent='NOT AUTHORIZED';}}
+  if(e.message==='ACCOUNT_MANAGER_ACADEMY_CERTIFICATION_REQUIRED'){
+   message('Complete Academy 360 certification to unlock customer accounts and live calling. Sales resources and training remain available.',true);
+   $('rolePill').textContent='TRAINING REQUIRED';page('academy');
+  }else{message('Workspace unavailable: '+e.message,true);$('rolePill').textContent='NOT AUTHORIZED';}}}
  const revenuePlays=[
   ['Personalized website preview','For a qualified business with no site or a clear website gap. Build and review a real account-specific preview before mentioning it on a human-led call.','generate-website','Prepare website preview'],
   ['Website package sale','Match the customer’s needs to Starter $199, Custom $499, Advanced $799, or Growth $999. Confirm current scope, hosting terms, and SSL before quoting.','book-zoom','Book a 10-minute walkthrough'],
