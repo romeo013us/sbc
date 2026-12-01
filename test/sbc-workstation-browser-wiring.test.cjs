@@ -35,3 +35,23 @@ test('all five workstations open the same read-only handbook and SOP reference',
 });
 
 test('account manager handbook does not increase the tablet header action width',()=>{for(const dir of ['public','browser_public']){const html=file(dir,'sbc-account-manager-v1.html');const header=html.slice(html.indexOf('<div class="top-actions">'),html.indexOf('</header>'));assert(!header.includes('#sbc-team-handbook'));assert.match(html,/<div class="sidebar-bottom"><a class="back" href="\/sbc-academy360-employee-training\.html#sbc-team-handbook"/);}});
+
+
+test('AM, HR and Production share a persistent Office Box palette and a visible theme switch',()=>{
+ const pages={'sbc-account-manager-v1.html':'account_manager','hr-workstation.html':'hr_manager','sbc-production-workstation.html':'fulfillment'};
+ for(const dir of ['public','browser_public']){
+  for(const [name,role] of Object.entries(pages)){
+   const html=file(dir,name);
+   assert.ok(html.includes('data-workspace-role="'+role+'"'),name);
+   assert.match(html,/<button[^>]*data-sbc-theme-toggle[^>]*>/);
+   assert.match(html,/sbc-workforce-theme-v6698\.js\?v=1/);
+   assert.match(html,/sbc-officebox-workforce-theme-v1\.css\?v=20261130/);
+  }
+  const css=file(dir,'sbc-officebox-workforce-theme-v1.css');
+  for(const token of ['#080e1b','#101a2b','#eef4fb','#13253c','#218bff','data-sbc-theme="light"','data-workspace-role'])assert.ok(css.includes(token),token);
+  assert.match(file(dir,'sbc-account-manager-v1.js'),/SBCWorkforceTheme\?\.attach\(identity\.user\.role,identity\.user\.id\)/);
+  assert.match(file(dir,'sbc-production-workstation.js'),/SBCWorkforceTheme\?\.attach\(me\.user\.role,me\.user\.id\)/);
+  assert.match(file(dir,'hr-workstation.html'),/SBCWorkforceTheme\?\.attach\(current\.role,current\.id\)/);
+ }
+ for(const name of ['sbc-officebox-workforce-theme-v1.css','sbc-account-manager-v1.js','sbc-production-workstation.js'])assert.equal(file('public',name),file('browser_public',name));
+});
