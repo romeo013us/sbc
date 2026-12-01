@@ -171,3 +171,19 @@ test('non-expiring workforce accounts using the canonical empty expiry can excha
  assert.equal(P.validate({...message,to:'owner'},staff[1],staff).to,'owner');
  for(const to of ['expired','invalid','inactive','demo','foreign','conflict','duplicate'])assert.throws(()=>P.validate({...message,to},staff[0],staff),/RECIPIENT_UNAVAILABLE/);
 });
+
+
+test('Connect has one owner launcher, blocks unverified writes, reports alert sources, and clears on logout',async()=>{
+ const nodes=[],listeners={};function node(tag){const n={tag,children:[],hidden:false,disabled:false,value:'',textContent:'',open:false,dataset:{},append(...a){this.children.push(...a)},insertBefore(a,b){this.children.splice(this.children.indexOf(b),0,a)},replaceChildren(...a){this.children=a},setAttribute(k,v){this[k]=v},querySelectorAll(){return this.children.flatMap(c=>[c,...c.querySelectorAll()]).filter(c=>['select','textarea','button'].includes(c.tag))},showModal(){this.open=true},close(){this.open=false},focus(){}};nodes.push(n);return n;}
+ const host=node('span'),launcher=node('button');host.append(launcher);const doc={body:node('body'),getElementById:id=>id==='sbcConnectEntry'?host:id==='sbcConnectLaunch'?launcher:null,createElement:node,addEventListener(k,fn){listeners[k]=fn},hidden:false};
+ let mode='missing',sent=0;const response=(status,value)=>({ok:status===200,status,json:async()=>value});
+ const fetch=async(path)=>{if(path.endsWith('/migrate'))return response(200,{ok:true,enabled:false,exists:false,writerReady:false});if(path.endsWith('/send')){sent++;return response(200,{ok:true,stored:true})}return mode==='missing'?response(404,{ok:false}):response(200,{ok:true,unread:0,alerts:[],received:[],sent:[],people:mode==='empty'?[]:[{id:'lorna',name:'Lorna',role:'lead_researcher'}],sources:{handoffs:'unavailable',tasks:'available'},readOnly:mode==='locked'});};
+ const win={state:{me:{role:'owner',id:'owner'}}};new Function('document','window','fetch','setInterval','crypto',fs.readFileSync('public/sbc-connect-v1.js','utf8'))(doc,win,fetch,()=>{}, {randomUUID:()=> 'a1234567-1234-4234-8234-123456789abc'});
+ const flush=()=>new Promise(setImmediate);await flush();win.SBCConnect360.open();await flush();
+ const form=nodes.find(n=>n.tag==='form'),submit=nodes.find(n=>n.type==='submit'),status=nodes.find(n=>n.role==='status'),to=nodes.find(n=>n.tag==='select'),body=nodes.find(n=>n.tag==='textarea'),event={preventDefault(){}};
+ assert.equal(host.children.length,1);assert.equal(form.hidden,true);assert.equal(submit.disabled,true);await form.onsubmit(event);assert.equal(sent,0);
+ mode='locked';await win.SBCConnect360.refresh();assert.equal(submit.disabled,true);
+ mode='empty';await win.SBCConnect360.refresh();assert.equal(submit.disabled,true);assert.match(status.textContent,/no eligible team members/i);assert.match(status.textContent,/handoffs/);
+ mode='ready';await win.SBCConnect360.refresh();assert.equal(submit.disabled,true);to.value='lorna';body.value='Hello';form.oninput();assert.equal(submit.disabled,false);await form.onsubmit(event);assert.equal(sent,1);
+ listeners.click({target:{closest:()=>true}});assert.equal(form.hidden,true);assert.equal(body.value,'');assert.equal(submit.disabled,true);
+});
