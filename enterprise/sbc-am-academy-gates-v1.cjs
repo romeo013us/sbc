@@ -109,6 +109,8 @@ async function hasCurrentClearance(db,userId,pool){
 function isTrainingSafeRoute(method,url){
  const verb=String(method||'').toUpperCase(),path=String(url||'').split('?')[0];
  if(!path.startsWith('/api/')||path.includes('%')||path.includes('..')||path.includes('//')||path.includes('\\'))return false;
+ // Internal messaging is allowed during training; the Connect route still enforces tenant, active role and writer gates.
+ if(require('./sbc-connect-policy-v1.cjs').allowed(verb,path))return true;
  if(verb==='GET')return ['/api/me','/api/training','/api/v9/time/status','/api/sbc/academy-am/v1/window','/api/sbc/sales/workforce/academy/me'].includes(path)||
  /^\/api\/training\/courses\/sbc-account-manager-mastery-20261122$/.test(path)||
  /^\/api\/sbc\/academy-am\/v1\/(?:quiz|lab)\/am-[0-9]{2}$/.test(path);
