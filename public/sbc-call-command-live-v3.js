@@ -23,7 +23,7 @@
   }
   const active=$('sbcCcV3Active');if(active)active.hidden=!busy;
   const mute=$('sbcCcV3Mute');if(mute)mute.textContent=muted?'Unmute microphone':'Mute microphone';
-  const keypad=$('sbcCcV3Digits');if(keypad)keypad.hidden=!call;
+  const keypad=$('sbcCcV3Digits');if(keypad){keypad.hidden=false;keypad.querySelectorAll('[data-sbc-v3-digit]').forEach(button=>{button.disabled=!call;});}
   const clock=$('sbcCcV3Timer');if(clock&&!busy){clock.textContent='00:00'}
   const shell=host?.querySelector('.sbc-cc-v3');if(shell){shell.dataset.callState=call?'connected':connecting?'connecting':busy?'active':'idle'}
  }
@@ -67,8 +67,8 @@
    '<button type="button" id="sbcCcV3Mute" disabled>Mute microphone <kbd>Alt+M</kbd></button>'+
    '<button type="button" id="sbcCcV3End" disabled class="sbc-cc-v3-end">■ '+(es?'Finalizar':'End Call')+' <kbd>Alt+E</kbd></button>'+
    '<span id="sbcCcV3Timer" aria-label="Call duration" aria-live="off">00:00</span></div>'+
-   '<div id="sbcCcV3Digits" hidden><p>During-call keypad</p><div class="sbc-cc-v3-keys">'+
-    ['1','2','3','4','5','6','7','8','9','*','0','#'].map(n=>'<button type="button" data-sbc-v3-digit="'+n+'" aria-label="Send '+n+' tone">'+n+'</button>').join('')+
+   '<div id="sbcCcV3Digits"><p>Dialpad · tones enabled during a connected call</p><div class="sbc-cc-v3-keys">'+
+    ['1','2','3','4','5','6','7','8','9','*','0','#'].map(n=>'<button type="button" data-sbc-v3-digit="'+n+'" disabled aria-label="Send '+n+' tone">'+n+'</button>').join('')+
    '</div></div>'+
    '<div class="sbc-cc-v3-guidance"><span aria-hidden="true">✓</span><p id="sbcCcV3Status" role="status" aria-live="polite">Checking the authenticated CRM record…</p></div>'+
    '<p class="sbc-cc-v3-disclaimer">No automated dialing or recording. Twilio charges apply only if a permitted call is placed. Follow applicable calling, DNC and recording rules.</p>'+
