@@ -26,13 +26,13 @@ async function editUsername(body,{id='am1',tenant=1,fail=false}={}){
  const line=source('server.js').split('\n').find(l=>l.startsWith("app.put('/api/users/:id',"));
  assert(line,'owner-only update route missing');
  let handler;const auth=()=>{},ownerOnly=()=>{};
- vm.runInNewContext(line,{app:{put:(route,a,o,h)=>{assert.equal(a,auth);assert.equal(o,ownerOnly);handler=h;}},auth,ownerOnly,db,sbcTaskWriterReady:()=>true,requireRequestTenant:()=>tenant,sbcTaskSerialize:fn=>fn(),hashPassword:v=>'hash:'+v,now:()=> 'new',audit:()=>{},saveData:async()=>{if(fail)throw Error('db failed');saved++;}});
+ vm.runInNewContext(line,{app:{put:(route,a,o,h)=>{assert.equal(a,auth);assert.equal(o,ownerOnly);handler=h;}},auth,ownerOnly,db,sbcTaskWriterReady:()=>true,requireRequestTenant:()=>tenant,sbcTaskSerialize:fn=>fn(),hashPassword:v=>'hash:'+v,now:()=> 'new',audit:()=>{},saveData:async()=>{if(fail)throw Error('db failed');const marker=users[0][Symbol.for('sbc.workforce.username.rename')];if(users[0].username!=='jabez'){assert.equal(marker.from,'jabez');assert.equal(marker.to,users[0].username);}saved++;}});
  await handler({params:{id},body,user:{role:'owner'}},{status(n){status=n;return this;},json(r){result=r;return this;}});
  return {users,saved,status,result,db};
 }
 test('owner can rename a workforce login without replacing the employee ID, hash, or onboarding record',async()=>{
  const r=await editUsername({username:' Jabez.B '});
- assert.equal(r.status,200);assert.equal(r.saved,1);assert.equal(r.result.username,'jabez.b');assert.equal(r.users[0].id,'am1');assert.equal(r.users[0].passwordHash,'hash1');assert.equal(r.users[0].createdAt,'original');assert.equal(r.db.settings.v9.onboarding.am1.status,'Incomplete');
+ assert.equal(r.status,200);assert.equal(r.saved,1);assert.equal(r.result.username,'jabez.b');assert.equal(r.users[0].id,'am1');assert.equal(r.users[0].passwordHash,'hash1');assert.equal(r.users[0].createdAt,'original');assert.equal(r.users[0][Symbol.for('sbc.workforce.username.rename')],undefined);assert.equal(r.db.settings.v9.onboarding.am1.status,'Incomplete');
 });
 test('duplicate, malformed, reserved and foreign-tenant username edits are rejected without changing the employee',async()=>{
  for(const [username,status] of [['TAKEN',409],['x!',400],['owner',400],['demo',400],['lorna',400]]){
@@ -51,5 +51,5 @@ test('both owner workforce edit forms submit an editable username and MySQL pers
   assert.match(modern.slice(modern.indexOf('function editCallerUser('),modern.indexOf('async function loadV22_0Executive')), /name="username"/);
  }
  const sql=source('enterprise/integration/sbc-snapshot-tenants.cjs');const workforce=sql.slice(sql.indexOf("await persistTable(conn, 'sbc_workforce_users'"),sql.indexOf('// Preserve actual call-routing decisions'));
- assert.match(workforce,/username: u.username/);assert.doesNotMatch(workforce,/immutable: \['created_at', 'username'\]/);
+ assert.match(workforce,/username: u.username/);assert.match(workforce,/immutable: \['created_at', 'username'\]/);assert.match(sql,/column === 'username' && Boolean\(rename\)/);
 });
