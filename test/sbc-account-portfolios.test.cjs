@@ -13,7 +13,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
  const base=[
   {id:'a',tenant_id:5,assigned_to:'',status:'Lead',follow_up:null,created_at:'2026-10-01'},
   {id:'b',tenant_id:5,assigned_to:'',status:'Customer',follow_up:null,created_at:'2026-10-02'},
-  {id:'c',tenant_id:5,assigned_to:'m1',status:'Customer',follow_up:null,created_at:'2026-10-03'},
+  {id:'c',tenant_id:5,assigned_to:'m1',status:'Customer',follow_up:null,created_at:'2026-10-03',contact_name:'Approved Contact',email:'fixture@example.invalid',website:'https://example.invalid',industry:'Printing'},
   {id:'d',tenant_id:9,assigned_to:'',status:'Lead',follow_up:null,created_at:'2026-10-04'},
   {id:'e',tenant_id:5,assigned_to:'',status:'Do Not Call',follow_up:null,created_at:'2026-10-05'},
   {id:'f',tenant_id:5,assigned_to:'',status:'Lead',follow_up:null,created_at:'2026-10-06'},
@@ -44,7 +44,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
       if(sql.includes('AND id=?'))return [[...working.filter(c=>c.tenant_id===params[0]&&c.id===params[1])],[]];
       return [[...working.filter(c=>c.tenant_id===params[0]&&(!c.assigned_to)&&!['lost','do not call','do not contact','dnc','opt out','unsubscribe'].includes(String(c.status||'').toLowerCase())).sort((a,b)=>a.created_at.localeCompare(b.created_at)).slice(0,params[1])],[]];
     }
-    if(sql.startsWith('SELECT id,assigned_to,status,follow_up,account_notes_json,tenant_id FROM sbc_customers')){
+    if(sql.startsWith('SELECT id,assigned_to,status,follow_up,account_notes_json,tenant_id')&&sql.includes('FROM sbc_customers')){
       return [[...working.filter(c=>c.tenant_id===params[0]&&c.id===params[1])],[]];
      }
      if(sql.startsWith('UPDATE sbc_customers SET account_notes_json=?,status=?,follow_up=?')){
@@ -173,8 +173,19 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(visibleHistory.status,200);
   assert.equal(visibleHistory.data.assignedTo,'m2');
   assert.equal(visibleHistory.data.notes[0].note,notes[0].note);
+  assert.equal(visibleHistory.data.profile.contactName,'Approved Contact');assert.equal(visibleHistory.data.profile.email,'fixture@example.invalid');
+  assert.equal((await call('GET',pre+'/legacy-account/history',null,'legacy')).data.profile,undefined);
   assert.equal((await call('GET',pre+'/c/history',null,'owner')).data.notes.length,1);
 
+  const stageBody={requestId:'sbc-stage-'+'1'.repeat(32),expectedStatus:'Lead',stage:'Qualified',note:'Verified business needs a website and requested package details.'};
+  assert.equal((await call('POST',pre+'/a/stage',stageBody,'m2')).status,403);
+  assert.equal((await call('POST',pre+'/a/stage',{...stageBody,stage:'Customer'},'m1')).status,400);
+  assert.equal((await call('POST',pre+'/c/stage',{...stageBody,expectedStatus:'Customer'},'m2')).status,409);
+  const qualified=await call('POST',pre+'/a/stage',stageBody,'m1');
+  assert.equal(qualified.status,200);assert.equal(qualified.data.durable,true);assert.equal(rows.find(x=>x.id==='a').status,'Qualified');
+  assert.equal((await call('POST',pre+'/a/stage',stageBody,'m1')).data.duplicate,true);
+  assert.equal((await call('POST',pre+'/a/stage',{...stageBody,requestId:'sbc-stage-'+'2'.repeat(32)},'m1')).status,409);
+  assert.equal(rows.find(x=>x.id==='a').assigned_to,'m1');
   const history=JSON.stringify(rows),priorSaves=writes;
   badAudit=true;
   assert.equal((await call('POST',pre+'/c/note',{note:'Uncommitted note should be rolled back'},'m2')).status,503);
