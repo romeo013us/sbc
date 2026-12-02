@@ -137,6 +137,7 @@
   return {total:unique.size,customers:byKey.get('customer').accounts.length,restricted:restricted.length,stages,overdue,today,upcoming,unscheduled,delivery,restrictedAccounts:restricted};
  }
  function renderProfessionalWorkspace(){
+  document.body.dataset.amPortfolioState=state.portfolioStatus;
   const summary=$('sbcAmTodaySummary'),board=$('sbcAmPipelineBoard'),list=$('sbcAmFollowupList'),count=$('sbcAmPipelineCount'),fc=$('sbcAmFollowupCount');
   if(!summary||!board||!list)return;
   if(state.portfolioStatus!=='verified'){
@@ -221,7 +222,7 @@
    e.preventDefault();const submit=form.querySelector('[type=submit]'),err=$('sbcAmProfessionalError');
    if(state.portfolioStatus!=='verified'||String(state.selected)!==String(id)||!state.accounts.includes(account)){err.textContent='Account session changed. Reopen the record.';return;}
    const note=form.elements.note.value.trim();if(note.length<12){err.textContent='Enter at least 12 characters.';return;}
-   if(blockedAccount(account)&&['followup','quote'].includes(kind)){err.textContent='Contact restricted.';return;}
+   if(blockedAccount(account)&&['followup','quote','stage'].includes(kind)){err.textContent='Contact restricted.';return;}
    submit.disabled=true;
    try{
     if(handoff){
@@ -767,7 +768,7 @@ async function load(){message('');state.portfolioStatus='pending';renderProfessi
    $('timeline').innerHTML=(data.notes||[]).length?data.notes.map(n=>'<div class="timeline-row"><span class="tag">CRM note</span> '+
     escapeHtml(n.note)+'<div class="muted">'+escapeHtml(n.createdAt)+' · '+escapeHtml(n.authorName)+'</div></div>').join(''):
     '<p class="empty">No CRM account notes yet. All notes are attached to this existing business record.</p>';
-  }catch(error){if(state.selected===id)$('timeline').textContent='CRM history not confirmed: '+String(error.message||error)}
+  }catch(error){if(state.selected===id){$('timeline').textContent='CRM history not confirmed: '+String(error.message||error);const contact=$('sbcAmVerifiedContact');if(contact)contact.textContent='CRM contact details could not be verified. Refresh this account.';}}
  }
  async function loadAccountResearchV4(id){
   let host=$('sbcAccountResearchV4');
