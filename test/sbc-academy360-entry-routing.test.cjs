@@ -71,3 +71,26 @@ test('AM Academy contains a real self-service profile, save status and existing 
  assert.equal(read('public/sbc-account-manager-v1.html'),read('browser_public/sbc-account-manager-v1.html'));
  assert.equal(read('public/sbc-account-manager-v1.js'),read('browser_public/sbc-account-manager-v1.js'));
 });
+
+test('AM professional workspace offers Today, pipeline, follow-up queues, product playbook and account-linked actions in both roots',()=>{
+ for(const dir of ['public','browser_public']){
+  const html=read(dir+'/sbc-account-manager-v1.html'),js=read(dir+'/sbc-account-manager-v1.js');
+  for(const id of ['view-today','view-pipeline','view-followups','view-playbook','sbcAmTodaySummary','sbcAmPipelineBoard','sbcAmFollowupList','sbcAmProductGuide','sbcAmAccountActions']) assert(html.includes('id="'+id+'"'),id);
+  assert.match(js,/function amWorkspaceModel\(/);assert.match(js,/function renderProfessionalWorkspace\(/);
+  assert.match(js,/function openWorkspaceAccount\(/);assert.match(js,/\/api\/v6606\/crm\/account-portfolios\/.*\/follow-up/);
+  const vm=require('node:vm'),start=js.indexOf('function amWorkspaceModel('),end=js.indexOf('\n function renderProfessionalWorkspace(',start);
+  assert(start>=0&&end>start);
+  const model=vm.runInNewContext(js.slice(start,end)+'\namWorkspaceModel');
+  const a=model([{id:'a',status:'Lead',followUp:'2026-12-01'},{id:'b',status:'Customer'},{id:'c',status:'Do Not Call',followUp:'2026-12-01'},{id:'d',status:'Qualified',followUp:'2026-12-02'},{id:'e',status:'Mystery'}],'2026-12-02');
+  assert.equal(a.total,5);assert.equal(a.customers,1);assert.equal(a.restricted,1);assert.equal(a.overdue.length,1);assert.equal(a.today.length,1);assert.equal(a.stages.find(x=>x.key==='review').accounts.length,1);assert(!a.overdue.some(x=>x.id==='c'));
+ }
+ assert.equal(read('public/sbc-account-manager-v1.js'),read('browser_public/sbc-account-manager-v1.js'));
+ assert.equal(read('public/sbc-account-manager-v1.html'),read('browser_public/sbc-account-manager-v1.html'));
+});
+test('pre-certification allows only self read-only workforce readiness and keeps customer actions gated',()=>{
+ const gate=require('../enterprise/sbc-am-academy-gates-v1.cjs');
+ for(const route of ['/api/sbc/sales/workforce/trial/me','/api/sbc/sales/workforce/awards/me','/api/sbc/sales/workstation/me','/api/sbc/sales/compensation/me']){
+  assert.equal(gate.isTrainingSafeRoute('GET',route),true);assert.equal(gate.isTrainingSafeRoute('POST',route),false);
+ }
+ for(const route of ['/api/v6606/crm/account-portfolios/mine','/api/sbc/sales/actions/today','/api/appointments','/api/owner/sales-command/workstation/profile'])assert.equal(gate.isTrainingSafeRoute('GET',route),false);
+});

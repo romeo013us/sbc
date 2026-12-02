@@ -2,7 +2,7 @@
  * Browser stores no customer details. All writes are server-authorized.
  */
 (()=>{'use strict';
- const $=id=>document.getElementById(id),state={view:'accounts',accounts:[],handoffs:[],handoffStatus:'pending',channels:[],posts:[],accountAppointments:[],selected:new URLSearchParams(location.search).get('account')||null,lang:'en',role:'',busy:false};
+ const $=id=>document.getElementById(id),state={view:'today',portfolioStatus:'pending',accounts:[],handoffs:[],handoffStatus:'pending',channels:[],posts:[],accountAppointments:[],selected:new URLSearchParams(location.search).get('account')||null,lang:'en',role:'',busy:false};
  const dict={es:{growQuestion:"Pregunte: ¿A dónde dirige a clientes interesados y cómo sabe qué acciones generan consultas?",growExample:"Ejemplo: Un salón puede enlazar un QR de folleto o publicación a una página de servicio y sus opciones de contacto o reserva autorizadas.",growText:"Una web puede ser el destino de tarjetas, folletos, recomendaciones, Google Business Profile, publicaciones y anuncios. Con medición autorizada y privacidad adecuada, se puede conocer qué páginas o campañas generan interés. Las llamadas a la acción ayudan a recibir consultas, sin garantizar ventas.",growTitle:"6 · Impulsar el marketing y el crecimiento",controlQuestion:"Pregunte: Si mañana su Facebook no estuviera disponible, ¿dónde encontrarían sus clientes información actualizada?",controlExample:"Ejemplo: Un restaurante puede mantener su menú y horarios en su web y enlazarlos desde redes sociales, códigos QR e impresos.",controlText:"Una web en un dominio controlado por la empresa ofrece un hogar coherente para su marca, servicios y contacto. Complementa Facebook, Instagram y directorios. Las plataformas pueden cambiar reglas, alcance o acceso; una web añade un canal propio sujeto a alojamiento y renovación del dominio.",controlTitle:"5 · Controlar su marca digital",showcaseQuestion:"Pregunte: ¿Sus clientes conocen toda su oferta o suele explicar cada servicio por separado?",showcaseExample:"Ejemplo: Un negocio de detallado de autos puede explicar paquetes, mostrar fotos reales y describir qué incluye cada servicio.",showcaseText:"Una web permite explicar toda la oferta: categorías, fotos, menús, precios autorizados y preguntas frecuentes. Ayuda a comparar opciones y entender su valor antes de hablar con el dueño. Los ejemplos claros reducen explicaciones repetidas.",showcaseTitle:"4 · Mostrar productos y servicios",contactQuestion:"Pregunte: ¿Cómo solicitan citas o presupuestos cuando está ocupado o cerrado?",contactExample:"Ejemplo: Una barbería puede publicar horarios y su enlace de reservas existente para evitar preguntas repetidas.",trustQuestion:"Pregunte: ¿Qué encontraría en línea un cliente nuevo para confiar en su trabajo?",trustExample:"Ejemplo: Un contratista puede mostrar fotos reales y credenciales comprobadas antes de recibir una solicitud de cotización.",findQuestion:"Pregunte: Cuando alguien busca su servicio, ¿dónde puede conocer su negocio?",findExample:"Ejemplo: Una tienda de neumáticos puede explicar tamaños, servicios y ubicación para orientar a quien busca cerca.",siteValue:"¿Por qué una página web?",siteValueTitle:"6 razones por las que una empresa puede beneficiarse de una web",siteValueHelp:"Use estas explicaciones, ejemplos y preguntas para identificar las necesidades reales. No prometa posiciones ni ventas. Confirme el paquete autorizado antes de ofrecer funciones.",findTitle:"1 · Que le encuentren",findText:"Una web ofrece un destino central al buscar una empresa por nombre, ubicación o servicio. Las descripciones, horarios y datos de contacto precisos ayudan a clientes y buscadores a entender su oferta. Puede apoyar la visibilidad, sin garantizar una posición en Google.",trustTitle:"2 · Inspirar confianza",trustText:"Una web profesional y precisa ayuda al cliente a evaluar una empresa antes de contratarla. Puede mostrar credenciales verificadas, trabajos reales, políticas y opiniones auténticas con permiso. La marca coherente y la información correcta ayudan a decidir.",contactTitle:"3 · Facilitar el contacto",contactText:"Una web puede reunir teléfono, indicaciones, horarios, solicitudes de presupuesto y enlaces de citas en un sitio adaptable al móvil. Los visitantes pueden consultar información fuera del horario comercial y contactar si las funciones están habilitadas. Confirme el alcance del paquete.",siteNeed:"“¿Por qué necesito una página web?”",siteNeedAnswer:"Una web puede ayudar a encontrarle, confiar en su negocio, contactarle, conocer su oferta, reconocer su marca y responder al marketing. ¿Qué beneficio sería más importante para usted?",socialQuestion:"“Pero ya tengo Facebook.”",socialAnswer:"¡Excelente! Mantenga Facebook. Una web ofrece un destino estable para sus publicaciones, servicios, horarios y contacto. No necesita abandonar los canales que funcionan.",careTitle:"Configuración y gestión mensual",careText:"El paquete inicial figura a $199. Una gestión opcional de $79 al mes está en revisión del propietario; no se debe presentar como disponible. Confirme alcance y facturación antes de ofrecerla.",accounts:'Mis cuentas',handoffs:'Transferencias de investigación',social:'Estudio de redes',controls:'Seguridad y controles',connected:'Conectado al CRM de SBC',back:'Centro de mando',signOut:'Cerrar sesión',refresh:'Actualizar',portfolio:'Cartera de clientes asignados',portfolioHelp:'Cada contacto pertenece a una empresa con un administrador responsable.',researchQueue:'Investigación → Gestión de cuentas',researchHelp:'Los clientes potenciales verificados se revisan antes de asignarse.',contentStudio:'Estudio de redes sociales',contentHelp:'Prepare publicaciones para Facebook e Instagram. El dueño autoriza cada publicación.',safety:'Controles operativos',customer:'Cliente',channel:'Cuenta social autorizada',caption:'Texto de la publicación',media:'URL pública HTTPS de la imagen (requerida para Instagram)',link:'URL de destino',createDraft:'Crear borrador',contentQueue:'Publicaciones y aprobaciones',note:'Nota de cuenta',saveNote:'Guardar nota',timeline:'Historial de relaciones',quickTitle:'Una acción · Guardar resultado',quickHelp:'Registre lo ocurrido, conserve el historial y programe el siguiente paso. Esto no realiza llamadas ni envía mensajes.',quickOutcome:'¿Qué sucedió?',quickPick:'Seleccione resultado…',quickConnected:'Hablé con el negocio',quickNoAnswer:'Sin respuesta',quickFollowUp:'Solicitó seguimiento',quickBadNumber:'Número incorrecto · requiere investigación',quickDnc:'No contactar · bloquear ahora',quickDate:'Fecha del próximo seguimiento',quickNote:'¿Qué se aprendió o solicitó?',quickGuard:'Verifique la identidad, el número, el consentimiento y las restricciones antes de llamar. Aquí no se inicia ninguna llamada.',quickSave:'Guardar resultado y siguiente paso',accountSearch:'Buscar cuenta'}};
  const t=k=>dict[state.lang]?.[k]||document.querySelector(`[data-t="${k}"]`)?.dataset.en||k;
  const escapeHtml=v=>String(v??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
@@ -97,7 +97,7 @@
      'No phone call or customer message was sent.';
    // Only a verified durable CRM outcome may invalidate local read-only priorities.
    // No customer identifiers or content are broadcast, and no outbound action runs.
-   document.dispatchEvent(new Event('sbc:crm-committed'));
+   renderProfessionalWorkspace();document.dispatchEvent(new Event('sbc:crm-committed'));
    await loadAccountHistoryV5(id);
    if(data.outcome==='DO_NOT_CONTACT'||data.outcome==='BAD_NUMBER'){
     form.querySelectorAll('input,select,textarea,button').forEach(x=>x.disabled=true);
@@ -112,10 +112,148 @@
    if(!blockedAccount(account)&&state.selected===id)$('sbcQuickSave').disabled=false;
   }
  }
+
+ function amWorkspaceModel(accounts,day){
+  const stages=[['new','New & prospecting'],['discovery','Discovery & qualified'],['proposal','Proposal & decision'],['customer','Existing customers'],['restricted','Restricted / closed'],['review','Other · review']].map(([key,label])=>({key,label,accounts:[]}));
+  const byKey=new Map(stages.map(s=>[s.key,s]));
+  const overdue=[],today=[],upcoming=[],unscheduled=[],delivery=[],restricted=[];
+  const unique=new Set();
+  for(const a of Array.isArray(accounts)?accounts:[]){
+   if(!a||!a.id||unique.has(String(a.id)))continue;unique.add(String(a.id));
+   const status=String(a.status||'').trim().toLowerCase();
+   const blocked=a.doNotContact===true||a.doNotCall===true||a.salesSuppressed===true||/^(?:do not call|do not contact|dnc|opt.?out|unsubscribe|lost|deleted|bad number|wrong number|not interested|not qualified|closed|duplicate)$/.test(status);
+   let key=blocked?'restricted':status==='customer'?'customer':/^(?:lead|prospect|new|new lead)$/.test(status)?'new':/^(?:contacted|follow up|qualified|interested|appointment set|appointment scheduled)$/.test(status)?'discovery':/^(?:proposal|proposal sent|quote sent|quoted|negotiation|decision|won|paid)$/.test(status)?'proposal':'review';
+   byKey.get(key).accounts.push(a);
+   if(blocked){restricted.push(a);continue;}
+   const date=String(a.followUp||'').slice(0,10);
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(date))unscheduled.push(a);
+   else if(date<day)overdue.push(a);
+   else if(date===day)today.push(a);
+   else upcoming.push(a);
+   if(Array.isArray(a.productionFollowups)&&a.productionFollowups.length)delivery.push(a);
+  }
+  const cmp=(a,b)=>String(a.followUp||'').localeCompare(String(b.followUp||''))||String(a.businessName||'').localeCompare(String(b.businessName||''));
+  overdue.sort(cmp);today.sort(cmp);upcoming.sort(cmp);
+  return {total:unique.size,customers:byKey.get('customer').accounts.length,restricted:restricted.length,stages,overdue,today,upcoming,unscheduled,delivery,restrictedAccounts:restricted};
+ }
+ function renderProfessionalWorkspace(){
+  document.body.dataset.amPortfolioState=state.portfolioStatus;
+  const summary=$('sbcAmTodaySummary'),board=$('sbcAmPipelineBoard'),list=$('sbcAmFollowupList'),count=$('sbcAmPipelineCount'),fc=$('sbcAmFollowupCount');
+  if(!summary||!board||!list)return;
+  if(state.portfolioStatus!=='verified'){
+   const msg=state.portfolioStatus==='training'?'Training mode · Finish onboarding and Academy 360 before live CRM access. Your product playbook, handbook, personal readiness and internal messaging remain available.':state.portfolioStatus==='pending'?'Checking authenticated portfolio…':'Portfolio unavailable · Refresh or sign in again. No customer records are being shown.';
+   summary.innerHTML='<h3>'+escapeHtml(msg)+'</h3><button class="button secondary" type="button" data-am-go="academy">Open onboarding &amp; Academy</button> <button class="button secondary" type="button" data-am-go="playbook">Open product playbook</button>';
+   board.textContent=msg;list.textContent=msg;count.textContent='';fc.textContent='';return;
+  }
+  const m=amWorkspaceModel(state.accounts,miamiToday());
+  const stat=(label,value)=>'<article><div class="muted">'+escapeHtml(label)+'</div><p class="sbc-am-pro-stat">'+escapeHtml(value)+'</p></article>';
+  const next=m.overdue[0]||m.today[0];
+  summary.innerHTML='<h3>Your portfolio at a glance</h3><div class="sbc-am-pro-grid">'+stat('Assigned accounts',m.total)+stat('Existing customers',m.customers)+stat('Overdue follow-ups',m.overdue.length)+stat('Due today',m.today.length)+stat('Contact restricted',m.restricted)+stat('Post-delivery reviews',m.delivery.length)+'</div>'+
+   '<p class="muted">Counts reflect the loaded authorized portfolio (up to 500 accounts), not revenue or permission to call.</p>'+
+   (next?'<button type="button" class="button" data-am-open="'+escapeHtml(next.id)+'">Open next recorded follow-up</button>':'<p>No overdue or due-today follow-up in the loaded portfolio. Review server revenue priorities below.</p>');
+  const term=String($('sbcAmPipelineSearch')?.value||'').trim().toLowerCase();
+  let matches=0;
+  const card=a=>'<article><strong>'+escapeHtml(a.businessName||'Business name unavailable')+'</strong><p class="muted">'+escapeHtml(a.status||'Unrecorded status')+' · '+escapeHtml(String(a.followUp||'No follow-up').slice(0,10))+'</p><button type="button" class="button secondary" data-am-open="'+escapeHtml(a.id)+'">Open account</button></article>';
+  board.innerHTML=m.stages.map(s=>{
+   const rows=s.accounts.filter(a=>!term||[a.businessName,a.status,a.phone,a.id].some(v=>String(v||'').toLowerCase().includes(term)));matches+=rows.length;
+   return '<section><h3>'+escapeHtml(s.label)+' · '+rows.length+'</h3>'+ (rows.map(card).join('')||'<p class="muted">No matching accounts</p>')+'</section>';
+  }).join('');
+  count.textContent=matches+' matching accounts · Status comes from CRM; open an account to record evidence and update eligible qualification stages.';
+  const filter=$('sbcAmFollowupFilter').value;
+  const rows=filter==='upcoming'?m.upcoming:filter==='unscheduled'?m.unscheduled:filter==='delivery'?m.delivery:filter==='restricted'?m.restrictedAccounts:[...m.overdue,...m.today];
+  fc.textContent=rows.length+' account'+(rows.length===1?'':'s')+' in this view.';
+  list.innerHTML=rows.length?'<div class="sbc-am-pro-list">'+rows.map(a=>'<article><strong>'+escapeHtml(a.businessName||a.id)+'</strong><p>'+escapeHtml(a.status||'Review')+' · '+escapeHtml(String(a.followUp||'No date recorded').slice(0,10))+'</p>'+productionReview(a)+'<button class="button secondary" type="button" data-am-open="'+escapeHtml(a.id)+'">Open account &amp; review next step</button></article>').join('')+'</div>':'<p class="empty">No matching records. This is not a guarantee that no work is outstanding.</p>';
+ }
+ function miamiToday(){
+  const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  return ['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('-');
+ }
+ const amProducts=[
+  ['Website design','Business visibility, trust and inquiries','What should visitors do: call, request a quote, book or buy? What site and content already exist?','Confirm approved package, pages, integrations, content and maintenance. A booking link is not a custom booking system.','https://sbcmia.com/'],
+  ['Domains','A memorable business address','Do you own your domain? Who controls the registrar and renewal?','Confirm availability, registration/transfer costs and authorization; renewal may differ from first-year price.','https://sbcwebsites.com/'],
+  ['Hosting & WordPress','Reliable website operation','What software, traffic, email and storage does the customer need?','Confirm compatible plan, resource limits, backups, migration scope and renewal; do not promise unlimited resources or uptime beyond terms.','https://sbcwebsites.com/'],
+  ['SSL & backups','Secure connections and recovery','Does the site have HTTPS? How would the business restore its data?','Confirm included vs separate SSL, backup frequency and restoration responsibility. SSL alone is not complete security.','https://sbcwebsites.com/'],
+  ['Professional email / Microsoft 365','Business email and collaboration','How many mailboxes, existing mail and collaboration tools are required?','Confirm license, domain ownership, migration, recurring billing and administrator access. Do not request passwords in CRM notes.','https://sbcwebsites.com/'],
+  ['Printing · cards & flyers','Professional physical marketing','What quantity, paper, finish, dimensions, deadline and artwork are needed?','Confirm print-ready artwork, proof, taxes, shipping and vendor timeline before quoting.','https://sbcmia.com/'],
+  ['Signs & banners','Visible location and event promotion','Where will the sign be used? What size, material, mounting and exposure?','Confirm artwork, specs, installation responsibility and approved quote. No unverified installation or permit claims.','https://sbcmia.com/'],
+  ['DTF apparel','Branded clothing and merchandise','What garment, quantity, sizes, color and artwork are required?','Check print area, artwork rights, material, proof and delivery expectations before order.','https://sbcmia.com/'],
+  ['SEO & Google Business Profile','Findability and accurate business information','How do customers find the business? Who controls the profile?','Verify listing eligibility and access, current information and agreed deliverables. Never guarantee ranking or fabricate reviews.','https://sbcmia.com/'],
+  ['Office Box CRM','Organize leads and business relationships','How does the owner manage contacts, follow-ups and team work today?','Demonstrate the approved product, confirm current plan and limits, and obtain explicit subscription consent.','https://sbcmia.com/office-box.php'],
+  ['Website management & e-commerce','Ongoing changes or online selling','What changes, products, payment method and fulfillment process are needed?','Confirm service scope, checkout/payment provider, recurring terms, product data and support. Never collect card details in notes.','https://sbcmia.com/']
+ ];
+ function renderProductPlaybook(){
+  const host=$('sbcAmProductGuide');if(!host)return;
+  const term=String($('sbcAmProductSearch')?.value||'').trim().toLowerCase();
+  const rows=amProducts.filter(p=>!term||p.join(' ').toLowerCase().includes(term));
+  host.innerHTML=rows.length?rows.map(([title,benefit,question,guard,url])=>'<details><summary>'+escapeHtml(title)+'</summary><p><strong>Value:</strong> '+escapeHtml(benefit)+'</p><p><strong>Discovery:</strong> '+escapeHtml(question)+'</p><p><strong>Before quoting:</strong> '+escapeHtml(guard)+'</p><a class="button secondary" target="_blank" rel="noopener noreferrer" href="'+escapeHtml(url)+'">Current SBC product information ↗</a></details>').join(''):'<p>No matching guide. Try a different product or ask the team.</p>';
+ }
+ function openWorkspaceAccount(id){
+  if(state.portfolioStatus!=='verified'||!state.accounts.some(a=>String(a.id)===String(id)))return message('Verified assigned account required.',true);
+  if(window.SBCCallCommandLiveV3?.isBusy())return message('End the active call before switching workspace.',true);
+  page('accounts');if(state.view==='accounts')openAccount(String(id));
+ }
+ const amQualificationStages=['Lead','Prospect','Contacted','Qualified','Interested','Follow Up'];
+ function renderAccountActions(account){
+  const host=$('sbcAmAccountActions');if(!host)return;
+  const id=escapeHtml(account.id),blocked=blockedAccount(account);
+  host.innerHTML='<h3>Account 360 · quick actions</h3><p>Keep discovery, follow-up, quote requests and delivery attached to the same relationship.</p><div id="sbcAmVerifiedContact"><p class="muted">Loading verified CRM contact record…</p></div><div class="controls">'+
+   (!blocked&&amQualificationStages.includes(account.status)?'<button type="button" class="button secondary" data-am-account-action="stage" data-am-id="'+id+'">Update qualification stage</button>':'')+
+   '<button class="button secondary" type="button" data-am-account-action="note" data-am-id="'+id+'">Add CRM note</button>'+
+   (!blocked?'<button class="button secondary" type="button" data-am-account-action="followup" data-am-id="'+id+'">Schedule follow-up</button><button class="button secondary" type="button" data-am-account-action="quote" data-am-id="'+id+'">Prepare quote request</button><button class="button secondary" type="button" data-action="book-zoom" data-id="'+id+'">Book appointment</button>':'')+
+   '<button class="button secondary" type="button" data-am-account-action="support" data-am-id="'+id+'">Internal support / escalation</button>'+
+   '<a class="button secondary" href="/sbc-customer-journey.html?account='+encodeURIComponent(account.id)+'">Orders, delivery &amp; renewals →</a></div><p id="sbcAmAccountActionStatus" role="status" aria-live="polite"></p>';
+ }
+ function openAmAccountEditor(kind,id){
+  const account=state.accounts.find(a=>String(a.id)===String(id));
+  if(state.portfolioStatus!=='verified'||!account||String(state.selected)!==String(id)||!['note','followup','quote','support','stage'].includes(kind))return;
+  if(blockedAccount(account)&&['followup','quote','stage'].includes(kind))return message('Contact restricted. Internal review only.',true);
+  let dialog=$('sbcAmProfessionalDialog');if(!dialog){dialog=document.createElement('dialog');dialog.id='sbcAmProfessionalDialog';document.body.append(dialog);}
+  const title={note:'Add account note',followup:'Schedule follow-up',quote:'Prepare owner quote request',support:'Prepare internal support escalation',stage:'Update qualification stage'}[kind];
+  const handoff=kind==='quote'||kind==='support',expectedStatus=String(account.status||'');let pendingStage=null;
+  if(kind==='stage'&&!amQualificationStages.includes(expectedStatus))return message('This stage requires owner or order evidence review.',true);
+  dialog.innerHTML='<form style="max-width:560px;width:min(80vw,500px);color:inherit"><h3>'+escapeHtml(title)+'</h3><p>'+escapeHtml(account.businessName||account.id)+'</p>'+
+   (kind==='followup'?'<label>Due date (Miami business date)<input name="dueDate" type="date" min="'+miamiToday()+'" required></label>':'')+
+   (kind==='stage'?'<label>New stage<select name="stage" required><option value="">Select…</option>'+amQualificationStages.filter(s=>s!==expectedStatus).map(s=>'<option>'+escapeHtml(s)+'</option>').join('')+'</select></label>':'')+
+   (kind==='quote'?'<label>Product<select name="product">'+amProducts.map(p=>'<option>'+escapeHtml(p[0])+'</option>').join('')+'</select></label>':'')+
+   '<label>'+ (kind==='followup'?'Purpose':kind==='quote'?'Requested scope, assets and confirmed customer need':kind==='support'?'Issue, customer impact and requested next action':kind==='stage'?'Actual evidence for this stage change':'Internal note')+'<textarea name="note" rows="5" required minlength="12" maxlength="'+(kind==='followup'?500:1000)+'"></textarea></label>'+
+   '<p class="muted">'+(handoff?'Prepare text for Messaging 360. You must choose the recipient and send it yourself. No quote, payment, refund or support ticket is created automatically.':'Saves to the existing authorized CRM record. No customer message or call will be sent.')+'</p><p role="alert" id="sbcAmProfessionalError"></p><button type="button" class="button secondary" id="sbcAmProfessionalCancel">Cancel</button> <button class="button" type="submit">'+(handoff?'Prepare message':'Save to CRM')+'</button></form>';
+  dialog.showModal();$('sbcAmProfessionalCancel').onclick=()=>dialog.close();
+  const form=dialog.querySelector('form');form.onsubmit=async e=>{
+   e.preventDefault();const submit=form.querySelector('[type=submit]'),err=$('sbcAmProfessionalError');
+   if(state.portfolioStatus!=='verified'||String(state.selected)!==String(id)||!state.accounts.includes(account)){err.textContent='Account session changed. Reopen the record.';return;}
+   const note=form.elements.note.value.trim();if(note.length<12){err.textContent='Enter at least 12 characters.';return;}
+   if(blockedAccount(account)&&['followup','quote','stage'].includes(kind)){err.textContent='Contact restricted.';return;}
+   submit.disabled=true;
+   try{
+    if(handoff){
+     const text=(kind==='quote'?'QUOTE REVIEW REQUEST':'INTERNAL SUPPORT REQUEST')+'\nAccount: '+String(account.businessName||'')+' ('+String(id)+')\n'+(kind==='quote'?'Product: '+form.elements.product.value+'\n':'')+note+'\nPlease review and confirm next steps. No customer commitment made.';
+     const area=document.createElement('textarea');area.value=text;area.rows=7;area.readOnly=true;area.setAttribute('aria-label','Prepared internal message');form.replaceChildren(area);
+     const copy=document.createElement('button');copy.type='button';copy.className='button';copy.textContent='Copy message & open Messaging 360';form.append(copy);
+     const close=document.createElement('button');close.type='button';close.className='button secondary';close.textContent='Close';close.onclick=()=>dialog.close();form.append(close);
+     const status=document.createElement('p');status.setAttribute('role','status');form.append(status);copy.onclick=async()=>{try{await navigator.clipboard.writeText(text);dialog.close();window.SBCConnect360?.open();message('Draft copied. Choose the owner or appropriate team member and send it manually.');}catch{area.focus();area.select();status.textContent='Clipboard unavailable. Copy the selected text manually.';}};
+     return;
+    }
+    const due=kind==='followup'?form.elements.dueDate.value:null;
+    if(kind==='followup'&&(!due||due<miamiToday()))throw Error('Choose a valid follow-up date.');
+    const route='/api/v6606/crm/account-portfolios/'+encodeURIComponent(id)+(kind==='followup'?'/follow-up':kind==='stage'?'/stage':'/note');
+    let payload=kind==='followup'?{dueDate:due,purpose:note}:{note};
+    if(kind==='stage'){const stage=form.elements.stage.value;if(!amQualificationStages.includes(stage)||stage===expectedStatus||!window.crypto?.randomUUID)throw Error('Choose a valid qualification stage in a secure session.');const signature=JSON.stringify([expectedStatus,stage,note]);if(!pendingStage||pendingStage.signature!==signature)pendingStage={signature,requestId:'sbc-stage-'+window.crypto.randomUUID().replace(/-/g,'')};payload={note,stage,expectedStatus,requestId:pendingStage.requestId};}
+    const result=await salesJson(route,{method:'POST',body:payload});
+    if(result.durable!==true)throw Error('SAVE_NOT_CONFIRMED');
+    if(state.portfolioStatus!=='verified'||String(state.selected)!==String(id))return dialog.close();
+    if(due)account.followUp=due;
+    if(kind==='stage')account.status=String(result.stage||account.status);
+    dialog.close();renderAccountActions(account);renderAccountGrid();renderProfessionalWorkspace();void loadRevenueActions();void loadAccountHistoryV5(String(id));
+    message(kind==='followup'?'Follow-up saved in CRM. No message sent.':kind==='stage'?'Qualification stage and evidence saved. No payment or contact action.':'Account note saved in CRM.');
+   }catch(error){err.textContent='Not confirmed: '+String(error.message||error)+'. Refresh the record before retrying.';}
+   finally{submit.disabled=false;}
+  };
+ }
+
  const message=(s,bad=false)=>{$('alert').textContent=s||'';$('alert').style.borderColor=bad?'#ba696d':''};
  async function api(route,{method='GET',body}={}){
   const r=await fetch(route,{credentials:'same-origin',method,headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
-  const d=await r.json().catch(()=>({}));if(!r.ok||d.ok!==true)throw Error(String(d.error||'REQUEST_NOT_AUTHORIZED'));
+  const d=await r.json().catch(()=>({}));if(!r.ok||d.ok!==true)throw Error(String(d.error||d.code||'REQUEST_NOT_AUTHORIZED'));
   return d.data;
  }
  function page(view){
@@ -128,7 +266,7 @@
   if(wasCalls!==(view==='calls'))renderAccountGrid();document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===view);b.setAttribute('aria-current',b.dataset.view===view?'page':'false')});
   document.querySelectorAll('main .view').forEach(el=>el.hidden=el.id!==`view-${view}`);$('pageTitle').textContent=document.querySelector(`[data-view="${view}"] span`)?.textContent||view;
   const guide=$('sbcPolicyGuide');if(guide){if(view==='resources')guide.open=true;else guide.open=false;}
-  if(view==='social')socialLoad().catch(showSocialUnavailable);if(view==='handoffs')void loadHandoffs();
+  if(view==='social'&&state.portfolioStatus==='verified')socialLoad().catch(showSocialUnavailable);if(view==='handoffs'&&state.portfolioStatus==='verified')void loadHandoffs();if(['today','pipeline','followups'].includes(view))renderProfessionalWorkspace();if(view==='playbook')renderProductPlaybook();
  }
  function accountOptions(){return state.accounts.map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(a.businessName)}</option>`).join('');}
  async function salesJson(path,options={}){
@@ -143,7 +281,7 @@
   let host=$('sbcAMTodayRevenueActions');
   if(!host){host=document.createElement('section');host.id='sbcAMTodayRevenueActions';host.className='account-card';
    host.style.cssText='border:1px solid #74a6c4;padding:16px;margin:12px 0 22px;border-radius:14px;background:#f5faff;color:#19304a';
-   $('accountGrid').parentElement.insertBefore(host,$('accountGrid'));}
+   $('sbcAmTodayRevenueHost').appendChild(host);}
   return host;
  }
  let revenueActionsRequest=0,closingCatalog=[];
@@ -287,7 +425,7 @@
    const response=await fetch('/api/logout',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
    const result=await response.json().catch(()=>({}));
    if(!response.ok||result.ok!==true||result.signedOut!==true)throw Error('SIGN_OUT_NOT_CONFIRMED');
-   state.accounts=[];state.handoffs=[];state.channels=[];state.posts=[];state.accountAppointments=[];state.selected=null;state.role='';pendingQuick=null;
+   state.accounts=[];state.handoffs=[];state.channels=[];state.posts=[];state.accountAppointments=[];state.selected=null;state.role='';pendingQuick=null;state.portfolioStatus='unavailable';renderProfessionalWorkspace();void loadAmOnboarding(null);
    window.SBCCallCommand?.clear();
    document.getElementById('workspace').hidden=true;
    location.replace('/');
@@ -330,7 +468,7 @@
   }catch(_){delete panel.dataset.loadedUser;status.textContent='Could not verify your profile. Retry or contact the owner. Training remains available.';retry.hidden=false;}
   finally{delete panel.dataset.loading;}
  }
-async function load(){message('');try{
+async function load(){message('');state.portfolioStatus='pending';renderProfessionalWorkspace();try{
   const me=await fetch('/api/me',{credentials:'same-origin',headers:{Accept:'application/json'}});
   const identity=await me.json().catch(()=>({}));
   if(!me.ok||identity.ok!==true||!['owner','account_manager'].includes(identity.user?.role)||identity.user.active===false)throw Error('ACCOUNT_MANAGER_AUTHORIZATION_REQUIRED');
@@ -341,7 +479,7 @@ async function load(){message('');try{
    await api('/api/v6606/crm/account-portfolios/mine'):
    await api('/api/account-social/v1/portfolio');
   closingCatalog=[];
-  state.accounts=p.accounts||[];
+  state.accounts=p.accounts||[];state.portfolioStatus='verified';renderProfessionalWorkspace();
   // Social Studio maintains separate permissions; its queue cannot hide valid CRM accounts.
   state.handoffs=[];state.handoffStatus='pending';
   $('rolePill').textContent=(state.role==='owner'?'OWNER':'ACCOUNT MANAGER')+' · TENANT '+p.tenantId;
@@ -355,7 +493,7 @@ async function load(){message('');try{
   state.accounts=[];state.handoffs=[];state.channels=[];state.posts=[];state.accountAppointments=[];
   if($('sbcAMTodayRevenueActions'))$('sbcAMTodayRevenueActions').replaceChildren();
   if($('sbcAMAppointmentBooking'))$('sbcAMAppointmentBooking').replaceChildren();
-  state.selected=null;state.role='';pendingQuick=null;window.SBCCallCommand?.clear();
+  state.selected=null;state.role='';pendingQuick=null;window.SBCCallCommand?.clear();state.portfolioStatus=e.message==='ACCOUNT_MANAGER_ACADEMY_CERTIFICATION_REQUIRED'?'training':'unavailable';renderProfessionalWorkspace();if($('sbcAmAccountActions'))$('sbcAmAccountActions').replaceChildren();if(state.portfolioStatus!=='training')void loadAmOnboarding(null);
   $('accountDetail').hidden=true;
   for(const id of ['metrics','handoffList','socialCustomer','socialChannel','socialList',
     'accountFacts','timeline','detailTitle','sbcAccountRevenuePlays']){
@@ -364,8 +502,8 @@ async function load(){message('');try{
   for(const id of ['sbcAccountResearchV4','sbcAccountPlanV5']){
     const node=$(id);if(node)node.replaceChildren();
   }
-  $('sbcAccountCount').textContent='Account list unavailable. Sign in or ask the owner for access.';
-  $('accountGrid').innerHTML='<p class="empty">Account data could not be verified. Check your login or ask the owner to enable the workstation.</p>';
+  $('sbcAccountCount').textContent=state.portfolioStatus==='training'?'Training mode · account access unlocks after certification.':'Account list unavailable. Sign in or ask the owner for access.';
+  $('accountGrid').innerHTML=state.portfolioStatus==='training'?'<p class="empty">Live accounts are locked until Academy certification. Open your training or Product Playbook.</p>':'<p class="empty">Account data could not be verified. Check your login or ask the owner to enable the workstation.</p>';
   if(e.message==='ACCOUNT_MANAGER_ACADEMY_CERTIFICATION_REQUIRED'){
    message('Complete Academy 360 certification to unlock customer accounts and live calling. Sales resources and training remain available. Internal team messaging is available through Messaging 360.',true);
    $('rolePill').textContent='TRAINING REQUIRED';page('academy');
@@ -421,6 +559,7 @@ async function load(){message('');try{
   $('accountFacts').innerHTML=`<p class="muted">Manager: ${escapeHtml(a.managerId)} · CRM status: ${escapeHtml(a.status)} · ${a.doNotContact?'CONTACT SUPPRESSED':'Follow your documented consent and outreach policies'}</p>`+productionReview(a)+
    '<button type="button" class="button secondary" data-action="generate-website" data-id="'+escapeHtml(a.id)+'">✨ Generate website · ChatGPT + Website ZIP</button>';
   $('timeline').innerHTML=(a.timeline||[]).length?a.timeline.map(x=>`<div class="timeline-row"><span class="tag">${escapeHtml(x.kind)}</span> ${escapeHtml(x.summary)}<div class="muted">${escapeHtml(x.createdAt)}</div></div>`).join(''):'<p class="empty">No recorded account interactions yet.</p>';
+  renderAccountActions(a);
   configureQuickForm(a);
   showRevenuePlays(a);
   void loadCloseDesk(a);
@@ -428,7 +567,7 @@ async function load(){message('');try{
   if(window.SBC_MANAGER_DESIGN_BRIEFS?.open)window.SBC_MANAGER_DESIGN_BRIEFS.open(a.id,a.businessName);
   $('accountDetail').scrollIntoView({behavior:'smooth',block:'start'});
   void loadAccountAppointments(id);
-  if(state.role==='account_manager'){void loadAccountHistoryV5(id);void loadAccountResearchV4(id);void loadAccountPlanV5(id);}
+  void loadAccountHistoryV5(id);if(state.role==='account_manager'){void loadAccountResearchV4(id);void loadAccountPlanV5(id);}
  }
 
 
@@ -621,10 +760,15 @@ async function load(){message('');try{
    const data=await response.json().catch(()=>({}));
    if(state.selected!==id)return;
    if(!response.ok||data.ok!==true)throw Error(data.code||'CRM_HISTORY_UNAVAILABLE');
+   const contact=$('sbcAmVerifiedContact');
+   if(contact&&data.profile&&String(data.id)===String(id)){
+    const fields=[['Contact',data.profile.contactName],['Phone',data.profile.phone],['Email',data.profile.email],['Website',data.profile.website],['Industry',data.profile.industry],['Address',data.profile.address]];
+    contact.innerHTML='<div class="sbc-am-pro-grid">'+fields.map(([label,value])=>'<div><strong>'+escapeHtml(label)+'</strong><p>'+escapeHtml(value||'Not recorded')+'</p></div>').join('')+'</div><p class="muted">Recorded information is not consent or verification of contact permission.</p>';
+   }
    $('timeline').innerHTML=(data.notes||[]).length?data.notes.map(n=>'<div class="timeline-row"><span class="tag">CRM note</span> '+
     escapeHtml(n.note)+'<div class="muted">'+escapeHtml(n.createdAt)+' · '+escapeHtml(n.authorName)+'</div></div>').join(''):
     '<p class="empty">No CRM account notes yet. All notes are attached to this existing business record.</p>';
-  }catch(error){if(state.selected===id)$('timeline').textContent='CRM history not confirmed: '+String(error.message||error)}
+  }catch(error){if(state.selected===id){$('timeline').textContent='CRM history not confirmed: '+String(error.message||error);const contact=$('sbcAmVerifiedContact');if(contact)contact.textContent='CRM contact details could not be verified. Refresh this account.';}}
  }
  async function loadAccountResearchV4(id){
   let host=$('sbcAccountResearchV4');
@@ -710,7 +854,7 @@ async function load(){message('');try{
   $('socialList').innerHTML=state.posts.length?state.posts.map(p=>`<article class="post-row"><div><span class="tag">${escapeHtml(p.platform)} · ${escapeHtml(p.status)}</span><p>${escapeHtml(p.body)}</p><p class="muted">Created ${escapeHtml(p.createdAt||'')} · Approval ${escapeHtml(p.approvedBy||'Required')}</p></div><div class="controls">${p.status==='DRAFT'?`<button class="button secondary" data-action="submit" data-id="${escapeHtml(p.id)}">Submit for approval</button>`:''}${p.status==='PENDING_APPROVAL'&&state.role==='owner'?`<button class="button secondary" data-action="approve" data-id="${escapeHtml(p.id)}">Owner approve</button>`:''}${p.status==='APPROVED'&&state.role==='owner'?`<button class="button" data-action="schedule" data-id="${escapeHtml(p.id)}">Schedule</button>`:''}</div></article>`).join(''):'<p class="empty">No posts for this customer. Create a draft only after you have verified the business details.</p>';
  }
  async function action(name,id){try{state.busy=true;message('');
-  if(['approve','schedule','assign'].includes(name)&&state.role!=='owner')throw Error('OWNER_APPROVAL_REQUIRED');if(name==='open-account'||name==='open-revenue-account'){openAccount(id);return;}if(name==='generate-website'){await openAccountWebsite(id);return;}
+  if(['approve','schedule','assign'].includes(name)&&state.role!=='owner')throw Error('OWNER_APPROVAL_REQUIRED');if(name==='open-revenue-account'){openWorkspaceAccount(id);return;}if(name==='open-account'){openAccount(id);return;}if(name==='generate-website'){await openAccountWebsite(id);return;}
   if(name==='refresh-revenue-actions'){await loadRevenueActions();return;}
   if(name==='book-zoom'){await openBookingEditor(id);return;}
   if(name==='reschedule-zoom'){await openBookingEditor(state.selected,id);return;}
@@ -779,5 +923,11 @@ async function load(){message('');try{
   f.elements.body.value='';f.elements.mediaUrl.value='';f.elements.ctaUrl.value='';await socialLoad();message('Draft saved. No public post was sent.');}catch(error){message('Draft not saved: '+error.message,true)}});
  document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(b&&!state.busy)action(b.dataset.action,b.dataset.id)});
  ['en','es'].forEach(lang=>{$('lang-'+lang).addEventListener('click',()=>{state.lang=lang;document.documentElement.lang=lang;document.querySelectorAll('[data-t]').forEach(x=>{x.textContent=dict[lang]?.[x.dataset.t]||x.dataset.en});$('lang-en').setAttribute('aria-pressed',String(lang==='en'));$('lang-es').setAttribute('aria-pressed',String(lang==='es'));page(state.view);renderAccountGrid();if(state.selected){const a=state.accounts.find(x=>x.id===state.selected);if(a)window.SBCCallCommand?.open({account:a,accounts:state.accounts,role:state.role,lang:state.lang,onNext:openAccount});}});});
- page('accounts');load();
+ $('sbcAmTodayRefresh').addEventListener('click',load);
+ $('sbcAmPipelineSearch').addEventListener('input',renderProfessionalWorkspace);
+ $('sbcAmFollowupFilter').addEventListener('change',renderProfessionalWorkspace);
+ $('sbcAmProductSearch').addEventListener('input',renderProductPlaybook);
+ $('sbcAmTeamHelp').addEventListener('click',()=>{if(window.SBCConnect360?.open)window.SBCConnect360.open();else message('Use the Messaging 360 sidebar entry to contact the team.');});
+ document.addEventListener('click',e=>{const go=e.target.closest('[data-am-go]'),open=e.target.closest('[data-am-open]'),act=e.target.closest('[data-am-account-action]');if(go)page(go.dataset.amGo);else if(open)openWorkspaceAccount(open.dataset.amOpen);else if(act)openAmAccountEditor(act.dataset.amAccountAction,act.dataset.amId);});
+ renderProductPlaybook();page('today');load();
 })();
