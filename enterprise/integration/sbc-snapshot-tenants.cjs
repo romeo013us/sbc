@@ -160,7 +160,7 @@ async function persist(conn, { scope }, { sqlDate, sqlDateTime, now }) {
     username: u.username || '', name: u.name || '', email: u.email || u.profile?.email || '', role: u.role || 'caller',
     active: u.active === false ? 0 : 1, must_change_password: u.mustChangePassword ? 1 : 0, password_hash: u.passwordHash || '',
     expires_at: u.expiresAt || null, created_at: sqlDateTime(u.createdAt || now()), updated_at: sqlDateTime(u.updatedAt || now())
-  }), { immutable: ['created_at', 'username'] });
+  }), { immutable: ['created_at'] });
 }
 
 
