@@ -157,7 +157,7 @@
    const rows=s.accounts.filter(a=>!term||[a.businessName,a.status,a.phone,a.id].some(v=>String(v||'').toLowerCase().includes(term)));matches+=rows.length;
    return '<section><h3>'+escapeHtml(s.label)+' · '+rows.length+'</h3>'+ (rows.map(card).join('')||'<p class="muted">No matching accounts</p>')+'</section>';
   }).join('');
-  count.textContent=matches+' matching accounts · Status comes from CRM; use the account outcome form for changes.';
+  count.textContent=matches+' matching accounts · Status comes from CRM; open an account to record evidence and update eligible qualification stages.';
   const filter=$('sbcAmFollowupFilter').value;
   const rows=filter==='upcoming'?m.upcoming:filter==='unscheduled'?m.unscheduled:filter==='delivery'?m.delivery:filter==='restricted'?m.restrictedAccounts:[...m.overdue,...m.today];
   fc.textContent=rows.length+' account'+(rows.length===1?'':'s')+' in this view.';
@@ -191,10 +191,12 @@
   if(window.SBCCallCommandLiveV3?.isBusy())return message('End the active call before switching workspace.',true);
   page('accounts');if(state.view==='accounts')openAccount(String(id));
  }
+ const amQualificationStages=['Lead','Prospect','Contacted','Qualified','Interested','Follow Up'];
  function renderAccountActions(account){
   const host=$('sbcAmAccountActions');if(!host)return;
   const id=escapeHtml(account.id),blocked=blockedAccount(account);
-  host.innerHTML='<h3>Account 360 · quick actions</h3><p>Keep discovery, follow-up, quote requests and delivery attached to the same relationship.</p><div class="controls">'+
+  host.innerHTML='<h3>Account 360 · quick actions</h3><p>Keep discovery, follow-up, quote requests and delivery attached to the same relationship.</p><div id="sbcAmVerifiedContact"><p class="muted">Loading verified CRM contact record…</p></div><div class="controls">'+
+   (!blocked&&amQualificationStages.includes(account.status)?'<button type="button" class="button secondary" data-am-account-action="stage" data-am-id="'+id+'">Update qualification stage</button>':'')+
    '<button class="button secondary" type="button" data-am-account-action="note" data-am-id="'+id+'">Add CRM note</button>'+
    (!blocked?'<button class="button secondary" type="button" data-am-account-action="followup" data-am-id="'+id+'">Schedule follow-up</button><button class="button secondary" type="button" data-am-account-action="quote" data-am-id="'+id+'">Prepare quote request</button><button class="button secondary" type="button" data-action="book-zoom" data-id="'+id+'">Book appointment</button>':'')+
    '<button class="button secondary" type="button" data-am-account-action="support" data-am-id="'+id+'">Internal support / escalation</button>'+
@@ -202,15 +204,17 @@
  }
  function openAmAccountEditor(kind,id){
   const account=state.accounts.find(a=>String(a.id)===String(id));
-  if(state.portfolioStatus!=='verified'||!account||String(state.selected)!==String(id)||!['note','followup','quote','support'].includes(kind))return;
-  if(blockedAccount(account)&&['followup','quote'].includes(kind))return message('Contact restricted. Internal review only.',true);
+  if(state.portfolioStatus!=='verified'||!account||String(state.selected)!==String(id)||!['note','followup','quote','support','stage'].includes(kind))return;
+  if(blockedAccount(account)&&['followup','quote','stage'].includes(kind))return message('Contact restricted. Internal review only.',true);
   let dialog=$('sbcAmProfessionalDialog');if(!dialog){dialog=document.createElement('dialog');dialog.id='sbcAmProfessionalDialog';document.body.append(dialog);}
-  const title={note:'Add account note',followup:'Schedule follow-up',quote:'Prepare owner quote request',support:'Prepare internal support escalation'}[kind];
-  const handoff=kind==='quote'||kind==='support';
+  const title={note:'Add account note',followup:'Schedule follow-up',quote:'Prepare owner quote request',support:'Prepare internal support escalation',stage:'Update qualification stage'}[kind];
+  const handoff=kind==='quote'||kind==='support',expectedStatus=String(account.status||'');let pendingStage=null;
+  if(kind==='stage'&&!amQualificationStages.includes(expectedStatus))return message('This stage requires owner or order evidence review.',true);
   dialog.innerHTML='<form style="max-width:560px;width:min(80vw,500px);color:inherit"><h3>'+escapeHtml(title)+'</h3><p>'+escapeHtml(account.businessName||account.id)+'</p>'+
    (kind==='followup'?'<label>Due date (Miami business date)<input name="dueDate" type="date" min="'+miamiToday()+'" required></label>':'')+
+   (kind==='stage'?'<label>New stage<select name="stage" required><option value="">Select…</option>'+amQualificationStages.filter(s=>s!==expectedStatus).map(s=>'<option>'+escapeHtml(s)+'</option>').join('')+'</select></label>':'')+
    (kind==='quote'?'<label>Product<select name="product">'+amProducts.map(p=>'<option>'+escapeHtml(p[0])+'</option>').join('')+'</select></label>':'')+
-   '<label>'+ (kind==='followup'?'Purpose':kind==='quote'?'Requested scope, assets and confirmed customer need':kind==='support'?'Issue, customer impact and requested next action':'Internal note')+'<textarea name="note" rows="5" required minlength="12" maxlength="'+(kind==='followup'?500:1000)+'"></textarea></label>'+
+   '<label>'+ (kind==='followup'?'Purpose':kind==='quote'?'Requested scope, assets and confirmed customer need':kind==='support'?'Issue, customer impact and requested next action':kind==='stage'?'Actual evidence for this stage change':'Internal note')+'<textarea name="note" rows="5" required minlength="12" maxlength="'+(kind==='followup'?500:1000)+'"></textarea></label>'+
    '<p class="muted">'+(handoff?'Prepare text for Messaging 360. You must choose the recipient and send it yourself. No quote, payment, refund or support ticket is created automatically.':'Saves to the existing authorized CRM record. No customer message or call will be sent.')+'</p><p role="alert" id="sbcAmProfessionalError"></p><button type="button" class="button secondary" id="sbcAmProfessionalCancel">Cancel</button> <button class="button" type="submit">'+(handoff?'Prepare message':'Save to CRM')+'</button></form>';
   dialog.showModal();$('sbcAmProfessionalCancel').onclick=()=>dialog.close();
   const form=dialog.querySelector('form');form.onsubmit=async e=>{
@@ -230,13 +234,16 @@
     }
     const due=kind==='followup'?form.elements.dueDate.value:null;
     if(kind==='followup'&&(!due||due<miamiToday()))throw Error('Choose a valid follow-up date.');
-    const route='/api/v6606/crm/account-portfolios/'+encodeURIComponent(id)+(kind==='followup'?'/follow-up':'/note');
-    const result=await salesJson(route,{method:'POST',body:kind==='followup'?{dueDate:due,purpose:note}:{note}});
+    const route='/api/v6606/crm/account-portfolios/'+encodeURIComponent(id)+(kind==='followup'?'/follow-up':kind==='stage'?'/stage':'/note');
+    let payload=kind==='followup'?{dueDate:due,purpose:note}:{note};
+    if(kind==='stage'){const stage=form.elements.stage.value;if(!amQualificationStages.includes(stage)||stage===expectedStatus||!window.crypto?.randomUUID)throw Error('Choose a valid qualification stage in a secure session.');const signature=JSON.stringify([expectedStatus,stage,note]);if(!pendingStage||pendingStage.signature!==signature)pendingStage={signature,requestId:'sbc-stage-'+window.crypto.randomUUID().replace(/-/g,'')};payload={note,stage,expectedStatus,requestId:pendingStage.requestId};}
+    const result=await salesJson(route,{method:'POST',body:payload});
     if(result.durable!==true)throw Error('SAVE_NOT_CONFIRMED');
     if(state.portfolioStatus!=='verified'||String(state.selected)!==String(id))return dialog.close();
     if(due)account.followUp=due;
-    dialog.close();renderProfessionalWorkspace();void loadRevenueActions();if(state.role==='account_manager')void loadAccountHistoryV5(String(id));
-    message(kind==='followup'?'Follow-up saved in CRM. No message sent.':'Account note saved in CRM.');
+    if(kind==='stage')account.status=String(result.stage||account.status);
+    dialog.close();renderAccountActions(account);renderAccountGrid();renderProfessionalWorkspace();void loadRevenueActions();void loadAccountHistoryV5(String(id));
+    message(kind==='followup'?'Follow-up saved in CRM. No message sent.':kind==='stage'?'Qualification stage and evidence saved. No payment or contact action.':'Account note saved in CRM.');
    }catch(error){err.textContent='Not confirmed: '+String(error.message||error)+'. Refresh the record before retrying.';}
    finally{submit.disabled=false;}
   };
@@ -559,7 +566,7 @@ async function load(){message('');state.portfolioStatus='pending';renderProfessi
   if(window.SBC_MANAGER_DESIGN_BRIEFS?.open)window.SBC_MANAGER_DESIGN_BRIEFS.open(a.id,a.businessName);
   $('accountDetail').scrollIntoView({behavior:'smooth',block:'start'});
   void loadAccountAppointments(id);
-  if(state.role==='account_manager'){void loadAccountHistoryV5(id);void loadAccountResearchV4(id);void loadAccountPlanV5(id);}
+  void loadAccountHistoryV5(id);if(state.role==='account_manager'){void loadAccountResearchV4(id);void loadAccountPlanV5(id);}
  }
 
 
@@ -752,6 +759,11 @@ async function load(){message('');state.portfolioStatus='pending';renderProfessi
    const data=await response.json().catch(()=>({}));
    if(state.selected!==id)return;
    if(!response.ok||data.ok!==true)throw Error(data.code||'CRM_HISTORY_UNAVAILABLE');
+   const contact=$('sbcAmVerifiedContact');
+   if(contact&&data.profile&&String(data.id)===String(id)){
+    const fields=[['Contact',data.profile.contactName],['Phone',data.profile.phone],['Email',data.profile.email],['Website',data.profile.website],['Industry',data.profile.industry],['Address',data.profile.address]];
+    contact.innerHTML='<div class="sbc-am-pro-grid">'+fields.map(([label,value])=>'<div><strong>'+escapeHtml(label)+'</strong><p>'+escapeHtml(value||'Not recorded')+'</p></div>').join('')+'</div><p class="muted">Recorded information is not consent or verification of contact permission.</p>';
+   }
    $('timeline').innerHTML=(data.notes||[]).length?data.notes.map(n=>'<div class="timeline-row"><span class="tag">CRM note</span> '+
     escapeHtml(n.note)+'<div class="muted">'+escapeHtml(n.createdAt)+' · '+escapeHtml(n.authorName)+'</div></div>').join(''):
     '<p class="empty">No CRM account notes yet. All notes are attached to this existing business record.</p>';
