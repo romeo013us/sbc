@@ -2,6 +2,7 @@
 
 const CORE = ['customers', 'quotes', 'orders', 'renewals'];
 const LOCK_BATCH = 250;
+const WORKFORCE_RENAME = Symbol.for('sbc.workforce.username.rename');
 
 function fail(code, table) {
   throw Object.assign(Error(code), { code, table });
@@ -79,8 +80,9 @@ async function persistTable(conn, table, records, columnsFor, { tombstones = fal
     // The tables and column names come from persist(), never request data.
     // Lock existing PKs and use strict INSERTs for missing rows. A racing
     // insert or alternate unique-key conflict aborts the surrounding transaction.
+    const renameBatch = table === 'sbc_workforce_users' && batch.some(({row})=>row[WORKFORCE_RENAME]);
     const [stored] = await conn.query(
-      `SELECT id, tenant_id${tombstones ? ', status' : ''} FROM ${table} WHERE id IN (?) FOR UPDATE`,
+      `SELECT id, tenant_id${tombstones ? ', status' : ''}${renameBatch ? ', username' : ''} FROM ${table} WHERE id IN (?) FOR UPDATE`,
       [batch.map(record => record.id)]
     );
     const existing = new Map(stored.map(row => [row.id, row]));
@@ -95,7 +97,9 @@ async function persistTable(conn, table, records, columnsFor, { tombstones = fal
           [id, tenantId, ...Object.values(values)]);
         continue;
       }
-      const updates = Object.entries(values).filter(([column]) => !immutable.includes(column) &&
+      const rename = table === 'sbc_workforce_users' ? row[WORKFORCE_RENAME] : null;
+      if (rename && (rename.to !== values.username || !/^[a-z0-9._-]{3,40}$/.test(rename.to) || ['owner','demo','lorna'].includes(rename.to) || ![rename.from,rename.to].includes(persisted.username))) fail('SNAPSHOT_WORKFORCE_RENAME_CONFLICT', table);
+      const updates = Object.entries(values).filter(([column]) => (!immutable.includes(column) || (column === 'username' && Boolean(rename))) &&
         (column !== 'password_hash' || values.password_hash !== ''));
       await conn.query(`UPDATE ${table} SET ${updates.map(([column]) => `${column}=?`).join(', ')} WHERE id=? AND tenant_id=?`,
         [...updates.map(([, value]) => value), id, tenantId]);
@@ -160,7 +164,7 @@ async function persist(conn, { scope }, { sqlDate, sqlDateTime, now }) {
     username: u.username || '', name: u.name || '', email: u.email || u.profile?.email || '', role: u.role || 'caller',
     active: u.active === false ? 0 : 1, must_change_password: u.mustChangePassword ? 1 : 0, password_hash: u.passwordHash || '',
     expires_at: u.expiresAt || null, created_at: sqlDateTime(u.createdAt || now()), updated_at: sqlDateTime(u.updatedAt || now())
-  }), { immutable: ['created_at'] });
+  }), { immutable: ['created_at', 'username'] });
 }
 
 
