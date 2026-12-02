@@ -63,7 +63,7 @@ def inspect(page,name,viewport,mode):
   "shell":["#viewTitle"],
   "site":["#sbcAiDesk .sbc-ai-heading h3","#sbcAiDesk .sbc-ai-meta","#sbcAiDesk small"],
   "lorna":[".welcome h2",".welcome p"],
-  "manager":[".section-head h2",".sbc-account-search label"]
+  "manager":["#view-accounts .section-head h2","#view-accounts .sbc-account-search label"]
  }[mode]
  for selector in selectors:
   data=page.evaluate("""(selector)=>{

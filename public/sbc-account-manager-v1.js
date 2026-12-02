@@ -425,9 +425,11 @@
    const response=await fetch('/api/logout',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
    const result=await response.json().catch(()=>({}));
    if(!response.ok||result.ok!==true||result.signedOut!==true)throw Error('SIGN_OUT_NOT_CONFIRMED');
-   state.accounts=[];state.handoffs=[];state.channels=[];state.posts=[];state.accountAppointments=[];state.selected=null;state.role='';pendingQuick=null;state.portfolioStatus='unavailable';renderProfessionalWorkspace();void loadAmOnboarding(null);
-   window.SBCCallCommand?.clear();
-   document.getElementById('workspace').hidden=true;
+   state.accounts=[];state.handoffs=[];state.channels=[];state.posts=[];state.accountAppointments=[];state.selected=null;state.role='';pendingQuick=null;state.portfolioStatus='unavailable';
+   const workspace=document.getElementById('workspace');
+   if(workspace){workspace.hidden=true;workspace.replaceChildren?.();}
+   // Confirmed server logout must not depend on optional workspace rendering or call cleanup.
+   try{window.SBCCallCommand?.clear();}catch(_){/* Server session is already closed. */}
    location.replace('/');
   }catch(error){button.disabled=false;message(state.lang==='es'?'No se confirmó el cierre de sesión. Inténtelo de nuevo.':'Sign-out not confirmed. Please retry.',true);}
  }

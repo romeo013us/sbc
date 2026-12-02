@@ -11,6 +11,7 @@ const endpoints=[
  'POST /api/v6606/crm/account-portfolios/assign-batch',
  'POST /api/v6606/crm/account-portfolios/:id/transfer',
  'POST /api/v6606/crm/account-portfolios/:id/note',
+ 'POST /api/v6606/crm/account-portfolios/:id/stage',
  'POST /api/v6606/crm/account-portfolios/:id/follow-up',
  'POST /api/v6606/crm/account-portfolios/:id/interaction'
 ];
@@ -91,21 +92,22 @@ test('sign-out sends one POST and returns to login only after confirmed success'
  const js=read('public/sbc-account-manager-v1.js');
  const fn=js.slice(js.indexOf('async function signOut(){'),js.indexOf('async function load(){'));
  assert(fn.startsWith('async function signOut(){'));
- for(const scenario of ['success','unconfirmed','network','activeCall']){
+ for(const scenario of ['success','cleanupError','unconfirmed','network','activeCall']){
+  const confirmed=['success','cleanupError'].includes(scenario);
   const button={disabled:false},workspace={hidden:false},requests=[],locations=[],messages=[];
   const state={role:'account_manager',accounts:[{id:'account1'}],handoffs:[],channels:[],posts:[],accountAppointments:[],lang:'en'};
   const sandbox={state,pendingQuick:null,$:()=>button,document:{getElementById:()=>workspace},
-   window:{SBCCallCommandLiveV3:{isBusy:()=>scenario==='activeCall'},SBCCallCommand:{clear(){}}},
+   window:{SBCCallCommandLiveV3:{isBusy:()=>scenario==='activeCall'},SBCCallCommand:{clear(){if(scenario==='cleanupError')throw Error('optional call cleanup failed');}}},
    location:{replace:url=>locations.push(url)},message:msg=>messages.push(msg),
    fetch:async(url,options)=>{requests.push([url,options]);if(scenario==='network')throw Error('offline');
-    return {ok:true,json:async()=>({ok:true,signedOut:scenario==='success'})};}};
+    return {ok:true,json:async()=>({ok:true,signedOut:confirmed})};}};
   await vm.runInNewContext(fn+';signOut()',sandbox);
   assert.equal(requests.length,scenario==='activeCall'?0:1);
   if(requests.length){assert.equal(requests[0][0],'/api/logout');assert.equal(requests[0][1].method,'POST');}
-  assert.equal(workspace.hidden,scenario==='success');
-  assert.deepEqual(locations,scenario==='success'?['/']:[]);
-  assert.equal(state.role,scenario==='success'?'':'account_manager');
-  if(scenario!=='success'){assert.equal(button.disabled,false);assert.equal(messages.length,1);}
+  assert.equal(workspace.hidden,confirmed);
+  assert.deepEqual(locations,confirmed?['/']:[]);
+  assert.equal(state.role,confirmed?'':'account_manager');
+  if(!confirmed){assert.equal(button.disabled,false);assert.equal(messages.length,1);}
  }
 });
 

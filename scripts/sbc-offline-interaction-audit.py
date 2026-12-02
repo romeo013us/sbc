@@ -116,6 +116,8 @@ def manager_case(context,origin,port,label):
     page.on("pageerror",lambda e:errors.append(str(e)))
     load(page,origin,"/sbc-account-manager-v1.html","manager",state,port)
     page.locator("#rolePill").get_by_text("ACCOUNT MANAGER",exact=False).wait_for(timeout=15000)
+    # Today is the new authenticated landing view; exercise the real Accounts navigation.
+    page.locator('[data-view="accounts"]').click()
     name=page.locator("#sbcAccountSearch")
     name.fill("miranda")
     page.wait_for_timeout(170)
