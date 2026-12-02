@@ -366,7 +366,7 @@ function register(app,{auth,getContext}){
   let conn;
   try{
    conn=await x.ctx.mysqlPool.getConnection();
-   const [rows]=await conn.query('SELECT id,assigned_to,status,follow_up,account_notes_json,tenant_id FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1',[x.tenant,id]);
+   const [rows]=await conn.query('SELECT id,assigned_to,status,follow_up,account_notes_json,tenant_id,business_name,contact_name,email,phone,website,industry,address FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1',[x.tenant,id]);
    if(!Array.isArray(rows)||rows.length!==1)return fail(res,404,'ACCOUNT_NOT_FOUND');
    const c=rows[0];
    if(req.user.role!=='owner'&&String(c.assigned_to||'')!==String(req.user.id||''))return fail(res,403,'ACCOUNT_NOT_ASSIGNED');
@@ -377,6 +377,7 @@ function register(app,{auth,getContext}){
    res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,id,assignedTo:String(c.assigned_to||''),status:String(c.status||''),
     followUp:c.follow_up||null,
+    ...(['owner','account_manager'].includes(req.user.role)?{profile:{businessName:String(c.business_name||'').slice(0,220),contactName:String(c.contact_name||'').slice(0,200),email:String(c.email||'').slice(0,320),phone:String(c.phone||'').slice(0,80),website:String(c.website||'').slice(0,500),industry:String(c.industry||'').slice(0,160),address:String(c.address||'').slice(0,500)}}:{}),
     notes:notes.filter(n=>n&&typeof n==='object').slice(0,25).map(n=>({
       id:String(n.id||''),authorName:String(n.authorName||'SBC team').slice(0,160),
       createdAt:String(n.createdAt||'').slice(0,45),note:String(n.note||'').slice(0,3000)
@@ -424,6 +425,49 @@ function register(app,{auth,getContext}){
    return res.json({ok:true,durable:true,id,note:result.record,contactSent:false});
   }catch(_){return fail(res,503,'ACCOUNT_NOTE_SAVE_FAILED')}
  });
+
+ // Owner or assigned manager may record qualification, not fabricate quotes or payment.
+ app.post('/api/v6606/crm/account-portfolios/:id/stage',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const x=context(req,res,true);if(x.denied)return;
+  if(!['owner','account_manager'].includes(req.user.role)||req.user.active===false)return fail(res,403,'ACCOUNT_MANAGER_ROLE_REQUIRED');
+  const stages=new Set(['Lead','Prospect','Contacted','Qualified','Interested','Follow Up']);
+  let id,requestId,expectedStatus,stage,note,fingerprint;
+  try{
+   id=safeId(req.params.id);requestId=String(req.body?.requestId||'');
+   expectedStatus=String(req.body?.expectedStatus||'');stage=String(req.body?.stage||'');
+   if(!/^sbc-stage-[a-f0-9]{32}$/.test(requestId)||!stages.has(stage)||expectedStatus.length>60||!expectedStatus||stage===expectedStatus)throw Error('ACCOUNT_STAGE_INVALID');
+   if(typeof req.body?.note!=='string')throw Error('ACCOUNT_NOTE_REQUIRED');
+   note=req.body.note.trim();if(note.length<12||note.length>1000||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(note))throw Error('ACCOUNT_NOTE_INVALID');
+   fingerprint=createHash('sha256').update(JSON.stringify([expectedStatus,stage,note])).digest('hex');
+  }catch(e){return fail(res,400,String(e.message||e))}
+  try{
+   const result=await withTx(x.ctx,async conn=>{
+    const [rows]=await conn.query('SELECT id,assigned_to,status,follow_up,account_notes_json,tenant_id FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1 FOR UPDATE',[x.tenant,id]);
+    if(!Array.isArray(rows)||rows.length!==1)return {status:404,code:'ACCOUNT_NOT_FOUND'};
+    const row=rows[0],actor=String(req.user.id||''),assigned=String(row.assigned_to||'');
+    if(req.user.role!=='owner'&&(!(x.ctx.db?.users||[]).some(u=>String(u.id)===actor&&Number(u.tenantId??u.tenant_id)===x.tenant&&u.role==='account_manager'&&u.active!==false)||assigned!==actor))return {status:403,code:'ACCOUNT_NOT_ASSIGNED'};
+    let previous;try{previous=row.account_notes_json?JSON.parse(row.account_notes_json):[]}catch{return {status:503,code:'ACCOUNT_NOTES_UNREADABLE'}}
+    if(!Array.isArray(previous)||previous.some(n=>!n||typeof n!=='object'))return {status:503,code:'ACCOUNT_NOTES_UNREADABLE'};
+    const prior=previous.find(n=>n.requestId===requestId);
+    if(prior){if(prior.fingerprint!==fingerprint)return {status:409,code:'ACCOUNT_STAGE_IDEMPOTENCY_CONFLICT'};return {status:200,readOnly:true,duplicate:true,stage:String(row.status||'')};}
+    const cached=(x.ctx.db?.customers||[]).find(z=>String(z.id)===id&&Number(z.tenantId??z.tenant_id)===x.tenant);
+    if(!stages.has(String(row.status||''))||cached?.doNotContact===true||cached?.doNotCall===true||cached?.salesSuppressed===true)return {status:409,code:'ACCOUNT_STAGE_RESTRICTED'};
+    if(String(row.status)!==expectedStatus)return {status:409,code:'ACCOUNT_STAGE_CHANGED'};
+    if(stage==='Follow Up'&&!row.follow_up)return {status:409,code:'ACCOUNT_FOLLOW_UP_DATE_REQUIRED'};
+    const createdAt=new Date().toISOString(),record={id:'anote_'+randomUUID().replace(/-/g,''),customerId:id,requestId,fingerprint,authorId:actor,authorName:String(req.user.name||req.user.username||'SBC Account Manager').slice(0,160),createdAt,note:'Stage: '+expectedStatus+' → '+stage+' · '+note,source:'MANUAL_STAGE_REVIEW'};
+    const notes=[record,...previous].slice(0,100);
+    const [saved]=await conn.query('UPDATE sbc_customers SET account_notes_json=?,status=?,follow_up=?,updated_at=? WHERE tenant_id=? AND id=? AND assigned_to=?',[JSON.stringify(notes),stage,row.follow_up||null,stamp(),x.tenant,id,assigned]);
+    if(saved?.affectedRows!==1)throw Error('ACCOUNT_STAGE_NOT_PERSISTED');
+    const event=eventData(id,'account_stage_review','Account qualification stage updated',{requestId,from:expectedStatus,to:stage,actorId:actor,assignedTo:assigned,createdAt},x.tenant);await conn.query(event.sql,event.params);
+    return {status:200,duplicate:false,stage,notes};
+   });
+   if(result.status!==200)return fail(res,result.status,result.code);
+   if(!result.duplicate){const cached=(x.ctx.db?.customers||[]).find(z=>String(z.id)===id&&Number(z.tenantId??z.tenant_id)===x.tenant);if(cached){cached.status=result.stage;cached.accountNotes=result.notes;}}
+   return res.json({ok:true,durable:true,id,stage:result.stage,duplicate:result.duplicate,contactSent:false,paymentChanged:false});
+  }catch{return fail(res,503,'ACCOUNT_STAGE_SAVE_FAILED')}
+ });
+
  // V7 one-step account outcome: owner or *currently assigned* Account Manager.
  // This records a manually reported interaction. It does not dial, text, email,
  // create a quote, change social permissions, or automatically contact customers.
