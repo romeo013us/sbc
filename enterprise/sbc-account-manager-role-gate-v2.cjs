@@ -50,7 +50,7 @@ const RE={
   new RegExp('^/api/sbc/design-briefs/'+VALID_ID+'/(?:revoke|review)$'),
   new RegExp('^/api/sales/spanish-callbacks/'+VALID_ID+'/(?:claim|resolve)$')
  ],
- PUT:[new RegExp('^/api/appointments/'+VALID_ID+'
+ PUT:[new RegExp('^/api/appointments/'+VALID_ID+'$'),new RegExp('^/api/v9/onboarding/'+VALID_ID+'$')]
 };
 function allowed(method,url){
  const verb=String(method||'').toUpperCase();
@@ -67,42 +67,6 @@ function allowAccountManager(user,method,url,now=new Date()){
  }
  const path=String(url||'').split('?')[0];
  if(String(method||'').toUpperCase()==='PUT'&&path.startsWith('/api/v9/onboarding/')&&path!=='/api/v9/onboarding/'+String(user.id||''))return false;
- return allowed(method,url);
-}
-module.exports=Object.freeze({allowed,allowAccountManager});
-),new RegExp('^/api/v9/onboarding/'+VALID_ID+'
-};
-function allowed(method,url){
- const verb=String(method||'').toUpperCase();
- if(!Object.hasOwn(STATIC,verb)&&!Object.hasOwn(CONCEPT,verb))return false;
- const path=String(url||'').split('?')[0];
- if(path.includes('%')||path.includes('\\')||path.includes('//')||path.includes('..'))return false;
- return require('./sbc-connect-policy-v1.cjs').allowed(verb,path)||(STATIC[verb]?.has(path)||false)||(RE[verb]?.some(rule=>rule.test(path))||false)||(CONCEPT[verb]?.some(rule=>rule.test(path))||false);
-}
-function allowAccountManager(user,method,url,now=new Date()){
- if(user?.role!=='account_manager'||user.active===false)return false;
- if(user.expiresAt){
-  const expiry=Date.parse(user.expiresAt);
-  if(!Number.isFinite(expiry)||expiry<=new Date(now).getTime())return false;
- }
- return allowed(method,url);
-}
-module.exports=Object.freeze({allowed,allowAccountManager});
-)]
-};
-function allowed(method,url){
- const verb=String(method||'').toUpperCase();
- if(!Object.hasOwn(STATIC,verb)&&!Object.hasOwn(CONCEPT,verb))return false;
- const path=String(url||'').split('?')[0];
- if(path.includes('%')||path.includes('\\')||path.includes('//')||path.includes('..'))return false;
- return require('./sbc-connect-policy-v1.cjs').allowed(verb,path)||(STATIC[verb]?.has(path)||false)||(RE[verb]?.some(rule=>rule.test(path))||false)||(CONCEPT[verb]?.some(rule=>rule.test(path))||false);
-}
-function allowAccountManager(user,method,url,now=new Date()){
- if(user?.role!=='account_manager'||user.active===false)return false;
- if(user.expiresAt){
-  const expiry=Date.parse(user.expiresAt);
-  if(!Number.isFinite(expiry)||expiry<=new Date(now).getTime())return false;
- }
  return allowed(method,url);
 }
 module.exports=Object.freeze({allowed,allowAccountManager});
