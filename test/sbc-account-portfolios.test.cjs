@@ -268,3 +268,25 @@ test('allocation panel is read-only, displays hold reasons and never submits the
  assert.match(ui,/request\('\/allocation-preview\?limit='/);
  assert.equal(ui,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-portfolios-v1.js'),'utf8'));
 });
+
+test('owner portfolio selectors recognize active Account Managers before training, never legacy callers',()=>{
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+ const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+ const source=read('public/app.js');
+ assert.equal(source,read('browser_public/app.js'));
+ const start=source.indexOf('function crmPortfolioStaff('),end=source.indexOf('\nfunction crm(){',start);
+ assert(start>=0&&end>start,'portfolio staff helper required');
+ const model=vm.runInNewContext(source.slice(start,end)+'\ncrmPortfolioStaff', {Date});
+ const data={users:[{id:'am1',role:'account_manager',active:true,name:'New hire'},{id:'am2',role:'account_manager',active:false},{id:'legacy',role:'caller',active:true},{id:'expired',role:'account_manager',expiresAt:'2000-01-01'},{id:'research',role:'lead_researcher'}],customers:[{id:'old',assignedTo:'legacy'}],settings:{v9:{onboarding:{am1:{status:'Incomplete'}}}}};
+ const staff=model(data);
+ assert.deepEqual(Array.from(staff.assignable,u=>u.id),['am1']);
+ assert.deepEqual(Array.from(staff.visible,u=>u.id),['am1','am2','legacy','expired']);
+ assert.match(staff.status(data.users[0]),/Onboarding: Incomplete/);
+ assert.match(staff.status(data.users[0]),/Academy clearance checked by server/);
+ assert.match(staff.status(data.users[2]),/Historical/);
+ assert.match(staff.status(data.users[3]),/Expired/);
+ const crm=source.slice(end,source.indexOf('\nfunction ',end+15));
+ assert.match(crm,/staff\.assignable\.map/);
+ assert.match(crm,/staff\.visible\.map/);
+ assert.doesNotMatch(crm,/No Sales Callers yet|role==='caller'/);
+});
