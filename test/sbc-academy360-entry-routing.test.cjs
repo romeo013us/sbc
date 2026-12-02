@@ -43,3 +43,31 @@ test('Every bilingual media lesson is physically available in both GoDaddy asset
   }
  }
 });
+
+test('AM first login provides self-only onboarding and does not open customer or owner APIs',()=>{
+ const gate=require('../enterprise/sbc-am-academy-gates-v1.cjs'), role=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
+ const user={id:'am1',role:'account_manager',active:true};
+ for(const [method,url] of [['GET','/api/v9/onboarding'],['PUT','/api/v9/onboarding/am1']]){
+  assert.equal(gate.isTrainingSafeRoute(method,url),true);
+  assert.equal(role.allowAccountManager(user,method,url),true);
+ }
+ assert.equal(role.allowAccountManager(user,'PUT','/api/v9/onboarding/other'),false);
+ for(const [method,url] of [['POST','/api/v9/onboarding/am1/verify'],['POST','/api/v9/onboarding/am1/reset'],['GET','/api/users'],['GET','/api/v6606/crm/account-portfolios/mine']]){
+  assert.equal(gate.isTrainingSafeRoute(method,url),false);
+ }
+ assert.equal(role.allowAccountManager({...user,active:false},'GET','/api/v9/onboarding'),false);
+ assert.equal(gate.isTrainingSafeRoute('PUT','/api/v9/onboarding/am1%2fverify'),false);
+});
+test('AM Academy contains a real self-service profile, save status and existing training iframe in both roots',()=>{
+ for(const rootName of ['public','browser_public']){
+  const html=read(rootName+'/sbc-account-manager-v1.html'),js=read(rootName+'/sbc-account-manager-v1.js');
+  assert.match(html,/id="sbcAmOnboardingForm"/);
+  assert.match(html,/id="sbcAmOnboardingStatus"/);
+  assert.match(html,/src="\/sbc-am-academy\.html"/);
+  assert.match(js,/\/api\/v9\/onboarding/);
+  assert.match(js,/loadAmOnboarding\(identity\.user\)/);
+  assert.match(js,/credentials:'same-origin'/);
+ }
+ assert.equal(read('public/sbc-account-manager-v1.html'),read('browser_public/sbc-account-manager-v1.html'));
+ assert.equal(read('public/sbc-account-manager-v1.js'),read('browser_public/sbc-account-manager-v1.js'));
+});

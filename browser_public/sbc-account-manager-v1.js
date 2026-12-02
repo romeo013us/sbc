@@ -293,11 +293,49 @@
    location.replace('/');
   }catch(error){button.disabled=false;message(state.lang==='es'?'No se confirmó el cierre de sesión. Inténtelo de nuevo.':'Sign-out not confirmed. Please retry.',true);}
  }
- async function load(){message('');try{
+  // Self-service onboarding uses the existing authenticated V9 record.
+ async function loadAmOnboarding(user,force=false){
+  const panel=$('sbcAmOnboarding'),form=$('sbcAmOnboardingForm'),status=$('sbcAmOnboardingStatus'),retry=$('sbcAmOnboardingRetry');
+  if(!panel||!form||!status||!retry)return;
+  if(user?.role!=='account_manager'||!user.id){panel.hidden=true;form.reset();form.hidden=true;delete panel.dataset.loadedUser;return;}
+  panel.hidden=false;$('sbcAmWelcome').textContent='Welcome to Successful By Choice, '+(user.name||'Account Manager')+'!';
+  if(panel.dataset.loadedUser===String(user.id)&&!force)return;
+  if(panel.dataset.loading==='1')return;
+  panel.dataset.loading='1';form.hidden=true;retry.hidden=true;status.textContent='Checking your saved profile…';
+  const fields=["legalName","preferredName","email","phone","address","city","region","postalCode","country","timezone","remoteLocation","paymentMethod"],checks=["contractorAgreementAccepted","confidentialityAccepted","codeOfConductAccepted","remoteLocationConfirmed","headsetConfirmed"];
+  function show(record){status.textContent=(record.status||'Not Started')+' · '+(record.ownerVerified===true?'Owner verification recorded.':'Owner verification pending.')+' Academy certification is separate.';}
+  async function request(path,options={}){
+   const response=await fetch(path,{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json',...(options.body?{'Content-Type':'application/json'}:{})},...options});
+   const data=await response.json().catch(()=>null);
+   if(!response.ok||!data||typeof data!=='object'||Array.isArray(data)||data.error||typeof data.status!=='string')throw Error('Profile request not confirmed.');
+   return data;
+  }
+  retry.onclick=()=>void loadAmOnboarding(user,true);
+  try{
+   const record=await request('/api/v9/onboarding');
+   for(const key of fields)form.elements.namedItem(key).value=typeof record[key]==='string'?record[key]:'';
+   for(const key of checks)form.elements.namedItem(key).checked=record[key]===true;
+   show(record);form.hidden=false;panel.dataset.loadedUser=String(user.id);
+   if(record.status!=='Approved')$('sbcAmOnboardingDetails').open=true;
+   form.onsubmit=async event=>{
+    event.preventDefault();const button=form.querySelector('button[type="submit"]');button.disabled=true;status.textContent='Saving your profile…';
+    try{
+     const data={};for(const key of fields)data[key]=form.elements.namedItem(key).value.trim();
+     for(const key of checks)data[key]=form.elements.namedItem(key).checked;
+     const saved=await request('/api/v9/onboarding/'+encodeURIComponent(user.id),{method:'PUT',body:JSON.stringify(data)});
+     show(saved);
+    }catch(_){status.textContent='Profile save not confirmed. Your entries are still here; try again or contact the owner.';}
+    finally{button.disabled=false;}
+   };
+  }catch(_){delete panel.dataset.loadedUser;status.textContent='Could not verify your profile. Retry or contact the owner. Training remains available.';retry.hidden=false;}
+  finally{delete panel.dataset.loading;}
+ }
+async function load(){message('');try{
   const me=await fetch('/api/me',{credentials:'same-origin',headers:{Accept:'application/json'}});
   const identity=await me.json().catch(()=>({}));
   if(!me.ok||identity.ok!==true||!['owner','account_manager'].includes(identity.user?.role)||identity.user.active===false)throw Error('ACCOUNT_MANAGER_AUTHORIZATION_REQUIRED');
   state.role=identity.user.role;
+  void loadAmOnboarding(identity.user);
   try{globalThis.SBCWorkforceTheme?.attach(identity.user.role,identity.user.id);}catch(_){/* Optional visual preference must never block account loading. */}
   const p=state.role==='account_manager'?
    await api('/api/v6606/crm/account-portfolios/mine'):

@@ -5,7 +5,7 @@
  * The global employee gate must call allowAccountManager on every request.
  */
 const STATIC={
- GET:new Set(['/api/me','/api/sbc/workforce/policy-guide','/api/v9/time/status','/api/training','/api/account-social/v1/portfolio','/api/account-social/v1/research/queue','/api/v6606/crm/account-portfolios/mine','/api/website-production/call-desk','/api/appointments','/api/sbc/sales/actions/today','/api/sbc/sales/profit-preview','/api/sbc/sales/checkout-handoff','/api/sbc/sales/reminders/preview','/api/sbc/journey/queue','/api/sbc/journey/reminders','/api/sbc/sales/compensation/me','/api/sbc/sales/workstation/me','/api/sbc/sales/workforce/trial/me','/api/sbc/sales/workforce/awards/me','/api/sbc/sales/workforce/academy/me','/api/sales/spanish-callbacks']),
+ GET:new Set(['/api/me','/api/v9/onboarding','/api/sbc/workforce/policy-guide','/api/v9/time/status','/api/training','/api/account-social/v1/portfolio','/api/account-social/v1/research/queue','/api/v6606/crm/account-portfolios/mine','/api/website-production/call-desk','/api/appointments','/api/sbc/sales/actions/today','/api/sbc/sales/profit-preview','/api/sbc/sales/checkout-handoff','/api/sbc/sales/reminders/preview','/api/sbc/journey/queue','/api/sbc/journey/reminders','/api/sbc/sales/compensation/me','/api/sbc/sales/workstation/me','/api/sbc/sales/workforce/trial/me','/api/sbc/sales/workforce/awards/me','/api/sbc/sales/workforce/academy/me','/api/sales/spanish-callbacks']),
  POST:new Set(['/api/sbc/sales/checkout-handoff','/api/logout','/api/v9/time/clock','/api/training/progress','/api/account-social/v1/posts','/api/sbc/design-briefs','/api/appointments']),
  PUT:new Set([])
 };
@@ -50,7 +50,7 @@ const RE={
   new RegExp('^/api/sbc/design-briefs/'+VALID_ID+'/(?:revoke|review)$'),
   new RegExp('^/api/sales/spanish-callbacks/'+VALID_ID+'/(?:claim|resolve)$')
  ],
- PUT:[new RegExp('^/api/appointments/'+VALID_ID+'$')]
+ PUT:[new RegExp('^/api/appointments/'+VALID_ID+'$'),new RegExp('^/api/v9/onboarding/'+VALID_ID+'$')]
 };
 function allowed(method,url){
  const verb=String(method||'').toUpperCase();
@@ -65,6 +65,8 @@ function allowAccountManager(user,method,url,now=new Date()){
   const expiry=Date.parse(user.expiresAt);
   if(!Number.isFinite(expiry)||expiry<=new Date(now).getTime())return false;
  }
+ const path=String(url||'').split('?')[0];
+ if(String(method||'').toUpperCase()==='PUT'&&path.startsWith('/api/v9/onboarding/')&&path!=='/api/v9/onboarding/'+String(user.id||''))return false;
  return allowed(method,url);
 }
 module.exports=Object.freeze({allowed,allowAccountManager});
