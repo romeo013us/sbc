@@ -204,3 +204,20 @@ test('verification decisions survive MySQL snapshot persistence and restart with
   assert.equal(byId.get('unknown')?.verificationStatus,undefined,'missing verification must not be invented');
   assert.equal(customers[0].leadIntelligence.verificationStatus,undefined,'projection must not mutate live CRM object');
 });
+
+test('only an explicitly authorized username rename updates the locked workforce identity',async()=>{
+ const key=Symbol.for('sbc.workforce.username.rename'),writes=[];
+ const staff={id:'staff',tenantId:2,username:'new.login',role:'account_manager',createdAt:stamp};
+ const conn={async query(sql,params){
+  if(sql.startsWith('SELECT')){if(sql.includes('sbc_workforce_users')){assert.match(sql,/username FROM/);return [[{id:'staff',tenant_id:2,username:'old.login'}]];}return [[]];}
+  writes.push({sql,params});return [{affectedRows:1}];
+ }};
+ Object.defineProperty(staff,key,{value:{from:'old.login',to:'new.login'},configurable:true});
+ await persist(conn,prepare({users:[staff]},1),dates);
+ assert.equal(writes.length,1);assert.match(writes[0].sql,/^UPDATE sbc_workforce_users SET username=\?,/);
+ assert.equal(writes[0].params[0],'new.login');assert.deepEqual(writes[0].params.slice(-2),['staff',2]);
+ assert.doesNotMatch(writes[0].sql,/password_hash|created_at/);
+ Object.defineProperty(staff,key,{value:{from:'unrelated',to:'new.login'},configurable:true});
+ await assert.rejects(persist(conn,prepare({users:[staff]},1),dates),{code:'SNAPSHOT_WORKFORCE_RENAME_CONFLICT'});
+ assert.equal(writes.length,1);
+});
