@@ -12,7 +12,7 @@ function fixture({refund=false,disputed=false,price=3000,lockedProfit=284000,sta
   squareOrderId:'so_accepted_001',squarePaymentId:paymentId,squarePaymentStatus:disputed?'CHARGEBACK':'COMPLETED',
   squarePaymentCompletedAt:holdPolicy?capture:'2026-10-12T15:00:00Z'};
  const credit={tenant_id:tenantId,order_id:'sale-1',customer_id:'cust-1',manager_id:managerId,
-  captured_at:holdPolicy?capture:'2026-10-12 15:00:00.000',gross_cents:300000,direct_cost_cents:16000,
+  captured_at:holdPolicy?new Date(capture):'2026-10-12 15:00:00.000',gross_cents:300000,direct_cost_cents:16000,
   labor_cents:0,processing_cents:0,refund_cents:0,source:'NEW_CUSTOMER',
   square_payment_hash:crypto.createHash('sha256').update(paymentId).digest('hex')};
  const statement={tenant_id:tenantId,manager_id:managerId,month_key:month,tier:holdPolicy?'standard_hold_v1':'standard',status,
