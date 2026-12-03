@@ -775,10 +775,10 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
  // Revalidate every frozen sale before approving or recording a payout. A Square
  // refund/chargeback can arrive AFTER closing; a stale snapshot must fail closed.
  // Owner must reconcile these differences manually under the signed agreement.
- async function validateClosedStatement(conn,ctx,t,m,month,locked){
+ async function validateClosedStatement(conn,ctx,t,m,month,locked,{enforcePayday=false}={}){
   const [credits]=await conn.query('SELECT * FROM sbc_sales_credit_v1 WHERE tenant_id=? AND manager_id=? ORDER BY captured_at ASC LIMIT 10001 FOR UPDATE',[t,m]);
   if(credits.length>10000)throw Object.assign(Error('CREDIT_RECONCILIATION_LIMIT_REACHED'),{status:409});
-  if(HOLD.isHoldTier(locked.tier)){
+  if(enforcePayday&&HOLD.isHoldTier(locked.tier)){
    const captures=credits.map(creditRow).filter(c=>CALC.miamiMonth(c.capturedAt)===month).map(c=>c.capturedAt);
    if(!HOLD.schedule(month,captures).holdElapsed)throw Object.assign(Error('COMMISSION_HOLD_NOT_ELAPSED'),{status:409});
   }
@@ -815,7 +815,7 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
     const old=rows[0],expected=approval?'DRAFT':'APPROVED';
     if(old.status!==expected)throw Error('INVALID_COMMISSION_TRANSITION');
     if(Number(old.commission_cents)<=0)throw Error('NO_COMMISSION_DUE');
-    await validateClosedStatement(conn,ctx,t,m,month,old);
+    await validateClosedStatement(conn,ctx,t,m,month,old,{enforcePayday:true});
     if(HOLD.isHoldTier(old.tier)&&b.confirmProviderDisputesReviewed!==true)throw Error('CURRENT_PROVIDER_DISPUTE_REVIEW_REQUIRED');
     if(approval){
      await conn.query("UPDATE sbc_commission_statement_v1 SET status='APPROVED',approved_by=?,approved_at=UTC_TIMESTAMP(3) WHERE tenant_id=? AND manager_id=? AND month_key=? AND status='DRAFT'",

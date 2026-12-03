@@ -3,10 +3,14 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 const {register}=require('../routes/sbc-sales-command-v1.cjs');
 const month='2026-10',managerId='manager-1',tenantId=1;
-function fixture({refund=false,disputed=false,price=3000,lockedProfit=284000,status='DRAFT',holdPolicy=false}={}){
+function fixture({refund=false,disputed=false,price=3000,lockedProfit=284000,status='DRAFT',holdPolicy=false,awardReview=false}={}){
  const handlers=new Map(),queries=[],writes=[];
- const month=holdPolicy?require('../enterprise/sbc-sales-compensation-v1.cjs').miamiMonth(Date.now()):'2026-10';
- const capture=month+'-01T15:00:00Z';
+ const currentMonth=require('../enterprise/sbc-sales-compensation-v1.cjs').miamiMonth(Date.now());
+ const previous=new Date(currentMonth+'-01T12:00:00Z');previous.setUTCMonth(previous.getUTCMonth()-1);
+ const month=awardReview?previous.toISOString().slice(0,7):holdPolicy?currentMonth:'2026-10';
+ const monday=new Date(month+'-01T12:00:00Z');while(monday.getUTCDay()!==1)monday.setUTCDate(monday.getUTCDate()+1);
+ const weekStart=monday.toISOString().slice(0,10);
+ const capture=(awardReview?weekStart:month+'-01')+'T15:00:00Z';
  const paymentId='sp_accepted_001';
  const order={id:'sale-1',customerId:'cust-1',tenantId,price,paymentStatus:refund?'REFUNDED':'PAID',
   squareOrderId:'so_accepted_001',squarePaymentId:paymentId,squarePaymentStatus:disputed?'CHARGEBACK':'COMPLETED',
@@ -23,6 +27,8 @@ function fixture({refund=false,disputed=false,price=3000,lockedProfit=284000,sta
   async query(sql,args){queries.push({sql,args});
    if(sql.includes('FROM sbc_commission_statement_v1')&&sql.startsWith('SELECT'))return [[{...statement}]];
    if(sql.includes('FROM sbc_sales_credit_v1')&&sql.startsWith('SELECT'))return [[{...credit}]];
+   if(sql.includes('FROM sbc_commission_terms_v1')&&sql.startsWith('SELECT'))return [[{tier:statement.tier}]];
+   if(sql.startsWith('INSERT INTO sbc_am_award_v2')){writes.push(sql);return [{affectedRows:1}]}
    if(sql.startsWith('INSERT INTO sbc_commission_audit_v1')){writes.push(sql);return [{affectedRows:1}]}
    if(sql.startsWith('UPDATE sbc_commission_statement_v1')){writes.push(sql);return [{affectedRows:1}]}
    throw Error('unexpected '+sql);
@@ -32,12 +38,12 @@ function fixture({refund=false,disputed=false,price=3000,lockedProfit=284000,sta
   {auth:(_req,_res,next)=>next?.(),getContext:()=>({db:{users:[{id:managerId,tenantId,role:'account_manager',active:true}],orders:[order]},mysqlPool:pool,recoveryRequired:()=>false}),
    tenantForRead:r=>r.tenantId,writer:()=>{}});
  async function call(kind='approve'){
-  const path='/api/owner/sales-command/statements/:managerId/:month/'+kind,
+  const path=kind==='award'?'/api/owner/sales-command/workforce/awards':'/api/owner/sales-command/statements/:managerId/:month/'+kind,
    handler=handlers.get('POST '+path);assert(handler);
   let code=200,body;
-  const res={status(s){code=s;return this},json(x){body=x;return this}};
+  const res={setHeader(){},status(s){code=s;return this},json(x){body=x;return this}};
   const req={user:{id:'owner',tenantId,role:'owner',active:true},tenantId,params:{managerId,month},
-   body:kind==='approve'?{confirm:'APPROVE_COMMISSION_STATEMENT'}:{confirm:'RECORD_ALREADY_SENT_PAYMENT',paymentReference:'EXT_001100'}};
+   body:kind==='award'?{managerId,month,weekStart,awardCode:'CERTIFIED_CLOSER',confirm:'OWNER_CONFIRMED_NONFINANCIAL_AWARD',ledgerComplete:true,qualityReviewed:true,qualityPassed:true}:kind==='approve'?{confirm:'APPROVE_COMMISSION_STATEMENT'}:{confirm:'RECORD_ALREADY_SENT_PAYMENT',paymentReference:'EXT_001100'}};
   await handler(req,res);return {code,body};
  }
  return {call,writes,queries,get txn(){return txn}};
@@ -68,4 +74,13 @@ test('new signed hold policy rejects early approval and payment recording withou
  assert.equal(r.code,409,JSON.stringify(r));assert.equal(r.body.code,'COMMISSION_HOLD_NOT_ELAPSED');assert.equal(a.writes.length,0);
  const b=fixture({holdPolicy:true,status:'APPROVED'});const paid=await b.call('paid');
  assert.equal(paid.code,409,JSON.stringify(paid));assert.equal(paid.body.code,'COMMISSION_HOLD_NOT_ELAPSED');assert.equal(b.writes.length,0);
+});
+
+test('nonfinancial award is not held until the commission payday',async()=>{
+ const f=fixture({holdPolicy:true,awardReview:true});const r=await f.call('award');
+ assert.equal(r.code,201,JSON.stringify(r));assert.equal(r.body.compensationChanged,false);
+ assert.equal(f.writes.filter(x=>x.startsWith('INSERT INTO sbc_am_award_v2')).length,1);
+ assert.equal(f.writes.filter(x=>x.startsWith('UPDATE sbc_commission_statement_v1')).length,0);
+ const blocked=fixture({holdPolicy:true,awardReview:true,disputed:true});const d=await blocked.call('award');
+ assert.equal(d.code,409,JSON.stringify(d));assert.equal(blocked.writes.length,0);
 });
