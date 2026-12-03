@@ -8,7 +8,10 @@ const TIERS=Object.freeze({
  senior:Object.freeze({hourlyCents:600,quotaCents:433300,commissionBps:1500}),
  // Versioned contract keys are stored in the existing immutable monthly terms and statement tier fields.
  standard_v2:Object.freeze({hourlyCents:500,quotaCents:216700,commissionBps:900}),
- senior_v2:Object.freeze({hourlyCents:600,quotaCents:433300,commissionBps:1200})
+ senior_v2:Object.freeze({hourlyCents:600,quotaCents:433300,commissionBps:1200}),
+ // Explicit new signed agreements only; never rewrite legacy monthly terms.
+ standard_hold_v1:Object.freeze({hourlyCents:500,quotaCents:216700,commissionBps:900}),
+ senior_hold_v1:Object.freeze({hourlyCents:600,quotaCents:433300,commissionBps:1200})
 });
 const TEAM_DAILY_TARGET_CENTS=60000;
 const TEAM_MONTHLY_TARGET_CENTS=1300000;
@@ -85,11 +88,11 @@ function shiftDay(day,offset){
  return d.toISOString().slice(0,10);
 }
 // Coaching thresholds, not additional compensation gates or a cap.
-const WEEK_MINIMUMS=Object.freeze({standard_v2:50000,senior_v2:100000});
+const WEEK_MINIMUMS=Object.freeze({standard_v2:50000,senior_v2:100000,standard_hold_v1:50000,senior_hold_v1:100000});
 function goalsFor(tier,revenueCents){
  const minimumCents=Object.hasOwn(WEEK_MINIMUMS,tier)?WEEK_MINIMUMS[tier]:null;
  if(minimumCents===null)return null;
- const growthCents=minimumCents*2,exceptionalCents=minimumCents*3;
+ const growthCents=tier==='standard_hold_v1'?75000:minimumCents*2,exceptionalCents=minimumCents*3;
  return {minimumCents,growthCents,exceptionalCents,
   attainmentPercent:Math.round(revenueCents/minimumCents*10000)/100,
   band:revenueCents>=exceptionalCents?'EXCEPTIONAL':revenueCents>=growthCents?'GROWTH':revenueCents>=minimumCents?'MINIMUM_MET':'BELOW_MINIMUM',

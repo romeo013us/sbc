@@ -124,3 +124,26 @@ test('cycle preview allocates rounded aggregate commission exactly, including lo
  assert(r.lines.every(line=>line.payableCommissionCents===null));
  assert.deepEqual(r.lines,POLICY.previewCycle({...input,credits:input.credits.slice().reverse()}).lines);
 });
+
+const HOLD=require('../enterprise/sbc-commission-hold-v1.cjs');
+test('December commission payday is February 1 Miami, not January 1',()=>{
+ assert.equal(HOLD.schedule('2026-12',['2027-01-01T04:59:59Z'],'2027-01-31T23:00:00Z').payday,'2027-02-01');
+ assert.equal(HOLD.schedule('2026-12',['2027-01-01T04:59:59Z'],'2027-02-01T04:59:59Z').holdElapsed,false);
+ assert.equal(HOLD.schedule('2026-12',['2027-01-01T04:59:59Z'],'2027-02-01T05:00:00Z').holdElapsed,true);
+});
+test('late January capture carries statement past short February',()=>{
+ assert.equal(HOLD.schedule('2027-01',['2027-02-01T04:59:59Z'],'2027-03-01T15:00:00Z').payday,'2027-04-01');
+});
+test('invalid and wrong-month evidence fails closed',()=>{
+ assert.throws(()=>HOLD.schedule('2027-01',['bad'],'2027-03-01T00:00:00Z'));
+ assert.throws(()=>HOLD.schedule('2027-01',['2027-02-02T00:00:00Z'],'2027-03-01T00:00:00Z'));
+});
+test('new signed standard hold tier keeps monthly quota gate and 9 percent of qualifying profit',()=>{
+ const input={tenantId:1,managerId:'mgr1',month:'2026-11',tier:'standard_hold_v1'};
+ const below=POLICY.statement({...input,credits:[paid('below','mgr1',216699,0)]});
+ assert.equal(below.commissionCents,0);
+ const hit=POLICY.statement({...input,credits:[paid('hit','mgr1',216700,100000)]});
+ assert.equal(hit.commissionCents,10503);
+ const progress=POLICY.earningsProgress({tenantId:1,managerId:'mgr1',tier:'standard_hold_v1',credits:[],asOf:'2026-11-29T20:00:00Z'});
+ assert.equal(progress.goals.minimumCents,50000);assert.equal(progress.goals.growthCents,75000);
+});
