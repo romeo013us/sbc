@@ -26,3 +26,5 @@ assert(!html.includes('localStorage')&&!html.includes('sessionStorage'),'never s
 const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(x=>x[1]);
 assert.equal(scripts.length,1);new vm.Script(scripts[0],{filename:'hr-manager-workstation.js'});
 console.log('PASS V66.150: existing owner HR intact, HR manager creation + independent login, owner-only approval UI and no secrets');
+
+for(const label of ['sbcHiringOnboardingPolicy','classification clearance','seven calendar days','itemized final amounts','does not write or approve an HR record'])assert(html.includes(label),label);
