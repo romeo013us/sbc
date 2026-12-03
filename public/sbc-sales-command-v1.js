@@ -70,7 +70,7 @@
     money(r.quotaCents)+(r.earningsProgress?.weekMinimumCents!=null?' · Weekly minimum '+money(r.earningsProgress.weekMinimumCents)+' (not a cap)' +(r.earningsProgress.goals?' · Growth '+money(r.earningsProgress.goals.growthCents)+' · Exceptional '+money(r.earningsProgress.goals.exceptionalCents):''):''),
     money(r.profitCents),
     money(r.lockedStatement?.commissionCents??r.commissionCents),
-    r.lockedStatement?.status||r.commissionStatus
+    (r.lockedStatement?.status||r.commissionStatus)+(r.commissionHold?' · Separate commission payday '+r.commissionHold.payday+(r.commissionHold.holdElapsed?' · Date reached; reconciliation required':' · Holding'):'')
    ];
    for(const c of cells)tr.append(make('td',c));
    $('managers').append(tr);
@@ -390,7 +390,7 @@
  $('termsForm').addEventListener('submit',event=>{
   event.preventDefault();
   safeRun(async()=>{
-   const tier=$('tier').value,terms={standard_v2:{confirmMonthlyQuotaCents:216700,confirmCommissionBps:900},senior_v2:{confirmMonthlyQuotaCents:433300,confirmCommissionBps:1200}}[tier];
+   const tier=$('tier').value,terms={standard_hold_v1:{confirmMonthlyQuotaCents:216700,confirmCommissionBps:900,confirmHoldDays:30,confirmSeparateMonthlyPayout:true},senior_hold_v1:{confirmMonthlyQuotaCents:433300,confirmCommissionBps:1200,confirmHoldDays:30,confirmSeparateMonthlyPayout:true},standard_v2:{confirmMonthlyQuotaCents:216700,confirmCommissionBps:900},senior_v2:{confirmMonthlyQuotaCents:433300,confirmCommissionBps:1200}}[tier];
    if(!ask('Confirm the signed compensation agreement for this contractor and month: '+$('tier').selectedOptions[0].textContent+'?'))return;
    await api('/api/owner/sales-command/terms','POST',{
     managerId:$('termsManager').value,month:$('month').value,tier,...(terms||{}),
@@ -418,14 +418,14 @@
  },'Month statement closed in DRAFT.'));
  const action=kind=>'/api/owner/sales-command/statements/'+encodeURIComponent($('actionManager').value)+'/'+encodeURIComponent($('month').value)+'/'+kind;
  $('approveMonth').addEventListener('click',()=>safeRun(async()=>{
-  if(!ask('Approve the locked commission statement? No money will be sent.'))return;
-  await api(action('approve'),'POST',{confirm:'APPROVE_COMMISSION_STATEMENT'});
+  if(!ask('Approve the locked commission statement? Confirm current provider refund/chargeback status was checked and reconciled. No money will be sent.'))return;
+  await api(action('approve'),'POST',{confirm:'APPROVE_COMMISSION_STATEMENT',confirmProviderDisputesReviewed:true});
  },'Commission statement approved. No money sent.'));
  $('paidMonth').addEventListener('click',()=>safeRun(async()=>{
   const paymentReference=$('paymentRef').value.trim();
   if(paymentReference.length<8)throw Error('Enter the external payment reference after a real transfer.');
-  if(!ask('Have you ALREADY sent the commission using your payment provider? This only records your confirmation.'))return;
-  await api(action('paid'),'POST',{confirm:'RECORD_ALREADY_SENT_PAYMENT',paymentReference});
+  if(!ask('Have you ALREADY sent the separate commission payment using your provider, after reviewing current refund/chargeback status? This only records your confirmation.'))return;
+  await api(action('paid'),'POST',{confirm:'RECORD_ALREADY_SENT_PAYMENT',paymentReference,confirmProviderDisputesReviewed:true});
  },'External payment reference recorded; SBC did not send money.'));
  refresh().catch(e=>notice('Unable to load Sales Command: '+e.message,true));
 })();

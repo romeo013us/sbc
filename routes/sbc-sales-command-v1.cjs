@@ -7,6 +7,7 @@ const crypto=require('node:crypto');
 const CALC=require('../enterprise/sbc-sales-compensation-v1.cjs');
 const HIRING=require('../enterprise/sbc-sales-hiring-scorecard-v1.cjs');
 const HR_COMP=require('../enterprise/sbc-hr-compensation-v1.cjs');
+const HOLD=require('../enterprise/sbc-commission-hold-v1.cjs');
 const WORKFORCE=require('../enterprise/sbc-workforce-performance-v2.cjs');
 const ACADEMY_GATES=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const ACADEMY_BUDGET=require('../enterprise/sbc-am-training-budget-v1.cjs');
@@ -43,6 +44,7 @@ function createReport(t,m,month,credits,terms,statementRow){
   eligible:term?computed.eligible:false,
   commissionStatus:!term?'SIGNED_TERMS_REQUIRED':computed.commissionStatus,
   termsConfigured:Boolean(term),termsTier:term?.tier||null,
+  commissionHold:HOLD.isHoldTier(term?.tier)?HOLD.schedule(month,credits.map(creditRow).filter(c=>CALC.miamiMonth(c.capturedAt)===month).map(c=>c.capturedAt)):null,
   lockedStatement:statementRow?{
    status:String(statementRow.status),
    revenueCents:Number(statementRow.revenue_cents),profitCents:Number(statementRow.profit_cents),
@@ -257,7 +259,7 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    const today=WORKFORCE.miamiDay(new Date());
    if(weekEnd>=today||month>=today.slice(0,7)||weekStart.slice(0,7)!==month||weekEnd.slice(0,7)!==month)throw Error('INVALID_RECOGNITION_PERIOD');
    const [terms]=await pool.query('SELECT tier FROM sbc_commission_terms_v1 WHERE tenant_id=? AND manager_id=? AND month_key=? LIMIT 1',[t,m,month]);
-   const tier=terms[0]?.tier==='standard_v2'?'standard':terms[0]?.tier==='senior_v2'?'senior':null;
+   const tier=['standard_v2','standard_hold_v1'].includes(terms[0]?.tier)?'standard':['senior_v2','senior_hold_v1'].includes(terms[0]?.tier)?'senior':null;
    if(!tier)throw Error('SIGNED_V2_TERMS_REQUIRED');
    const [rows]=await pool.query('SELECT * FROM sbc_sales_credit_v1 WHERE tenant_id=? AND manager_id=? ORDER BY captured_at DESC LIMIT 10001',[t,m]);
    if(rows.length>10000)throw Error('SALES_LEDGER_QUERY_TRUNCATED');
@@ -665,6 +667,7 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    if(!Object.hasOwn(CALC.TIERS,tier)||b.confirm!=='SIGNED_AGREEMENT_CONFIRMED'||ref.length<12)
     throw Error('SIGNED_COMPENSATION_AGREEMENT_REQUIRED');
    if(tier.endsWith('_v2')&&(b.confirmMonthlyQuotaCents!==CALC.TIERS[tier].quotaCents||b.confirmCommissionBps!==CALC.TIERS[tier].commissionBps))throw Error('SIGNED_V2_RATE_AND_QUOTA_CONFIRMATION_REQUIRED');
+   if(HOLD.isHoldTier(tier)&&(b.confirmMonthlyQuotaCents!==CALC.TIERS[tier].quotaCents||b.confirmCommissionBps!==CALC.TIERS[tier].commissionBps||b.confirmHoldDays!==30||b.confirmSeparateMonthlyPayout!==true))throw Error('SIGNED_HOLD_POLICY_CONFIRMATION_REQUIRED');
    const result=await inTx(ctx,async conn=>{
     const [existing]=await conn.query('SELECT tier,agreement_reference FROM sbc_commission_terms_v1 WHERE tenant_id=? AND manager_id=? AND month_key=? FOR UPDATE',[t,m,month]);
     if(existing.length){
@@ -772,9 +775,13 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
  // Revalidate every frozen sale before approving or recording a payout. A Square
  // refund/chargeback can arrive AFTER closing; a stale snapshot must fail closed.
  // Owner must reconcile these differences manually under the signed agreement.
- async function validateClosedStatement(conn,ctx,t,m,month,locked){
+ async function validateClosedStatement(conn,ctx,t,m,month,locked,{enforcePayday=false}={}){
   const [credits]=await conn.query('SELECT * FROM sbc_sales_credit_v1 WHERE tenant_id=? AND manager_id=? ORDER BY captured_at ASC LIMIT 10001 FOR UPDATE',[t,m]);
   if(credits.length>10000)throw Object.assign(Error('CREDIT_RECONCILIATION_LIMIT_REACHED'),{status:409});
+  if(enforcePayday&&HOLD.isHoldTier(locked.tier)){
+   const captures=credits.map(creditRow).filter(c=>CALC.miamiMonth(c.capturedAt)===month).map(c=>c.capturedAt);
+   if(!HOLD.schedule(month,captures).holdElapsed)throw Object.assign(Error('COMMISSION_HOLD_NOT_ELAPSED'),{status:409});
+  }
   for(const row of credits){
    if(CALC.miamiMonth(creditRow(row).capturedAt)!==month)continue;
    let payment;
@@ -808,7 +815,8 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
     const old=rows[0],expected=approval?'DRAFT':'APPROVED';
     if(old.status!==expected)throw Error('INVALID_COMMISSION_TRANSITION');
     if(Number(old.commission_cents)<=0)throw Error('NO_COMMISSION_DUE');
-    await validateClosedStatement(conn,ctx,t,m,month,old);
+    await validateClosedStatement(conn,ctx,t,m,month,old,{enforcePayday:true});
+    if(HOLD.isHoldTier(old.tier)&&b.confirmProviderDisputesReviewed!==true)throw Error('CURRENT_PROVIDER_DISPUTE_REVIEW_REQUIRED');
     if(approval){
      await conn.query("UPDATE sbc_commission_statement_v1 SET status='APPROVED',approved_by=?,approved_at=UTC_TIMESTAMP(3) WHERE tenant_id=? AND manager_id=? AND month_key=? AND status='DRAFT'",
       [actor,t,m,month]);

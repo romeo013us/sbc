@@ -103,7 +103,8 @@
   }
   const locked=current.lockedStatement,states={DRAFT:es?'Pendiente de aprobación':'Pending owner approval',APPROVED:es?'Aprobada; pago no registrado':'Approved; payment not recorded',PAID:es?'Pago externo registrado':'External payment recorded'};
   if(locked&&states[locked.status])root.append(card(states[locked.status],money(locked.commissionCents)));
-  status.textContent=(current.termsConfigured?t.status:t.noTerms)+' '+(locked?.status||current.commissionStatus)
+  if(current.commissionHold)root.append(card(es?'Fecha de pago de comisión separada':'Separate commission payday',current.commissionHold.payday));
+  status.textContent=(current.termsConfigured?t.status:t.noTerms)+' '+(locked?.status||current.commissionStatus)+(current.commissionHold?(current.commissionHold.holdElapsed?' · Payday date reached; reconciliation and approval required.':' · Commission protection hold active; regular payroll is separate.'):'')
    +(p?(es?' · Las ventas registradas pueden estar incompletas. Los últimos 30 días son informativos; el pago conserva el ciclo mensual firmado. Las metas de crecimiento y rendimiento excepcional son orientativas, no requisitos adicionales de comisión. Las comisiones elegibles no tienen límite.':' · Recorded sales may be incomplete. The 30-day view is informational; payout retains the signed calendar-month cycle. Growth and exceptional goals are coaching benchmarks, not additional commission gates. Eligible commissions are uncapped.'):'');
  }
  async function load(){
