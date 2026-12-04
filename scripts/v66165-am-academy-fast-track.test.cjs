@@ -211,7 +211,7 @@ require('../test/sbc-owner-clockin-deep-academy.test.cjs');
 test('1440-minute policy is authoritative for existing windows and preserves the official clock',()=>{
  const db=getDb(),s={amTrainingWindows:[{userId:'am1',startedAt:first,plannedMinutes:480,plannedShifts:2}]};
  db.settings.v9.timeEntries[0].clockOut='2026-11-23T20:00:00Z';
- db.settings.v9.timeEntries.push(shift('day2','2026-11-24T14:00:00Z'));
+ db.settings.v9.timeEntries.push(shift('day2','2026-11-24T14:00:00Z','2026-11-24T20:00:00Z'));
  db.settings.v9.timeEntries.push(shift('day3','2026-11-25T14:00:00Z','2026-11-25T20:00:00Z'));
  db.settings.v9.timeEntries.push(shift('day4','2026-11-26T14:00:00Z','2026-11-26T20:00:00Z'));
  const before=JSON.stringify(db.settings.v9.timeEntries);
