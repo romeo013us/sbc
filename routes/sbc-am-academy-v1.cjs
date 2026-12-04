@@ -52,9 +52,9 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   const profile=await readProfile(ctx,ctx.user);
   const live=getDb(),state=live?.settings?.trainingCenterV2;
   const open=(live?.settings?.v9?.timeEntries||[]).filter(e=>String(e.userId)===String(ctx.user.id)&&!e.clockOut);
-  if(open.length!==1||open[0].activeBreak||!Number.isFinite(Date.parse(open[0].clockIn||''))||Date.parse(open[0].clockIn)>Date.now())fail('ACADEMY_PAID_SHIFT_REQUIRED',409);
+  if(open.length!==1||open[0].activeBreak||!Number.isFinite(Date.parse(open[0].clockIn||''))||Date.parse(open[0].clockIn)>Date.now())return 'OPTIONAL_STUDY';
   if(GATES.hasClearance(state,live,ctx.user.id,profile)===true&&['calling','training'].includes(open[0].mode))return 'IN_SHIFT_REINFORCEMENT';
-  BUDGET.permit(ctx.s,ctx.db,ctx.user.id);return 'INITIAL_TRAINING';
+  const budgetState=BUDGET.asOf(ctx.s,ctx.db,ctx.user.id);return open[0].mode==='training'&&budgetState.active&&!budgetState.ownerReviewRequired?'INITIAL_TRAINING':'OPTIONAL_STUDY';
  }
  function learner(ctx,id){
   if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
@@ -104,8 +104,8 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
  get('/product-study',async ctx=>{const access=await practiceAccess(ctx);return {study:PRODUCT.study(),certificationCredit:false,practiceAccess:access,acceleratedPath:{targetMinutes:1080,maximumPlannedMinutes:1440,targetDays:3,maximumPlannedDays:4,ownerCertificationRequired:true,skipOfficialChecks:false,earlyLaunchGuaranteed:false}};});
  get('/window',async (ctx,req)=>{
   const base={...budget(ctx),readOnly:isReadOnly(),payrollAuthority:'SBC official employee time clock',wagesNotCapped:true};
-  if(req.query?.filStudy==='1'){if(ctx.user.role==='account_manager')BUDGET.permit(ctx.s,ctx.db,ctx.user.id);return {...base,filipinoStudy:FILIPINO_STUDY,aiPracticeAvailable:ctx.user.role==='account_manager'&&!isReadOnly()&&aiPractice.available()};}
-  if(req.query?.expert==='1'){if(ctx.user.role==='account_manager')BUDGET.permit(ctx.s,ctx.db,ctx.user.id);return {...base,expertStudy:EXPERT_STUDY};}
+  if(req.query?.filStudy==='1'){const access=await practiceAccess(ctx);return {...base,filipinoStudy:FILIPINO_STUDY,aiPracticeAvailable:ctx.user.role==='account_manager'&&access==='INITIAL_TRAINING'&&!isReadOnly()&&aiPractice.available()};}
+  if(req.query?.expert==='1'){await practiceAccess(ctx);return {...base,expertStudy:EXPERT_STUDY};}
   if(ctx.user.role!=='account_manager'||typeof getProfile!=='function')return base;
   const u=target(ctx,ctx.user.id),profile=await readProfile(ctx,u);
   return {...base,academyProfile:profile,clearance:GATES.hasClearance(ctx.db.settings?.trainingCenterV2,ctx.db,u.id,profile)===true};

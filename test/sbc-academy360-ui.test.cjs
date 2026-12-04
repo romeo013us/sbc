@@ -34,7 +34,7 @@ test('authenticated product mastery studio exposes catalog, recall, scenarios an
  const f=fixture(),{dom,d,errors}=await ui('sbc-am-academy',f);
  try{
   await wait(()=>d.querySelectorAll('#quizQuestions input').length===15,'initial Academy');
-  click(d,'productMasteryLoad');await wait(()=>!d.getElementById('productMasteryLoad').disabled,'clock required');assert(d.getElementById('productMasteryContent').hidden);
+  click(d,'productMasteryLoad');await wait(()=>!d.getElementById('productMasteryContent').hidden,'optional study available off clock');assert(d.getElementById('labSubmit').disabled);assert.equal(f.db.settings.v9.timeEntries.length,0);
   click(d,'clockInAcademy');await wait(()=>!d.getElementById('labSubmit').disabled,'official clock');
   click(d,'productMasteryLoad');await wait(()=>!d.getElementById('productMasteryContent').hidden,'product study');
   assert.equal(d.querySelectorAll('#productMasteryPanel .pm-card').length,26);
@@ -131,16 +131,16 @@ test('learner interface completes all twelve Spanish labs and owner interface re
   od.getElementById('certificationReason').value='All practical knowledge and observed bilingual evidence meets the standard.';click(od,'certifySubmit');await wait(()=>G.hasClearance(T.ensureState(f.db),f.db,'am'),'certification');await wait(()=>od.getElementById('certificationHistory').textContent.includes('Certified'),'certificate history');
   assert.equal(G.hasClearance(T.ensureState(f.durable()),f.durable(),'am'),true,'clearance survives serialized restart');assert.deepEqual(owner.errors,[]);
   f.learner();for(const e of f.db.settings.v9.timeEntries)if(!e.clockOut)e.clockOut=new Date().toISOString();
-  let result=await f.fetch(P+'/product-study');assert.equal(result.ok,false,'no off-clock practice');
+  let result=await f.fetch(P+'/product-study');assert.equal(result.ok,true,'optional off-clock reference access');assert.equal((await result.json()).practiceAccess,'OPTIONAL_STUDY');result=await f.fetch(P+'/kim-simulator',{method:'POST',body:JSON.stringify({action:'start',personaId:'busy-mechanic'})});assert.equal(result.ok,true,'fictional practice without clock');assert.equal(f.db.settings.v9.timeEntries.filter(e=>!e.clockOut).length,0);
   f.db.settings.v9.timeEntries.push({id:'selling-shift',userId:'am',mode:'calling',clockIn:new Date(Date.now()-1000).toISOString()});
   result=await f.fetch(P+'/product-study');assert.equal(result.ok,true,'certified employee can study on selling shift');
   const study=await result.json();assert.equal(study.practiceAccess,'IN_SHIFT_REINFORCEMENT');assert.equal(study.acceleratedPath.targetMinutes,1080);assert.equal(study.acceleratedPath.maximumPlannedMinutes,1440);
   result=await f.fetch(P+'/kim-simulator',{method:'POST',body:JSON.stringify({action:'start',personaId:'busy-mechanic'})});assert.equal(result.ok,true,'certified employee can practice Kim on selling shift');
   f.db.settings.v9.timeEntries.at(-1).activeBreak={start:new Date().toISOString()};
-  result=await f.fetch(P+'/product-study');assert.equal(result.ok,false,'no practice during unpaid break');
+  result=await f.fetch(P+'/product-study');assert.equal(result.ok,true,'optional reference access during break');assert.equal((await result.json()).practiceAccess,'OPTIONAL_STUDY');
   delete f.db.settings.v9.timeEntries.at(-1).activeBreak;
   T.ensureState(f.db).certifications.at(-1).status='Revoked';
-  result=await f.fetch(P+'/product-study');assert.equal(result.ok,false,'revoked clearance cannot unlock reinforcement');
+  result=await f.fetch(P+'/product-study');assert.equal(result.ok,true,'revoked clearance does not remove optional study');assert.equal((await result.json()).practiceAccess,'OPTIONAL_STUDY');assert.equal(G.hasClearance(T.ensureState(f.db),f.db,'am'),false);
 
  }finally{owner.dom.window.close();}
 });
