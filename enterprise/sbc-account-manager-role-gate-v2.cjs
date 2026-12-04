@@ -38,7 +38,7 @@ const RE={
  ],
  POST:[
   /^\/api\/sbc\/academy-am\/v1\/window\/start$/,
-  /^\/api\/sbc\/academy-am\/v1\/(?:skill-profile|kim-simulator|field-readiness)$/,
+  /^\/api\/sbc\/academy-am\/v1\/(?:skill-profile|kim-simulator|field-readiness|guided-practicum)$/,
   /^\/api\/sbc\/academy-am\/v1\/practice-ai$/,
   /^\/api\/sbc\/academy-am\/v1\/(?:quiz|roleplay|lab)\/am-[0-9]{2}$/,
   new RegExp('^/api/sbc/journey/accounts/'+VALID_ID+'/(?:review|consent|invite)$'),
