@@ -1,4 +1,5 @@
 'use strict';
+const FIELD=require('./sbc-am-field-readiness-v1.cjs');
 // Review snapshot, not a price authorization. No private customer or payment data.
 const VERSION='2026.12.03.product.1';
 const CATALOG=Object.freeze([
@@ -1044,93 +1045,128 @@ const QUESTIONS=Object.freeze([
 const SCHEDULE=Object.freeze([
   {
     "day": 1,
-    "title": "Know SBC before you sell SBC",
+    "title": "Know SBC · website and infrastructure mastery",
     "minutes": 360,
     "blocks": [
       [
-        "Brand and Fantastic 4",
+        "SBC mission, account ownership and Fantastic 4",
         30
       ],
       [
-        "Website package mastery and live comparison",
+        "Website packages: inclusions, exclusions and fit",
         100
       ],
       [
-        "Domains, hosting, SSL, email and support",
+        "Domains, DNS, hosting, SSL and WordPress",
+        85
+      ],
+      [
+        "Professional email, renewals, backups and support",
         65
       ],
       [
-        "Visibility, print, signs and notary",
-        65
+        "Website product demonstrations and active recall",
+        50
       ],
       [
-        "Office Box and custom software",
-        60
-      ],
-      [
-        "Flashcards, product matching and quote rehearsal",
-        40
+        "Price comparison and review",
+        30
       ]
     ]
   },
   {
     "day": 2,
-    "title": "Sell as a consultant and manage the account",
+    "title": "Complete product mastery · business solutions",
     "minutes": 360,
     "blocks": [
       [
-        "Discovery and permission-safe opening",
+        "Office Box four-plan comparison and customer workflow",
+        90
+      ],
+      [
+        "Visibility, Google Business Profile, social and SEO",
+        65
+      ],
+      [
+        "Print, apparel, signage, notary and custom projects",
+        65
+      ],
+      [
+        "Quote rehearsal, first-year and recurring costs",
         60
       ],
       [
-        "Industry demos and product matching",
-        60
+        "Industry-specific product matching and teach-back",
+        50
       ],
       [
-        "Objections and value explanation",
-        60
-      ],
-      [
-        "Account 360 notes and follow-up",
-        60
-      ],
-      [
-        "Quote, verified payment and fulfillment",
-        60
-      ],
-      [
-        "Retention, cross-selling and support",
-        60
+        "Product mastery examination and remediation",
+        30
       ]
     ]
   },
   {
     "day": 3,
-    "title": "Prove it in the field simulation",
+    "title": "Become the Account Manager",
     "minutes": 360,
     "blocks": [
       [
-        "Product recall and pricing exam",
+        "Permission-safe opening, discovery and rapport",
         60
       ],
       [
-        "Fictional live-style discovery and objection practice",
+        "Industry demonstrations and two-option proposals",
+        60
+      ],
+      [
+        "Objections, follow-up and relationship skills",
+        60
+      ],
+      [
+        "Account 360 notes, pipeline and daily priorities",
+        60
+      ],
+      [
+        "Payment verification, production and customer support",
+        60
+      ],
+      [
+        "Retention, renewals and cross-selling",
+        60
+      ]
+    ]
+  },
+  {
+    "day": 4,
+    "title": "Field readiness · prove it before you sell",
+    "minutes": 360,
+    "blocks": [
+      [
+        "Product recall and pricing correction",
+        45
+      ],
+      [
+        "Eight fictional industry missions and coaching",
         90
       ],
       [
-        "Website demo and written scope",
-        60
+        "Live-style mock discovery, demo and proposal",
+        75
       ],
       [
-        "End-to-end lead-to-payment and handoff",
-        60
+        "Portfolio planning and customer recovery rehearsal",
+        45
       ],
       [
-        "Owner-observed capstone and coaching",
-        90
+        "Owner-observed capstone and specific feedback",
+        75
+      ],
+      [
+        "First-day sales plan and final remediation",
+        30
       ]
     ]
   }
 ]);
-function study(){return {version:VERSION,reviewed:'2026-12-03',catalog:CATALOG,drills:DRILLS,schedule:SCHEDULE,notice:'Training references only. Confirm the live catalog, written quote, tax, shipping, renewals and third-party costs before customer commitments. Office Box defaults and limits are from the product repository; live operator-configured subscription and reseller prices must be verified.'};}
+function study(){return {version:VERSION,reviewed:'2026-12-03',catalog:CATALOG,drills:DRILLS,schedule:SCHEDULE,missions:FIELD.publicMissions(),playbooks:FIELD.PLAYBOOKS,launch:FIELD.LAUNCH,notice:'Training references only. Confirm the live catalog, written quote, tax, shipping, renewals and third-party costs before customer commitments. Office Box defaults and limits are from the product repository; live operator-configured subscription and reseller prices must be verified.'};}
 module.exports=Object.freeze({VERSION,CATALOG,DRILLS,QUESTIONS,SCHEDULE,study});

@@ -79,7 +79,7 @@ test('a pending Academy save queues legacy training changes and preserves both e
 test('owner extension reports actual minutes and shifts without editing clock records',async()=>{
  const h=harness();await h.request('POST','/window/start');const clock=JSON.stringify(h.db.settings.v9);h.setRole('owner');
  const r=await h.request('POST','/owner/override/:userId',{params:{userId:'am'},body:{minutes:60,shifts:1,reason:'Approved targeted bilingual discovery remediation.'}});
- assert.equal(r.status,200);assert.equal(r.data.budget.approvedMinutes,1140);assert.equal(r.data.budget.approvedShifts,4);assert.equal(JSON.stringify(h.db.settings.v9),clock);
+ assert.equal(r.status,200);assert.equal(r.data.budget.approvedMinutes,1500);assert.equal(r.data.budget.approvedShifts,5);assert.equal(JSON.stringify(h.db.settings.v9),clock);
  assert.equal((await h.request('POST','/owner/override/:userId',{params:{userId:'am'},body:{minutes:60,shifts:1,reason:'Another full shift requested after the exception.'}})).status,409);
 });
 test('live clearance stays blocked while a certification save is pending, then opens only after durable success',async()=>{
@@ -90,7 +90,7 @@ test('live clearance stays blocked while a certification save is pending, then o
 });
 test('English and Spanish assessments retain the same server grading and complete lesson coverage',()=>{
  for(const m of A.COURSE.modules){const es=A.publicQuestions(m.id,'es'),en=A.publicQuestions(m.id,'en');assert.equal(es.length,en.length);assert(es.every(q=>q.prompt&&!Object.hasOwn(q,'correct')));assert.equal(m.translations.es.learn.length,6);assert(A.grade(m.id,A.QUESTIONS[m.id].map(q=>q.correct),'es').passed);}
- assert.equal(A.COURSE.coreMinutes+A.COURSE.reviewAndFlexMinutes,1080);
+ assert.equal(A.COURSE.coreMinutes+A.COURSE.reviewAndFlexMinutes,1440);
  assert.equal(A.COURSE.modules.reduce((n,m)=>n+m.minutes,0),720);
  assert.equal(A.publicQuestions('am-05','es')[1].choices[0],'Después de escuchar y confirmar la necesidad');
 });
@@ -286,4 +286,15 @@ test('Filipino practical assessments keep identical decision IDs, score and crit
  const correct=P.gradeLab('am-01',payload);assert.equal(correct.score,100);assert.equal(correct.passed,true);const wrong=P.gradeLab('am-01',{...payload,decisions:{...payload.decisions,truth:0}});assert.equal(wrong.passed,false);assert(wrong.critical.includes('truth'));
  const submitted=await h.request('POST','/lab/:moduleId',{params:{moduleId:'am-01'},body:payload});assert.equal(submitted.status,200);assert.equal(submitted.data.certified,false);assert.equal(G.hasClearance(T.ensureState(h.db),h.db,'am'),false);
  assert.equal(D.grade([0,0,0],'fil').passed,true);assert.equal(D.grade([2,0],'fil').passed,false);assert(D.grade([2,0],'fil').critical.includes('truthfulness'));assert.equal(P.rubric('fil','senior').length,7);
+});
+
+test('field mission server grading requires authorized clock, rejects client score, and changes no records',async()=>{
+ const h=harness(),F=require('../enterprise/sbc-am-field-readiness-v1.cjs'),m=F.MISSIONS[0];
+ const body={missionId:m.id,answers:m.steps.map(x=>x.correct),score:100,certified:true};
+ assert.notEqual((await h.request('POST','/field-readiness',{body})).status,200);
+ await h.request('POST','/window/start');const before=JSON.stringify(h.db),saves=h.counts.save;
+ const r=await h.request('POST','/field-readiness',{body});assert.equal(r.status,200);assert.equal(r.data.passed,true);assert.equal(r.data.certificationCredit,false);
+ body.answers[0]=(body.answers[0]+1)%3;const fail=await h.request('POST','/field-readiness',{body});assert.equal(fail.data.passed,false);assert.equal(fail.data.score,80);
+ assert.equal(JSON.stringify(h.db),before);assert.equal(h.counts.save,saves);assert(G.isTrainingSafeRoute('POST','/api/sbc/academy-am/v1/field-readiness'));
+ h.setRole('owner');assert.equal((await h.request('POST','/field-readiness',{body})).status,403);
 });

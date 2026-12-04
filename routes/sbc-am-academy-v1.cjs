@@ -2,6 +2,7 @@
 const TRAINING=require('../enterprise/training-system-v2.js');
 const ACADEMY=require('../enterprise/sbc-am-academy-v1.cjs');
 const PRODUCT=require('../enterprise/sbc-am-product-mastery-v1.cjs');
+const FIELD=require('../enterprise/sbc-am-field-readiness-v1.cjs');
 const GATES=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const BUDGET=require('../enterprise/sbc-am-training-budget-v1.cjs');
 const PRACTICE=require('../enterprise/sbc-am-practice-v2.cjs');
@@ -70,6 +71,13 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
    const headers=req.headers||{};if(headers['x-sbc-academy-practice']!=='1'||!/^application\/json(?:;|$)/i.test(headers['content-type']||'')||headers['sec-fetch-site']!=='same-origin')fail('ACADEMY_AI_ORIGIN_DENIED',403);
    BUDGET.permit(ctx.s,ctx.db,ctx.user.id);
    return res.json({ok:true,...await aiPractice.run({tenant:ctx.tenant,user:ctx.user,active:true},req.body,FILIPINO_STUDY.scenarios)});
+  }catch(e){return error(res,e);}
+ });
+ app.post(PREFIX+'/field-readiness',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{const ctx=context(req);if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
+   BUDGET.permit(ctx.s,ctx.db,ctx.user.id);
+   return res.json({ok:true,...FIELD.grade(req.body?.missionId,req.body?.answers)});
   }catch(e){return error(res,e);}
  });
  get('/product-study',ctx=>{if(ctx.user.role==='account_manager')BUDGET.permit(ctx.s,ctx.db,ctx.user.id);return {study:PRODUCT.study(),certificationCredit:false};});

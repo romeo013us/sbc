@@ -46,6 +46,15 @@ test('authenticated product mastery studio exposes catalog, recall, scenarios an
   assert(d.getElementById('productMasteryPanel').textContent.includes('$274'));
   find('Business Custom').click();assert(!find('Business Starter').checked);
   find('Office Box Team').click();assert(d.getElementById('productMasteryPanel').textContent.includes('$199/month default'));
+  d.querySelector('[data-pm-tab="missions"]').click();assert(d.getElementById('productMasteryPanel').textContent.includes('0 / 8'));
+  d.querySelector('#productMasteryPanel .pm-card button').click();
+  const mission=require('../enterprise/sbc-am-field-readiness-v1.cjs').MISSIONS[0];
+  for(const step of mission.steps)d.querySelectorAll('#productMasteryPanel .pm-choice')[step.correct].click();
+  [...d.querySelectorAll('#productMasteryPanel button')].find(x=>x.textContent==='Grade my mission').click();
+  await wait(()=>d.getElementById('productMasteryPanel').textContent.includes('Mission mastered · 100%'),'server field feedback');
+  assert(d.getElementById('productMasteryPanel').textContent.includes('1 / 8'));
+  d.querySelector('[data-pm-tab="playbooks"]').click();assert.equal(d.querySelectorAll('#productMasteryPanel details').length,6);
+  d.querySelector('[data-pm-tab="launch"]').click();assert(d.getElementById('productMasteryPanel').textContent.includes('Owner-observed final exam'));
   assert.equal(G.hasClearance(T.ensureState(f.db),f.db,'am'),false);assert.deepEqual(errors,[]);
  }finally{dom.window.close();}
 });
@@ -76,7 +85,7 @@ test('learner interface completes all twelve Spanish labs and owner interface re
   await wait(()=>od.querySelectorAll('#rubricFields select').length===7,'owner roster');assert.equal(od.getElementById('certifySubmit').disabled,true);
   for(const select of od.querySelectorAll('#rubricFields select'))select.value='4';od.getElementById('observationMethod').value='live_observed';od.getElementById('observedEnglish').checked=true;od.getElementById('observedSpanish').checked=true;od.getElementById('observationEvidence').value='Fictional observed session A with Jonathan';od.getElementById('reviewNotes').value='Observed discovery, demonstration, payment boundaries and account handoff in professional English and Spanish.';submit(owner.dom,'rubricForm');await wait(()=>!od.getElementById('certifySubmit').disabled,'rubric pass');
   assert(od.getElementById('reviewHistory').textContent.includes('100%'));assert(od.getElementById('assessmentHistory').textContent.includes('am-01'));
-  od.getElementById('extensionMinutes').value='60';od.getElementById('extensionShifts').value='1';od.getElementById('extensionReason').value='One targeted supervised practice extension approved.';submit(owner.dom,'extensionForm');await wait(()=>od.getElementById('ownerStats').textContent.includes('/1140'),'actual extension');
+  od.getElementById('extensionMinutes').value='60';od.getElementById('extensionShifts').value='1';od.getElementById('extensionReason').value='One targeted supervised practice extension approved.';submit(owner.dom,'extensionForm');await wait(()=>od.getElementById('ownerStats').textContent.includes('/1500'),'actual extension');
   od.getElementById('certificationReason').value='All practical knowledge and observed bilingual evidence meets the standard.';click(od,'certifySubmit');await wait(()=>G.hasClearance(T.ensureState(f.db),f.db,'am'),'certification');await wait(()=>od.getElementById('certificationHistory').textContent.includes('Certified'),'certificate history');
   assert.equal(G.hasClearance(T.ensureState(f.durable()),f.durable(),'am'),true,'clearance survives serialized restart');assert.deepEqual(owner.errors,[]);
  }finally{owner.dom.window.close();}

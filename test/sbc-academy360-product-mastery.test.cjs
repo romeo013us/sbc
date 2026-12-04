@@ -1,15 +1,15 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const B=require('../enterprise/sbc-am-training-budget-v1.cjs'),A=require('../enterprise/sbc-am-academy-v1.cjs');
-test('academy schedules three paid six-hour training days and never changes official clock',()=>{
- const db={settings:{v9:{timeEntries:[{id:'1',userId:'am',mode:'training',clockIn:'2026-12-01T15:00:00Z',clockOut:'2026-12-01T21:00:00Z'},{id:'2',userId:'am',mode:'training',clockIn:'2026-12-02T15:00:00Z',clockOut:'2026-12-02T21:00:00Z'},{id:'3',userId:'am',mode:'training',clockIn:'2026-12-03T15:00:00Z'}]}}};
+test('academy schedules four paid six-hour training days and never changes official clock',()=>{
+ const db={settings:{v9:{timeEntries:[{id:'1',userId:'am',mode:'training',clockIn:'2026-12-01T15:00:00Z',clockOut:'2026-12-01T21:00:00Z'},{id:'2',userId:'am',mode:'training',clockIn:'2026-12-02T15:00:00Z',clockOut:'2026-12-02T21:00:00Z'},{id:'3',userId:'am',mode:'training',clockIn:'2026-12-03T15:00:00Z',clockOut:'2026-12-03T21:00:00Z'},{id:'4',userId:'am',mode:'training',clockIn:'2026-12-04T15:00:00Z'}]}}};
  const s={amTrainingWindows:[{userId:'am',startedAt:'2026-12-01T15:00:00Z',plannedMinutes:720,plannedShifts:2}]};
  const before=JSON.stringify(db);
- assert.equal(B.POLICY.baseMinutes,1080);assert.equal(B.POLICY.baseShifts,3);
- assert.equal(B.asOf(s,db,'am',Date.parse('2026-12-03T20:59:00Z')).active,true);
- assert.equal(B.asOf(s,db,'am',Date.parse('2026-12-03T21:00:00Z')).ownerReviewRequired,true);
+ assert.equal(B.POLICY.baseMinutes,1440);assert.equal(B.POLICY.baseShifts,4);
+ assert.equal(B.asOf(s,db,'am',Date.parse('2026-12-04T20:59:00Z')).active,true);
+ assert.equal(B.asOf(s,db,'am',Date.parse('2026-12-04T21:00:00Z')).ownerReviewRequired,true);
  assert.equal(JSON.stringify(db),before);
- assert.equal(A.COURSE.estimatedMinutes,1080);
+ assert.equal(A.COURSE.estimatedMinutes,1440);
 });
 test('product academy provides comprehensive, server-scored multilingual knowledge without exposing answers',()=>{
  const P=require('../enterprise/sbc-am-product-mastery-v1.cjs');
