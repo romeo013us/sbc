@@ -52,3 +52,15 @@ test('focused Academy exposes twenty-character notes, visible next action and ow
  assert(app.includes('sbcAcademyTrainingOnly'));
  assert(src('public/sbc-am-academy-v1.css').includes('.proof-step'));
 });
+
+test('guided classroom puts current lesson before optional resource library',()=>{
+ const html=src('public/sbc-am-academy.html'),js=src('public/sbc-am-academy-v1.js');
+ assert(html.indexOf('id="lessonTitle"')<html.indexOf('id="academyRecording"'));
+ assert(html.indexOf('id="goProve"')<html.indexOf('id="academyResourceLibrary"'));
+ assert(html.indexOf('id="academyResourceLibrary"')<html.indexOf('id="productMasteryStudio"'));
+ assert.match(html,/<details id="academyResourceLibrary"[^>]*>/);assert.doesNotMatch(html,/<details id="academyResourceLibrary"[^>]*\sopen[\s>]/);
+ assert(html.indexOf('id="learnPoints"')<html.indexOf('id="goProve"'));
+ assert.match(html,/id="academyLessonMap"/);
+ assert(js.includes('state.questions.length'));assert(js.includes('product exam'));
+ assert(js.includes('function followNext'));
+});
