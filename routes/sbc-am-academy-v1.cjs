@@ -4,6 +4,7 @@ const ACADEMY=require('../enterprise/sbc-am-academy-v1.cjs');
 const PRODUCT=require('../enterprise/sbc-am-product-mastery-v1.cjs');
 const FIELD=require('../enterprise/sbc-am-field-readiness-v1.cjs');
 const KIM=require('../enterprise/sbc-am-kim-simulator-v1.cjs');
+const SKILLS=require('../enterprise/sbc-am-skill-profile-v1.cjs');
 const GATES=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const BUDGET=require('../enterprise/sbc-am-training-budget-v1.cjs');
 const PRACTICE=require('../enterprise/sbc-am-practice-v2.cjs');
@@ -101,6 +102,12 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
    return res.json({ok:true,...FIELD.grade(req.body?.missionId,req.body?.answers)});
   }catch(e){return error(res,e);}
  });
+ get('/skill-profile',ctx=>{if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);return {profile:SKILLS.profile(ctx.s,ctx.tenant,ctx.user.id)};});
+ post('/skill-profile',async(ctx,req)=>{if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
+  const access=await practiceAccess(ctx);if(!['INITIAL_TRAINING','IN_SHIFT_REINFORCEMENT'].includes(access))fail('ACADEMY_PAID_PRACTICE_REQUIRED',409);
+  const practice=SKILLS.record(ctx.s,ctx.tenant,ctx.user.id,req.body);
+  return {practice,profile:SKILLS.profile(ctx.s,ctx.tenant,ctx.user.id)};
+ });
  get('/product-study',async ctx=>{const access=await practiceAccess(ctx);return {study:PRODUCT.study(),certificationCredit:false,practiceAccess:access,acceleratedPath:{targetMinutes:1080,maximumPlannedMinutes:1440,targetDays:3,maximumPlannedDays:4,ownerCertificationRequired:true,skipOfficialChecks:false,earlyLaunchGuaranteed:false}};});
  get('/window',async (ctx,req)=>{
   const base={...budget(ctx),readOnly:isReadOnly(),payrollAuthority:'SBC official employee time clock',wagesNotCapped:true};
@@ -122,6 +129,7 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
    readiness:GATES.readiness(ctx.s,ctx.db,u.id,profile),clearance:GATES.hasClearance(ctx.db.settings?.trainingCenterV2,ctx.db,u.id,profile),budget:budget(ctx,u.id),
    ...(profile!==undefined?{profile,rubric:profile?PRACTICE.rubric(req.query?.lang,profile.tier):[]}:{}),
    attempts:ctx.s.attempts.filter(a=>String(a.userId)===String(u.id)&&a.courseId===ACADEMY.COURSE_ID).slice(-150).reverse(),
+   skillProfile:SKILLS.profile(ctx.s,ctx.tenant,u.id),
    latestSamples:GATES.MODULES.map(id=>GATES.latestAttempt(ctx.s,u.id,id,'sbc_am_work_sample')).filter(Boolean),
    capstone:GATES.latestAttempt(ctx.s,u.id,'am-12','sbc_am_roleplay_for_owner_review'),
    certifications:ctx.s.certifications.filter(c=>String(c.userId)===String(u.id)&&c.courseId===ACADEMY.COURSE_ID),

@@ -24,6 +24,7 @@ const RE={
  GET:[
   new RegExp('^/api/sbc/journey/accounts/'+VALID_ID+'$'),
   new RegExp('^/api/training/courses/'+VALID_ID+'$'),
+  /^\/api\/sbc\/academy-am\/v1\/(?:product-study|skill-profile)$/,
   /^\/api\/sbc\/academy-am\/v1\/window$/,
   /^\/api\/sbc\/academy-am\/v1\/(?:quiz|lab)\/am-[0-9]{2}$/,
   new RegExp('^/api/prospect-intelligence/v4/accounts/'+VALID_ID+'/research$'),
@@ -37,6 +38,7 @@ const RE={
  ],
  POST:[
   /^\/api\/sbc\/academy-am\/v1\/window\/start$/,
+  /^\/api\/sbc\/academy-am\/v1\/(?:skill-profile|kim-simulator|field-readiness)$/,
   /^\/api\/sbc\/academy-am\/v1\/practice-ai$/,
   /^\/api\/sbc\/academy-am\/v1\/(?:quiz|roleplay|lab)\/am-[0-9]{2}$/,
   new RegExp('^/api/sbc/journey/accounts/'+VALID_ID+'/(?:review|consent|invite)$'),
