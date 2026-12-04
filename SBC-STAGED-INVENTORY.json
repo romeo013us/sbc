@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "status": "STAGING CANDIDATE ONLY \u2014 NOT LIVE CERTIFIED",
-  "sourceCommit": "53e14e0275d01831a7609ec4aab425774bacbbbe",
+  "sourceCommit": "033a0a02ed1edc8a6fb3c22d16196079afe98ec2",
   "files": {
     ".gitignore": "386b125f247ba4d984a9a56677db0dc162c5baa9f1a6607cb6dd895df8b36636",
     ".guardian/release-gate.json": "9670d15e402b5f554b8d1e0c891287aa9a5b1a325e01a16e755b692860f6abfb",
@@ -19,7 +19,7 @@
     "RELEASE-MANIFEST-V56.25.0.json": "545ca496a3b956c7c9023fc368138a878b6c6afffd0c72cf9406b4b22c4286eb",
     "SBC-COMPLETE-APP-PACKAGE-INFO.json": "72153f8eeb41689c12e4a97c891ad07b2289ebee0a6160b164069b364222ae47",
     "SBC-CONNECTED-JOURNEY-QA.json": "1384e8cc5f8e2118620b76d6379926938f4258ee6c2a24952c3eecc9994060c0",
-    "SBC-DEPLOY-RECEIPT.json": "b929194ab374949544d208089e06c305f2f338fc92d968fca467eee3c29af042",
+    "SBC-DEPLOY-RECEIPT.json": "f43b6dddb6535149ce8b9e03dcdea6fe955bb5ad7a611a9b1d23aeeab11c39a8",
     "SBC-P0P1-PREVIEW-QA.json": "cd5c017c6403715df30f5d916ce01f502731bdf72d9ffb39a89c5f7b0ab4b2c5",
     "START-HERE-SBC-COMMAND-CENTER-V66.txt": "ade97e1c1fb37e4398759ffb22dc47bdd25df0be196bc2002417418db36847c8",
     "V56.1.0-BUILD-MANIFEST.json": "6df195078d9702def09174072355f43a54e6d81d9ef7a1b4f9bc39e232a47749",
@@ -947,6 +947,7 @@
     "enterprise/sbc-website-sales-board.cjs": "eed35d181aa01059c415bbb61dfb11fbefdaabbefa156a982981bee087ecc3ad",
     "enterprise/sbc-website-workorders.cjs": "6b28c35aabd558c5110852082cec9e90c26928bc54f04666d1c9d05a8f21fb4d",
     "enterprise/sbc-wholesale-dispatch-v56130.js": "109e9f5e550cbea650e9dac627526176d72f7f8cc56e86ef34e7cae49d8bf5f4",
+    "enterprise/sbc-windsor-publisher.cjs": "13217bf69700b035b3aba5a66fa0add2ba8dc3002ce65452c3bce3f759170e9e",
     "enterprise/sbc-workforce-performance-v2.cjs": "8c3c71aac236232974d5974baffaf468499a0fa2203fb353de5000698b15a7f0",
     "enterprise/sbc-workforce-policy-guide-v3.cjs": "a61a348e1df1d7b4eb07f3289e725f83c7ac40d5ce93792b75f6d8b71d16af62",
     "enterprise/secret-consolidator.js": "e7e19eb64f8da1c440cd7627e69f9f213133f8bb3ae44c41cffd0253fac014e7",
@@ -2442,6 +2443,7 @@
     "test/sbc-website-production-shortcuts.test.cjs": "3980eef4b6686c7acdc5c2a902fed6e2e60689fbed379c3328f901c46a636cad",
     "test/sbc-website-sales-board.test.cjs": "21389a05d5b3b7e6ac1d5e93f18275ef0ad78d28dc1f7906b689588dade4ac0b",
     "test/sbc-website-workorders.test.cjs": "9e626eed9e4b5feb4b184319726afdbbd18ae5973b2bb76840271a82c5b44952",
+    "test/sbc-windsor-publisher.test.cjs": "335b91cc24963d506b85b31f2a369411788fdf95d247b4ca77f032830e242f2f",
     "test/sbc-workforce-payroll-boundary.test.cjs": "0b37018cfda51dce2ef898fadc2c1066991e0cda248d420f678bb3fa5c2458e4",
     "test/sbc-workstation-browser-wiring.test.cjs": "62c9879007e24a8714e1068a9a2393df9f367a3b1300e460b1db5fb41b8a0338",
     "test/sbc-workstation-loader.test.cjs": "2ec3e055d46220ae2725abf50e66c767df5cac4a851c1f37cdbef923f4eba5bc",
