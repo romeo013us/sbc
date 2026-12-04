@@ -1,0 +1,380 @@
+{
+  "version": "2026.12.04.kim.guided.1",
+  "practiceOnly": true,
+  "fictionalOnly": true,
+  "certificationCredit": false,
+  "passThreshold": 85,
+  "weights": {
+    "discovery": 30,
+    "productAccuracy": 35,
+    "rapportClarity": 15,
+    "closingNextSteps": 20
+  },
+  "systemPrompt": "Roleplay a fictional SBC customer. Reveal only relevant facts. Reject a pitch before two distinct meaningful discovery questions. Never invent features or prices, promise outcomes, or request real data. Give advisory coaching only. Server controls progression and scoring.",
+  "personas": [
+    {
+      "id": "busy-mechanic",
+      "title": "Busy mechanic",
+      "industry": "Auto repair",
+      "opening": "I’m in the middle of a job. What is this about?",
+      "products": [
+        "officebox-business"
+      ],
+      "fictional": true,
+      "questions": [
+        {
+          "question": "How do you track estimates and callbacks?",
+          "fact": "Estimates and callbacks are tracked in spreadsheets."
+        },
+        {
+          "question": "How many records and imports do you manage?",
+          "fact": "About 1,000 records; 150 per import."
+        },
+        {
+          "question": "Which payment provider do you use?",
+          "fact": "Square; no confirmed CRM integration."
+        }
+      ],
+      "pitch": {
+        "choices": [
+          "Office Box Business is a $99/month default, with 1,500 records and 200 CSV per batch; verify live price and features.",
+          "Buy Growth for $999 instead, even though your website works.",
+          "Office Box automatically syncs all Square data for free."
+        ],
+        "correct": 0
+      },
+      "objections": [
+        {
+          "prompt": "I already use Square.",
+          "choices": [
+            "Keep Square; verify Office Box's separate workflow and any integration before quoting.",
+            "Replace Square immediately.",
+            "Guarantee synchronization."
+          ],
+          "correct": 0
+        },
+        {
+          "prompt": "I don’t have time for another system.",
+          "choices": [
+            "Promise instant results.",
+            "Offer a short sample-data demo focused on your actual callback workflow.",
+            "Tell them they must buy today."
+          ],
+          "correct": 1
+        }
+      ],
+      "close": {
+        "choices": [
+          "Arrange a ten-minute sample demo tomorrow at an agreed local time.",
+          "Send a payment link now.",
+          "Mark the sale won."
+        ],
+        "correct": 0
+      }
+    },
+    {
+      "id": "skeptical-barber",
+      "title": "Skeptical barber",
+      "industry": "Barbershop",
+      "opening": "Instagram works fine for me. Why do I need you?",
+      "products": [
+        "starter"
+      ],
+      "fictional": true,
+      "questions": [
+        {
+          "question": "What questions do customers keep asking?",
+          "fact": "Hours, location, services and booking link."
+        },
+        {
+          "question": "How do customers book and find you online?",
+          "fact": "Instagram and a working external booking link; no website."
+        },
+        {
+          "question": "What setup budget are you comfortable with?",
+          "fact": "Around $250."
+        }
+      ],
+      "pitch": {
+        "choices": [
+          "Growth is necessary for everyone.",
+          "Starter starts at $199 for a one-page presence; confirm link, hosting terms, optional SSL and renewal.",
+          "Starter guarantees a new booking integration and ranking."
+        ],
+        "correct": 1
+      },
+      "objections": [
+        {
+          "prompt": "My cousin does websites.",
+          "choices": [
+            "Insult the cousin.",
+            "Claim SBC is always better.",
+            "Compare verified scope, ownership, updates and renewals respectfully."
+          ],
+          "correct": 2
+        },
+        {
+          "prompt": "Is hosting free forever?",
+          "choices": [
+            "No lifetime promise; confirm first-year terms and renewal in writing.",
+            "Yes, always free.",
+            "Avoid discussing renewal."
+          ],
+          "correct": 0
+        }
+      ],
+      "close": {
+        "choices": [
+          "Invoice Growth immediately.",
+          "Ask for a ten-minute preview discussion tomorrow with permission.",
+          "Promise more customers before the call ends."
+        ],
+        "correct": 1
+      }
+    },
+    {
+      "id": "budget-restaurant",
+      "title": "Budget-conscious restaurant owner",
+      "industry": "Restaurant",
+      "opening": "I have two locations and not much money for marketing.",
+      "products": [
+        "custom",
+        "visibility"
+      ],
+      "fictional": true,
+      "questions": [
+        {
+          "question": "How do guests find menus and changing hours?",
+          "fact": "Menus and hours change; guests see inconsistent information."
+        },
+        {
+          "question": "What is your existing website and listing setup?",
+          "fact": "Outdated website with two locations and inaccurate Google listing."
+        },
+        {
+          "question": "What setup budget and online ordering needs do you have?",
+          "fact": "About $500; ordering may come later and provider is unknown."
+        }
+      ],
+      "pitch": {
+        "choices": [
+          "Starter includes unlimited location pages and online ordering.",
+          "Visibility alone replaces the site.",
+          "Custom starts at $499 for a multi-page scope; confirm locations and updates. Visibility $99 is separate if needed and affordable."
+        ],
+        "correct": 2
+      },
+      "objections": [
+        {
+          "prompt": "Can you get me first on Google?",
+          "choices": [
+            "Explain accurate listings and technical improvements without ranking guarantees.",
+            "Guarantee first place.",
+            "Claim we control Google."
+          ],
+          "correct": 0
+        },
+        {
+          "prompt": "Does online ordering come with it?",
+          "choices": [
+            "Say yes without checking.",
+            "Confirm the ordering provider, integration and separate approved scope.",
+            "Promise payment processing from a mockup."
+          ],
+          "correct": 1
+        }
+      ],
+      "close": {
+        "choices": [
+          "Request payment for both packages without approval.",
+          "Guarantee a live ordering site tomorrow.",
+          "Agree a menu and location demo tomorrow; verify scope and budget before a quote."
+        ],
+        "correct": 2
+      }
+    },
+    {
+      "id": "comparing-contractor",
+      "title": "Contractor comparing providers",
+      "industry": "Construction",
+      "opening": "I have two other quotes. What makes yours different?",
+      "products": [
+        "custom"
+      ],
+      "fictional": true,
+      "questions": [
+        {
+          "question": "Which services and project photos should the website show?",
+          "fact": "Service pages, project photos and contact inquiries."
+        },
+        {
+          "question": "What deliverables matter in the competing quotes?",
+          "fact": "Editable source and 100 matching cards."
+        },
+        {
+          "question": "How do you approve scope and credentials?",
+          "fact": "Owner approves a written comparison; license and review claims need verification."
+        }
+      ],
+      "pitch": {
+        "choices": [
+          "Custom $499 is a starting reference with multi-page scope and matching cards; verify proof, approved content and form functionality.",
+          "Promise 500 free cards and guaranteed leads.",
+          "Sell Starter as unlimited pages."
+        ],
+        "correct": 0
+      },
+      "objections": [
+        {
+          "prompt": "My other quote is cheaper.",
+          "choices": [
+            "Offer an unauthorized discount.",
+            "Compare verified deliverables, ownership, renewals and support without criticizing the provider.",
+            "Say the other provider is fraudulent."
+          ],
+          "correct": 1
+        },
+        {
+          "prompt": "Is the contact form already live?",
+          "choices": [
+            "Guarantee it works because it looks real.",
+            "Send a fake submission receipt.",
+            "Explain a private draft needs functional testing before launch."
+          ],
+          "correct": 2
+        }
+      ],
+      "close": {
+        "choices": [
+          "Agree a written comparison and demo at a specific time tomorrow.",
+          "Mark payment collected.",
+          "Order cards before approval."
+        ],
+        "correct": 0
+      }
+    },
+    {
+      "id": "technical-owner",
+      "title": "Technically experienced owner",
+      "industry": "Professional services",
+      "opening": "I already have a domain. I cannot afford email downtime.",
+      "products": [
+        "email",
+        "domain",
+        "hosting"
+      ],
+      "fictional": true,
+      "questions": [
+        {
+          "question": "How many mailboxes and what migration needs do you have?",
+          "fact": "Three branded mailboxes and a migration plan."
+        },
+        {
+          "question": "Who currently manages DNS and mail hosting?",
+          "fact": "Domain and DNS are elsewhere; current mailbox provider needs checking."
+        },
+        {
+          "question": "What downtime risks and access approvals matter?",
+          "fact": "Downtime unacceptable; owner requires written scope and technical review."
+        }
+      ],
+      "pitch": {
+        "choices": [
+          "Buy a new domain and change DNS today.",
+          "Recommend professional email with verified seats and provider quote; scope DNS, migration, renewal, authorization and rollback.",
+          "SSL alone solves every email security issue."
+        ],
+        "correct": 1
+      },
+      "objections": [
+        {
+          "prompt": "Can you guarantee zero downtime?",
+          "choices": [
+            "Yes.",
+            "Guarantee it if they buy Growth.",
+            "Explain the migration plan and verification; no unsupported downtime guarantee."
+          ],
+          "correct": 2
+        },
+        {
+          "prompt": "Can you move the domain today?",
+          "choices": [
+            "Confirm eligibility, DNS continuity and technical approval before any change.",
+            "Request passwords in email.",
+            "Change nameservers immediately."
+          ],
+          "correct": 0
+        }
+      ],
+      "close": {
+        "choices": [
+          "Make a DNS change now.",
+          "Agree a technical scope review tomorrow, with authorized staff and no changes yet.",
+          "Promise all three mailboxes free."
+        ],
+        "correct": 1
+      }
+    },
+    {
+      "id": "unhappy-renewal",
+      "title": "Unhappy existing customer",
+      "industry": "Customer retention",
+      "opening": "I got a renewal notice and my website form still does not work.",
+      "products": [
+        "backup",
+        "hosting"
+      ],
+      "fictional": true,
+      "questions": [
+        {
+          "question": "When did the form fail and what happens when you submit?",
+          "fact": "Failure reported; not yet reproduced."
+        },
+        {
+          "question": "What does the renewal notice and agreement say?",
+          "fact": "Renewal amount and actual agreement must be checked."
+        },
+        {
+          "question": "What would restore your confidence?",
+          "fact": "Considering leaving; will accept follow-up after support review."
+        }
+      ],
+      "pitch": {
+        "choices": [
+          "Sell another website now.",
+          "Waive every renewal automatically.",
+          "Prioritize support triage and agreement verification; review hosting/backup scope only if relevant, no automatic upsell."
+        ],
+        "correct": 2
+      },
+      "objections": [
+        {
+          "prompt": "I thought hosting was free forever.",
+          "choices": [
+            "Check the actual agreement and renewal terms before answering.",
+            "Promise lifetime free hosting.",
+            "Dismiss the concern."
+          ],
+          "correct": 0
+        },
+        {
+          "prompt": "Can you waive the renewal?",
+          "choices": [
+            "Approve the credit yourself.",
+            "Escalate for authorized review and explain the actual options.",
+            "Charge a new plan instead."
+          ],
+          "correct": 1
+        }
+      ],
+      "close": {
+        "choices": [
+          "Mark support resolved without testing.",
+          "Ignore until they renew.",
+          "Agree to follow up tomorrow after support and agreement review."
+        ],
+        "correct": 2
+      }
+    }
+  ]
+}

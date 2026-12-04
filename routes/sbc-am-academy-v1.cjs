@@ -3,6 +3,7 @@ const TRAINING=require('../enterprise/training-system-v2.js');
 const ACADEMY=require('../enterprise/sbc-am-academy-v1.cjs');
 const PRODUCT=require('../enterprise/sbc-am-product-mastery-v1.cjs');
 const FIELD=require('../enterprise/sbc-am-field-readiness-v1.cjs');
+const KIM=require('../enterprise/sbc-am-kim-simulator-v1.cjs');
 const GATES=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const BUDGET=require('../enterprise/sbc-am-training-budget-v1.cjs');
 const PRACTICE=require('../enterprise/sbc-am-practice-v2.cjs');
@@ -45,6 +46,16 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   if(typeof getProfile!=='function')return undefined;
   try{return GATES.profileBinding(await getProfile(ctx.tenant,String(u.id)),u);}catch(_){return null;}
  }
+ // In-shift reinforcement is separate from the initial certification and training budget.
+ async function practiceAccess(ctx){
+  if(ctx.user.role==='owner')return 'OWNER_PREVIEW';
+  const profile=await readProfile(ctx,ctx.user);
+  const live=getDb(),state=live?.settings?.trainingCenterV2;
+  const open=(live?.settings?.v9?.timeEntries||[]).filter(e=>String(e.userId)===String(ctx.user.id)&&!e.clockOut);
+  if(open.length!==1||open[0].activeBreak||!Number.isFinite(Date.parse(open[0].clockIn||''))||Date.parse(open[0].clockIn)>Date.now())fail('ACADEMY_PAID_SHIFT_REQUIRED',409);
+  if(GATES.hasClearance(state,live,ctx.user.id,profile)===true&&['calling','training'].includes(open[0].mode))return 'IN_SHIFT_REINFORCEMENT';
+  BUDGET.permit(ctx.s,ctx.db,ctx.user.id);return 'INITIAL_TRAINING';
+ }
  function learner(ctx,id){
   if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
   if(!TRAINING.findModule(ctx.s,ACADEMY.COURSE_ID,id))fail('ACADEMY_LESSON_UNKNOWN',404);
@@ -65,6 +76,16 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   try{res.setHeader('Cache-Control','no-store');return res.json({ok:true,...await run});}catch(e){return error(res,e)}
  });}
  const budget=(ctx,id=ctx.user.id)=>BUDGET.asOf(ctx.s,ctx.db,id);
+ const kim=KIM.create();
+ app.post(PREFIX+'/kim-simulator',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{const ctx=context(req);if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
+   await practiceAccess(ctx);
+   const input=req.body||{};
+   const result=input.action==='start'?kim.start(ctx,input.personaId):input.action==='act'?kim.act(ctx,input.sessionId,input):null;
+   if(!result)fail('KIM_ACTION_INVALID');return res.json({ok:true,simulation:result});
+  }catch(e){return error(res,e);}
+ });
  app.post(PREFIX+'/practice-ai',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   try{const ctx=context(req,true);if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
@@ -76,11 +97,11 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
  app.post(PREFIX+'/field-readiness',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   try{const ctx=context(req);if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
-   BUDGET.permit(ctx.s,ctx.db,ctx.user.id);
+   await practiceAccess(ctx);
    return res.json({ok:true,...FIELD.grade(req.body?.missionId,req.body?.answers)});
   }catch(e){return error(res,e);}
  });
- get('/product-study',ctx=>{if(ctx.user.role==='account_manager')BUDGET.permit(ctx.s,ctx.db,ctx.user.id);return {study:PRODUCT.study(),certificationCredit:false};});
+ get('/product-study',async ctx=>{const access=await practiceAccess(ctx);return {study:PRODUCT.study(),certificationCredit:false,practiceAccess:access,acceleratedPath:{targetMinutes:1080,maximumPlannedMinutes:1440,targetDays:3,maximumPlannedDays:4,ownerCertificationRequired:true,skipOfficialChecks:false,earlyLaunchGuaranteed:false}};});
  get('/window',async (ctx,req)=>{
   const base={...budget(ctx),readOnly:isReadOnly(),payrollAuthority:'SBC official employee time clock',wagesNotCapped:true};
   if(req.query?.filStudy==='1'){if(ctx.user.role==='account_manager')BUDGET.permit(ctx.s,ctx.db,ctx.user.id);return {...base,filipinoStudy:FILIPINO_STUDY,aiPracticeAvailable:ctx.user.role==='account_manager'&&!isReadOnly()&&aiPractice.available()};}

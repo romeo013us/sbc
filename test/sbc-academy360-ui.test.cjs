@@ -21,7 +21,7 @@ function fixture(getProfile){
   else {const route=routes.find(r=>r.method===method&&new RegExp('^'+r.p.replace(/:[^/]+/g,'([^/]+)')+'$').test(u.pathname));assert(route,'known API '+u.pathname);const match=u.pathname.match(new RegExp('^'+route.p.replace(/:[^/]+/g,'([^/]+)')+'$')),names=route.p.match(/:[^/]+/g)||[],params=Object.fromEntries(names.map((n,i)=>[n.slice(1),match[i+1]]));await route.f({user:actor,params,body,query:Object.fromEntries(u.searchParams)},{setHeader(){},status(n){code=n;return this},json(d){data=d;return this}});}
   return {ok:code<400,status:code,json:async()=>JSON.parse(JSON.stringify(data))};
  }
- return {db,fetch,owner:()=>actor=db.users[1],durable:()=>durable};
+ return {db,fetch,owner:()=>actor=db.users[1],learner:()=>actor=db.users[0],durable:()=>durable};
 }
 async function wait(fn,label){for(let i=0;i<150;i++){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error('UI timeout: '+label);}
 async function ui(file,f){const dom=new JSDOM(fs.readFileSync(path.join(root,'public',file+'.html'),'utf8'),{url:'https://academy.test/'+file+'.html',runScripts:'outside-only'});dom.window.fetch=f.fetch;const errors=[];dom.window.addEventListener('error',e=>errors.push(e.message));dom.window.eval(fs.readFileSync(path.join(root,'public',file==='sbc-am-academy'?'sbc-am-academy-v1.js':'sbc-am-academy-owner-v2.js'),'utf8'));if(file==='sbc-am-academy')dom.window.eval(fs.readFileSync(path.join(root,'public','sbc-am-product-mastery-v1.js'),'utf8'));return {dom,d:dom.window.document,errors};}
@@ -78,6 +78,25 @@ test('authenticated product mastery studio exposes catalog, recall, scenarios an
   findButton('Next turn →').click();assert(d.getElementById('productMasteryPanel').textContent.includes('$199'));
   d.querySelector('[data-pm-tab="anatomy"]').click();assert.equal(d.querySelectorAll('#productMasteryPanel article').length,3);assert(d.getElementById('productMasteryPanel').textContent.includes('$99/month default'));
 
+  d.querySelector('[data-pm-tab="kim"]').click();assert.equal(d.querySelectorAll('#productMasteryPanel article').length,6);
+  d.querySelector('#productMasteryPanel article button').click();await wait(()=>d.getElementById('productMasteryPanel').textContent.includes('Discovery: 0 / 2'),'Kim start');
+  d.querySelectorAll('#productMasteryPanel .pm-choice')[0].click();await wait(()=>d.getElementById('productMasteryPanel').textContent.includes('Discovery: 1 / 2'),'Kim first question');
+  d.querySelectorAll('#productMasteryPanel .pm-choice')[1].click();await wait(()=>d.getElementById('productMasteryPanel').textContent.includes('Discovery: 2 / 2'),'Kim gate');
+  d.querySelectorAll('#productMasteryPanel .pm-choice')[0].click();await wait(()=>d.getElementById('productMasteryPanel').textContent.includes('I already use Square.'),'Kim objection');
+  d.querySelector('[data-pm-tab="sandbox"]').click();assert(d.getElementById('productMasteryPanel').textContent.includes('SANDBOX MODE — NO LIVE CHARGE'));
+  d.querySelector('#productMasteryPanel article button').click();
+  for(let i=0;i<5;i++){const b=[...d.querySelectorAll('#productMasteryPanel button')].find(x=>/Continue practice|Create sample inquiry|Simulate receipt/.test(x.textContent));assert(b);b.click();}
+  assert(d.getElementById('productMasteryPanel').textContent.includes('No live records were created.'));
+  d.querySelector('[data-pm-tab="learnEarn"]').click();assert(d.getElementById('productMasteryPanel').textContent.includes('300 minutes'));
+  const learnButton=label=>[...d.querySelectorAll('#productMasteryPanel button')].find(b=>b.textContent===label);
+  learnButton('Start 10-minute skill check').click();assert.equal(d.querySelectorAll('#productMasteryPanel .pm-choice').length,3);
+  d.querySelectorAll('#productMasteryPanel .pm-choice')[0].click();d.querySelectorAll('#productMasteryPanel .pm-choice')[1].click();
+  assert(d.getElementById('productMasteryPanel').textContent.includes('100%'));
+  learnButton('Free learning library').click();assert.equal(d.querySelectorAll('#productMasteryPanel a').length,20);learnButton('VistaPrint').click();assert.equal(d.querySelectorAll('#productMasteryPanel a').length,5);assert(d.getElementById('productMasteryPanel').textContent.includes('paper and finishes'));
+  learnButton('Industry battlecards').click();assert.equal(d.querySelectorAll('#productMasteryPanel article').length,10);
+  learnButton('Objection vault').click();assert.equal(d.querySelectorAll('#productMasteryPanel details').length,28);
+  const search=d.querySelector('#productMasteryPanel input');search.value='cousin';search.dispatchEvent(new dom.window.Event('input'));assert.equal(d.querySelectorAll('#productMasteryPanel details').length,1);
+
   assert.equal(G.hasClearance(T.ensureState(f.db),f.db,'am'),false);assert.deepEqual(errors,[]);
  }finally{dom.window.close();}
 });
@@ -111,6 +130,18 @@ test('learner interface completes all twelve Spanish labs and owner interface re
   od.getElementById('extensionMinutes').value='60';od.getElementById('extensionShifts').value='1';od.getElementById('extensionReason').value='One targeted supervised practice extension approved.';submit(owner.dom,'extensionForm');await wait(()=>od.getElementById('ownerStats').textContent.includes('/1500'),'actual extension');
   od.getElementById('certificationReason').value='All practical knowledge and observed bilingual evidence meets the standard.';click(od,'certifySubmit');await wait(()=>G.hasClearance(T.ensureState(f.db),f.db,'am'),'certification');await wait(()=>od.getElementById('certificationHistory').textContent.includes('Certified'),'certificate history');
   assert.equal(G.hasClearance(T.ensureState(f.durable()),f.durable(),'am'),true,'clearance survives serialized restart');assert.deepEqual(owner.errors,[]);
+  f.learner();for(const e of f.db.settings.v9.timeEntries)if(!e.clockOut)e.clockOut=new Date().toISOString();
+  let result=await f.fetch(P+'/product-study');assert.equal(result.ok,false,'no off-clock practice');
+  f.db.settings.v9.timeEntries.push({id:'selling-shift',userId:'am',mode:'calling',clockIn:new Date(Date.now()-1000).toISOString()});
+  result=await f.fetch(P+'/product-study');assert.equal(result.ok,true,'certified employee can study on selling shift');
+  const study=await result.json();assert.equal(study.practiceAccess,'IN_SHIFT_REINFORCEMENT');assert.equal(study.acceleratedPath.targetMinutes,1080);assert.equal(study.acceleratedPath.maximumPlannedMinutes,1440);
+  result=await f.fetch(P+'/kim-simulator',{method:'POST',body:JSON.stringify({action:'start',personaId:'busy-mechanic'})});assert.equal(result.ok,true,'certified employee can practice Kim on selling shift');
+  f.db.settings.v9.timeEntries.at(-1).activeBreak={start:new Date().toISOString()};
+  result=await f.fetch(P+'/product-study');assert.equal(result.ok,false,'no practice during unpaid break');
+  delete f.db.settings.v9.timeEntries.at(-1).activeBreak;
+  T.ensureState(f.db).certifications.at(-1).status='Revoked';
+  result=await f.fetch(P+'/product-study');assert.equal(result.ok,false,'revoked clearance cannot unlock reinforcement');
+
  }finally{owner.dom.window.close();}
 });
 

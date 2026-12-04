@@ -4,3 +4,5 @@
 .product-mastery .pm-playbook summary{cursor:pointer;line-height:1.5}.product-mastery .pm-playbook[open]{border-left:3px solid #a6efcd;padding-left:10px}.product-mastery .pm-actions button[aria-pressed=true]{border-color:#a6efcd}.product-mastery .pm-card+.pm-card{margin-top:6px}
 
 .product-mastery .pm-shadow-active{border:2px solid #a6efcd;border-left-width:6px;background:#153e48}.product-mastery .pm-shadow-label{color:#a6efcd;font-weight:800;font-size:.78rem;letter-spacing:.07em;margin:0 0 10px}.product-mastery .pm-shadow-active p{overflow-wrap:anywhere}
+
+.product-mastery .pm-sandbox-banner{border:2px solid #ffcf70;padding:12px;font-weight:850;color:#ffdf9b;background:#392a16;border-radius:8px}.product-mastery .pm-before{border-left:5px solid #f0b58a}.product-mastery .pm-after{border-left:5px solid #a6efcd}.product-mastery [aria-current=step]{font-weight:800;color:#a6efcd}

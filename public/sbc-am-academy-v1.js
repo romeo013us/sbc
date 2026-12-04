@@ -56,7 +56,7 @@
   const id=state.moduleId,blocker=gradingBlocker(),next=nextMissingStep();
   const steps=[
    [t('Watch the SBC simulated workstation lesson','Vea la lección simulada del puesto SBC'),null],
-   [t('Apply the expert coaching in this lesson before Prove It','Aplique la orientación de expertos de esta lección antes de Demuestre'),null],
+   [t('Apply the expert coaching in this lesson before Prove It (official provider library preferred; archived clips optional)','Aplique la orientación de expertos de esta lección antes de Demuestre'),null],
    [t('Score the structured work sample (85% minimum)','Evalúe la práctica estructurada (mínimo 85%)'),sampled(id)],
    [t('Submit the written roleplay for owner review','Envíe la simulación escrita para revisión'),practiced(id)],
    [t('Score all knowledge answers','Evalúe las cinco respuestas de conocimientos'),knowledge(id)],
