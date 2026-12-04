@@ -21,7 +21,7 @@ function fixture(getProfile){
   else {const route=routes.find(r=>r.method===method&&new RegExp('^'+r.p.replace(/:[^/]+/g,'([^/]+)')+'$').test(u.pathname));assert(route,'known API '+u.pathname);const match=u.pathname.match(new RegExp('^'+route.p.replace(/:[^/]+/g,'([^/]+)')+'$')),names=route.p.match(/:[^/]+/g)||[],params=Object.fromEntries(names.map((n,i)=>[n.slice(1),match[i+1]]));await route.f({user:actor,params,body,query:Object.fromEntries(u.searchParams)},{setHeader(){},status(n){code=n;return this},json(d){data=d;return this}});}
   return {ok:code<400,status:code,json:async()=>JSON.parse(JSON.stringify(data))};
  }
- return {db,fetch,owner:()=>actor=db.users[1],durable:()=>durable};
+ return {db,fetch,owner:()=>actor=db.users[1],learner:()=>actor=db.users[0],durable:()=>durable};
 }
 async function wait(fn,label){for(let i=0;i<150;i++){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error('UI timeout: '+label);}
 async function ui(file,f){const dom=new JSDOM(fs.readFileSync(path.join(root,'public',file+'.html'),'utf8'),{url:'https://academy.test/'+file+'.html',runScripts:'outside-only'});dom.window.fetch=f.fetch;const errors=[];dom.window.addEventListener('error',e=>errors.push(e.message));dom.window.eval(fs.readFileSync(path.join(root,'public',file==='sbc-am-academy'?'sbc-am-academy-v1.js':'sbc-am-academy-owner-v2.js'),'utf8'));if(file==='sbc-am-academy')dom.window.eval(fs.readFileSync(path.join(root,'public','sbc-am-product-mastery-v1.js'),'utf8'));return {dom,d:dom.window.document,errors};}
@@ -130,6 +130,18 @@ test('learner interface completes all twelve Spanish labs and owner interface re
   od.getElementById('extensionMinutes').value='60';od.getElementById('extensionShifts').value='1';od.getElementById('extensionReason').value='One targeted supervised practice extension approved.';submit(owner.dom,'extensionForm');await wait(()=>od.getElementById('ownerStats').textContent.includes('/1500'),'actual extension');
   od.getElementById('certificationReason').value='All practical knowledge and observed bilingual evidence meets the standard.';click(od,'certifySubmit');await wait(()=>G.hasClearance(T.ensureState(f.db),f.db,'am'),'certification');await wait(()=>od.getElementById('certificationHistory').textContent.includes('Certified'),'certificate history');
   assert.equal(G.hasClearance(T.ensureState(f.durable()),f.durable(),'am'),true,'clearance survives serialized restart');assert.deepEqual(owner.errors,[]);
+  f.learner();for(const e of f.db.settings.v9.timeEntries)if(!e.clockOut)e.clockOut=new Date().toISOString();
+  let result=await f.fetch(P+'/product-study');assert.equal(result.ok,false,'no off-clock practice');
+  f.db.settings.v9.timeEntries.push({id:'selling-shift',userId:'am',mode:'calling',clockIn:new Date(Date.now()-1000).toISOString()});
+  result=await f.fetch(P+'/product-study');assert.equal(result.ok,true,'certified employee can study on selling shift');
+  const study=await result.json();assert.equal(study.practiceAccess,'IN_SHIFT_REINFORCEMENT');assert.equal(study.acceleratedPath.targetMinutes,1080);assert.equal(study.acceleratedPath.maximumPlannedMinutes,1440);
+  result=await f.fetch(P+'/kim-simulator',{method:'POST',body:JSON.stringify({action:'start',personaId:'busy-mechanic'})});assert.equal(result.ok,true,'certified employee can practice Kim on selling shift');
+  f.db.settings.v9.timeEntries.at(-1).activeBreak={start:new Date().toISOString()};
+  result=await f.fetch(P+'/product-study');assert.equal(result.ok,false,'no practice during unpaid break');
+  delete f.db.settings.v9.timeEntries.at(-1).activeBreak;
+  T.ensureState(f.db).certifications.at(-1).status='Revoked';
+  result=await f.fetch(P+'/product-study');assert.equal(result.ok,false,'revoked clearance cannot unlock reinforcement');
+
  }finally{owner.dom.window.close();}
 });
 
