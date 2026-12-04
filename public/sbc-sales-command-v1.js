@@ -377,7 +377,8 @@
    const data=await api('/api/owner/sales-command/workforce/review?'+params),r=data.review;
    result.textContent='Collected '+money(r.revenueCents)+' / '+money(r.targetCents)+' · Grade '+(r.grade??'not graded')+' · '+r.newPayingCustomers+' new paying customers · Day 10 milestone: '+r.twoCustomerMilestone+'. Ledger completeness not verified; review lead quality and signed terms. No payroll or personnel action.';
    const d=r.day10Review;
-   if(d&&d.band!=='LEGACY_REVIEW'){
+   if(r.ramp){result.textContent+=' Training-first Standard ramp: '+r.ramp.weeks.map(w=>'Week '+w.week+' '+money(w.collectedCents)+' / '+(w.week===1?'no minimum':money(w.targetCents))).join(' · ')+'. Week two stretch $750. Coaching review only; signed compensation unchanged.';}
+   if(d&&d.band!=='LEGACY_REVIEW'&&!r.ramp){
     const labels={BELOW_MINIMUM:'below 50% retention floor',FINAL_WARNING:'final warning range',CONDITIONAL:'conditional retention range',MEETS:'meets target',EXCEEDS:'exceeds target',EXCEPTIONAL:'exceptional'};
     result.textContent+=' Day-10 benchmark (provisional): '+(d.band==='PENDING'?'pending; target '+money(d.targetCents)+'; minimum '+money(d.minimumCents):money(d.collectedCents)+' / '+money(d.targetCents)+' through '+d.throughDate+'; '+(labels[d.band]||'review required')+'. Confirm actual scheduled opportunity and signed policy before retention decision.');
    }
