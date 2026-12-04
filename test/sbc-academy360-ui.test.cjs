@@ -92,7 +92,7 @@ test('authenticated product mastery studio exposes catalog, recall, scenarios an
   learnButton('Start 10-minute skill check').click();assert.equal(d.querySelectorAll('#productMasteryPanel .pm-choice').length,3);
   d.querySelectorAll('#productMasteryPanel .pm-choice')[0].click();d.querySelectorAll('#productMasteryPanel .pm-choice')[1].click();
   assert(d.getElementById('productMasteryPanel').textContent.includes('100%'));
-  learnButton('Free learning library').click();assert.equal(d.querySelectorAll('#productMasteryPanel a').length,11);
+  learnButton('Free learning library').click();assert.equal(d.querySelectorAll('#productMasteryPanel a').length,20);learnButton('VistaPrint').click();assert.equal(d.querySelectorAll('#productMasteryPanel a').length,5);assert(d.getElementById('productMasteryPanel').textContent.includes('paper and finishes'));
   learnButton('Industry battlecards').click();assert.equal(d.querySelectorAll('#productMasteryPanel article').length,10);
   learnButton('Objection vault').click();assert.equal(d.querySelectorAll('#productMasteryPanel details').length,28);
   const search=d.querySelector('#productMasteryPanel input');search.value='cousin';search.dispatchEvent(new dom.window.Event('input'));assert.equal(d.querySelectorAll('#productMasteryPanel details').length,1);

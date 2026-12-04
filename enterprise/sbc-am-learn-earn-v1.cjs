@@ -1,6 +1,6 @@
 'use strict';
 const DATA={
-  "version": "2026.12.04.learn-earn.1",
+  "version": "2026.12.04.provider-first.1",
   "initialMinutes": 1440,
   "workday": [
     {
@@ -36,7 +36,8 @@ const DATA={
       "task": "Watch selected domain, renewal and nameserver lessons. Explain the difference between a domain and hosting.",
       "external": true,
       "credit": false,
-      "ownerOnly": false
+      "ownerOnly": false,
+      "minutes": 10
     },
     {
       "id": "r2",
@@ -47,7 +48,8 @@ const DATA={
       "task": "Review hosting, cPanel and AutoSSL concepts. Do not assume SBC plans share every capability.",
       "external": true,
       "credit": false,
-      "ownerOnly": false
+      "ownerOnly": false,
+      "minutes": 10
     },
     {
       "id": "r3",
@@ -58,7 +60,8 @@ const DATA={
       "task": "Find SSL, backup and Microsoft 365 guidance; explain one limitation of each.",
       "external": true,
       "credit": false,
-      "ownerOnly": false
+      "ownerOnly": false,
+      "minutes": 10
     },
     {
       "id": "r4",
@@ -69,7 +72,8 @@ const DATA={
       "task": "Understand the storefront and recurring pricing. No changes to reseller settings.",
       "external": true,
       "credit": false,
-      "ownerOnly": false
+      "ownerOnly": false,
+      "minutes": 10
     },
     {
       "id": "r5",
@@ -80,7 +84,8 @@ const DATA={
       "task": "Pick one short product lesson; cross-check the actual SBC catalog, not GoDaddy retail prices.",
       "external": true,
       "credit": false,
-      "ownerOnly": false
+      "ownerOnly": false,
+      "minutes": 10
     },
     {
       "id": "r6",
@@ -91,7 +96,8 @@ const DATA={
       "task": "Study one lesson, then rehearse a permission-first SBC opening.",
       "external": true,
       "credit": false,
-      "ownerOnly": false
+      "ownerOnly": false,
+      "minutes": 10
     },
     {
       "id": "r7",
@@ -102,7 +108,8 @@ const DATA={
       "task": "Create a relevant next action for a fictional business; respect contact restrictions.",
       "external": true,
       "credit": false,
-      "ownerOnly": false
+      "ownerOnly": false,
+      "minutes": 10
     },
     {
       "id": "r8",
@@ -113,7 +120,8 @@ const DATA={
       "task": "Select one lesson on consultative discovery or advising; apply it to outbound practice. Free account may be required.",
       "external": true,
       "credit": false,
-      "ownerOnly": false
+      "ownerOnly": false,
+      "minutes": 10
     },
     {
       "id": "r9",
@@ -124,7 +132,8 @@ const DATA={
       "task": "Use selected relationship or follow-up lessons only during paid learning time.",
       "external": true,
       "credit": false,
-      "ownerOnly": false
+      "ownerOnly": false,
+      "minutes": 10
     },
     {
       "id": "r10",
@@ -135,7 +144,8 @@ const DATA={
       "task": "Authoring reference for the owner; no hosted subscription or plugin installation. Existing SBC interactions are used.",
       "external": true,
       "credit": false,
-      "ownerOnly": true
+      "ownerOnly": true,
+      "minutes": 10
     },
     {
       "id": "r11",
@@ -146,7 +156,116 @@ const DATA={
       "task": "Optional owner research; self-hosting takes integration work. Not an AM requirement.",
       "external": true,
       "credit": false,
-      "ownerOnly": true
+      "ownerOnly": true,
+      "minutes": 10
+    },
+    {
+      "id": "r12",
+      "provider": "VistaPrint",
+      "title": "Business card paper and finishes",
+      "url": "https://www.vistaprint.com/hub/business-card-paper/",
+      "topic": "print",
+      "minutes": 8,
+      "task": "Explain paper weight, matte versus gloss and when a customer may prefer a specialty finish.",
+      "external": true,
+      "credit": false,
+      "ownerOnly": false
+    },
+    {
+      "id": "r13",
+      "provider": "VistaPrint",
+      "title": "Preparing business card print files",
+      "url": "https://www.vistaprint.com/hub/business-card-file-prep/",
+      "topic": "print",
+      "minutes": 10,
+      "task": "Explain bleed, safe area, resolution and proof approval before order submission.",
+      "external": true,
+      "credit": false,
+      "ownerOnly": false
+    },
+    {
+      "id": "r14",
+      "provider": "VistaPrint",
+      "title": "Print marketing materials guide",
+      "url": "https://www.vistaprint.com/hub/print-marketing-materials/",
+      "topic": "print",
+      "minutes": 10,
+      "task": "Match a card, flyer, brochure or banner to a fictional customer objective.",
+      "external": true,
+      "credit": false,
+      "ownerOnly": false
+    },
+    {
+      "id": "r15",
+      "provider": "VistaPrint",
+      "title": "Business card options",
+      "url": "https://www.vistaprint.com/business-cards",
+      "topic": "print",
+      "minutes": 5,
+      "task": "Compare sample sizes and finishes; quote only the SBC approved catalog.",
+      "external": true,
+      "credit": false,
+      "ownerOnly": false
+    },
+    {
+      "id": "r16",
+      "provider": "VistaPrint",
+      "title": "Marketing materials catalog",
+      "url": "https://www.vistaprint.com/marketing-materials",
+      "topic": "print",
+      "minutes": 5,
+      "task": "Identify relevant products; verify SBC availability, shipping, proofs and delivery.",
+      "external": true,
+      "credit": false,
+      "ownerOnly": false
+    },
+    {
+      "id": "r17",
+      "provider": "HubSpot",
+      "title": "Inbound sales fundamentals",
+      "url": "https://academy.hubspot.com/lessons/inbound-sales-fundamentals",
+      "topic": "discovery",
+      "minutes": 10,
+      "task": "Learn how to identify buyer needs; rehearse a permission-first outbound question.",
+      "external": true,
+      "credit": false,
+      "ownerOnly": false
+    },
+    {
+      "id": "r18",
+      "provider": "HubSpot",
+      "title": "Delivering exceptional customer support",
+      "url": "https://academy.hubspot.com/courses/delivering-exceptional-customer-support",
+      "topic": "retention",
+      "minutes": 10,
+      "task": "Select one lesson; practice acknowledging a renewal or support issue.",
+      "external": true,
+      "credit": false,
+      "ownerOnly": false
+    },
+    {
+      "id": "r19",
+      "provider": "GoDaddy",
+      "title": "Plan your online presence",
+      "url": "https://www.godaddy.com/how-to",
+      "topic": "domain",
+      "minutes": 10,
+      "task": "Choose the online presence course and review business email, website and domain basics.",
+      "external": true,
+      "credit": false,
+      "ownerOnly": false
+    },
+    {
+      "id": "r20",
+      "provider": "GoDaddy",
+      "title": "Reseller control center overview",
+      "url": "https://www.godaddy.com/how-to/getting-started-with-the-godaddy-reseller-program/introduction-to-godaddy-reseller",
+      "topic": "pricing",
+      "minutes": 8,
+      "task": "Review storefront and product-pricing concepts only. No changes to SBC settings.",
+      "external": true,
+      "credit": false,
+      "ownerOnly": false
     }
   ],
   "topics": [
@@ -309,6 +428,43 @@ const DATA={
           ],
           "correct": 2,
           "feedback": "Take ownership of the next step without inventing consent."
+        }
+      ]
+    },
+    {
+      "id": "print",
+      "title": "Print product and proof knowledge",
+      "objective": "Match print products to the customer's needs and verify the approved proof.",
+      "quiz": [
+        {
+          "prompt": "The customer wants cards they can write appointment notes on. What should you verify?",
+          "choices": [
+            "Gloss is always the best.",
+            "An appropriate writable finish and actual SBC stock availability.",
+            "All finishes are identical."
+          ],
+          "correct": 1,
+          "feedback": "Choose stock and finish based on use; verify vendor and SBC availability."
+        },
+        {
+          "prompt": "Artwork has text near the trim line. What should happen before ordering?",
+          "choices": [
+            "Verify safe area, bleed and approved proof for that exact product.",
+            "Send it to production immediately.",
+            "Promise perfect printing."
+          ],
+          "correct": 0,
+          "feedback": "Verify the product-specific template and get proof approval first."
+        },
+        {
+          "prompt": "The vendor website shows a promotion. Which price should the AM use?",
+          "choices": [
+            "Promise the vendor promotion and free shipping.",
+            "Match every vendor price automatically.",
+            "Verify SBC approved quote, fees, taxes, shipping and delivery."
+          ],
+          "correct": 2,
+          "feedback": "Vendor retail pricing is not SBC pricing or proof of availability."
         }
       ]
     }
@@ -584,7 +740,7 @@ const DATA={
     },
     {
       "day": 5,
-      "topic": "demo",
+      "topic": "print",
       "minutes": 20,
       "focus": "Learn and apply"
     },
@@ -626,7 +782,7 @@ const DATA={
     },
     {
       "day": 12,
-      "topic": "demo",
+      "topic": "print",
       "minutes": 20,
       "focus": "Practice customer relationships"
     },
@@ -656,7 +812,7 @@ const DATA={
     },
     {
       "day": 17,
-      "topic": "demo",
+      "topic": "print",
       "minutes": 20,
       "focus": "Develop independence"
     },
