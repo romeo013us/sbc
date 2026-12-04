@@ -35,3 +35,5 @@ test('sandbox step transitions cannot skip simulated payment or imply live charg
  for(const x of S.industries){assert(P.CATALOG.some(p=>p.id===x.productId));assert(x.before&&x.after);}
  assert.equal(S.banner,'SANDBOX MODE — NO LIVE CHARGE');
 });
+
+test('repeated questions cannot grow a session beyond its turn limit',()=>{const k=K.create();let s=k.start(ctx,K.PERSONAS[0].id);for(let i=0;i<20;i++)s=k.act(ctx,s.id,{kind:'question',choice:0,revision:s.revision});assert.equal(s.discoveryCount,1);assert.throws(()=>k.act(ctx,s.id,{kind:'question',choice:1,revision:s.revision}),/TURN_LIMIT/);});

@@ -21,7 +21,7 @@ function create({now=Date.now}={}){
   if(sessions.size>=500)fail('KIM_SESSION_CAPACITY',429);
   const s={id:crypto.randomUUID(),owner,p,at:now(),rev:0,stage:'discovery',seen:new Set(),objection:0,prematurePitch:false,critical:false,points:{discovery:0,productAccuracy:0,rapportClarity:0,closingNextSteps:0},transcript:[{speaker:'Kim',text:p.opening}],feedback:'Ask about the customer before offering a product.'};sessions.set(s.id,s);return view(s);
  }
- function act(ctx,id,input){const s=lookup(ctx,id),p=s.p;const {kind,choice,revision}=input||{};if(revision!==s.rev)fail('KIM_REVISION_CONFLICT',409);if(s.stage==='complete')fail('KIM_SESSION_COMPLETE',409);
+ function act(ctx,id,input){const s=lookup(ctx,id),p=s.p;const {kind,choice,revision}=input||{};if(revision!==s.rev)fail('KIM_REVISION_CONFLICT',409);if(s.stage==='complete')fail('KIM_SESSION_COMPLETE',409);if(s.rev>=20)fail('KIM_ATTEMPT_TURN_LIMIT',409);
   if(kind==='pitch'&&s.stage==='discovery'){s.prematurePitch=true;s.feedback='Premature pitch: this attempt cannot earn mastery. Ask two distinct qualifying questions, then retry for a clean pass.';s.transcript.push({speaker:'Kim',text:'Hold on. You do not know enough about my business yet. Ask how we operate first.'});}
   else if(kind==='question'&&s.stage==='discovery'){if(!Number.isInteger(choice)||!p.questions[choice])fail('KIM_CHOICE_INVALID');const q=p.questions[choice];s.transcript.push({speaker:'AM',text:q.question},{speaker:'Kim',text:q.fact});s.seen.add(choice);s.points.discovery=Math.min(30,s.seen.size*15);s.feedback=s.seen.size>=2?'Discovery complete. Recommend the best fit.':'Ask about a different business topic.';if(s.seen.size>=2)s.stage='pitch';}
   else if(kind===s.stage&&['pitch','objection','close'].includes(kind)){
