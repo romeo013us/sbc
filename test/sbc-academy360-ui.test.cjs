@@ -37,6 +37,11 @@ test('authenticated product mastery studio exposes catalog, recall, scenarios an
   click(d,'productMasteryLoad');await wait(()=>!d.getElementById('productMasteryContent').hidden,'optional study available off clock');assert(d.getElementById('labSubmit').disabled);assert.equal(f.db.settings.v9.timeEntries.length,0);
   click(d,'clockInAcademy');await wait(()=>!d.getElementById('labSubmit').disabled,'official clock');
   click(d,'productMasteryLoad');await wait(()=>!d.getElementById('productMasteryContent').hidden,'product study');
+  assert(d.getElementById('productMasteryPanel').textContent.includes('Start here'));
+  assert(d.getElementById('productMasteryPanel').textContent.includes('18 hours'));
+  assert.equal(d.querySelectorAll('#productMasteryPanel [data-launch-day]').length,4);
+  assert(d.getElementById('productMasteryPanel').textContent.includes('100% product exam'));
+  d.querySelector('[data-pm-tab="catalog"]').click();
   assert.equal(d.querySelectorAll('#productMasteryPanel .pm-card').length,26);
   d.querySelector('[data-pm-tab="cards"]').click();assert(d.getElementById('productMasteryPanel').textContent.includes('Active recall'));
   d.querySelector('[data-pm-tab="drills"]').click();d.querySelector('#productMasteryPanel .pm-choice').click();assert(d.getElementById('productMasteryPanel').textContent.includes('Correct.'));
