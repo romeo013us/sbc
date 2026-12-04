@@ -76,6 +76,28 @@ function showAnatomy(){
 }
 let kimSession=null,kimBusy=false,kimError='',kimPasses=new Set(),sandboxId=null,sandboxStep=0;
 async function kimRequest(input){if(kimBusy)return;kimBusy=true;kimError='';render();try{const response=await fetch('/api/sbc/academy-am/v1/kim-simulator',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(input)});const result=await response.json();if(!response.ok||!result.ok||!result.simulation)throw Error(result.error||'Simulator unavailable');kimSession=result.simulation;if(kimSession.result?.passed)kimPasses.add(kimSession.personaId);}catch(e){kimError=String(e.message);}finally{kimBusy=false;render();}}
+let voiceCleanup=()=>{};
+function showVoiceRehearsal(call){
+ const panel=el('section',undefined,'pm-card');panel.append(el('h4','Speak it before you select it'),el('p','Answer the fictional customer naturally, as if a trainer were listening. Record up to 60 seconds and listen to your own delivery. Local playback only; no upload, AI analysis or score. Do not include real customer information.'));
+ const message=el('p','Microphone starts only when you request it.');message.setAttribute('role','status');
+ const playback=el('audio');playback.controls=true;playback.hidden=true;
+ let stream=null,recorder=null,url=null,timer=null,disposed=false,parts=[];
+ function clear(){disposed=true;clearTimeout(timer);if(recorder&&recorder.state!=='inactive')try{recorder.stop();}catch(_){}if(stream)stream.getTracks().forEach(t=>t.stop());if(url)URL.revokeObjectURL(url);}
+ voiceCleanup=clear;
+ const stop=btn('Stop recording',()=>{if(recorder&&recorder.state==='recording')recorder.stop();});stop.disabled=true;
+ const start=btn('Record my spoken answer',async()=>{
+  if(disposed)return;if(!window.MediaRecorder||!navigator.mediaDevices?.getUserMedia){message.textContent='Microphone recording is not supported here. Rehearse aloud, then select your answer.';return;}
+  start.disabled=true;message.textContent='Requesting microphone permission…';
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:true});if(disposed){stream.getTracks().forEach(t=>t.stop());return;}
+   if(url)URL.revokeObjectURL(url);url=null;playback.hidden=true;parts=[];
+   recorder=new MediaRecorder(stream);recorder.ondataavailable=e=>{if(e.data?.size)parts.push(e.data);};
+   recorder.onstop=()=>{clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop());if(disposed)return;start.disabled=false;stop.disabled=true;if(!parts.length){message.textContent='No audio captured. Try again or rehearse aloud.';return;}url=URL.createObjectURL(new Blob(parts,{type:recorder.mimeType||'audio/webm'}));playback.src=url;playback.hidden=false;message.textContent='Listen back: Did you sound clear, confident, accurate and respectful? Then choose the best response.';};
+   recorder.onerror=()=>{clear();message.textContent='Recording failed. Rehearse aloud instead.';};
+   recorder.start();stop.disabled=false;message.textContent='Recording — speak your answer; stop when finished.';timer=setTimeout(()=>{if(recorder?.state==='recording')recorder.stop();},60000);
+  }catch(_){stream?.getTracks().forEach(t=>t.stop());if(!disposed){start.disabled=false;stop.disabled=true;message.textContent='Microphone unavailable. Rehearse aloud or continue with text choices.';}}
+ });
+ panel.append(start,stop,message,playback);call.append(panel);
+}
 function showKim(){
  host.append(el('h3','Kim · guided customer roleplay'),el('p','Fictional, scripted conversation with server-graded choices. This is not live AI or microphone assessment. Read your answer aloud before selecting it. No certification or outreach authorization.'),el('p',kimPasses.size+' / '+(data.kim||[]).length+' personas mastered this session','pm-price'));
  if(kimError){const x=el('p',kimError,'pm-warning');x.setAttribute('role','alert');host.append(x);}
@@ -83,6 +105,7 @@ function showKim(){
  const s=kimSession;host.append(el('h4',s.title),el('p','Discovery: '+s.discoveryCount+' / 2 · '+s.stage,'pm-price'));if(s.prematurePitch)host.append(el('p','Premature pitch recorded. Complete the exercise for coaching, then retry to earn mastery.','pm-warning'));
  const grid=el('div',undefined,'pm-grid'),call=el('section',undefined,'pm-card'),hud=el('aside',undefined,'pm-card');call.append(el('h4','Conversation'));
  for(const t of s.transcript)call.append(el('p',t.speaker+': '+t.text));const last=s.transcript.at(-1);if(last){const a=el('p','Narration optional');a.setAttribute('role','status');call.append(btn('Listen to last line',()=>speakShadow(last.speaker+'. '+last.text,a)),btn('Stop audio',stopShadowAudio),a);}
+ if(!s.result)showVoiceRehearsal(call);
  hud.append(el('h4','SBC reference HUD'),el('p','Verify live rates, scope and renewals. No guaranteed sales, rankings or integrations.'));
  for(const p of data.catalog.filter(p=>['starter','custom','advanced','growth','visibility','officebox-starter','officebox-business','officebox-professional','officebox-team','email','hosting','backup'].includes(p.id)))hud.append(el('p',p.name+' · '+price(p)));
  grid.append(call,hud);host.append(grid);if(s.feedback){const f=el('p',s.feedback,'pm-feedback');f.setAttribute('role','status');host.append(f);}
@@ -107,7 +130,7 @@ async function saveSkill(topic,answers){if(skillBusy)return;skillBusy=true;skill
 
 function showLearnEarn(){
  const d=data.learnEarn;if(!d){host.append(el('p','Learn & Earn unavailable.'));return;}
- host.append(el('h3','Learn & Earn · 24-hour launch + 20-minute daily practice'),el('p','Optional reference access is available anytime. No extra study is required or expected outside paid hours. Record compensable training and actual work through the official time clock. Practice is not certification, payroll or authorization. Progress here is session-only.'));
+ host.append(el('h3','Learn & Earn · 24-hour launch + 20-minute daily practice'),el('p','Optional reference access is available anytime. No extra study is required or expected outside paid hours. Record compensable training and actual work through the official time clock. Practice is not certification, payroll or authorization. Optional practice is session-only. Paid skill checks can be saved to your private coaching profile, visible to you and your authorized owner.'));
  const nav=el('div',undefined,'pm-actions');for(const [id,label] of [['today','Daily plan'],['diagnostic','Skill check'],['library','Free learning library'],['battlecards','Industry battlecards'],['objections','Objection vault']]){const b=btn(label,()=>{leTab=id;render();});b.setAttribute('aria-pressed',String(leTab===id));nav.append(b);}host.append(nav);
  if(leTab==='today'){const select=el('select');select.setAttribute('aria-label','Post-onboarding workday');for(const day of d.days){const o=el('option','Workday '+day.day+' · '+day.focus);o.value=String(day.day);o.selected=day.day===leDay;select.append(o);}select.addEventListener('change',()=>{leDay=Number(select.value);render();});host.append(select);
  const grid=el('div',undefined,'pm-grid');for(const x of d.workday){const box=el('article',undefined,'pm-card');box.append(el('h4',x.label),el('p',x.minutes+' minutes','pm-price'));grid.append(box);}host.append(grid);
@@ -137,12 +160,16 @@ function openLaunchActivity(dest){
 function showStart(){
  const p=data.launchPath;if(!p){host.append(el('p','Launch roadmap unavailable. Use official Academy lessons.'));return;}
  host.append(el('h3','Start here · your SBC Account Manager launch'),el('p','18 hours is the accelerated target. 24 hours is the planned paid onboarding budget. You do not need to finish full external courses. Use short approved lessons and demonstrate SBC mastery.'),el('p','100% product exam · 85% other official exams · work samples · owner-observed certification','pm-warning'),el('p','This roadmap is advisory, not a certificate. No required check is skipped. No additional subscriptions required.'));
+ const coach=el('section',undefined,'pm-card');coach.append(el('h4','Your trainer · what to do next'),el('p','1. Learn the concept. 2. Explain it in your own words. 3. Try a fictional situation. 4. Correct mistakes. 5. Complete the official assessment.'));
+ const recommendation=skillProfile?.topics?.find(t=>t.id===skillProfile.recommended?.[0]);
+ if(recommendation){coach.append(el('p','Suggested next practice: '+recommendation.title+(recommendation.lastScore===null?' · not yet assessed':' · last saved score '+recommendation.lastScore+'%')),btn('Practice recommended topic',()=>{tab='learnEarn';leTab='diagnostic';leTopic=recommendation.id;leAnswers=[];leFeedback='';skillMessage='';render();}));}else coach.append(el('p','Start with your official lesson. Take a paid skill check to build your personal coaching profile.'));
+ coach.append(btn('Continue official training',()=>openLaunchActivity('official')));host.append(coach);
  const a=el('div',undefined,'pm-actions');a.append(btn('Open official lesson',()=>openLaunchActivity('official')),btn('Find a product',()=>openLaunchActivity('catalog')),btn('Practice with Kim',()=>openLaunchActivity('kim')),btn('Skill check',()=>openLaunchActivity('diagnostic')));host.append(a);
  for(const day of p.days){const box=el('details',undefined,'pm-card pm-playbook');box.dataset.launchDay=String(day.day);box.open=day.day===1;box.append(el('summary','Day '+day.day+' · '+day.title+' · '+day.minutes/60+' hours'),el('p',day.conditional?'Reserve day only if needed.':'Official modules in sequence: '+day.modules.join(', ')));for(const b of day.blocks){const row=el('section',undefined,'pm-card');row.append(el('h4',b.title+' · '+b.minutes+' min'),el('p',b.outcome),btn('Open activity',()=>openLaunchActivity(b.tab)));box.append(row);}host.append(box);}
  const proof=el('details',undefined,'pm-card pm-playbook');proof.append(el('summary','Final quality and readiness checklist (owner + learner)'),el('p','Acceptance items are reviewed with the owner; this list does not record completion or grant access.'));const list=el('ul');for(const item of p.acceptance)list.append(el('li',item));proof.append(list);host.append(proof);
 }
-function render(){stopShadowAudio();host.replaceChildren();document.querySelectorAll('[data-pm-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pmTab===tab)));if(tab==='start')showStart();else if(tab==='catalog')showCatalog();else if(tab==='cards')showCards();else if(tab==='drills')showDrills();else if(tab==='playbooks')showPlaybooks();else if(tab==='missions')showMissions();else if(tab==='launch')showLaunch();else if(tab==='matcher')showMatcher();else if(tab==='shadow')showShadow();else if(tab==='anatomy')showAnatomy();else if(tab==='kim')showKim();else if(tab==='sandbox')showSandbox();else if(tab==='learnEarn')showLearnEarn();else showQuote();}
-window.addEventListener('pagehide',stopShadowAudio);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopShadowAudio();});
+function render(){stopShadowAudio();voiceCleanup();voiceCleanup=()=>{};host.replaceChildren();document.querySelectorAll('[data-pm-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pmTab===tab)));if(tab==='start')showStart();else if(tab==='catalog')showCatalog();else if(tab==='cards')showCards();else if(tab==='drills')showDrills();else if(tab==='playbooks')showPlaybooks();else if(tab==='missions')showMissions();else if(tab==='launch')showLaunch();else if(tab==='matcher')showMatcher();else if(tab==='shadow')showShadow();else if(tab==='anatomy')showAnatomy();else if(tab==='kim')showKim();else if(tab==='sandbox')showSandbox();else if(tab==='learnEarn')showLearnEarn();else showQuote();}
+window.addEventListener('pagehide',()=>{stopShadowAudio();voiceCleanup();});document.addEventListener('visibilitychange',()=>{if(document.hidden){stopShadowAudio();voiceCleanup();}});
 document.querySelectorAll('[data-pm-tab]').forEach(b=>b.addEventListener('click',()=>{if(missionBusy||kimBusy)return;if(tab==='drills'&&answered){drill++;answered=false;}tab=b.dataset.pmTab;if(data)render();}));
 $('officialProviderStudy')?.addEventListener('click',()=>{if(missionBusy||kimBusy)return;tab='learnEarn';leTab='library';leProvider='All';if(data)render();else if(!load.disabled)load.click();});
 $('legacyExpertArchive')?.addEventListener('toggle',e=>{if(!e.currentTarget.open)window.SBC_AM_EXPERT_CLASSROOM?.stop($('academyExpertClassroom'));});
