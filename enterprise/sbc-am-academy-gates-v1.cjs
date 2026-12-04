@@ -115,7 +115,7 @@ function isTrainingSafeRoute(method,url){
  /^\/api\/training\/courses\/sbc-account-manager-mastery-20261122$/.test(path)||
  /^\/api\/sbc\/academy-am\/v1\/(?:quiz|lab)\/am-[0-9]{2}$/.test(path);
  if(verb==='PUT')return /^\/api\/v9\/onboarding\/[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(path);
- if(verb==='POST')return ['/api/logout','/api/v9/time/clock','/api/training/progress','/api/sbc/academy-am/v1/window/start','/api/sbc/academy-am/v1/practice-ai','/api/sbc/academy-am/v1/field-readiness'].includes(path)||
+ if(verb==='POST')return ['/api/logout','/api/v9/time/clock','/api/training/progress','/api/sbc/academy-am/v1/window/start','/api/sbc/academy-am/v1/practice-ai','/api/sbc/academy-am/v1/field-readiness','/api/sbc/academy-am/v1/kim-simulator'].includes(path)||
  /^\/api\/sbc\/academy-am\/v1\/(?:quiz|roleplay|lab)\/am-[0-9]{2}$/.test(path);
  return false;
 }

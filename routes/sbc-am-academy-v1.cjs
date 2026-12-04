@@ -3,6 +3,7 @@ const TRAINING=require('../enterprise/training-system-v2.js');
 const ACADEMY=require('../enterprise/sbc-am-academy-v1.cjs');
 const PRODUCT=require('../enterprise/sbc-am-product-mastery-v1.cjs');
 const FIELD=require('../enterprise/sbc-am-field-readiness-v1.cjs');
+const KIM=require('../enterprise/sbc-am-kim-simulator-v1.cjs');
 const GATES=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const BUDGET=require('../enterprise/sbc-am-training-budget-v1.cjs');
 const PRACTICE=require('../enterprise/sbc-am-practice-v2.cjs');
@@ -65,6 +66,16 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   try{res.setHeader('Cache-Control','no-store');return res.json({ok:true,...await run});}catch(e){return error(res,e)}
  });}
  const budget=(ctx,id=ctx.user.id)=>BUDGET.asOf(ctx.s,ctx.db,id);
+ const kim=KIM.create();
+ app.post(PREFIX+'/kim-simulator',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{const ctx=context(req);if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
+   BUDGET.permit(ctx.s,ctx.db,ctx.user.id);
+   const input=req.body||{};
+   const result=input.action==='start'?kim.start(ctx,input.personaId):input.action==='act'?kim.act(ctx,input.sessionId,input):null;
+   if(!result)fail('KIM_ACTION_INVALID');return res.json({ok:true,simulation:result});
+  }catch(e){return error(res,e);}
+ });
  app.post(PREFIX+'/practice-ai',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   try{const ctx=context(req,true);if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);

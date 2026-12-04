@@ -78,6 +78,15 @@ test('authenticated product mastery studio exposes catalog, recall, scenarios an
   findButton('Next turn →').click();assert(d.getElementById('productMasteryPanel').textContent.includes('$199'));
   d.querySelector('[data-pm-tab="anatomy"]').click();assert.equal(d.querySelectorAll('#productMasteryPanel article').length,3);assert(d.getElementById('productMasteryPanel').textContent.includes('$99/month default'));
 
+  d.querySelector('[data-pm-tab="kim"]').click();assert.equal(d.querySelectorAll('#productMasteryPanel article').length,6);
+  d.querySelector('#productMasteryPanel article button').click();await wait(()=>d.getElementById('productMasteryPanel').textContent.includes('Discovery: 0 / 2'),'Kim start');
+  d.querySelectorAll('#productMasteryPanel .pm-choice')[0].click();await wait(()=>d.getElementById('productMasteryPanel').textContent.includes('Discovery: 1 / 2'),'Kim first question');
+  d.querySelectorAll('#productMasteryPanel .pm-choice')[1].click();await wait(()=>d.getElementById('productMasteryPanel').textContent.includes('Discovery: 2 / 2'),'Kim gate');
+  d.querySelectorAll('#productMasteryPanel .pm-choice')[0].click();await wait(()=>d.getElementById('productMasteryPanel').textContent.includes('I already use Square.'),'Kim objection');
+  d.querySelector('[data-pm-tab="sandbox"]').click();assert(d.getElementById('productMasteryPanel').textContent.includes('SANDBOX MODE — NO LIVE CHARGE'));
+  d.querySelector('#productMasteryPanel article button').click();
+  for(let i=0;i<5;i++){const b=[...d.querySelectorAll('#productMasteryPanel button')].find(x=>/Continue practice|Create sample inquiry|Simulate receipt/.test(x.textContent));assert(b);b.click();}
+  assert(d.getElementById('productMasteryPanel').textContent.includes('No live records were created.'));
   assert.equal(G.hasClearance(T.ensureState(f.db),f.db,'am'),false);assert.deepEqual(errors,[]);
  }finally{dom.window.close();}
 });
