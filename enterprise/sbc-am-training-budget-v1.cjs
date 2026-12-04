@@ -1,10 +1,10 @@
 'use strict';
-/* SBC Academy 360 training budget: TWO shifts / TWELVE clocked hours.
+/* SBC Academy 360 training budget: FOUR shifts / TWENTY-FOUR clocked hours.
  * This limits additional ASSIGNED TRAINING and calls for owner review.
  * It NEVER computes wages, denies pay, edits the time clock, terminates
  * employment, fabricates clock entries, or authorizes customer outreach.
  */
-const POLICY=Object.freeze({baseMinutes:720,baseShifts:2,maxExtensionMinutes:240,maxExtensionShifts:1});
+const POLICY=Object.freeze({baseMinutes:1440,baseShifts:4,maxExtensionMinutes:240,maxExtensionShifts:1});
 function entries(db,userId){
  return (Array.isArray(db?.settings?.v9?.timeEntries)?db.settings.v9.timeEntries:[])
  .filter(x=>String(x?.userId)===String(userId)&&x.mode==='training'&&

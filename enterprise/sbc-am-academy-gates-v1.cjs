@@ -111,11 +111,11 @@ function isTrainingSafeRoute(method,url){
  if(!path.startsWith('/api/')||path.includes('%')||path.includes('..')||path.includes('//')||path.includes('\\'))return false;
  // Internal messaging is allowed during training; the Connect route still enforces tenant, active role and writer gates.
  if(require('./sbc-connect-policy-v1.cjs').allowed(verb,path))return true;
- if(verb==='GET')return ['/api/me','/api/v9/onboarding','/api/training','/api/v9/time/status','/api/sbc/academy-am/v1/window','/api/sbc/sales/workforce/academy/me','/api/sbc/sales/workforce/trial/me','/api/sbc/sales/workforce/awards/me','/api/sbc/sales/workstation/me','/api/sbc/sales/compensation/me'].includes(path)||
+ if(verb==='GET')return ['/api/me','/api/v9/onboarding','/api/training','/api/v9/time/status','/api/sbc/academy-am/v1/window','/api/sbc/academy-am/v1/product-study','/api/sbc/sales/workforce/academy/me','/api/sbc/sales/workforce/trial/me','/api/sbc/sales/workforce/awards/me','/api/sbc/sales/workstation/me','/api/sbc/sales/compensation/me'].includes(path)||
  /^\/api\/training\/courses\/sbc-account-manager-mastery-20261122$/.test(path)||
  /^\/api\/sbc\/academy-am\/v1\/(?:quiz|lab)\/am-[0-9]{2}$/.test(path);
  if(verb==='PUT')return /^\/api\/v9\/onboarding\/[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(path);
- if(verb==='POST')return ['/api/logout','/api/v9/time/clock','/api/training/progress','/api/sbc/academy-am/v1/window/start','/api/sbc/academy-am/v1/practice-ai'].includes(path)||
+ if(verb==='POST')return ['/api/logout','/api/v9/time/clock','/api/training/progress','/api/sbc/academy-am/v1/window/start','/api/sbc/academy-am/v1/practice-ai','/api/sbc/academy-am/v1/field-readiness'].includes(path)||
  /^\/api\/sbc\/academy-am\/v1\/(?:quiz|roleplay|lab)\/am-[0-9]{2}$/.test(path);
  return false;
 }

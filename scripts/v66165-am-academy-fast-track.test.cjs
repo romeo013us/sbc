@@ -17,19 +17,19 @@ const getDb=()=>({users:[
  {id:'lorna',role:'lead_researcher',active:true,tenantId:1,name:'Lorna'}
 ],settings:{v9:{timeEntries:[shift('day1','2026-11-23T14:00:00Z')]}}});
 const first='2026-11-23T14:00:00Z';
-test('experienced hire gets 12 substantial original AM lessons in eight skill stages with 60 server-private questions',()=>{
+test('experienced hire gets 12 substantial original AM lessons in eight skill stages with 82 server-private questions',()=>{
  assert.equal(A.COURSE.modules.length,12);
  assert.equal(new Set(A.COURSE.modules.map(m=>m.id)).size,12);
- assert(A.COURSE.estimatedMinutes===720,'academy material is substantial, not a 30-minute checklist');
- assert.equal(Object.values(A.QUESTIONS).flat().length,60);
+ assert(A.COURSE.estimatedMinutes===1440,'academy material is substantial, not a 30-minute checklist');
+ assert.equal(Object.values(A.QUESTIONS).flat().length,82);
  assert.equal(G.STAGES.length,8);assert.equal(G.MODULES.length,12);
  for(const m of A.COURSE.modules){
   assert(m.lesson.learn.length>=5);
   assert(m.academyMedia.spanish.length>=4);
   assert(m.academyMedia.script.length>=70);
-  assert(m.assessment.passingScore===85);
+  assert(m.assessment.passingScore===(m.id==='am-06'?100:85));
   const publicQ=A.publicQuestions(m.id);
-  assert.equal(publicQ.length,5);
+  assert.equal(publicQ.length,m.id==='am-06'?27:5);
   assert(publicQ.every(q=>!Object.hasOwn(q,'correct')&&!Object.hasOwn(q,'rationale')));
  }
  assert(A.COURSE.modules.some(m=>m.title.includes('Square')));
@@ -45,7 +45,7 @@ test('AM catalog auto-assignment is role-scoped; legacy Lorna/caller remains ind
  assert.equal(T.repairCourseCatalog(db).changed,false);
  assert.equal(T.ensureState(db).progress.find(x=>x.id===p.id).status,'in_progress');
 });
-test('12 training-clock hours in two shifts reaches mandatory owner review without changing payroll records',()=>{
+test('24 training-clock hours in four shifts reaches mandatory owner review without changing payroll records',()=>{
  const db=getDb(),state={amTrainingWindows:[]},before=JSON.stringify(db.settings.v9.timeEntries);
  const start=B.start(state,db,'am1',first);assert.equal(start.created,true);
  assert.equal(B.start(state,db,'am1',first).created,false,'idempotent first shift');
@@ -57,12 +57,16 @@ test('12 training-clock hours in two shifts reaches mandatory owner review witho
  const after7=B.asOf(state,db,'am1',Date.parse('2026-11-24T15:00:00Z'));
  assert.equal(after7.trainingMinutes,420);assert.equal(after7.ownerReviewRequired,false);
  db.settings.v9.timeEntries[1].clockOut='2026-11-24T20:00:00Z';
- const final=B.asOf(state,db,'am1',Date.parse('2026-11-24T20:00:00Z'));
- assert.equal(final.trainingMinutes,720);
- assert.equal(final.closedShifts,2);
+ assert.equal(B.asOf(state,db,'am1',Date.parse('2026-11-24T20:00:00Z')).ownerReviewRequired,false);
+ db.settings.v9.timeEntries.push(shift('day3','2026-11-25T14:00:00Z','2026-11-25T20:00:00Z'));
+ assert.equal(B.asOf(state,db,'am1',Date.parse('2026-11-25T20:00:00Z')).ownerReviewRequired,false);
+ db.settings.v9.timeEntries.push(shift('day4','2026-11-26T14:00:00Z','2026-11-26T20:00:00Z'));
+ const final=B.asOf(state,db,'am1',Date.parse('2026-11-26T20:00:00Z'));
+ assert.equal(final.trainingMinutes,1440);
+ assert.equal(final.closedShifts,4);
  assert.equal(final.minutesRemaining,0);
  assert.equal(final.ownerReviewRequired,true);
- assert.throws(()=>B.permit(state,db,'am1',Date.parse('2026-11-24T20:00:00Z')),/OWNER_REVIEW_REQUIRED/);
+ assert.throws(()=>B.permit(state,db,'am1',Date.parse('2026-11-26T20:00:00Z')),/OWNER_REVIEW_REQUIRED/);
  assert.notEqual(JSON.stringify(db.settings.v9.timeEntries),before,'the fixture may simulate time clock events');
  assert.equal(state.amTrainingWindows.length,1);
  assert(!Object.hasOwn(state,'payroll')&&!Object.hasOwn(state,'payouts'),'budget never touches wages');
@@ -80,15 +84,17 @@ test('an owner may explicitly approve one bounded additional paid-training shift
  B.start(s,db,'am1',first);
  db.settings.v9.timeEntries[0].clockOut='2026-11-23T20:00:00Z';
  db.settings.v9.timeEntries.push(shift('day2','2026-11-24T14:00:00Z','2026-11-24T20:00:00Z'));
- assert.equal(B.asOf(s,db,'am1',Date.parse('2026-11-24T20:00:00Z')).ownerReviewRequired,true);
+ db.settings.v9.timeEntries.push(shift('day3','2026-11-25T14:00:00Z','2026-11-25T20:00:00Z'));
+ db.settings.v9.timeEntries.push(shift('day4','2026-11-26T14:00:00Z','2026-11-26T20:00:00Z'));
+ assert.equal(B.asOf(s,db,'am1',Date.parse('2026-11-26T20:00:00Z')).ownerReviewRequired,true);
  assert.throws(()=>B.extend(s,db,'am1',{ownerId:'owner1',reason:'too short',minutes:240,shifts:1}),/REASON_REQUIRED/);
  assert.throws(()=>B.extend(s,db,'am1',{ownerId:'owner1',reason:'Owner reviewed performance and authorizes one more shift.',minutes:600,shifts:1}),/LIMIT_INVALID/);
  B.extend(s,db,'am1',{ownerId:'owner1',reason:'One extra shift approved for observed skills remediation.',minutes:120,shifts:1});
  assert.throws(()=>B.extend(s,db,'am1',{ownerId:'owner1',reason:'Another additional shift is requested.',minutes:60,shifts:1}),/ALREADY_USED/);
- db.settings.v9.timeEntries.push(shift('day3','2026-11-25T14:00:00Z'));
- const next=B.asOf(s,db,'am1',Date.parse('2026-11-25T15:00:00Z'));
+ db.settings.v9.timeEntries.push(shift('day5','2026-11-27T14:00:00Z'));
+ const next=B.asOf(s,db,'am1',Date.parse('2026-11-27T15:00:00Z'));
  assert.equal(next.ownerReviewRequired,false);
- assert.equal(next.trainingMinutes,780);
+ assert.equal(next.trainingMinutes,1500);
  assert.equal(next.minutesRemaining,60);
 });
 test('server assessment never trusts client-provided scores; 4/5 is below 85%',()=>{
@@ -187,7 +193,7 @@ test('visual training studio has a real SVG/CSS visual story, browser narration,
  for(const prefix of ['public/','browser_public/']){
   const html=read(prefix+'sbc-am-academy.html'),js=read(prefix+'sbc-am-academy-v1.js'),css=read(prefix+'sbc-am-academy-v1.css');
   assert(html.includes('ACADEMY 360'));
-  assert(html.includes('12 paid working hours'));
+  assert(html.includes('24 paid working hours'));
   assert(html.includes('TRAINING')||html.includes('training'));
   assert(html.includes('No customer calls'));
   assert(js.includes('SpeechSynthesisUtterance')&&js.includes("es-ES"));
@@ -202,15 +208,18 @@ test('visual training studio has a real SVG/CSS visual story, browser narration,
 
 require('../test/sbc-owner-clockin-deep-academy.test.cjs');
 
-test('720-minute policy is authoritative for existing windows and preserves the official clock',()=>{
+test('1440-minute policy is authoritative for existing windows and preserves the official clock',()=>{
  const db=getDb(),s={amTrainingWindows:[{userId:'am1',startedAt:first,plannedMinutes:480,plannedShifts:2}]};
  db.settings.v9.timeEntries[0].clockOut='2026-11-23T20:00:00Z';
- db.settings.v9.timeEntries.push(shift('day2','2026-11-24T14:00:00Z'));
+ db.settings.v9.timeEntries.push(shift('day2','2026-11-24T14:00:00Z','2026-11-24T20:00:00Z'));
+ db.settings.v9.timeEntries.push(shift('day3','2026-11-25T14:00:00Z','2026-11-25T20:00:00Z'));
+ db.settings.v9.timeEntries.push(shift('day4','2026-11-26T14:00:00Z','2026-11-26T20:00:00Z'));
  const before=JSON.stringify(db.settings.v9.timeEntries);
- assert.equal(B.POLICY.baseMinutes,720);
- assert.equal(B.asOf(s,db,'am1',Date.parse('2026-11-24T19:59:00Z')).active,true);
- assert.equal(B.asOf(s,db,'am1',Date.parse('2026-11-24T20:00:00Z')).ownerReviewRequired,true);
+ assert.equal(B.POLICY.baseMinutes,1440);
+ assert.equal(B.asOf(s,db,'am1',Date.parse('2026-11-24T20:00:00Z')).ownerReviewRequired,false);
+ assert.equal(B.asOf(s,db,'am1',Date.parse('2026-11-25T20:00:00Z')).ownerReviewRequired,false);
+ assert.equal(B.asOf(s,db,'am1',Date.parse('2026-11-26T20:00:00Z')).ownerReviewRequired,true);
  assert.equal(JSON.stringify(db.settings.v9.timeEntries),before);
  assert.equal(A.COURSE.certification.knowledgeThreshold,85);
- assert.equal(A.COURSE.coreMinutes+A.COURSE.reviewAndFlexMinutes,720);
+ assert.equal(A.COURSE.coreMinutes+A.COURSE.reviewAndFlexMinutes,1440);
 });

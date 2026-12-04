@@ -1,6 +1,8 @@
 'use strict';
 const TRAINING=require('../enterprise/training-system-v2.js');
 const ACADEMY=require('../enterprise/sbc-am-academy-v1.cjs');
+const PRODUCT=require('../enterprise/sbc-am-product-mastery-v1.cjs');
+const FIELD=require('../enterprise/sbc-am-field-readiness-v1.cjs');
 const GATES=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const BUDGET=require('../enterprise/sbc-am-training-budget-v1.cjs');
 const PRACTICE=require('../enterprise/sbc-am-practice-v2.cjs');
@@ -71,6 +73,14 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
    return res.json({ok:true,...await aiPractice.run({tenant:ctx.tenant,user:ctx.user,active:true},req.body,FILIPINO_STUDY.scenarios)});
   }catch(e){return error(res,e);}
  });
+ app.post(PREFIX+'/field-readiness',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{const ctx=context(req);if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
+   BUDGET.permit(ctx.s,ctx.db,ctx.user.id);
+   return res.json({ok:true,...FIELD.grade(req.body?.missionId,req.body?.answers)});
+  }catch(e){return error(res,e);}
+ });
+ get('/product-study',ctx=>{if(ctx.user.role==='account_manager')BUDGET.permit(ctx.s,ctx.db,ctx.user.id);return {study:PRODUCT.study(),certificationCredit:false};});
  get('/window',async (ctx,req)=>{
   const base={...budget(ctx),readOnly:isReadOnly(),payrollAuthority:'SBC official employee time clock',wagesNotCapped:true};
   if(req.query?.filStudy==='1'){if(ctx.user.role==='account_manager')BUDGET.permit(ctx.s,ctx.db,ctx.user.id);return {...base,filipinoStudy:FILIPINO_STUDY,aiPracticeAvailable:ctx.user.role==='account_manager'&&!isReadOnly()&&aiPractice.available()};}
@@ -108,11 +118,11 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   const id=req.params.moduleId,questions=ACADEMY.publicQuestions(id,req.query?.lang);
   if(!questions)fail('ACADEMY_LESSON_UNKNOWN',404);
   if(ctx.user.role!=='owner'&&!GATES.canEnter(ctx.s,ctx.user.id,id))fail('ACADEMY_PREVIOUS_STAGE_REQUIRED',423);
-  return {courseId:ACADEMY.COURSE_ID,moduleId:id,passScore:85,questions,serverGraded:true,certificationOwnerOnly:true};
+  return {courseId:ACADEMY.COURSE_ID,moduleId:id,passScore:id==='am-06'?100:85,questions,serverGraded:true,certificationOwnerOnly:true};
  });
  post('/quiz/:moduleId',(ctx,req)=>{
   const id=req.params.moduleId;learner(ctx,id);const result=ACADEMY.grade(id,req.body?.answers,req.body?.lang);
-  const a=attempt(ctx,id,{type:'sbc_am_objective',answers:req.body.answers,score:result.score,passed:result.passed,response:'Server-graded '+ACADEMY.VERSION});a.lang=ACADEMY.quizLanguage(req.body?.lang);
+  const a=attempt(ctx,id,{type:'sbc_am_objective',answers:req.body.answers,score:result.score,passed:result.passed,response:'Server-graded '+ACADEMY.VERSION});a.lang=ACADEMY.quizLanguage(req.body?.lang);if(id==='am-06'){a.productMasteryVersion=PRODUCT.VERSION;a.productMasteryTotal=result.total;}
   return {attemptId:a.id,serverGraded:true,...result,certified:false,automaticOutreach:false};
  });
  get('/lab/:moduleId',(ctx,req)=>{
