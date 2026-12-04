@@ -87,6 +87,16 @@ test('authenticated product mastery studio exposes catalog, recall, scenarios an
   d.querySelector('#productMasteryPanel article button').click();
   for(let i=0;i<5;i++){const b=[...d.querySelectorAll('#productMasteryPanel button')].find(x=>/Continue practice|Create sample inquiry|Simulate receipt/.test(x.textContent));assert(b);b.click();}
   assert(d.getElementById('productMasteryPanel').textContent.includes('No live records were created.'));
+  d.querySelector('[data-pm-tab="learnEarn"]').click();assert(d.getElementById('productMasteryPanel').textContent.includes('300 minutes'));
+  const learnButton=label=>[...d.querySelectorAll('#productMasteryPanel button')].find(b=>b.textContent===label);
+  learnButton('Start 10-minute skill check').click();assert.equal(d.querySelectorAll('#productMasteryPanel .pm-choice').length,3);
+  d.querySelectorAll('#productMasteryPanel .pm-choice')[0].click();d.querySelectorAll('#productMasteryPanel .pm-choice')[1].click();
+  assert(d.getElementById('productMasteryPanel').textContent.includes('100%'));
+  learnButton('Free learning library').click();assert.equal(d.querySelectorAll('#productMasteryPanel a').length,11);
+  learnButton('Industry battlecards').click();assert.equal(d.querySelectorAll('#productMasteryPanel article').length,10);
+  learnButton('Objection vault').click();assert.equal(d.querySelectorAll('#productMasteryPanel details').length,28);
+  const search=d.querySelector('#productMasteryPanel input');search.value='cousin';search.dispatchEvent(new dom.window.Event('input'));assert.equal(d.querySelectorAll('#productMasteryPanel details').length,1);
+
   assert.equal(G.hasClearance(T.ensureState(f.db),f.db,'am'),false);assert.deepEqual(errors,[]);
  }finally{dom.window.close();}
 });

@@ -3,6 +3,7 @@ const FIELD=require('./sbc-am-field-readiness-v1.cjs');
 const PHASE2=require('./sbc-am-phase2a-v1.cjs');
 const KIM=require('./sbc-am-kim-simulator-v1.cjs');
 const SANDBOX=require('./sbc-am-visual-sandbox-v1.cjs');
+const LEARN_EARN=require('./sbc-am-learn-earn-v1.cjs');
 // Review snapshot, not a price authorization. No private customer or payment data.
 const VERSION='2026.12.03.product.1';
 const CATALOG=Object.freeze([
@@ -1171,5 +1172,5 @@ const SCHEDULE=Object.freeze([
     ]
   }
 ]);
-function study(){return {version:VERSION,reviewed:'2026-12-03',catalog:CATALOG,drills:DRILLS,schedule:SCHEDULE,missions:FIELD.publicMissions(),playbooks:FIELD.PLAYBOOKS,launch:FIELD.LAUNCH,phase2:PHASE2,kim:KIM.publicPersonas(),sandbox:SANDBOX,notice:'Training references only. Confirm the live catalog, written quote, tax, shipping, renewals and third-party costs before customer commitments. Office Box defaults and limits are from the product repository; live operator-configured subscription and reseller prices must be verified.'};}
+function study(){return {version:VERSION,reviewed:'2026-12-03',catalog:CATALOG,drills:DRILLS,schedule:SCHEDULE,missions:FIELD.publicMissions(),playbooks:FIELD.PLAYBOOKS,launch:FIELD.LAUNCH,phase2:PHASE2,kim:KIM.publicPersonas(),sandbox:SANDBOX,learnEarn:LEARN_EARN.study(),notice:'Training references only. Confirm the live catalog, written quote, tax, shipping, renewals and third-party costs before customer commitments. Office Box defaults and limits are from the product repository; live operator-configured subscription and reseller prices must be verified.'};}
 module.exports=Object.freeze({VERSION,CATALOG,DRILLS,QUESTIONS,SCHEDULE,study});
