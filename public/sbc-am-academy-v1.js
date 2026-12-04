@@ -47,7 +47,7 @@
   const id=state.moduleId;
    if(!sampled(id))return {tab:'Knowledge',label:t('Open Prove It →','Abrir Demuestre →'),message:t('In Prove It, complete step 1: choose the decisions and write at least 20 characters of fictional evidence.','En Demuestre, complete el paso 1: tome las decisiones y escriba al menos 20 caracteres de evidencia ficticia.')};
    if(!practiced(id))return {tab:'Knowledge',label:t('Continue Prove It →','Seguir Demuestre →'),message:t('In Prove It, complete step 2: explain what you would say in 20+ characters. The owner reviews it.','En Demuestre, complete el paso 2: explique qué diría en 20 caracteres o más. El dueño lo revisará.')};
-   if(!knowledge(id))return {tab:'Knowledge',label:t('Score the knowledge check →','Evaluar conocimientos →'),message:t('In Prove It, complete step 3: answer all questions correctly.','En Demuestre, complete el paso 3: responda correctamente las cinco preguntas.')};
+   if(!knowledge(id))return {tab:'Knowledge',label:t('Score the knowledge check →','Evaluar conocimientos →'),message:t('Complete step 3: answer every question, submit and review your score.','En Demuestre, complete el paso 3: responda todas las preguntas.')};
   if(!complete(id))return {tab:'Knowledge',label:t('Refresh my lesson progress →','Actualizar mi avance →'),message:t('Your scores and practice note are recorded. Refresh your record to confirm lesson completion. Owner certification remains separate.','Sus calificaciones y notas ya están registradas. Actualice el expediente para confirmar la lección. La certificación del dueño es independiente.')};
   return {tab:'Lesson',label:t('Continue to next lesson →','Seguir a la próxima lección →'),message:t('This lesson is complete. Continue to the next unlocked lesson or arrange your owner-observed capstone for your assigned tier.','Esta lección está completa. Continúe a la próxima lección desbloqueada o coordine la simulación de su nivel con el dueño.')};
  }
@@ -56,19 +56,23 @@
   const id=state.moduleId,blocker=gradingBlocker(),next=nextMissingStep();
   const steps=[
    [t('Watch the SBC simulated workstation lesson','Vea la lección simulada del puesto SBC'),null],
-   [t('Apply the expert coaching in this lesson before Prove It (official provider library preferred; archived clips optional)','Aplique la orientación de expertos de esta lección antes de Demuestre'),null],
+   [t('Read the lesson study guide; provider resources are optional references','Aplique la orientación de expertos de esta lección antes de Demuestre'),null],
    [t('Score the structured work sample (85% minimum)','Evalúe la práctica estructurada (mínimo 85%)'),sampled(id)],
    [t('Submit the written roleplay for owner review','Envíe la simulación escrita para revisión'),practiced(id)],
-   [t('Score all knowledge answers','Evalúe las cinco respuestas de conocimientos'),knowledge(id)],
+   [t('Score all knowledge answers','Evalúe todas las respuestas de conocimientos'),knowledge(id)],
    [t('Complete the lesson; owner certification is separate','Complete la lección; la certificación es independiente'),complete(id)]
   ];
   host.replaceChildren();
   for(const [label,done] of steps){const li=document.createElement('li');li.textContent=(done===true?'✓ ':done===false?'○ ':'▶ ')+label;if(done)li.className='complete';host.append(li);}
-  $('academyActionStatus').textContent=blocker||next.message;
+  const learning=state.tab==='Lesson';
+  $('academyActionStatus').textContent=learning?t('Watch or listen to the lesson, read the key points and study guide below, then continue to practice.','Vea o escuche la lección, lea los puntos clave y continúe con la práctica.'):blocker||next.message;
+  $('academyNextAction').hidden=learning&&!owner();
+  $('proofNext').hidden=!owner()&&!complete(id);
+  $('nextLesson').hidden=!owner()&&!complete(id);
   $('academyNextAction').textContent=owner()?t('Next lesson (owner preview) →','Siguiente lección (vista del dueño) →'):blocker?t('Find scoring requirements ↑','Ver requisitos de evaluación ↑'):next.label;
   $('academyNextAction').disabled=state.busy||!state.course;
   $('labGateHint').textContent=blocker||t('Select each decision, write 20+ characters of fictional case evidence, then Score my work sample. The choices receive a server score; free-text roleplay is reviewed by the owner.','Seleccione cada decisión, escriba 20 caracteres de evidencia ficticia y evalúe la práctica. El servidor califica las decisiones; el dueño revisa la simulación escrita.');
-  $('quizGateHint').textContent=blocker||t('Answer all questions and press Score my knowledge answers. Feedback appears below the button. All five correct answers meet the 85% standard; four of five is 80%.','Conteste las cinco y pulse Evaluar mis respuestas. Los comentarios aparecen debajo del botón. Debe acertar las cinco para alcanzar el 85%.');
+  $('quizGateHint').textContent=blocker|| (id==='am-06'?t('Answer all '+state.questions.length+' questions. The product exam requires 100%. Review feedback and retry.','Responda las '+state.questions.length+' preguntas. El examen de productos requiere 100%. Revise y repita.'):t('Answer all '+state.questions.length+' questions. Pass with at least 85%. Review feedback and retry.','Responda las '+state.questions.length+' preguntas. Apruebe con al menos 85%. Revise y repita.'));
   $('nextMove').textContent=blocker||next.message;
   $('academyInlineStatus').textContent=owner()?t('Owner preview: you can visit every lesson. Official employee scores require an Account Manager session.','Vista del dueño: puede visitar todas las lecciones. Las calificaciones oficiales requieren una sesión de gerente.'):blocker||'';
   $('previewNext').hidden=!owner();$('previewNext').textContent=t('Next lesson (owner preview) →','Siguiente lección (vista del dueño) →');
@@ -180,12 +184,12 @@
  $('submitPractice').onclick=()=>{const id=state.moduleId;if($('practiceResponse').value.trim().length<20){$('practiceStatus').textContent=t('Write at least 20 characters of original fictional case notes before submitting.','Escriba al menos 20 caracteres originales de su caso ficticio antes de enviar.');return;}submit(async()=>{await call(PREFIX+'/roleplay/'+id,{method:'POST',body:{response:$('practiceResponse').value}});$('practiceStatus').textContent=t('Case note saved for owner review.','Nota guardada para la revisión del dueño.');await loadData();await finishIfReady(id);openNextProof();});};
   for(const tab of ['Lesson','Knowledge']){$('tab'+tab).onclick=()=>showTab(tab);$('tab'+tab).onkeydown=e=>{const names=['Lesson','Knowledge'];if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const i=names.indexOf(state.tab),n=e.key==='Home'?0:e.key==='End'?1:(i+1)%2;showTab(names[n]);$('tab'+names[n]).focus();}};}
   $('goProve').onclick=()=>{showTab('Knowledge');$('proofPanel').scrollIntoView?.({block:'start',behavior:'smooth'});};$('dialogueReset').onclick=()=>{state.path=[];state.node='start';renderDialogue();};
- function nextLesson(){const order=STAGES.flatMap(s=>s[1]),i=order.indexOf(state.moduleId),id=order[i+1];if(!owner()&&!complete(state.moduleId)){const next=nextMissingStep();showTab(next.tab);notice(next.message,true);return;}if(id&&unlocked(stage(id))){select(id);showTab('Lesson');}else notice(t('Finish this stage or arrange owner capstone review.','Complete esta etapa o coordine la revisión del dueño.'));}
+ function nextLesson(){const order=STAGES.flatMap(s=>s[1]),i=order.indexOf(state.moduleId),id=order[i+1];if(!owner()&&!complete(state.moduleId)){const next=nextMissingStep();showTab(next.tab);notice(next.message,true);return;}if(id&&unlocked(stage(id))){select(id).then(()=>{showTab('Lesson');$('lessonTitle').scrollIntoView?.({block:'start',behavior:'smooth'});});}else notice(t('Finish this stage or arrange owner capstone review.','Complete esta etapa o coordine la revisión del dueño.'));}
  $('nextLesson').onclick=nextLesson;$('previewNext').onclick=nextLesson;
  $('proofNext').onclick=()=>{if(owner()){nextLesson();return;}if(complete(state.moduleId))nextLesson();else followNext();};
  for(const id of ['caseArtifact','practiceResponse'])$(id).addEventListener('input',updateCounts);
  for(const id of ['proofSample','proofRoleplay','proofQuiz'])$(id).addEventListener('toggle',()=>{if($(id).open)for(const other of ['proofSample','proofRoleplay','proofQuiz'])if(other!==id)$(other).open=false;});
- function followNext(){if(owner()){nextLesson();return;}const blocker=gradingBlocker();if(blocker){notice(blocker,true);$('clockInAcademy').focus();return;}const step=nextMissingStep();if(complete(state.moduleId)){nextLesson();return;}showTab(step.tab);$('proofPanel').scrollIntoView?.({block:'start',behavior:'smooth'});notice(step.message);}
+ function followNext(){if(owner()){nextLesson();return;}if(state.tab==='Lesson'){showTab('Knowledge');$('proofPanel').scrollIntoView?.({block:'start',behavior:'smooth'});return;}const blocker=gradingBlocker();if(blocker){notice(blocker,true);$('clockInAcademy').focus();return;}const step=nextMissingStep();if(complete(state.moduleId)){nextLesson();return;}showTab(step.tab);$('proofPanel').scrollIntoView?.({block:'start',behavior:'smooth'});notice(step.message);}
  $('academyNextAction').onclick=followNext;
  $('continueLesson').onclick=()=>{const id=STAGES.flatMap(s=>s[1]).find(id=>!complete(id));if(id&&id!==state.moduleId){select(id).then(()=>{showTab('Lesson');renderGuidance();});}else followNext();};
  $('clearNarration').onclick=()=>{$('academyIllustratedMore').open=true;window.SBC_AM_EXPERT_CLASSROOM?.stopAll();try{$('academyRecording').pause();$('academyAudioRecording').pause();}catch(_){}narrate();};
