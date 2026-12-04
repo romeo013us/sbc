@@ -140,3 +140,14 @@ test('Spanish playback errors are localized and inactive media failure does not 
   assert.equal(d.getElementById('clearNarration').hidden,false);
  }finally{dom.window.close();}
 });
+
+test('trainer checkpoint pauses playback, offers corrective feedback and never grants official credit',async()=>{
+ const dom=new JSDOM(read('public/sbc-am-academy.html'),{url:'https://academy.test/sbc-am-academy.html',runScripts:'outside-only'});
+ const w=dom.window,d=w.document;let pauses=0;w.HTMLMediaElement.prototype.pause=()=>{pauses++;};w.HTMLMediaElement.prototype.load=()=>{};w.HTMLMediaElement.prototype.play=()=>Promise.resolve();
+ w.fetch=async(url)=>({ok:url.endsWith('.webm'),headers:{get:()=>url.includes('-audio.')?'audio/webm':'video/webm'}});
+ w.eval(read('public/sbc-am-academy-media-v1.js'));await w.SBC_ACADEMY_VIDEO.render('am-01','en');
+ const video=d.getElementById('academyRecording');Object.defineProperty(video,'duration',{value:100,configurable:true});video.currentTime=55;const before=pauses;video.dispatchEvent(new w.Event('timeupdate'));
+ assert(pauses>before);const panel=d.getElementById('academyTrainerCheckpoint');assert.equal(panel.hidden,false);assert(panel.textContent.includes('Practice only'));
+ const choices=panel.querySelectorAll('[data-coach-choice]');assert.equal(choices.length,2);choices[1].click();assert(panel.textContent.includes('Try again'));choices[0].click();assert(panel.textContent.includes('Correct'));
+ await w.SBC_ACADEMY_VIDEO.render('am-02','en');assert.equal(panel.hidden,false);assert(panel.textContent.includes('Fantastic 4'));dom.window.close();
+});
