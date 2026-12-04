@@ -469,7 +469,7 @@
     }catch(_){status.textContent='Profile save not confirmed. Your entries are still here; try again or contact the owner.';}
     finally{button.disabled=false;}
    };
-  }catch(_){delete panel.dataset.loadedUser;status.textContent='Could not verify your profile. Retry or contact the owner. Training remains available.';retry.hidden=false;}
+  }catch(_){delete panel.dataset.loadedUser;status.textContent='Could not verify your profile. Retry or use Help Chat to contact the owner.';retry.hidden=false;}
   finally{delete panel.dataset.loading;}
  }
 async function load(){message('');state.portfolioStatus='pending';renderProfessionalWorkspace();try{
@@ -483,7 +483,7 @@ async function load(){message('');state.portfolioStatus='pending';renderProfessi
    await api('/api/v6606/crm/account-portfolios/mine'):
    await api('/api/account-social/v1/portfolio');
   closingCatalog=[];
-  state.accounts=p.accounts||[];state.portfolioStatus='verified';renderProfessionalWorkspace();
+  state.accounts=p.accounts||[];state.portfolioStatus='verified';renderProfessionalWorkspace();$('guidedLessonHost').hidden=false;if(new URLSearchParams(location.search).get('classroomHelp')==='1')setTimeout(()=>window.SBCConnect360?.open(),0);
   // Social Studio maintains separate permissions; its queue cannot hide valid CRM accounts.
   state.handoffs=[];state.handoffStatus='pending';
   $('rolePill').textContent=(state.role==='owner'?'OWNER':'ACCOUNT MANAGER')+' · TENANT '+p.tenantId;
