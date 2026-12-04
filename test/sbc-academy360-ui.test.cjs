@@ -55,6 +55,19 @@ test('authenticated product mastery studio exposes catalog, recall, scenarios an
   assert(d.getElementById('productMasteryPanel').textContent.includes('1 / 8'));
   d.querySelector('[data-pm-tab="playbooks"]').click();assert.equal(d.querySelectorAll('#productMasteryPanel details').length,6);
   d.querySelector('[data-pm-tab="launch"]').click();assert(d.getElementById('productMasteryPanel').textContent.includes('Owner-observed final exam'));
+  d.querySelector('[data-pm-tab="matcher"]').click();
+  [...d.querySelectorAll('#productMasteryPanel button')].find(b=>b.textContent==='Missed calls and forgotten follow-ups').click();
+  assert(d.getElementById('productMasteryPanel').textContent.includes('Office Box Business'));
+  d.querySelector('[data-pm-tab="shadow"]').click();assert.equal(d.querySelectorAll('#productMasteryPanel .pm-card').length,6);
+  d.querySelector('#productMasteryPanel .pm-card button').click();
+  const findButton=text=>[...d.querySelectorAll('#productMasteryPanel button')].find(b=>b.textContent===text);
+  for(let i=0;i<3;i++)findButton('Next turn →').click();
+  assert(findButton('Next turn →').disabled);
+  d.querySelectorAll('#productMasteryPanel .pm-choice')[0].click();assert(findButton('Next turn →').disabled);
+  d.querySelectorAll('#productMasteryPanel .pm-choice')[1].click();assert(!findButton('Next turn →').disabled);
+  findButton('Next turn →').click();assert(d.getElementById('productMasteryPanel').textContent.includes('$199'));
+  d.querySelector('[data-pm-tab="anatomy"]').click();assert.equal(d.querySelectorAll('#productMasteryPanel article').length,3);assert(d.getElementById('productMasteryPanel').textContent.includes('$99/month default'));
+
   assert.equal(G.hasClearance(T.ensureState(f.db),f.db,'am'),false);assert.deepEqual(errors,[]);
  }finally{dom.window.close();}
 });
