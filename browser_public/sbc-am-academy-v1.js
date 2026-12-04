@@ -32,6 +32,9 @@
  const complete=id=>['completed','passed'].includes(state.summary?.modules.find(m=>m.id===id)?.status)&&knowledge(id)&&practiced(id)&&sampled(id);
  const stage=id=>STAGES.findIndex(s=>s[1].includes(id));
  const unlocked=i=>owner()||STAGES.slice(0,i).every(s=>s[1].every(complete));
+ const order=STAGES.flatMap(s=>s[1]);
+ const moduleUnlocked=id=>owner()||(order.includes(id)&&order.slice(0,order.indexOf(id)).every(complete));
+ const dayPlan=[{end:5,title:['Technology foundations','Fundamentos tecnológicos']},{end:7,title:['Product and demonstration mastery','Productos y demostración']},{end:10,title:['Professional account management','Gestión profesional de cuentas']},{end:12,title:['Field readiness and capstone','Preparación y evaluación final']}];
  const writable=()=>!owner()&&!state.readOnly&&!state.busy&&state.budget?.active===true;
 
  function gradingBlocker(){
@@ -56,7 +59,7 @@
   const id=state.moduleId,blocker=gradingBlocker(),next=nextMissingStep();
   const steps=[
    [t('Watch the SBC simulated workstation lesson','Vea la lección simulada del puesto SBC'),null],
-   [t('Read the lesson study guide; provider resources are optional references','Aplique la orientación de expertos de esta lección antes de Demuestre'),null],
+   [t('Apply the expert coaching in this lesson: read the study guide; provider resources are optional references','Aplique la orientación de expertos de esta lección antes de Demuestre'),null],
    [t('Score the structured work sample (85% minimum)','Evalúe la práctica estructurada (mínimo 85%)'),sampled(id)],
    [t('Submit the written roleplay for owner review','Envíe la simulación escrita para revisión'),practiced(id)],
    [t('Score all knowledge answers','Evalúe todas las respuestas de conocimientos'),knowledge(id)],
@@ -66,9 +69,13 @@
   for(const [label,done] of steps){const li=document.createElement('li');li.textContent=(done===true?'✓ ':done===false?'○ ':'▶ ')+label;if(done)li.className='complete';host.append(li);}
   const learning=state.tab==='Lesson';
   $('academyActionStatus').textContent=learning?t('Watch or listen to the lesson, read the key points and study guide below, then continue to practice.','Vea o escuche la lección, lea los puntos clave y continúe con la práctica.'):blocker||next.message;
-  $('academyNextAction').hidden=learning&&!owner();
-  $('proofNext').hidden=!owner()&&!complete(id);
-  $('nextLesson').hidden=!owner()&&!complete(id);
+  $('academyNextAction').hidden=!owner()&&(learning||complete(id)||!blocker);
+  $('requestOwnerCertification').hidden=owner()||!order.every(complete)||state.budget?.clearance===true;
+  const index=Math.max(0,order.indexOf(id)),day=dayPlan.findIndex(d=>index<d.end),start=day===0?0:dayPlan[day-1].end;
+  $('classroomDay').textContent=t('Day ','Día ')+(day+1)+' / 4 · '+dayPlan[day].title[state.lang==='es'?1:0]+' · '+t('Module ','Módulo ')+(index-start+1)+' / '+(dayPlan[day].end-start);
+  document.body.dataset.classroomRole=owner()?'owner':'learner';
+  $('proofNext').hidden=!owner()&&(!complete(id)||id==='am-12');
+  $('nextLesson').hidden=!owner()&&(!complete(id)||id==='am-12');
   $('academyNextAction').textContent=owner()?t('Next lesson (owner preview) →','Siguiente lección (vista del dueño) →'):blocker?t('Find scoring requirements ↑','Ver requisitos de evaluación ↑'):next.label;
   $('academyNextAction').disabled=state.busy||!state.course;
   $('labGateHint').textContent=blocker||t('Select each decision, write 20+ characters of fictional case evidence, then Score my work sample. The choices receive a server score; free-text roleplay is reviewed by the owner.','Seleccione cada decisión, escriba 20 caracteres de evidencia ficticia y evalúe la práctica. El servidor califica las decisiones; el dueño revisa la simulación escrita.');
@@ -113,6 +120,7 @@
  function renderNav(){
   const nav=$('stageNav');nav.replaceChildren();let done=0;
   STAGES.forEach((s,i)=>{const b=document.createElement('button'),finished=s[1].every(complete);done+=s[1].filter(complete).length;b.type='button';b.disabled=!unlocked(i)||state.busy;b.className=stage(state.moduleId)===i?'active':'';b.setAttribute('aria-current',stage(state.moduleId)===i?'step':'false');const badge=document.createElement('span');badge.className='step-num';badge.textContent=finished?'✓':String(i+1).padStart(2,'0');const copy=document.createElement('span');copy.className='step-copy';const label=document.createElement('b');label.textContent=s[0][state.lang==='es'?1:0];const small=document.createElement('small');small.textContent=finished?t('Complete · review','Completo · revisar'):unlocked(i)?t('Learn and prove competence','Aprenda y demuestre competencia'):t('Previous stage required','Requiere la etapa anterior');copy.append(label,small);b.append(badge,copy);b.onclick=()=>select(s[1].find(id=>!complete(id))||s[1][0]);nav.append(b);});
+  $('classroomProgress').value=done;$('classroomProgressLabel').textContent=done+' / 12 · '+Math.round(done/12*100)+'%';
   const pct=Math.round(done/12*100);$('percent').textContent=pct+'%';$('ring').style.background='conic-gradient(#f4ca75 '+pct*3.6+'deg,#26475b 0)';$('completionSummary').textContent=done+t(' of 12 lessons completed',' de 12 lecciones completadas');
   const cert=state.certs.filter(c=>c.courseId===COURSE).at(-1);
   const legacyCertified=done===12&&!cert?.tierBinding&&cert?.status==='Certified'&&cert.academyVersion==='2026.11.22.2'&&(!cert.expiresAt||Date.parse(cert.expiresAt)>Date.now())&&cert.capstoneAttemptId===latest('am-12','sbc_am_roleplay_for_owner_review')?.id&&cert.capstoneReviewId===latest('am-12','sbc_am_roleplay_for_owner_review')?.academyRubric?.reviewId;
@@ -126,7 +134,7 @@
   $('nextMove').textContent=done===12?(certified?t('Your owner-approved clearance is current.','Su autorización del dueño está vigente.'):standard?t('Complete the observed English capstone and safe Spanish handoff; ask Jonathan to review.','Complete la simulación en inglés y la transferencia segura; solicite la revisión de Jonathan.'):t('Arrange the owner-observed capstone for your verified tier.','Coordine la simulación observada para su nivel verificado.')):t('Watch the lesson, then finish the three Prove It checks.','Vea la lección y complete los tres pasos de Demuestre.');
   renderGuidance();
   const modules=$('moduleNav');modules.replaceChildren();
-  for(const id of STAGES[stage(state.moduleId)][1]){const m=state.course?.modules.find(m=>m.id===id);if(!m)continue;const b=document.createElement('button');b.type='button';b.textContent=(complete(id)?'✓ ':'')+title(m);b.setAttribute('aria-current',String(id===state.moduleId));b.onclick=()=>select(id);modules.append(b);}
+  for(const id of STAGES[stage(state.moduleId)][1]){const m=state.course?.modules.find(m=>m.id===id);if(!m)continue;const b=document.createElement('button');b.type='button';b.textContent=(complete(id)?'✓ ':'')+title(m);b.setAttribute('aria-current',String(id===state.moduleId));b.disabled=!moduleUnlocked(id)||state.busy;b.onclick=()=>select(id);modules.append(b);}
  }
  function scenes(){const m=mod(),x=localized(m);return state.lang==='es'?[x.scenario,x.learn[0],x.learn[3],x.script]:[m.academyMedia.scenario,m.lesson.learn[0],m.lesson.learn[3],m.academyMedia.script];}
  function stopVoice(){state.speaking=false;state.paused=false;state.voice=null;try{window.speechSynthesis?.cancel()}catch(_){}$('playScene').textContent=t('▶ Narrate','▶ Narrar');$('pauseVoice').textContent=t('Pause','Pausar');}
@@ -169,13 +177,13 @@
  function renderLab(){if(!state.lab)return;$('labTitle').textContent=state.lab.title;$('artifactPrompt').textContent=state.lab.artifactPrompt;const host=$('labFields');host.replaceChildren();state.lab.fields.forEach((f,i)=>host.append(fieldset(f,i,'lab')));$('dialogueArena').hidden=!['am-08','am-12'].includes(state.moduleId);renderDialogue();controls();}
  function renderDialogue(){if(!state.nodes)return;const node=state.nodes[state.node],host=$('dialogueChoices');host.replaceChildren();$('dialoguePrompt').textContent=node?.prompt||t('Conversation finished. Submit your work sample for server feedback.','Conversación terminada. Presente el trabajo para recibir comentarios.');if(node)node.choices.forEach((c,i)=>{const b=document.createElement('button');b.type='button';b.textContent=c.label;b.onclick=()=>{state.path.push(i);state.node=c.next;renderDialogue();};host.append(b);});}
  async function select(id){
-  if(state.busy)return;if(!unlocked(stage(id))){notice(t('Finish the previous stage first.','Complete primero la etapa anterior.'),true);return;}
+  if(state.busy)return;if(!moduleUnlocked(id)){notice(t('Finish the previous stage first.','Complete primero la etapa anterior.'),true);return;}
   stopVoice();state.moduleId=id;state.scene=0;state.questions=[];state.lab=null;state.path=[];state.node='start';
   $('quizFeedback').textContent='';$('labFeedback').textContent='';$('practiceStatus').textContent='';$('practiceResponse').value=latest(id,'sbc_am_roleplay_for_owner_review')?.response||'';$('caseArtifact').value=latest(id,'sbc_am_work_sample')?.response||'';
   renderNav();renderLesson();$('quizQuestions').replaceChildren();$('labFields').replaceChildren();controls();
   try{const [q,l]=await Promise.all([call(PREFIX+'/quiz/'+id+'?lang='+quizLanguage()),call(PREFIX+'/lab/'+id+'?lang='+quizLanguage())]);if(state.moduleId!==id)return;state.questions=q.questions;state.lab=l.lab;state.nodes=l.dialogue;renderQuestions();renderLab();notice(state.readOnly?t('View-only recovery mode. Scores and evidence cannot be saved.','Modo de recuperación: solo lectura. No se guardan evaluaciones.'):t('Training record connected. Use fictional information throughout.','Registro conectado. Use solo información ficticia.'));}catch(e){notice(e.message,true);}
  }
-  function openNextProof(){const id=!sampled(state.moduleId)?'proofSample':!practiced(state.moduleId)?'proofRoleplay':'proofQuiz';for(const name of ['proofSample','proofRoleplay','proofQuiz'])$(name).open=name===id;$(id).scrollIntoView?.({block:'nearest'});}
+  function openNextProof(){const id=!sampled(state.moduleId)?'proofSample':!practiced(state.moduleId)?'proofRoleplay':'proofQuiz';for(const name of ['proofSample','proofRoleplay','proofQuiz']){$(name).open=name===id;$(name).hidden=!owner()&&name!==id;}$(id).scrollIntoView?.({block:'nearest'});}
   function showTab(tab){const mode=tab==='Lesson'?'Lesson':'Knowledge';state.tab=mode;$('panelLesson').hidden=mode!=='Lesson';$('proofPanel').hidden=mode!=='Knowledge';for(const name of ['Lesson','Knowledge']){const selected=name===mode;$('tab'+name).setAttribute('aria-selected',String(selected));$('tab'+name).tabIndex=selected?0:-1;}if(mode==='Knowledge'){window.SBC_AM_EXPERT_CLASSROOM?.stop($('academyExpertClassroom'));stopVoice();try{$('academyRecording').pause();$('academyAudioRecording').pause();}catch(_){}openNextProof();}renderGuidance();}
  async function finishIfReady(id){if(!knowledge(id)||!practiced(id)||!sampled(id))return;await call('/api/training/progress',{method:'POST',body:{courseId:COURSE,moduleId:id,status:'completed',evidence:'Academy 360: server-scored knowledge and structured fictional work sample passed, and an original practice case note was submitted. Owner observation and certification remain separate.'}});await loadData();renderNav();notice(t('Lesson evidence saved. Continue to the next lesson.','Evidencia guardada. Continúe con la siguiente lección.'));}
  async function submit(action){if(!writable())return;state.busy=true;controls();try{await action();}catch(e){notice(e.message,true);}finally{state.busy=false;renderNav();await refreshBudget().catch(()=>{});controls();}}
@@ -191,6 +199,10 @@
  for(const id of ['proofSample','proofRoleplay','proofQuiz'])$(id).addEventListener('toggle',()=>{if($(id).open)for(const other of ['proofSample','proofRoleplay','proofQuiz'])if(other!==id)$(other).open=false;});
  function followNext(){if(owner()){nextLesson();return;}if(state.tab==='Lesson'){showTab('Knowledge');$('proofPanel').scrollIntoView?.({block:'start',behavior:'smooth'});return;}const blocker=gradingBlocker();if(blocker){notice(blocker,true);$('clockInAcademy').focus();return;}const step=nextMissingStep();if(complete(state.moduleId)){nextLesson();return;}showTab(step.tab);$('proofPanel').scrollIntoView?.({block:'start',behavior:'smooth'});notice(step.message);}
  $('academyNextAction').onclick=followNext;
+ $('classroomReference').onclick=()=>{const d=$('academyResourceLibrary');d.open=!d.open;if(d.open){d.scrollIntoView?.({block:'start',behavior:'smooth'});d.querySelector('summary')?.focus();}};
+ $('academyResourceLibrary').addEventListener('toggle',()=>$('classroomReference').setAttribute('aria-expanded',String($('academyResourceLibrary').open)));
+ function askTrainer(cert=false){const msg=cert?t('All lesson evidence is recorded. Ask your owner in Messaging 360 to schedule your observed capstone and certification review. Nothing has been sent automatically.','Solicite al dueño la revisión final en Mensajería 360. No se ha enviado nada automáticamente.'):t('Ask your trainer in Messaging 360.','Consulte a su entrenador en Mensajería 360.');$('classroomHelpStatus').textContent=msg;notice(msg);try{if(window.parent!==window&&window.parent.SBCConnect360?.open){window.parent.SBCConnect360.open();return;}}catch(_){}window.location.href='/sbc-account-manager-v1.html?classroomHelp=1';}
+ $('classroomHelp').onclick=()=>askTrainer();$('requestOwnerCertification').onclick=()=>askTrainer(true);
  $('continueLesson').onclick=()=>{const id=STAGES.flatMap(s=>s[1]).find(id=>!complete(id));if(id&&id!==state.moduleId){select(id).then(()=>{showTab('Lesson');renderGuidance();});}else followNext();};
  $('clearNarration').onclick=()=>{$('academyIllustratedMore').open=true;window.SBC_AM_EXPERT_CLASSROOM?.stopAll();try{$('academyRecording').pause();$('academyAudioRecording').pause();}catch(_){}narrate();};
  $('playScene').onclick=()=>{window.SBC_AM_EXPERT_CLASSROOM?.stopAll();narrate();};$('pauseVoice').onclick=()=>{if(!state.speaking)return;if(state.paused){speechSynthesis.resume();state.paused=false;}else{speechSynthesis.pause();state.paused=true;}$('pauseVoice').textContent=state.paused?t('Resume','Continuar'):t('Pause','Pausar');};
