@@ -25,7 +25,57 @@ function showMissions(){
  if(missionError){const f=el('p',missionError,'pm-warning');f.setAttribute('role','alert');host.append(f);}
  if(!missionBusy){if(missionAnswers.length)host.append(btn('Change previous decision',()=>{missionAnswers.pop();missionError='';render();}));host.append(btn('Return to mission list',resetMission));}
 }
-function render(){host.replaceChildren();document.querySelectorAll('[data-pm-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pmTab===tab)));if(tab==='catalog')showCatalog();else if(tab==='cards')showCards();else if(tab==='drills')showDrills();else if(tab==='playbooks')showPlaybooks();else if(tab==='missions')showMissions();else if(tab==='launch')showLaunch();else showQuote();}
+let shadowId=null,shadowIndex=0,shadowAnswer=null,matchId=null;
+let shadowAudioToken=0,shadowStartTimer=null,shadowAudioStatus=null;
+function stopShadowAudio(){
+ shadowAudioToken++;if(shadowStartTimer!==null){window.clearTimeout(shadowStartTimer);shadowStartTimer=null;}
+ if(shadowAudioStatus){shadowAudioStatus.textContent='Narration stopped. Continue with the transcript.';shadowAudioStatus=null;}
+ try{window.speechSynthesis?.cancel();}catch(_){}
+}
+function speakShadow(text,statusEl){
+ stopShadowAudio();const token=shadowAudioToken;
+ const clearStart=()=>{if(shadowStartTimer!==null){window.clearTimeout(shadowStartTimer);shadowStartTimer=null;}};
+ const fallback=()=>{if(token!==shadowAudioToken)return;clearStart();shadowAudioStatus=null;statusEl.textContent='Browser narration unavailable. Read the transcript instead.';};
+ try{
+  if(!window.speechSynthesis||typeof window.SpeechSynthesisUtterance!=='function'){fallback();return;}
+  const utterance=new window.SpeechSynthesisUtterance(text);utterance.lang='en-US';utterance.rate=.94;
+  shadowAudioStatus=statusEl;statusEl.textContent='Starting synthetic narration…';
+  utterance.onstart=()=>{if(token!==shadowAudioToken)return;clearStart();statusEl.textContent='Playing synthetic narration…';};
+  utterance.onend=()=>{if(token!==shadowAudioToken)return;clearStart();shadowAudioStatus=null;statusEl.textContent='Narration finished.';};
+  utterance.onerror=fallback;
+  shadowStartTimer=window.setTimeout(()=>{if(token!==shadowAudioToken)return;fallback();shadowAudioToken++;try{window.speechSynthesis.cancel();}catch(_){}},3500);
+  window.speechSynthesis.speak(utterance);
+ }catch(_){fallback();}
+}
+function showMatcher(){
+ const items=data.phase2?.matcher||[];host.append(el('h3','Problem-to-product matcher'),el('p','Start with the customer’s problem. Recommendations are training references, not an approved quote or proof of an integration.'));
+ const controls=el('div',undefined,'pm-actions');for(const m of items){const b=btn(m.pain,()=>{matchId=m.id;render();});b.setAttribute('aria-pressed',String(matchId===m.id));controls.append(b);}host.append(controls);
+ const m=items.find(x=>x.id===matchId);if(!m){host.append(el('p','Select a customer problem to see discovery, product fit and a suggested pitch.'));return;}
+ const panel=el('section',undefined,'pm-card');panel.append(el('h4','Ask first'),el('p',m.discover),el('h4','30-second value pitch'));const ul=el('ul');for(const x of m.pitch)ul.append(el('li',x));panel.append(ul,el('p',m.caution,'pm-warning'));host.append(panel);
+ const grid=el('div',undefined,'pm-grid');for(const id of m.products){const p=data.catalog.find(x=>x.id===id);if(p)grid.append(product(p));}host.append(grid);
+}
+function showShadow(){
+ const library=data.phase2?.shadows||[],w=library.find(x=>x.id===shadowId);
+ host.append(el('h3','Digital shadowing · observe, predict, practice'),el('p','Fictional model calls. Synthetic browser narration, not recordings of real customers or evidence of closed deals.'));
+ if(!w){const grid=el('div',undefined,'pm-grid');for(const item of library){const box=el('article',undefined,'pm-card');box.append(el('h4',item.title),el('p',item.brief),btn('Shadow this call',()=>{shadowId=item.id;shadowIndex=0;shadowAnswer=null;render();}));grid.append(box);}host.append(grid);return;}
+ host.append(el('h4',w.title),el('p',w.brief),el('p','Turn '+(shadowIndex+1)+' of '+w.turns.length,'pm-price'));
+ const current=w.turns[shadowIndex],box=el('article',undefined,'pm-card pm-shadow-active');
+ box.setAttribute('aria-current','step');box.setAttribute('aria-label','Current speaker: '+current.speaker);
+ box.append(el('p','CURRENT SPEAKER · '+current.speaker,'pm-shadow-label'),el('h4',current.speaker),el('p',current.line),el('p','Coach note: '+current.note));const audioStatus=el('p','Transcript is always available; narration is optional.');audioStatus.setAttribute('role','status');box.append(btn('Listen to this turn',()=>speakShadow(current.speaker+'. '+current.line+'. Coach note. '+current.note,audioStatus)),btn('Stop audio',stopShadowAudio),audioStatus);host.append(box);
+ const pause=shadowIndex===w.pauseAfter;
+ if(pause){host.append(el('h4','Pause & predict · what should the AM do next?'));for(const [i,c] of w.predict.choices.entries()){const b=btn(c,()=>{shadowAnswer=i;render();},'pm-choice');b.disabled=shadowAnswer===w.predict.correct;host.append(b);}if(shadowAnswer!==null){const f=el('p',(shadowAnswer===w.predict.correct?'Correct. ':'Try again. ')+w.predict.coaching,'pm-feedback');f.setAttribute('role','status');host.append(f);}}
+ const actions=el('div',undefined,'pm-actions');const previous=btn('Previous turn',()=>{stopShadowAudio();shadowIndex--;shadowAnswer=null;render();});previous.disabled=shadowIndex===0;
+ const next=btn(shadowIndex===w.turns.length-1?'Finish shadowing':'Next turn →',()=>{stopShadowAudio();if(shadowIndex===w.turns.length-1){shadowId=null;shadowIndex=0;shadowAnswer=null;}else shadowIndex++;render();});
+ next.disabled=pause&&shadowAnswer!==w.predict.correct;actions.append(previous,next,btn('Return to library',()=>{stopShadowAudio();shadowId=null;shadowIndex=0;shadowAnswer=null;render();}));host.append(actions);
+}
+function showAnatomy(){
+ host.append(el('h3','Quote anatomy · explain each line item'),el('p','Illustrative proposals only. Open the line items to see their purpose, limitations and pricing basis. These are not real historical wins or approved customer quotes.'));
+ for(const q of data.phase2?.quotes||[]){const box=el('article',undefined,'pm-card');box.append(el('h4',q.title),el('p',q.brief));
+ let subtotal=0;for(const line of q.lines){const p=data.catalog.find(x=>x.id===line.productId);if(!p)continue;if(Number.isFinite(p.price))subtotal+=p.price;const details=el('details',undefined,'pm-playbook');details.append(el('summary',p.name+' · '+price(p)),el('p',line.why),el('p',p.verify,'pm-warning'));box.append(details);}
+ box.append(el('p','Known starting setup / print subtotal: '+money(subtotal),'pm-total'),el('p','Recurring, unknown, tax and shipping charges are not included in that subtotal. Verify all terms.'),el('p','Explain value: '+q.value));host.append(box);}
+}
+function render(){stopShadowAudio();host.replaceChildren();document.querySelectorAll('[data-pm-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pmTab===tab)));if(tab==='catalog')showCatalog();else if(tab==='cards')showCards();else if(tab==='drills')showDrills();else if(tab==='playbooks')showPlaybooks();else if(tab==='missions')showMissions();else if(tab==='launch')showLaunch();else if(tab==='matcher')showMatcher();else if(tab==='shadow')showShadow();else if(tab==='anatomy')showAnatomy();else showQuote();}
+window.addEventListener('pagehide',stopShadowAudio);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopShadowAudio();});
 document.querySelectorAll('[data-pm-tab]').forEach(b=>b.addEventListener('click',()=>{if(missionBusy)return;if(tab==='drills'&&answered){drill++;answered=false;}tab=b.dataset.pmTab;if(data)render();}));
 load.addEventListener('click',async()=>{load.disabled=true;status.textContent='Loading approved training references…';try{const r=await fetch('/api/sbc/academy-am/v1/product-study',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});const body=await r.json();if(!r.ok||!body.ok||!Array.isArray(body.study?.catalog))throw Error(body.error||'Training studio unavailable');data=body.study;content.hidden=false;schedule();render();status.textContent='Study references reviewed '+data.reviewed+' · practice only · no certification credit.';}catch(e){content.hidden=true;status.textContent=String(e.message).replace(/ACADEMY_CLOCK_IN_TRAINING_REQUIRED|ACADEMY_TRAINING_NOT_STARTED/g,'Clock in to your official training shift first.');}finally{load.disabled=false;}});
 })();
