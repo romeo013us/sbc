@@ -26,12 +26,26 @@ function showMissions(){
  if(!missionBusy){if(missionAnswers.length)host.append(btn('Change previous decision',()=>{missionAnswers.pop();missionError='';render();}));host.append(btn('Return to mission list',resetMission));}
 }
 let shadowId=null,shadowIndex=0,shadowAnswer=null,matchId=null;
-function stopShadowAudio(){if(window.speechSynthesis)window.speechSynthesis.cancel();}
+let shadowAudioToken=0,shadowStartTimer=null,shadowAudioStatus=null;
+function stopShadowAudio(){
+ shadowAudioToken++;if(shadowStartTimer!==null){window.clearTimeout(shadowStartTimer);shadowStartTimer=null;}
+ if(shadowAudioStatus){shadowAudioStatus.textContent='Narration stopped. Continue with the transcript.';shadowAudioStatus=null;}
+ try{window.speechSynthesis?.cancel();}catch(_){}
+}
 function speakShadow(text,statusEl){
- if(!window.speechSynthesis||typeof window.SpeechSynthesisUtterance!=='function'){statusEl.textContent='Browser narration unavailable. Read the transcript instead.';return;}
- stopShadowAudio();const utterance=new window.SpeechSynthesisUtterance(text);utterance.lang='en-US';utterance.rate=.94;
- utterance.onend=()=>statusEl.textContent='Narration finished.';utterance.onerror=()=>statusEl.textContent='Narration unavailable. Read the transcript instead.';
- statusEl.textContent='Playing synthetic narration…';window.speechSynthesis.speak(utterance);
+ stopShadowAudio();const token=shadowAudioToken;
+ const clearStart=()=>{if(shadowStartTimer!==null){window.clearTimeout(shadowStartTimer);shadowStartTimer=null;}};
+ const fallback=()=>{if(token!==shadowAudioToken)return;clearStart();shadowAudioStatus=null;statusEl.textContent='Browser narration unavailable. Read the transcript instead.';};
+ try{
+  if(!window.speechSynthesis||typeof window.SpeechSynthesisUtterance!=='function'){fallback();return;}
+  const utterance=new window.SpeechSynthesisUtterance(text);utterance.lang='en-US';utterance.rate=.94;
+  shadowAudioStatus=statusEl;statusEl.textContent='Starting synthetic narration…';
+  utterance.onstart=()=>{if(token!==shadowAudioToken)return;clearStart();statusEl.textContent='Playing synthetic narration…';};
+  utterance.onend=()=>{if(token!==shadowAudioToken)return;clearStart();shadowAudioStatus=null;statusEl.textContent='Narration finished.';};
+  utterance.onerror=fallback;
+  shadowStartTimer=window.setTimeout(()=>{if(token!==shadowAudioToken)return;fallback();shadowAudioToken++;try{window.speechSynthesis.cancel();}catch(_){}},3500);
+  window.speechSynthesis.speak(utterance);
+ }catch(_){fallback();}
 }
 function showMatcher(){
  const items=data.phase2?.matcher||[];host.append(el('h3','Problem-to-product matcher'),el('p','Start with the customer’s problem. Recommendations are training references, not an approved quote or proof of an integration.'));
@@ -45,7 +59,9 @@ function showShadow(){
  host.append(el('h3','Digital shadowing · observe, predict, practice'),el('p','Fictional model calls. Synthetic browser narration, not recordings of real customers or evidence of closed deals.'));
  if(!w){const grid=el('div',undefined,'pm-grid');for(const item of library){const box=el('article',undefined,'pm-card');box.append(el('h4',item.title),el('p',item.brief),btn('Shadow this call',()=>{shadowId=item.id;shadowIndex=0;shadowAnswer=null;render();}));grid.append(box);}host.append(grid);return;}
  host.append(el('h4',w.title),el('p',w.brief),el('p','Turn '+(shadowIndex+1)+' of '+w.turns.length,'pm-price'));
- const current=w.turns[shadowIndex],box=el('article',undefined,'pm-card');box.append(el('h4',current.speaker),el('p',current.line),el('p','Coach note: '+current.note));const audioStatus=el('p','');audioStatus.setAttribute('role','status');box.append(btn('Listen to this turn',()=>speakShadow(current.speaker+'. '+current.line+'. Coach note. '+current.note,audioStatus)),btn('Stop audio',stopShadowAudio),audioStatus);host.append(box);
+ const current=w.turns[shadowIndex],box=el('article',undefined,'pm-card pm-shadow-active');
+ box.setAttribute('aria-current','step');box.setAttribute('aria-label','Current speaker: '+current.speaker);
+ box.append(el('p','CURRENT SPEAKER · '+current.speaker,'pm-shadow-label'),el('h4',current.speaker),el('p',current.line),el('p','Coach note: '+current.note));const audioStatus=el('p','Transcript is always available; narration is optional.');audioStatus.setAttribute('role','status');box.append(btn('Listen to this turn',()=>speakShadow(current.speaker+'. '+current.line+'. Coach note. '+current.note,audioStatus)),btn('Stop audio',stopShadowAudio),audioStatus);host.append(box);
  const pause=shadowIndex===w.pauseAfter;
  if(pause){host.append(el('h4','Pause & predict · what should the AM do next?'));for(const [i,c] of w.predict.choices.entries()){const b=btn(c,()=>{shadowAnswer=i;render();},'pm-choice');b.disabled=shadowAnswer===w.predict.correct;host.append(b);}if(shadowAnswer!==null){const f=el('p',(shadowAnswer===w.predict.correct?'Correct. ':'Try again. ')+w.predict.coaching,'pm-feedback');f.setAttribute('role','status');host.append(f);}}
  const actions=el('div',undefined,'pm-actions');const previous=btn('Previous turn',()=>{stopShadowAudio();shadowIndex--;shadowAnswer=null;render();});previous.disabled=shadowIndex===0;
