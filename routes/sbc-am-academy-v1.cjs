@@ -5,6 +5,7 @@ const PRODUCT=require('../enterprise/sbc-am-product-mastery-v1.cjs');
 const FIELD=require('../enterprise/sbc-am-field-readiness-v1.cjs');
 const KIM=require('../enterprise/sbc-am-kim-simulator-v1.cjs');
 const SKILLS=require('../enterprise/sbc-am-skill-profile-v1.cjs');
+const GUIDED=require('../enterprise/sbc-am-guided-practicum-v1.cjs');
 const GATES=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const BUDGET=require('../enterprise/sbc-am-training-budget-v1.cjs');
 const PRACTICE=require('../enterprise/sbc-am-practice-v2.cjs');
@@ -60,8 +61,9 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
  function learner(ctx,id){
   if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
   if(!TRAINING.findModule(ctx.s,ACADEMY.COURSE_ID,id))fail('ACADEMY_LESSON_UNKNOWN',404);
-  if(!GATES.canEnter(ctx.s,ctx.user.id,id))fail('ACADEMY_PREVIOUS_STAGE_REQUIRED',423);
   BUDGET.permit(ctx.s,ctx.db,ctx.user.id);
+  GUIDED.enroll(ctx.s,ctx.user.id,ctx.tenant);
+  if(!GATES.canEnter(ctx.s,ctx.user.id,id))fail('ACADEMY_PREVIOUS_STAGE_REQUIRED',423);
  }
  function attempt(ctx,id,payload){return new TRAINING.TrainingSessionController(ctx.work,()=>{}).submitAttempt(ctx.user.id,ACADEMY.COURSE_ID,id,payload);}
  async function persist(ctx){
@@ -77,7 +79,25 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   try{res.setHeader('Cache-Control','no-store');return res.json({ok:true,...await run});}catch(e){return error(res,e)}
  });}
  const budget=(ctx,id=ctx.user.id)=>BUDGET.asOf(ctx.s,ctx.db,id);
- const kim=KIM.create();
+ const kim=KIM.create(),guidedKim=KIM.create();
+ function guidedState(ctx){const state=GUIDED.status(ctx.s,ctx.user.id);return {...state,activity:state.next?GUIDED.publicActivity(state.next):null};}
+ post('/guided-practicum',(ctx,req)=>{
+  if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
+  BUDGET.permit(ctx.s,ctx.db,ctx.user.id);
+  const input=req.body||{},key=input.key;
+  GUIDED.check(ctx.s,ctx.user.id,ctx.tenant,key);
+  const boundary=GUIDED.BOUNDARY[GUIDED.ORDER.indexOf(key)];
+  if(!GATES.MODULES.slice(0,boundary).every(id=>GATES.completed(ctx.s,ctx.user.id,id)&&GATES.objectivePassed(ctx.s,ctx.user.id,id)&&GATES.practiced(ctx.s,ctx.user.id,id)&&GATES.labPassed(ctx.s,ctx.user.id,id)))fail('GUIDED_COMPLETE_CURRENT_LESSONS_FIRST',423);
+  let result=null,simulation=null;
+  if(GUIDED.PERSONAS[key]){
+   if(input.action==='start')simulation=guidedKim.start(ctx,GUIDED.PERSONAS[key]);
+   else if(input.action==='act')simulation=guidedKim.act(ctx,input.sessionId,input);
+   else fail('GUIDED_SIMULATION_ACTION_INVALID');
+   if(simulation.personaId!==GUIDED.PERSONAS[key])fail('GUIDED_SIMULATION_INVALID');
+   if(simulation.result)result=GUIDED.recordKim(ctx.s,ctx.user.id,ctx.tenant,key,simulation);
+  }else result=GUIDED.record(ctx.s,ctx.user.id,ctx.tenant,key,input);
+  return {result,simulation,guidedPracticum:guidedState(ctx)};
+ });
  app.post(PREFIX+'/kim-simulator',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   try{const ctx=context(req);if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
@@ -110,14 +130,14 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
  });
  get('/product-study',async ctx=>{const access=await practiceAccess(ctx);return {study:PRODUCT.study(),certificationCredit:false,practiceAccess:access,acceleratedPath:{targetMinutes:1080,maximumPlannedMinutes:1440,targetDays:3,maximumPlannedDays:4,ownerCertificationRequired:true,skipOfficialChecks:false,earlyLaunchGuaranteed:false}};});
  get('/window',async (ctx,req)=>{
-  const base={...budget(ctx),readOnly:isReadOnly(),payrollAuthority:'SBC official employee time clock',wagesNotCapped:true};
+  const base={...budget(ctx),guidedPracticum:ctx.user.role==='account_manager'?guidedState(ctx):null,readOnly:isReadOnly(),payrollAuthority:'SBC official employee time clock',wagesNotCapped:true};
   if(req.query?.filStudy==='1'){const access=await practiceAccess(ctx);return {...base,filipinoStudy:FILIPINO_STUDY,aiPracticeAvailable:ctx.user.role==='account_manager'&&access==='INITIAL_TRAINING'&&!isReadOnly()&&aiPractice.available()};}
   if(req.query?.expert==='1'){await practiceAccess(ctx);return {...base,expertStudy:EXPERT_STUDY};}
   if(ctx.user.role!=='account_manager'||typeof getProfile!=='function')return base;
   const u=target(ctx,ctx.user.id),profile=await readProfile(ctx,u);
   return {...base,academyProfile:profile,clearance:GATES.hasClearance(ctx.db.settings?.trainingCenterV2,ctx.db,u.id,profile)===true};
  });
- post('/window/start',ctx=>{if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);const r=BUDGET.start(ctx.s,ctx.db,ctx.user.id);if(r.created)TRAINING.recordEvent(ctx.s,{type:'am_training_shift_started',userId:ctx.user.id,courseId:ACADEMY.COURSE_ID,actorId:ctx.user.id});return {...budget(ctx),created:r.created};});
+ post('/window/start',ctx=>{if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);const r=BUDGET.start(ctx.s,ctx.db,ctx.user.id);GUIDED.enroll(ctx.s,ctx.user.id,ctx.tenant);if(r.created)TRAINING.recordEvent(ctx.s,{type:'am_training_shift_started',userId:ctx.user.id,courseId:ACADEMY.COURSE_ID,actorId:ctx.user.id});return {...budget(ctx),created:r.created};});
  get('/owner/readiness/:userId',async(ctx,req)=>{owner(ctx);const u=target(ctx,req.params.userId),profile=await readProfile(ctx,u);return {userId:String(u.id),readiness:GATES.readiness(ctx.s,ctx.db,u.id,profile),budget:budget(ctx,u.id),...(profile!==undefined?{profile}: {})};});
  get('/owner/roster',async(ctx,req)=>{
   owner(ctx);

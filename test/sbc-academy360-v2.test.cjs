@@ -321,3 +321,19 @@ test('paid skill practice saves server-graded bounded evidence; optional off-clo
  h.setRole('owner');const owner=await h.request('GET','/owner/roster');assert.equal(owner.data.learners[0].skillProfile.topics.find(x=>x.id==='domain').lastScore,0);assert.equal((await h.request('POST','/skill-profile',{body:{topicId:'domain',answers}})).status,403);
  const foreign=harness({tenant:2});assert.equal((await foreign.request('GET','/skill-profile')).status,403);
 });
+
+test('guided practicum is ordered, graded on the server and cannot be replaced by client-reported scores',()=>{
+ const P=require('../enterprise/sbc-am-guided-practicum-v1.cjs'),s={attempts:[]};
+ P.enroll(s,'am',1);assert.equal(P.status(s,'am').next,'day1-match');assert.equal(P.status(s,'am').ready,false);
+ assert.equal(P.status(s,'other').required,false);assert.throws(()=>P.record(s,'am',1,'day2-quotes',{answers:[249,149,909],score:100}));
+ assert.throws(()=>P.record(s,'am',2,'day1-match',{answers:[0,0,0,0,0]}));
+ const wrong=P.record(s,'am',1,'day1-match',{answers:[0,0,0,0,0],score:100});assert.equal(wrong.passed,false);assert.equal(P.status(s,'am').next,'day1-match');
+ const right=P.record(s,'am',1,'day1-match',{answers:[0,1,2,1,2]});assert.equal(right.passed,true);assert.equal(P.status(s,'am').next,'day2-quotes');
+ assert.equal(P.record(s,'am',1,'day2-quotes',{answers:[249,149,909]}).passed,false);
+ assert.equal(P.record(s,'am',1,'day2-quotes',{answers:[24900,14900,90900],verification:[0,0,0]}).passed,true);
+ assert.equal(P.status(s,'am').next,'day3-barber');
+ assert.throws(()=>P.record(s,'am',1,'day3-barber',{passed:true,score:100}));
+ assert.equal(P.status(s,'am').ready,false);
+ assert.equal(P.publicActivity('day1-match').questions.some(q=>Object.hasOwn(q,'correct')),false);
+ assert.equal(P.publicActivity('day4-exam').questions.length,27);
+});

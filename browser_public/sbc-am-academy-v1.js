@@ -33,7 +33,7 @@
  const stage=id=>STAGES.findIndex(s=>s[1].includes(id));
  const unlocked=i=>owner()||STAGES.slice(0,i).every(s=>s[1].every(complete));
  const order=STAGES.flatMap(s=>s[1]);
- const moduleUnlocked=id=>owner()||(order.includes(id)&&order.slice(0,order.indexOf(id)).every(complete));
+ const moduleUnlocked=id=>owner()||(order.includes(id)&&order.slice(0,order.indexOf(id)).every(complete)&&!guidedBlocks(order.indexOf(id)));
  const dayPlan=[{end:5,title:['Technology foundations','Fundamentos tecnológicos']},{end:7,title:['Product and demonstration mastery','Productos y demostración']},{end:10,title:['Professional account management','Gestión profesional de cuentas']},{end:12,title:['Field readiness and capstone','Preparación y evaluación final']}];
  const writable=()=>!owner()&&!state.readOnly&&!state.busy&&state.budget?.active===true;
 
@@ -54,6 +54,54 @@
   if(!complete(id))return {tab:'Knowledge',label:t('Refresh my lesson progress →','Actualizar mi avance →'),message:t('Your scores and practice note are recorded. Refresh your record to confirm lesson completion. Owner certification remains separate.','Sus calificaciones y notas ya están registradas. Actualice el expediente para confirmar la lección. La certificación del dueño es independiente.')};
   return {tab:'Lesson',label:t('Continue to next lesson →','Seguir a la próxima lección →'),message:t('This lesson is complete. Continue to the next unlocked lesson or arrange your owner-observed capstone for your assigned tier.','Esta lección está completa. Continúe a la próxima lección desbloqueada o coordine la simulación de su nivel con el dueño.')};
  }
+ const GUIDED_ORDER=['day1-match','day2-quotes','day3-barber','day3-auto','day3-restaurant','day4-exam'],GUIDED_BOUNDARY=[5,7,10,10,10,12];
+ let guidedView=null,guidedSending=false;
+ function guidedStatus(){return state.budget?.guidedPracticum;}
+ function guidedBlocks(index){const g=guidedStatus();return g?.required===true&&GUIDED_ORDER.some((k,i)=>index>=GUIDED_BOUNDARY[i]&&!g.passed.includes(k));}
+ function guidedDue(){const g=guidedStatus(),i=GUIDED_ORDER.indexOf(g?.next);return !owner()&&g?.required===true&&i>=0&&order.slice(0,GUIDED_BOUNDARY[i]).every(complete);}
+ function gt(tag,value){const n=document.createElement(tag);n.textContent=value;return n;}
+ function openGuided(){
+  const a=guidedStatus()?.activity;if(!a||!guidedDue())return;
+  stopVoice();try{$('academyRecording').pause();$('academyAudioRecording').pause();}catch(_){}
+  guidedView={activity:a,index:0,answers:[],verification:[],selected:null,simulation:null,result:null,error:''};guidedSending=false;
+  $('panelLesson').hidden=true;$('proofPanel').hidden=true;$('academyStepGuide').hidden=true;
+  $('guidedPracticumPanel').hidden=false;$('guidedPracticumPanel').dataset.activity=a.key;renderGuided();$('guidedPracticumPanel').scrollIntoView?.({block:'start'});
+ }
+ function renderGuided(){
+  if(!guidedView)return;const v=guidedView,a=v.activity,body=$('guidedActivityBody'),button=$('guidedContinue'),status=$('guidedActivityStatus');body.replaceChildren();
+  $('guidedActivityStep').textContent='DAY '+a.day+' · PRACTICAL CHECKPOINT · '+(GUIDED_ORDER.indexOf(a.key)+1)+' / 6';
+  $('guidedActivityTitle').textContent=a.title;$('guidedActivityIntro').textContent=a.intro;button.disabled=guidedSending;status.textContent=v.error||'';
+  if(v.result){status.textContent=(v.result.passed?'Passed':'Review and retry')+' · '+v.result.score+'%';for(const d of v.result.details||[])body.append(gt('p',(d.correct?'✓ ':'Review: ')+d.feedback));button.textContent=v.result.passed?'Complete & continue →':'Try again';return;}
+  if(a.personaId&&!v.simulation){body.append(gt('p','Select two discovery questions before making an offer.'));button.textContent='Start simulated call';return;}
+  const q=a.questions?.[v.index],bundle=a.bundles?.[v.index],sim=v.simulation;
+  if(bundle){body.append(gt('h3','Quote '+(v.index+1)+' / '+a.bundles.length),gt('p',bundle.title));const list=document.createElement('ul');for(const item of bundle.items)list.append(gt('li',item.name+' · USD '+item.price.toFixed(2)+' ('+item.unit+')'));body.append(list);
+   const amount=document.createElement('input');amount.id='guidedQuoteAmount';amount.type='number';amount.step='0.01';amount.min='0';amount.inputMode='decimal';amount.value=v.answers[v.index]!=null?String(v.answers[v.index]/100):'';const label=gt('label','One-time subtotal in USD');label.htmlFor=amount.id;
+   const select=document.createElement('select');select.id='guidedQuoteVerify';const first=gt('option','Choose the required next step');first.value='';select.append(first);a.verification.forEach((x,i)=>{const o=gt('option',x);o.value=String(i);select.append(o);});select.value=v.verification[v.index]==null?'':String(v.verification[v.index]);const verify=gt('label','Before a real quote');verify.htmlFor=select.id;body.append(label,amount,verify,select);
+   button.textContent=v.index===a.bundles.length-1?'Check my quotes':'Next quote →';return;
+  }
+  if(sim){const last=sim.transcript.filter(x=>x.speaker==='Kim').at(-1);body.append(gt('h3',sim.title),gt('p',last?.text||sim.prompt),gt('p',sim.feedback||''),gt('p',sim.prompt));}
+  else if(q)body.append(gt('h3','Question '+(v.index+1)+' / '+a.questions.length),gt('p',q.prompt));
+  (sim?.choices||q?.choices||[]).forEach((choice,i)=>{const b=gt('button',choice);b.type='button';b.dataset.guidedChoice=String(i);b.setAttribute('aria-pressed',String(v.selected===i));b.disabled=guidedSending;b.onclick=()=>{v.selected=i;for(const n of body.querySelectorAll('[data-guided-choice]'))n.setAttribute('aria-pressed',String(n===b));};body.append(b);});
+  button.textContent=sim?'Send response →':v.index===a.questions.length-1?'Check my answers':'Next question →';
+ }
+ async function guidedSubmit(input){
+  const v=guidedView;if(!v||guidedSending)return;guidedSending=true;v.error='';renderGuided();
+  try{const data=await call(PREFIX+'/guided-practicum',{method:'POST',body:{key:v.activity.key,...input}});if(guidedView!==v)return;
+   state.budget.guidedPracticum=data.guidedPracticum;if(data.simulation)v.simulation=data.simulation;if(data.result)v.result=data.result;v.selected=null;
+  }catch(e){v.error=e.message;if(v.simulation){v.simulation=null;v.selected=null;}}
+  finally{guidedSending=false;renderGuided();renderGuidance();}
+ }
+ $('guidedContinue').onclick=()=>{
+  const v=guidedView;if(!v||guidedSending)return;const a=v.activity;
+  if(v.result){if(!v.result.passed){guidedView={activity:a,index:0,answers:[],verification:[],selected:null,simulation:null,result:null,error:''};renderGuided();return;}
+   guidedView=null;$('guidedPracticumPanel').hidden=true;$('academyStepGuide').hidden=false;
+   if(guidedDue()){openGuided();return;}if(order.every(complete)){showTab('Knowledge');renderGuidance();$('requestOwnerCertification').scrollIntoView?.({block:'center'});return;}
+   const next=order.find(id=>!complete(id));select(next).then(()=>{showTab('Lesson');$('lessonTitle').scrollIntoView?.({block:'start'});});return;
+  }
+  if(a.personaId){if(!v.simulation){void guidedSubmit({action:'start'});return;}if(v.selected===null){$('guidedActivityStatus').textContent='Select your response first.';return;}const sim=v.simulation;void guidedSubmit({action:'act',sessionId:sim.id,revision:sim.revision,kind:sim.stage==='discovery'?'question':sim.stage,choice:v.selected});return;}
+  if(a.bundles){const amount=$('guidedQuoteAmount').value,verify=$('guidedQuoteVerify').value,n=Number(amount);if(amount===''||verify===''||!Number.isFinite(n)||n<0||n>1000000){$('guidedActivityStatus').textContent='Enter a valid subtotal and choose the next step.';return;}v.answers[v.index]=Math.round(n*100);v.verification[v.index]=Number(verify);if(v.index<a.bundles.length-1){v.index++;renderGuided();return;}void guidedSubmit({answers:v.answers,verification:v.verification});return;}
+  if(v.selected===null){$('guidedActivityStatus').textContent='Choose an answer first.';return;}v.answers[v.index]=v.selected;v.selected=null;if(v.index<a.questions.length-1){v.index++;renderGuided();return;}void guidedSubmit({answers:v.answers});
+ };
  function renderGuidance(){
   const host=$('academyStepList');if(!host)return;
   const id=state.moduleId,blocker=gradingBlocker(),next=nextMissingStep();
@@ -70,12 +118,12 @@
   const learning=state.tab==='Lesson';
   $('academyActionStatus').textContent=learning?t('Watch or listen to the lesson, read the key points and study guide below, then continue to practice.','Vea o escuche la lección, lea los puntos clave y continúe con la práctica.'):blocker||next.message;
   $('academyNextAction').hidden=!owner()&&(learning||complete(id)||!blocker);
-  $('requestOwnerCertification').hidden=owner()||!order.every(complete)||state.budget?.clearance===true;
+  $('requestOwnerCertification').hidden=owner()||!order.every(complete)||state.budget?.guidedPracticum?.ready===false||state.budget?.clearance===true;
   const index=Math.max(0,order.indexOf(id)),day=dayPlan.findIndex(d=>index<d.end),start=day===0?0:dayPlan[day-1].end;
   $('classroomDay').textContent=t('Day ','Día ')+(day+1)+' / 4 · '+dayPlan[day].title[state.lang==='es'?1:0]+' · '+t('Module ','Módulo ')+(index-start+1)+' / '+(dayPlan[day].end-start);
   document.body.dataset.classroomRole=owner()?'owner':'learner';
   $('proofNext').hidden=!owner()&&(!complete(id)||id==='am-12');
-  $('nextLesson').hidden=!owner()&&(!complete(id)||id==='am-12');
+  $('nextLesson').hidden=!owner()&&(!complete(id)||(id==='am-12'&&!guidedDue()));
   $('labContinue').hidden=state.proofReview!=='proofSample'||!sampled(id);$('practiceContinue').hidden=state.proofReview!=='proofRoleplay'||!practiced(id);
   $('labContinue').disabled=state.busy;$('practiceContinue').disabled=state.busy;
   $('labContinue').textContent=t('Continue to conversation practice →','Continuar a la práctica de conversación →');$('practiceContinue').textContent=t('Continue to knowledge check →','Continuar a la evaluación →');$('reviewLesson').textContent=t('Review the lesson','Repasar la lección');
@@ -209,12 +257,12 @@
  $('submitPractice').onclick=()=>{const id=state.moduleId;if($('practiceResponse').value.trim().length<20){$('practiceStatus').textContent=t('Write at least 20 characters of original fictional case notes before submitting.','Escriba al menos 20 caracteres originales de su caso ficticio antes de enviar.');return;}submit(async()=>{await call(PREFIX+'/roleplay/'+id,{method:'POST',body:{response:$('practiceResponse').value}});$('practiceStatus').textContent=t('Case note saved for owner review.','Nota guardada para la revisión del dueño.');await loadData();await finishIfReady(id);state.proofReview='proofRoleplay';openNextProof();});};
   for(const tab of ['Lesson','Knowledge']){$('tab'+tab).onclick=()=>showTab(tab);$('tab'+tab).onkeydown=e=>{const names=['Lesson','Knowledge'];if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const i=names.indexOf(state.tab),n=e.key==='Home'?0:e.key==='End'?1:(i+1)%2;showTab(names[n]);$('tab'+names[n]).focus();}};}
   $('goProve').onclick=()=>{showTab('Knowledge');$('proofPanel').scrollIntoView?.({block:'start',behavior:'smooth'});};$('dialogueReset').onclick=()=>{state.path=[];state.node='start';renderDialogue();};
- function nextLesson(){const order=STAGES.flatMap(s=>s[1]),i=order.indexOf(state.moduleId),id=order[i+1];if(!owner()&&!complete(state.moduleId)){const next=nextMissingStep();showTab(next.tab);notice(next.message,true);return;}if(id&&unlocked(stage(id))){select(id).then(()=>{showTab('Lesson');$('lessonTitle').scrollIntoView?.({block:'start',behavior:'smooth'});});}else notice(t('Finish this stage or arrange owner capstone review.','Complete esta etapa o coordine la revisión del dueño.'));}
+ function nextLesson(){if(!owner()&&guidedDue()){openGuided();return;}const order=STAGES.flatMap(s=>s[1]),i=order.indexOf(state.moduleId),id=order[i+1];if(!owner()&&!complete(state.moduleId)){const next=nextMissingStep();showTab(next.tab);notice(next.message,true);return;}if(id&&unlocked(stage(id))){select(id).then(()=>{showTab('Lesson');$('lessonTitle').scrollIntoView?.({block:'start',behavior:'smooth'});});}else notice(t('Finish this stage or arrange owner capstone review.','Complete esta etapa o coordine la revisión del dueño.'));}
  $('nextLesson').onclick=nextLesson;$('previewNext').onclick=nextLesson;
  $('proofNext').onclick=()=>{if(owner()){nextLesson();return;}if(complete(state.moduleId))nextLesson();else followNext();};
  for(const id of ['caseArtifact','practiceResponse'])$(id).addEventListener('input',updateCounts);
  for(const id of ['proofSample','proofRoleplay','proofQuiz'])$(id).addEventListener('toggle',()=>{if($(id).open)for(const other of ['proofSample','proofRoleplay','proofQuiz'])if(other!==id)$(other).open=false;});
- function followNext(){if(owner()){nextLesson();return;}if(state.tab==='Lesson'){showTab('Knowledge');$('proofPanel').scrollIntoView?.({block:'start',behavior:'smooth'});return;}const blocker=gradingBlocker();if(blocker){notice(blocker,true);$('clockInAcademy').focus();return;}const step=nextMissingStep();if(complete(state.moduleId)){nextLesson();return;}showTab(step.tab);$('proofPanel').scrollIntoView?.({block:'start',behavior:'smooth'});notice(step.message);}
+ function followNext(){if(owner()){nextLesson();return;}if(guidedDue()&&complete(state.moduleId)){openGuided();return;}if(state.tab==='Lesson'){showTab('Knowledge');$('proofPanel').scrollIntoView?.({block:'start',behavior:'smooth'});return;}const blocker=gradingBlocker();if(blocker){notice(blocker,true);$('clockInAcademy').focus();return;}const step=nextMissingStep();if(complete(state.moduleId)){nextLesson();return;}showTab(step.tab);$('proofPanel').scrollIntoView?.({block:'start',behavior:'smooth'});notice(step.message);}
  $('academyNextAction').onclick=followNext;
  $('labContinue').onclick=()=>{if(state.busy||!sampled(state.moduleId))return;state.proofReview=null;openNextProof();renderGuidance();};
  $('practiceContinue').onclick=()=>{if(state.busy||!practiced(state.moduleId))return;state.proofReview=null;openNextProof();renderGuidance();};
@@ -271,5 +319,5 @@
  $('clockOutAcademy').onclick=()=>{if(state.busy||state.readOnly||owner())return;state.busy=true;controls();(async()=>{try{await call('/api/v9/time/clock',{method:'POST',body:{action:'out'}});notice(t('Official clock-out recorded.','Salida registrada en el reloj oficial.'));}catch(e){notice(e.message,true);}finally{state.busy=false;await refreshBudget().catch(()=>{});controls();}})();};
  window.addEventListener('pagehide',stopVoice);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopVoice();});
  let poll;window.addEventListener('pagehide',()=>clearInterval(poll));
- (async()=>{try{await loadData();await refreshBudget();state.moduleId=order.find(id=>!complete(id))||order.at(-1);await select(state.moduleId);if(!owner()&&order.every(complete))showTab('Knowledge');poll=setInterval(()=>{if(!document.hidden&&!state.busy)refreshBudget().catch(()=>{});},30000);}catch(e){notice(e.message,true);controls();}})();
+ (async()=>{try{await loadData();await refreshBudget();const due=guidedDue(),boundary=GUIDED_BOUNDARY[GUIDED_ORDER.indexOf(guidedStatus()?.next)];state.moduleId=due?order[boundary-1]:order.find(id=>!complete(id))||order.at(-1);await select(state.moduleId);if(due)openGuided();else if(!owner()&&order.every(complete))showTab('Knowledge');poll=setInterval(()=>{if(!document.hidden&&!state.busy)refreshBudget().catch(()=>{});},30000);}catch(e){notice(e.message,true);controls();}})();
 })();

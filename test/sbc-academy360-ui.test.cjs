@@ -125,8 +125,27 @@ test('learner interface completes all twelve Spanish labs and owner interface re
    submit(dom,'labForm');await wait(()=>d.getElementById('labFeedback').textContent.startsWith('APROBADO'),'sample '+id);await wait(()=>!d.getElementById('submitPractice').disabled,'sample saved');assert.equal(d.getElementById('proofSample').hidden,false);assert.equal(d.getElementById('proofRoleplay').hidden,true);click(d,'labContinue');assert.equal(d.getElementById('proofRoleplay').hidden,false);
    d.getElementById('practiceResponse').value=note;click(d,'submitPractice');await wait(()=>d.getElementById('practiceStatus').textContent.includes('guardada'),'practice '+id);await wait(()=>!d.getElementById('quizSubmit').disabled,'practice saved');assert.equal(d.getElementById('proofRoleplay').hidden,false);click(d,'practiceContinue');assert.equal(d.getElementById('proofQuiz').hidden,false);
    click(d,'tabKnowledge');answers.forEach((n,i)=>check(d,'quiz-'+id+'-q'+(i+1),n));submit(dom,'quiz');await wait(()=>d.getElementById('quizFeedback').textContent.startsWith('APROBADO'),'knowledge '+id);await wait(()=>!d.getElementById('quizSubmit').disabled,'lesson persisted');
-   if(id!=='am-12')click(d,'nextLesson');
+   click(d,'nextLesson');
+   const boundary={'am-05':['day1-match'],'am-06':['day2-quotes'],'am-09':['day3-barber','day3-auto','day3-restaurant'],'am-12':['day4-exam']}[id]||[];
+   for(const key of boundary){
+    await wait(()=>d.getElementById('guidedPracticumPanel').dataset.activity===key,'guided '+key);
+    assert.equal(d.getElementById('panelLesson').hidden,true);assert.equal(d.getElementById('proofPanel').hidden,true);
+    if(key==='day1-match'||key==='day4-exam'){
+     const answers=key==='day1-match'?[0,1,2,1,2]:A.QUESTIONS['am-06'].map(q=>q.correct);
+     for(const answer of answers){d.querySelectorAll('#guidedActivityBody [data-guided-choice]')[answer].click();click(d,'guidedContinue');await wait(()=>!d.getElementById('guidedContinue').disabled,'guided choice saved');}
+    }else if(key==='day2-quotes'){
+     for(const total of [249,149,909]){d.getElementById('guidedQuoteAmount').value=String(total);d.getElementById('guidedQuoteVerify').value='0';click(d,'guidedContinue');await wait(()=>!d.getElementById('guidedContinue').disabled,'guided quote saved');}
+    }else{
+     const K=require('../enterprise/sbc-am-kim-simulator-v1.cjs'),persona=K.PERSONAS.find(p=>p.id===({'day3-barber':'skeptical-barber','day3-auto':'busy-mechanic','day3-restaurant':'budget-restaurant'}[key]));
+     click(d,'guidedContinue');await wait(()=>d.querySelectorAll('#guidedActivityBody [data-guided-choice]').length>0,'guided call started');
+     for(const choice of [0,1,persona.pitch.correct,...persona.objections.map(o=>o.correct),persona.close.correct]){
+      d.querySelectorAll('#guidedActivityBody [data-guided-choice]')[choice].click();click(d,'guidedContinue');await wait(()=>!d.getElementById('guidedContinue').disabled,'guided call response');
+     }
+    }
+    await wait(()=>d.getElementById('guidedActivityStatus').textContent.includes('100%'),'guided passed '+key);click(d,'guidedContinue');
+   }
   }
+  assert.equal(require('../enterprise/sbc-am-guided-practicum-v1.cjs').status(T.ensureState(f.db),'am').ready,true);
   assert.equal(d.getElementById('percent').textContent,'100%');assert.equal(G.hasClearance(T.ensureState(f.db),f.db,'am'),false);assert.deepEqual(learner.errors,[]);
  }finally{dom.window.close();}
  f.owner();const owner=await ui('sbc-am-academy-owner',f),od=owner.d;

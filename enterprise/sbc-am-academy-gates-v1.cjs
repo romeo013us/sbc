@@ -16,6 +16,7 @@ const STAGES=Object.freeze([
 ]);
 const MODULES=STAGES.flat();
 const PRACTICE=require('./sbc-am-practice-v2.cjs');
+const GUIDED=require('./sbc-am-guided-practicum-v1.cjs');
 const pendingWrites=new WeakMap();
 function beginPendingWrite(db,userId){let users=pendingWrites.get(db);if(!users){users=new Set();pendingWrites.set(db,users);}users.add(String(userId));}
 function endPendingWrite(db,userId){pendingWrites.get(db)?.delete(String(userId));}
@@ -37,7 +38,7 @@ function labPassed(s,userId,id){
 function canEnter(s,userId,moduleId){
  const index=stageIndex(moduleId);
  if(index<0)return false;
- return MODULES.slice(0,MODULES.indexOf(String(moduleId))).every(id=>completed(s,userId,id)&&objectivePassed(s,userId,id)&&practiced(s,userId,id)&&labPassed(s,userId,id));
+ return GUIDED.canEnter(s,userId,MODULES.indexOf(String(moduleId)))&&MODULES.slice(0,MODULES.indexOf(String(moduleId))).every(id=>completed(s,userId,id)&&objectivePassed(s,userId,id)&&practiced(s,userId,id)&&labPassed(s,userId,id));
 }
 // Tier evidence must come from the current server-side workstation profile.
 function profileBinding(profile,user){
@@ -65,7 +66,8 @@ function readiness(s,db,userId,profile){
   validRubric=Boolean(r&&bindingValid&&r.version===PRACTICE.VERSION&&Array.isArray(r.critical)&&r.critical.length===0&&PRACTICE.gradeRubric({...r,critical:Object.fromEntries(['truthfulness','contactPermission','paymentAuthority','privacy'].map(k=>[k,r.critical.includes(k)]))},tier).passed);
  }catch(_){}
  const capstone=Boolean(a?.passed===true&&Number(a.score)>=85&&validRubric&&ownerIds.has(String(a.reviewedBy||''))&&String(r?.reviewedBy)===String(a.reviewedBy));
- return {ready:missing.length===0&&capstone,code:missing.length?'LESSONS_INCOMPLETE':capstone?'READY_FOR_OWNER_CERTIFICATION':'CAPSTONE_OWNER_OBSERVATION_REQUIRED',done:MODULES.length-missing.length,total:MODULES.length,missing,modules,capstoneOwnerPassed:capstone};
+ const guided=GUIDED.status(s,userId);
+ return {guided,ready:missing.length===0&&capstone&&guided.ready,code:missing.length?'LESSONS_INCOMPLETE':!guided.ready?'GUIDED_PRACTICUM_INCOMPLETE':capstone?'READY_FOR_OWNER_CERTIFICATION':'CAPSTONE_OWNER_OBSERVATION_REQUIRED',done:MODULES.length-missing.length,total:MODULES.length,missing,modules,capstoneOwnerPassed:capstone};
 }
 function hasClearance(s,db,userId,profile){
  if(pendingWrites.get(db)?.has(String(userId)))return false;
@@ -115,7 +117,7 @@ function isTrainingSafeRoute(method,url){
  /^\/api\/training\/courses\/sbc-account-manager-mastery-20261122$/.test(path)||
  /^\/api\/sbc\/academy-am\/v1\/(?:quiz|lab)\/am-[0-9]{2}$/.test(path);
  if(verb==='PUT')return /^\/api\/v9\/onboarding\/[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(path);
- if(verb==='POST')return ['/api/logout','/api/v9/time/clock','/api/training/progress','/api/sbc/academy-am/v1/window/start','/api/sbc/academy-am/v1/practice-ai','/api/sbc/academy-am/v1/field-readiness','/api/sbc/academy-am/v1/kim-simulator','/api/sbc/academy-am/v1/skill-profile'].includes(path)||
+ if(verb==='POST')return ['/api/logout','/api/v9/time/clock','/api/training/progress','/api/sbc/academy-am/v1/window/start','/api/sbc/academy-am/v1/practice-ai','/api/sbc/academy-am/v1/field-readiness','/api/sbc/academy-am/v1/kim-simulator','/api/sbc/academy-am/v1/skill-profile','/api/sbc/academy-am/v1/guided-practicum'].includes(path)||
  /^\/api\/sbc\/academy-am\/v1\/(?:quiz|roleplay|lab)\/am-[0-9]{2}$/.test(path);
  return false;
 }
