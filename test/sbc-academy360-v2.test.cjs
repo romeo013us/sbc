@@ -79,7 +79,7 @@ test('a pending Academy save queues legacy training changes and preserves both e
 test('owner extension reports actual minutes and shifts without editing clock records',async()=>{
  const h=harness();await h.request('POST','/window/start');const clock=JSON.stringify(h.db.settings.v9);h.setRole('owner');
  const r=await h.request('POST','/owner/override/:userId',{params:{userId:'am'},body:{minutes:60,shifts:1,reason:'Approved targeted bilingual discovery remediation.'}});
- assert.equal(r.status,200);assert.equal(r.data.budget.approvedMinutes,780);assert.equal(r.data.budget.approvedShifts,3);assert.equal(JSON.stringify(h.db.settings.v9),clock);
+ assert.equal(r.status,200);assert.equal(r.data.budget.approvedMinutes,1140);assert.equal(r.data.budget.approvedShifts,4);assert.equal(JSON.stringify(h.db.settings.v9),clock);
  assert.equal((await h.request('POST','/owner/override/:userId',{params:{userId:'am'},body:{minutes:60,shifts:1,reason:'Another full shift requested after the exception.'}})).status,409);
 });
 test('live clearance stays blocked while a certification save is pending, then opens only after durable success',async()=>{
@@ -90,8 +90,8 @@ test('live clearance stays blocked while a certification save is pending, then o
 });
 test('English and Spanish assessments retain the same server grading and complete lesson coverage',()=>{
  for(const m of A.COURSE.modules){const es=A.publicQuestions(m.id,'es'),en=A.publicQuestions(m.id,'en');assert.equal(es.length,en.length);assert(es.every(q=>q.prompt&&!Object.hasOwn(q,'correct')));assert.equal(m.translations.es.learn.length,6);assert(A.grade(m.id,A.QUESTIONS[m.id].map(q=>q.correct),'es').passed);}
- assert.equal(A.COURSE.coreMinutes+A.COURSE.reviewAndFlexMinutes,720);
- assert.equal(A.COURSE.modules.reduce((n,m)=>n+m.minutes,0),400);
+ assert.equal(A.COURSE.coreMinutes+A.COURSE.reviewAndFlexMinutes,1080);
+ assert.equal(A.COURSE.modules.reduce((n,m)=>n+m.minutes,0),720);
  assert.equal(A.publicQuestions('am-05','es')[1].choices[0],'Después de escuchar y confirmar la necesidad');
 });
 test('branching objection outcomes are graded from the actual path and critical violations override the score',()=>{
@@ -267,12 +267,12 @@ test('runtime AI adapter is opt-in and reserves through SBC global spend gate be
  blocked=true;assert.equal(p.available(),false);await assert.rejects(p.run(ctx,body,scenarios),/NOT_CONFIGURED/);assert.deepEqual(log,['reserve','provider']);
 });
 
-test('all 60 official Filipino knowledge prompts preserve the same private answer indices and grading',async()=>{
+test('all 78 official Filipino knowledge prompts preserve the same private answer indices and grading',async()=>{
  for(const m of A.COURSE.modules){
   const en=A.publicQuestions(m.id,'en'),fil=A.publicQuestions(m.id,'fil');
-  assert.equal(fil.length,5);assert.deepEqual(fil.map(q=>q.id),en.map(q=>q.id));assert(fil.every((q,i)=>q.prompt!==en[i].prompt&&q.choices.length===3&&!Object.hasOwn(q,'correct')));
+  assert.equal(fil.length,m.id==='am-06'?23:5);assert.deepEqual(fil.map(q=>q.id),en.map(q=>q.id));assert(fil.every((q,i)=>q.prompt!==en[i].prompt&&q.choices.length===3&&!Object.hasOwn(q,'correct')));
   const answers=A.QUESTIONS[m.id].map(q=>q.correct);const full=A.grade(m.id,answers,'fil');assert.equal(full.score,100);assert.equal(full.passed,true);
-  const wrong=[...answers];wrong[0]=(wrong[0]+1)%3;const fail=A.grade(m.id,wrong,'fil');assert.equal(fail.score,80);assert.equal(fail.passed,false);assert.match(fail.remediation,/Balikan/);
+  const wrong=[...answers];wrong[0]=(wrong[0]+1)%3;const fail=A.grade(m.id,wrong,'fil');assert.equal(fail.score,Math.round((answers.length-1)/answers.length*100));assert.equal(fail.passed,false);assert.match(fail.remediation,/Balikan/);
  }
  const h=harness();await h.request('POST','/window/start');const q=await h.request('GET','/quiz/:moduleId',{params:{moduleId:'am-01'},query:{lang:'fil'}});assert.equal(q.status,200);assert.equal(q.data.questions.length,5);
  const grade=await h.request('POST','/quiz/:moduleId',{params:{moduleId:'am-01'},body:{lang:'fil',answers:A.QUESTIONS['am-01'].map(q=>q.correct)}});assert.equal(grade.status,200);assert.equal(grade.data.score,100);assert.equal(grade.data.certified,false);
