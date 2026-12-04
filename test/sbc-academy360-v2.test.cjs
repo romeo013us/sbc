@@ -298,3 +298,25 @@ test('optional field mission server grading permits anytime practice, rejects cl
  assert.equal(JSON.stringify(h.db),before);assert.equal(h.counts.save,saves);assert(G.isTrainingSafeRoute('POST','/api/sbc/academy-am/v1/field-readiness'));
  h.setRole('owner');assert.equal((await h.request('POST','/field-readiness',{body})).status,403);
 });
+
+test('production AM perimeter allows exact training practice routes and nothing adjacent',()=>{
+ const role=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
+ for(const [method,path] of [['GET','product-study'],['GET','skill-profile'],['POST','skill-profile'],['POST','kim-simulator'],['POST','field-readiness']]){
+ const url=PREFIX+'/'+path;assert.equal(role.allowed(method,url),true,url);assert.equal(G.isTrainingSafeRoute(method,url),true,url);assert.equal(role.allowed(method,url+'/extra'),false);assert.equal(role.allowed(method,url+'%2fextra'),false);
+ }
+ assert.equal(role.allowed('GET',PREFIX+'/owner/roster'),false);
+});
+test('paid skill practice saves server-graded bounded evidence; optional off-clock practice does not write',async()=>{
+ const h=harness();const input={topicId:'domain',answers:[0,0],score:100,tenantId:2,userId:'foreign'};
+ assert.equal((await h.request('POST','/skill-profile',{body:input})).status,409);
+ await h.request('POST','/window/start');
+ const topics=require('../enterprise/sbc-am-learn-earn-v1.cjs').study().topics,t=topics.find(x=>x.id==='domain');
+ const answers=t.quiz.map(q=>(q.correct+1)%q.choices.length);
+ const r=await h.request('POST','/skill-profile',{body:{...input,answers}});assert.equal(r.status,200);assert.equal(r.data.practice.score,0);assert.equal(r.data.practice.certificationCredit,false);
+ const profile=await h.request('GET','/skill-profile');assert.equal(profile.data.profile.topics.find(x=>x.id==='domain').lastScore,0);assert.equal(profile.data.profile.recommended[0],'domain');
+ assert.equal(JSON.parse(JSON.stringify(h.db)).settings.trainingCenterV2.amSkillPractice.length,1);
+ const before=JSON.stringify(h.db);assert.equal((await h.request('POST','/skill-profile',{body:{topicId:'domain',answers:[99,99]}})).status,422);assert.equal(JSON.stringify(h.db),before);
+ h.db.settings.v9.timeEntries[0].clockOut=new Date().toISOString();assert.equal((await h.request('POST','/skill-profile',{body:{topicId:'domain',answers}})).status,409);
+ h.setRole('owner');const owner=await h.request('GET','/owner/roster');assert.equal(owner.data.learners[0].skillProfile.topics.find(x=>x.id==='domain').lastScore,0);assert.equal((await h.request('POST','/skill-profile',{body:{topicId:'domain',answers}})).status,403);
+ const foreign=harness({tenant:2});assert.equal((await foreign.request('GET','/skill-profile')).status,403);
+});

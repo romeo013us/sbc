@@ -6,6 +6,30 @@
  let generation=0,mode='video',captionOn=true,spanish=false,available={video:false,audio:false,photos:0};
  const tr=(es,en,spanish)=>es?spanish:en;
  const video=$('academyRecording'),audio=$('academyAudioRecording');
+ const checkpoints=[["The SBC Standard","A prospect asks for a guaranteed number of new customers. What do you say?","Explain the service and its limits; never guarantee sales.","Promise the number to get a commitment.","El estándar SBC","Un cliente pide un número garantizado de clientes. ¿Qué haces?","Explico el servicio y sus límites sin garantizar ventas.","Prometo ventas para cerrar."],["Fantastic 4","Which is the internal tool for account records, permissions and handoffs?","Command Center; verify offers on the appropriate public site.","Use the reseller checkout as the internal CRM.","Fantastic 4","¿Dónde gestionas cuentas, permisos y entregas internas?","Command Center; verifico las ofertas en el sitio adecuado.","Uso la tienda como CRM."],["Account 360","A customer asks you to follow up next Tuesday. What do you do?","Record the agreed next action and follow-up date in their account.","Rely on memory and call whenever convenient.","Account 360","El cliente pide seguimiento el martes. ¿Qué haces?","Registro la fecha y el próximo paso acordado.","Confío en mi memoria."],["Research and permission","A prospect asks not to receive calls. What is the next step?","Respect the request and record the opt-out.","Try again using another number.","Investigación y permiso","El prospecto pide no recibir llamadas. ¿Qué haces?","Respeto su solicitud y registro la exclusión.","Llamo desde otro número."],["Discovery","What should happen before a recommendation?","Ask relevant questions about needs, current setup and goals.","Pitch the highest-priced package immediately.","Descubrimiento","¿Qué haces antes de recomendar?","Pregunto sobre necesidades, situación y objetivos.","Ofrezco de inmediato el paquete más caro."],["Product and pricing","A customer asks if SSL is included. What is the right response?","Check the exact package, current price, terms and exclusions.","Assume it is included in every package.","Producto y precio","¿SSL está incluido? ¿Qué haces?","Verifico paquete, precio, condiciones y exclusiones.","Supongo que siempre está incluido."],["Website demonstrations","How should you present a concept website?","Identify it as a concept, explain scope and verify approval.","Tell the prospect it is already their completed website.","Demostraciones","¿Cómo presentas un sitio conceptual?","Aclaro que es un concepto y verifico alcance y aprobación.","Digo que es su sitio terminado."],["Objections","The prospect says the price is too high. What is your response?","Ask what matters most and clarify value without pressure.","Invent a discount or pressure them to buy.","Objeciones","El precio parece alto. ¿Qué haces?","Aclaro necesidades y valor sin presión.","Invento un descuento."],["Follow-up","The prospect is interested but not ready. What next?","Agree on a suitable follow-up, record it and respect preferences.","Call every day until they buy.","Seguimiento","Hay interés, pero no está listo. ¿Qué haces?","Acuerdo seguimiento, lo registro y respeto preferencias.","Llamo cada día hasta vender."],["Payments and fulfillment","The customer says payment was sent. How do you proceed?","Verify authorized payment evidence before a fulfillment commitment.","Mark it paid based only on their statement.","Pagos y entrega","El cliente dice que pagó. ¿Qué haces?","Verifico evidencia autorizada antes de comprometer entrega.","Marco pagado solo por su palabra."],["Customer retention","A renewal is approaching. What is your role?","Review the account, confirm terms and support the customer.","Assume they will renew without reviewing their needs.","Retención","Se acerca una renovación. ¿Qué haces?","Reviso la cuenta, confirmo condiciones y apoyo al cliente.","Supongo que renovará."],["Capstone","What authorizes independent customer-facing work?","Complete official assessments and obtain owner certification.","Finish the practice video and start calling automatically.","Evaluación final","¿Qué autoriza trabajar con clientes?","Completo las evaluaciones y obtengo certificación del dueño.","Termino el video y comienzo a llamar."]];
+ let checkpointShown=false,checkpointDone=false,checkpointLesson=null;
+ function coachReset(id,es){
+  const panel=$('academyTrainerCheckpoint');if(!panel)return;
+  panel.replaceChildren();checkpointShown=false;checkpointDone=false;checkpointLesson=id;
+  const q=checkpoints[Number(id.slice(3))-1];if(!q){panel.hidden=true;return;}
+  panel.hidden=false;
+  const make=(tag,str)=>{const node=document.createElement(tag);node.textContent=str;return node;};
+  const offset=es?4:0;
+  const heading=make('h3',(es?'Pausa con tu entrenador · ':'Trainer pause · ')+q[offset]);const prompt=make('p',q[offset+1]);
+  const status=make('p',es?'Práctica opcional; no otorga certificación.':'Practice only — no certification credit.');status.setAttribute('role','status');
+  panel.append(heading,prompt);
+  const first=make('button',q[offset+2]),second=make('button',q[offset+3]);first.type=second.type='button';first.dataset.coachChoice='0';second.dataset.coachChoice='1';
+  first.onclick=()=>{checkpointDone=true;status.textContent=es?'Correcto. Explica por qué en tus propias palabras y continúa cuando estés listo.':'Correct. Explain why in your own words, then resume when you are ready.';};
+  second.onclick=()=>{checkpointDone=false;status.textContent=es?'Intenta otra vez. Revisa la lección: '+q[offset+2]:'Try again. Review the lesson: '+q[offset+2];};
+  const resume=make('button',es?'Continuar lección':'Resume lesson');resume.type='button';resume.onclick=()=>{const node=mediaNow();if(node&&!node.hidden)Promise.resolve(node.play()).catch(()=>{});};
+  panel.append(first,second,status,resume);
+ }
+ function pauseForCoach(node){
+  if(!checkpointLesson||checkpointShown||checkpointDone||node!==mediaNow()||node.hidden||!Number.isFinite(node.duration)||node.duration<10||node.currentTime<node.duration/2)return;
+  checkpointShown=true;try{node.pause();}catch(_){}
+  const panel=$('academyTrainerCheckpoint');if(panel){panel.hidden=false;panel.scrollIntoView?.({block:'nearest'});}
+ }
+
  function clearMedia(node){
   if(!node)return;
   try{node.pause();}catch(_){}
@@ -71,7 +95,7 @@
  }
  async function render(id,language){
   const ticket=++generation,es=language==='es',lang=es?'es':'en';
-  spanish=es;
+  spanish=es;coachReset(allowed.has(id)?id:'am-00',es);
   clearMedia(video);clearMedia(audio);available={video:false,audio:false,photos:0};refreshControls();
   $('academyPhotoGallery').replaceChildren();
   if(!allowed.has(id)){$('academyVideoStatus').textContent=tr(es,'Lesson media unavailable.','Medios no disponibles.');show('video');return;}
@@ -149,6 +173,7 @@
  });
  for(const node of [video,audio]){
   node.addEventListener('play',()=>{pauseInactive();refreshControls();});
+  node.addEventListener('timeupdate',()=>pauseForCoach(node));
   node.addEventListener('pause',refreshControls);
   node.addEventListener('ended',refreshControls);
   node.addEventListener('error',()=>{
