@@ -24,12 +24,31 @@ function fixture(getProfile){
  return {db,fetch,owner:()=>actor=db.users[1],durable:()=>durable};
 }
 async function wait(fn,label){for(let i=0;i<150;i++){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error('UI timeout: '+label);}
-async function ui(file,f){const dom=new JSDOM(fs.readFileSync(path.join(root,'public',file+'.html'),'utf8'),{url:'https://academy.test/'+file+'.html',runScripts:'outside-only'});dom.window.fetch=f.fetch;const errors=[];dom.window.addEventListener('error',e=>errors.push(e.message));dom.window.eval(fs.readFileSync(path.join(root,'public',file==='sbc-am-academy'?'sbc-am-academy-v1.js':'sbc-am-academy-owner-v2.js'),'utf8'));return {dom,d:dom.window.document,errors};}
+async function ui(file,f){const dom=new JSDOM(fs.readFileSync(path.join(root,'public',file+'.html'),'utf8'),{url:'https://academy.test/'+file+'.html',runScripts:'outside-only'});dom.window.fetch=f.fetch;const errors=[];dom.window.addEventListener('error',e=>errors.push(e.message));dom.window.eval(fs.readFileSync(path.join(root,'public',file==='sbc-am-academy'?'sbc-am-academy-v1.js':'sbc-am-academy-owner-v2.js'),'utf8'));if(file==='sbc-am-academy')dom.window.eval(fs.readFileSync(path.join(root,'public','sbc-am-product-mastery-v1.js'),'utf8'));return {dom,d:dom.window.document,errors};}
 function check(d,name,value){const el=d.querySelector('input[name="'+name+'"][value="'+value+'"]');assert(el,name+' option '+value);el.checked=true;}
 function click(d,id){const e=d.getElementById(id);assert(e&&!e.disabled,'enabled '+id);e.click();}
 function submit(dom,id){const form=dom.window.document.getElementById(id);form.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));}
 const plans={
  'am-01':[{truth:1,approval:2,next:0},[1,2,1,1,2]],'am-02':[{systems:0,scope:0,handoff:0},[0,0,1,0,1]],'am-03':[{systems:0,facts:2,next:0},[1,2,1,1,2]],'am-04':[{contact:1,facts:2,next:0},[1,2,0,1,2]],'am-05':[{discover:0,facts:2,next:0},[1,0,1,1,2]],'am-07':[{preview:2,truth:1,next:0},[1,0,2,1,2]],'am-06':[{scope:0,approval:2,renew:1},A.QUESTIONS['am-06'].map(q=>q.correct)],'am-08':[{objection:1,discover:0,approval:2},[0,1,2,1,2]],'am-10':[{payment:1,approval:2,handoff:0},[1,2,0,1,2]],'am-09':[{next:0,contact:1,facts:2},[1,0,2,1,2]],'am-11':[{handoff:0,renew:1,next:0},[2,0,1,0,1]],'am-12':[{discover:0,preview:2,scope:0,payment:1,contact:1,handoff:0,renew:1},[1,0,2,2,1]]};
+test('authenticated product mastery studio exposes catalog, recall, scenarios and safe quote rehearsal',async()=>{
+ const f=fixture(),{dom,d,errors}=await ui('sbc-am-academy',f);
+ try{
+  await wait(()=>d.querySelectorAll('#quizQuestions input').length===15,'initial Academy');
+  click(d,'productMasteryLoad');await wait(()=>!d.getElementById('productMasteryLoad').disabled,'clock required');assert(d.getElementById('productMasteryContent').hidden);
+  click(d,'clockInAcademy');await wait(()=>!d.getElementById('labSubmit').disabled,'official clock');
+  click(d,'productMasteryLoad');await wait(()=>!d.getElementById('productMasteryContent').hidden,'product study');
+  assert.equal(d.querySelectorAll('#productMasteryPanel .pm-card').length,26);
+  d.querySelector('[data-pm-tab="cards"]').click();assert(d.getElementById('productMasteryPanel').textContent.includes('Active recall'));
+  d.querySelector('[data-pm-tab="drills"]').click();d.querySelector('#productMasteryPanel .pm-choice').click();assert(d.getElementById('productMasteryPanel').textContent.includes('Correct.'));
+  d.querySelector('[data-pm-tab="quote"]').click();
+  const find=name=>[...d.querySelectorAll('#productMasteryPanel label')].find(x=>x.textContent.includes(name)).querySelector('input');
+  find('Business Starter').click();find('500 business cards').click();
+  assert(d.getElementById('productMasteryPanel').textContent.includes('$274'));
+  find('Business Custom').click();assert(!find('Business Starter').checked);
+  find('Office Box Team').click();assert(d.getElementById('productMasteryPanel').textContent.includes('$199/month default'));
+  assert.equal(G.hasClearance(T.ensureState(f.db),f.db,'am'),false);assert.deepEqual(errors,[]);
+ }finally{dom.window.close();}
+});
 test('learner interface completes all twelve Spanish labs and owner interface records review, extension, certification and history',async()=>{
  const f=fixture(),learner=await ui('sbc-am-academy',f),{dom,d}=learner;
  try{
@@ -42,7 +61,7 @@ test('learner interface completes all twelve Spanish labs and owner interface re
   assert.match(d.getElementById('academyDeepSummary').textContent,/Guía de estudio/);assert.equal(d.querySelectorAll('#academyDeepResults li').length,4);
   const search=d.getElementById('academyDeepSearch');search.value='alojamiento';search.dispatchEvent(new dom.window.Event('input',{bubbles:true}));assert(d.querySelectorAll('#academyDeepResults h3').length>1,'search spans the bilingual curriculum');search.value='';search.dispatchEvent(new dom.window.Event('input',{bubbles:true}));assert.equal(d.querySelectorAll('#academyDeepResults li').length,4);
   for(const [id,[decisions,answers]] of Object.entries(plans)){
-   await wait(()=>d.querySelector('input[name="quiz-'+id+'-q5"]'),'lesson '+id+' — all five questions');assert.equal(answers.length,id==='am-06'?23:5);assert.equal(d.querySelectorAll('#quizQuestions input').length,answers.length*3);
+   await wait(()=>d.querySelector('input[name="quiz-'+id+'-q5"]'),'lesson '+id+' — all five questions');assert.equal(answers.length,id==='am-06'?27:5);assert.equal(d.querySelectorAll('#quizQuestions input').length,answers.length*3);
    click(d,'tabKnowledge');d.getElementById('proofSample').open=true;for(const [key,value] of Object.entries(decisions))check(d,'lab-'+key,value);d.getElementById('caseArtifact').value=note;
    if(['am-08','am-12'].includes(id)){for(let n=0;n<3;n++)d.querySelector('#dialogueChoices button').click();}
    submit(dom,'labForm');await wait(()=>d.getElementById('labFeedback').textContent.startsWith('APROBADO'),'sample '+id);await wait(()=>!d.getElementById('submitPractice').disabled,'sample saved');

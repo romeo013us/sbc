@@ -243,6 +243,62 @@ const CATALOG=Object.freeze([
     "inclusions": "Discovery, scope and implementation quote; third-party costs disclosed separately.",
     "verify": "Verify platform, payments, data, integrations, ownership and maintenance.",
     "source": "https://sbcmia.com/packages.php"
+  },
+  {
+    "id": "officebox-starter",
+    "name": "Office Box Starter",
+    "category": "Office Box plans",
+    "price": null,
+    "referenceMonthly": 49,
+    "recordCapacity": 300,
+    "csvBatch": 50,
+    "unit": "subscription quote",
+    "fit": "A small business that needs a private CRM, customer records and follow-up tracking.",
+    "inclusions": "Private customer workspace, lead/customer records, tasks, industry templates and daily briefing. Reference limits: 300 records; 50 CSV leads per batch.",
+    "verify": "Repository default rate $49/month; operator configuration can override it. Verify the live plan endpoint, checkout, tax, renewal and actual entitlements. Do not promise unsupported team invitations.",
+    "source": "https://sbcmia.com/office-box.php"
+  },
+  {
+    "id": "officebox-business",
+    "name": "Office Box Business",
+    "category": "Office Box plans",
+    "price": null,
+    "referenceMonthly": 99,
+    "recordCapacity": 1500,
+    "csvBatch": 200,
+    "unit": "subscription quote",
+    "fit": "A growing sales operation needing pipeline visibility and prioritized next actions.",
+    "inclusions": "Starter features plus sales pipeline, sales-focused briefing, configurable workflows and quote records. Reference limits: 1,500 records; 200 CSV leads per batch.",
+    "verify": "Repository default rate $99/month; operator configuration can override it. Verify the live plan endpoint, checkout, tax, renewal and actual entitlements. Do not promise unsupported team invitations.",
+    "source": "https://sbcmia.com/office-box.php"
+  },
+  {
+    "id": "officebox-professional",
+    "name": "Office Box Professional",
+    "category": "Office Box plans",
+    "price": null,
+    "referenceMonthly": 149,
+    "recordCapacity": 8000,
+    "csvBatch": 200,
+    "unit": "subscription quote",
+    "fit": "A higher-volume team that needs to identify neglected leads and upcoming work.",
+    "inclusions": "Business features plus follow-up risk radar, aging leads and operations briefing. Reference limits: 8,000 records; 200 CSV leads per batch.",
+    "verify": "Repository default rate $149/month; operator configuration can override it. Verify the live plan endpoint, checkout, tax, renewal and actual entitlements. Do not promise unsupported team invitations.",
+    "source": "https://sbcmia.com/office-box.php"
+  },
+  {
+    "id": "officebox-team",
+    "name": "Office Box Team",
+    "category": "Office Box plans",
+    "price": null,
+    "referenceMonthly": 199,
+    "recordCapacity": 25000,
+    "csvBatch": 200,
+    "unit": "subscription quote",
+    "fit": "An owner needing oversight of jobs, projects and approvals across the operation.",
+    "inclusions": "Professional features plus owner approval summary, jobs/projects and operational overview. Invitations are not yet included in the plan definition. Reference limits: 25,000 records; 200 CSV leads per batch.",
+    "verify": "Repository default rate $199/month; operator configuration can override it. Verify the live plan endpoint, checkout, tax, renewal and actual entitlements. Do not promise unsupported team invitations.",
+    "source": "https://sbcmia.com/office-box.php"
   }
 ]);
 const DRILLS=Object.freeze([
@@ -871,6 +927,118 @@ const QUESTIONS=Object.freeze([
     ],
     "correct": 2,
     "rationale": "Account ownership continues through delivery, support and renewal."
+  },
+  {
+    "en": [
+      "Which Office Box plan is the $49/month default with a 300-record reference capacity?",
+      [
+        "Starter",
+        "Business",
+        "Team"
+      ]
+    ],
+    "es": [
+      "¿Qué plan Office Box tiene tarifa de referencia de $49/mes y capacidad de 300 registros?",
+      [
+        "Starter",
+        "Business",
+        "Team"
+      ]
+    ],
+    "fil": [
+      "Aling Office Box plan ang $49/buwan na default at may reference capacity na 300 records?",
+      [
+        "Starter",
+        "Business",
+        "Team"
+      ]
+    ],
+    "correct": 0,
+    "rationale": "Starter is the repository default; live plan and checkout must be verified."
+  },
+  {
+    "en": [
+      "Which Office Box plan is the $99/month default and adds sales pipeline intelligence?",
+      [
+        "Professional",
+        "Business",
+        "Starter"
+      ]
+    ],
+    "es": [
+      "¿Qué plan Office Box tiene tarifa de referencia de $99/mes y agrega inteligencia del pipeline?",
+      [
+        "Professional",
+        "Business",
+        "Starter"
+      ]
+    ],
+    "fil": [
+      "Aling Office Box plan ang $99/buwan na default at may sales pipeline intelligence?",
+      [
+        "Professional",
+        "Business",
+        "Starter"
+      ]
+    ],
+    "correct": 1,
+    "rationale": "Business adds sales pipeline and next-action priorities; reference capacity 1,500."
+  },
+  {
+    "en": [
+      "Which Office Box plan is the $149/month default and includes follow-up risk radar?",
+      [
+        "Team",
+        "Starter",
+        "Professional"
+      ]
+    ],
+    "es": [
+      "¿Qué plan Office Box tiene tarifa de referencia de $149/mes y radar de riesgo de seguimiento?",
+      [
+        "Team",
+        "Starter",
+        "Professional"
+      ]
+    ],
+    "fil": [
+      "Aling Office Box plan ang $149/buwan na default at may follow-up risk radar?",
+      [
+        "Team",
+        "Starter",
+        "Professional"
+      ]
+    ],
+    "correct": 2,
+    "rationale": "Professional adds risk and aging-lead visibility; reference capacity 8,000."
+  },
+  {
+    "en": [
+      "Which Office Box plan is the $199/month default with 25,000 reference records and operations oversight?",
+      [
+        "Team",
+        "Starter",
+        "Business"
+      ]
+    ],
+    "es": [
+      "¿Qué plan Office Box tiene tarifa de referencia de $199/mes, 25,000 registros y supervisión operativa?",
+      [
+        "Team",
+        "Starter",
+        "Business"
+      ]
+    ],
+    "fil": [
+      "Aling Office Box plan ang $199/buwan na default, 25,000 reference records at operations oversight?",
+      [
+        "Team",
+        "Starter",
+        "Business"
+      ]
+    ],
+    "correct": 0,
+    "rationale": "Team adds owner approvals and jobs/project oversight. Do not imply team invitations are available."
   }
 ]);
 const SCHEDULE=Object.freeze([
@@ -964,5 +1132,5 @@ const SCHEDULE=Object.freeze([
     ]
   }
 ]);
-function study(){return {version:VERSION,reviewed:'2026-12-03',catalog:CATALOG,drills:DRILLS,schedule:SCHEDULE,notice:'Training references only. Confirm the live catalog, written quote, tax, shipping, renewals and third-party costs before customer commitments. Office Box and reseller prices must be verified.'};}
+function study(){return {version:VERSION,reviewed:'2026-12-03',catalog:CATALOG,drills:DRILLS,schedule:SCHEDULE,notice:'Training references only. Confirm the live catalog, written quote, tax, shipping, renewals and third-party costs before customer commitments. Office Box defaults and limits are from the product repository; live operator-configured subscription and reseller prices must be verified.'};}
 module.exports=Object.freeze({VERSION,CATALOG,DRILLS,QUESTIONS,SCHEDULE,study});

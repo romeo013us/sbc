@@ -13,12 +13,12 @@ test('academy schedules three paid six-hour training days and never changes offi
 });
 test('product academy provides comprehensive, server-scored multilingual knowledge without exposing answers',()=>{
  const P=require('../enterprise/sbc-am-product-mastery-v1.cjs');
- assert(P.CATALOG.length>=16);
+ assert.equal(P.CATALOG.length,26);assert.deepEqual(P.CATALOG.filter(p=>p.category==='Office Box plans').map(p=>[p.referenceMonthly,p.recordCapacity,p.csvBatch]),[[49,300,50],[99,1500,200],[149,8000,200],[199,25000,200]]);
  assert.equal(P.CATALOG.find(x=>x.id==='starter').price,199);
  assert.equal(P.CATALOG.find(x=>x.id==='visibility').price,99);
  assert.equal(P.CATALOG.find(x=>x.id==='cards1000').price,110);
  const key=A.QUESTIONS['am-06'];
- assert(key.length>=20);
+ assert.equal(key.length,27);
  for(const lang of ['en','es','fil']){
   const q=A.publicQuestions('am-06',lang);assert.equal(q.length,key.length);
   assert(q.every(x=>x.prompt&&x.choices.length===3&&!Object.hasOwn(x,'correct')&&!Object.hasOwn(x,'rationale')));

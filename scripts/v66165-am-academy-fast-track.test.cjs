@@ -17,11 +17,11 @@ const getDb=()=>({users:[
  {id:'lorna',role:'lead_researcher',active:true,tenantId:1,name:'Lorna'}
 ],settings:{v9:{timeEntries:[shift('day1','2026-11-23T14:00:00Z')]}}});
 const first='2026-11-23T14:00:00Z';
-test('experienced hire gets 12 substantial original AM lessons in eight skill stages with 78 server-private questions',()=>{
+test('experienced hire gets 12 substantial original AM lessons in eight skill stages with 82 server-private questions',()=>{
  assert.equal(A.COURSE.modules.length,12);
  assert.equal(new Set(A.COURSE.modules.map(m=>m.id)).size,12);
  assert(A.COURSE.estimatedMinutes===1080,'academy material is substantial, not a 30-minute checklist');
- assert.equal(Object.values(A.QUESTIONS).flat().length,78);
+ assert.equal(Object.values(A.QUESTIONS).flat().length,82);
  assert.equal(G.STAGES.length,8);assert.equal(G.MODULES.length,12);
  for(const m of A.COURSE.modules){
   assert(m.lesson.learn.length>=5);
@@ -29,7 +29,7 @@ test('experienced hire gets 12 substantial original AM lessons in eight skill st
   assert(m.academyMedia.script.length>=70);
   assert(m.assessment.passingScore===(m.id==='am-06'?100:85));
   const publicQ=A.publicQuestions(m.id);
-  assert.equal(publicQ.length,m.id==='am-06'?23:5);
+  assert.equal(publicQ.length,m.id==='am-06'?27:5);
   assert(publicQ.every(q=>!Object.hasOwn(q,'correct')&&!Object.hasOwn(q,'rationale')));
  }
  assert(A.COURSE.modules.some(m=>m.title.includes('Square')));

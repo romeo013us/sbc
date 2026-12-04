@@ -267,10 +267,10 @@ test('runtime AI adapter is opt-in and reserves through SBC global spend gate be
  blocked=true;assert.equal(p.available(),false);await assert.rejects(p.run(ctx,body,scenarios),/NOT_CONFIGURED/);assert.deepEqual(log,['reserve','provider']);
 });
 
-test('all 78 official Filipino knowledge prompts preserve the same private answer indices and grading',async()=>{
+test('all 82 official Filipino knowledge prompts preserve the same private answer indices and grading',async()=>{
  for(const m of A.COURSE.modules){
   const en=A.publicQuestions(m.id,'en'),fil=A.publicQuestions(m.id,'fil');
-  assert.equal(fil.length,m.id==='am-06'?23:5);assert.deepEqual(fil.map(q=>q.id),en.map(q=>q.id));assert(fil.every((q,i)=>q.prompt!==en[i].prompt&&q.choices.length===3&&!Object.hasOwn(q,'correct')));
+  assert.equal(fil.length,m.id==='am-06'?27:5);assert.deepEqual(fil.map(q=>q.id),en.map(q=>q.id));assert(fil.every((q,i)=>q.prompt!==en[i].prompt&&q.choices.length===3&&!Object.hasOwn(q,'correct')));
   const answers=A.QUESTIONS[m.id].map(q=>q.correct);const full=A.grade(m.id,answers,'fil');assert.equal(full.score,100);assert.equal(full.passed,true);
   const wrong=[...answers];wrong[0]=(wrong[0]+1)%3;const fail=A.grade(m.id,wrong,'fil');assert.equal(fail.score,Math.round((answers.length-1)/answers.length*100));assert.equal(fail.passed,false);assert.match(fail.remediation,/Balikan/);
  }
