@@ -20,7 +20,7 @@ test('Dedicated account_manager receives scored Academy embedded in existing wor
  assert.match(html,/data-view="academy"[^>]*>🎓/);
  assert.match(html,/id="view-academy" class="view" hidden>[\s\S]*?src="\/sbc-am-academy\.html"/);
  assert.doesNotMatch(html,/<a class="tab" href="\/sbc-am-academy\.html"/);
- assert.match(js,/document\.querySelectorAll\('\.tab'\)/);
+ assert.match(js,/document\.querySelectorAll\('\.tab\[data-view\]'\)/);
  assert.match(js,/\.top-actions \[data-view="academy"\]/);
 });
 test('Command Center Training renders embedded Academy 360 owner pages, not older trainingV2View catalog',()=>{
@@ -82,4 +82,11 @@ test('role study exposes only the assigned path except for owner overview; every
  const match=read('routes/sbc-am-academy-v1.cjs').match(/const EXPERT_STUDY=Object\.freeze\((\{[^\n]+\})\);/);assert(match);assert.deepEqual(EXPERT_CLIPS,JSON.parse(match[1]).clips);assert.equal(EXPERT_CLIPS.length,67);assert.equal(new Set(EXPERT_CLIPS.map(c=>c.creator)).size,5);
  assert.match(read('public/sbc-academy360-employee-training.html'),/id="roleStudy"[^>]*hidden/);
  assert.doesNotMatch(read('public/sbc-academy360-employee-training.js'),/method:\s*['"]POST['"]/);
+});
+
+test('AM onboarding matches the training-first launch and offers direct official course access',()=>{
+ const html=read('public/sbc-account-manager-v1.html'),pane=html.slice(html.indexOf('id="view-academy"'),html.indexOf('id="view-controls"'));
+ assert.doesNotMatch(pane,/12 hours; 85% passing threshold/);
+ assert.match(pane,/18-hour target/);assert.match(pane,/24-hour planned budget/);assert.match(pane,/100% product exam/);assert.match(pane,/85%/);assert.match(pane,/optional study/i);
+ assert.match(pane,/<a[^>]*href="\/sbc-am-academy\.html"[^>]*>Open Academy 360/);
 });

@@ -37,7 +37,7 @@ function labPassed(s,userId,id){
 function canEnter(s,userId,moduleId){
  const index=stageIndex(moduleId);
  if(index<0)return false;
- return STAGES.slice(0,index).every(ids=>ids.every(id=>completed(s,userId,id)&&objectivePassed(s,userId,id)&&practiced(s,userId,id)&&labPassed(s,userId,id)));
+ return MODULES.slice(0,MODULES.indexOf(String(moduleId))).every(id=>completed(s,userId,id)&&objectivePassed(s,userId,id)&&practiced(s,userId,id)&&labPassed(s,userId,id));
 }
 // Tier evidence must come from the current server-side workstation profile.
 function profileBinding(profile,user){

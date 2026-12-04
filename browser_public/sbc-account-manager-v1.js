@@ -138,6 +138,7 @@
  }
  function renderProfessionalWorkspace(){
   document.body.dataset.amPortfolioState=state.portfolioStatus;
+  if($('guidedTrainingNav'))$('guidedTrainingNav').hidden=state.portfolioStatus!=='training';
   const summary=$('sbcAmTodaySummary'),board=$('sbcAmPipelineBoard'),list=$('sbcAmFollowupList'),count=$('sbcAmPipelineCount'),fc=$('sbcAmFollowupCount');
   if(!summary||!board||!list)return;
   if(state.portfolioStatus!=='verified'){
@@ -257,6 +258,7 @@
   return d.data;
  }
  function page(view){
+  if(state.portfolioStatus==='training'&&view!=='academy')view='academy';
   if(!document.getElementById('view-'+view))return;
   if(view!==state.view&&window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before switching workspace tabs.',true);return;}
   const wasCalls=state.view==='calls';state.view=view;
@@ -443,7 +445,7 @@
   if(panel.dataset.loading==='1')return;
   panel.dataset.loading='1';form.hidden=true;retry.hidden=true;status.textContent='Checking your saved profile…';
   const fields=["legalName","preferredName","email","phone","address","city","region","postalCode","country","timezone","remoteLocation","paymentMethod"],checks=["contractorAgreementAccepted","confidentialityAccepted","codeOfConductAccepted","remoteLocationConfirmed","headsetConfirmed"];
-  function show(record){status.textContent=(record.status||'Not Started')+' · '+(record.ownerVerified===true?'Owner verification recorded.':'Owner verification pending.')+' Academy certification is separate.';}
+  function show(record){status.textContent=(record.status||'Not Started')+' · '+(record.ownerVerified===true?'Owner verification recorded.':'Owner verification pending.')+' Academy certification is separate.';const ready=['Approved','Pending Owner Verification'].includes(record.status)&&record.headsetConfirmed===true;panel.dataset.setupReady=String(ready);$('guidedLessonHost').hidden=state.portfolioStatus==='training'&&!ready;if(ready){panel.hidden=true;form.hidden=true;}else{panel.hidden=false;$('sbcAmOnboardingDetails').open=true;}}
   async function request(path,options={}){
    const response=await fetch(path,{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json',...(options.body?{'Content-Type':'application/json'}:{})},...options});
    const data=await response.json().catch(()=>null);
@@ -455,7 +457,7 @@
    const record=await request('/api/v9/onboarding');
    for(const key of fields)form.elements.namedItem(key).value=typeof record[key]==='string'?record[key]:'';
    for(const key of checks)form.elements.namedItem(key).checked=record[key]===true;
-   show(record);form.hidden=false;panel.dataset.loadedUser=String(user.id);
+   show(record);form.hidden=panel.dataset.setupReady==='true';panel.dataset.loadedUser=String(user.id);
    if(record.status!=='Approved')$('sbcAmOnboardingDetails').open=true;
    form.onsubmit=async event=>{
     event.preventDefault();const button=form.querySelector('button[type="submit"]');button.disabled=true;status.textContent='Saving your profile…';
@@ -463,11 +465,11 @@
      const data={};for(const key of fields)data[key]=form.elements.namedItem(key).value.trim();
      for(const key of checks)data[key]=form.elements.namedItem(key).checked;
      const saved=await request('/api/v9/onboarding/'+encodeURIComponent(user.id),{method:'PUT',body:JSON.stringify(data)});
-     show(saved);
+     show(saved);if(panel.dataset.setupReady==='true'){page('academy');$('guidedLessonHost').scrollIntoView?.({block:'start'});}
     }catch(_){status.textContent='Profile save not confirmed. Your entries are still here; try again or contact the owner.';}
     finally{button.disabled=false;}
    };
-  }catch(_){delete panel.dataset.loadedUser;status.textContent='Could not verify your profile. Retry or contact the owner. Training remains available.';retry.hidden=false;}
+  }catch(_){delete panel.dataset.loadedUser;status.textContent='Could not verify your profile. Retry or use Help Chat to contact the owner.';retry.hidden=false;}
   finally{delete panel.dataset.loading;}
  }
 async function load(){message('');state.portfolioStatus='pending';renderProfessionalWorkspace();try{
@@ -481,7 +483,7 @@ async function load(){message('');state.portfolioStatus='pending';renderProfessi
    await api('/api/v6606/crm/account-portfolios/mine'):
    await api('/api/account-social/v1/portfolio');
   closingCatalog=[];
-  state.accounts=p.accounts||[];state.portfolioStatus='verified';renderProfessionalWorkspace();
+  state.accounts=p.accounts||[];state.portfolioStatus='verified';renderProfessionalWorkspace();$('guidedLessonHost').hidden=false;if(new URLSearchParams(location.search).get('classroomHelp')==='1')setTimeout(()=>window.SBCConnect360?.open(),0);
   // Social Studio maintains separate permissions; its queue cannot hide valid CRM accounts.
   state.handoffs=[];state.handoffStatus='pending';
   $('rolePill').textContent=(state.role==='owner'?'OWNER':'ACCOUNT MANAGER')+' · TENANT '+p.tenantId;
@@ -507,6 +509,8 @@ async function load(){message('');state.portfolioStatus='pending';renderProfessi
   $('sbcAccountCount').textContent=state.portfolioStatus==='training'?'Training mode · account access unlocks after certification.':'Account list unavailable. Sign in or ask the owner for access.';
   $('accountGrid').innerHTML=state.portfolioStatus==='training'?'<p class="empty">Live accounts are locked until Academy certification. Open your training or Product Playbook.</p>':'<p class="empty">Account data could not be verified. Check your login or ask the owner to enable the workstation.</p>';
   if(e.message==='ACCOUNT_MANAGER_ACADEMY_CERTIFICATION_REQUIRED'){
+   const setup=$('sbcAmOnboarding');if(setup?.dataset.setupReady==='true'){setup.hidden=true;$('guidedLessonHost').hidden=false;}else{$('guidedLessonHost').hidden=true;setup.hidden=false;}
+   if(new URLSearchParams(location.search).get('classroomHelp')==='1'){setTimeout(()=>window.SBCConnect360?.open(),0);}
    message('Complete Academy 360 certification to unlock customer accounts and live calling. Sales resources and training remain available. Internal team messaging is available through Messaging 360.',true);
    $('rolePill').textContent='TRAINING REQUIRED';page('academy');
   }else{message('Workspace unavailable: '+e.message,true);$('rolePill').textContent='NOT AUTHORIZED';}}}
@@ -897,7 +901,10 @@ async function load(){message('');state.portfolioStatus='pending';renderProfessi
    let copied=false;try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(msg);copied=true;}}catch{}manualSay(copied?'Verification request copied. Open Messaging 360, choose the owner and paste it. Nothing has been sent.':msg);if(copied)window.SBCConnect360?.open();
   };
  }
- document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>page(b.dataset.view)));
+ document.querySelectorAll('.tab[data-view]').forEach(b=>b.addEventListener('click',()=>page(b.dataset.view)));
+ $('guidedMyLesson').onclick=()=>{page('academy');$('sbcAmMyProgress').open=false;};
+ $('guidedHelp').onclick=()=>{if(window.SBCConnect360?.open)window.SBCConnect360.open();else message('Messaging 360 is unavailable. Refresh or contact the owner.',true);};
+ $('guidedProgress').onclick=()=>{const p=$('sbcAmMyProgress');p.open=!p.open;if(p.open)p.scrollIntoView?.({block:'nearest'});};
  document.querySelectorAll('.top-actions [data-view="academy"]').forEach(b=>b.addEventListener('click',()=>page('academy')));
  $('amSignOut').addEventListener('click',signOut);
  $('refresh').addEventListener('click',load);$('sbcAccountSearch').addEventListener('input',renderAccountGrid);$('closeDetail').addEventListener('click',()=>{if(window.SBCCallCommandLiveV3?.isBusy()){message('End the active call first.',true);return;}$('accountDetail').hidden=true;window.SBCCallCommandLiveV3?.close();window.SBCCallCommand?.clear();});

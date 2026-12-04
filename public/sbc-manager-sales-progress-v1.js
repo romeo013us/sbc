@@ -18,7 +18,7 @@
  };
  let current=null;
  const profileNode=document.getElementById('sbcMyWorkstationProfile');
- let profile=null,profileRead=0;
+ let profile=null,profileRead=0,profileStatus='loading';
  const trialNode=document.getElementById('sbcMyTrialProgress');let trialRead=0;
  async function loadTrial(){
   if(!trialNode)return;const seq=++trialRead;trialNode.textContent='Checking your enrolled trial…';
@@ -27,10 +27,10 @@
    const data=await response.json();if(!response.ok||data.ok!==true)throw Error('UNAVAILABLE');
    if(seq!==trialRead)return;const t=data.trial,r=t?.review;
    const d=r?.day10Review,labels={BELOW_MINIMUM:'below 50% retention floor',FINAL_WARNING:'final warning range',CONDITIONAL:'conditional retention range',MEETS:'meets target',EXCEEDS:'exceeds target',EXCEPTIONAL:'exceptional'};
-   const checkpoint=d&&d.band!=='LEGACY_REVIEW'?' · Day 10 benchmark: '+(d.band==='PENDING'?'pending; target '+money(d.targetCents)+'; minimum '+money(d.minimumCents):money(d.collectedCents)+' / '+money(d.targetCents)+'; '+(labels[d.band]||'review required')+'; owner evidence review required'):'';
+   const checkpoint=r?.ramp?' · Week 1: no sales minimum · Week 2: $500 ($750 stretch) · Week 3: $750 · Week 4: $1,000. Coaching only; signed pay terms separate.':d&&d.band!=='LEGACY_REVIEW'?' · Day 10 benchmark: '+(d.band==='PENDING'?'pending; target '+money(d.targetCents)+'; minimum '+money(d.minimumCents):money(d.collectedCents)+' / '+money(d.targetCents)+'; '+(labels[d.band]||'review required')+'; owner evidence review required'):'';
 
    trialNode.textContent=!t?'No paid trial enrollment recorded.':('Paid trial · '+t.startDate+' to '+t.endDate+' · '+t.stage+' · Day 5: '+t.checkpoints.day5+' · Day 10: '+t.checkpoints.day10+' · Day 15: '+t.checkpoints.day15+(r?' · Recorded sales '+money(r.revenueCents)+' / '+money(r.targetCents)+' · '+r.newPayingCustomers+' new customers. Results provisional; ledger completeness not verified.':' · No completed trial days yet.')+checkpoint);
-  }catch{if(seq===trialRead)trialNode.textContent='Paid trial progress unavailable. Ask the owner to verify your enrollment.';}
+  }catch{if(seq===trialRead)trialNode.textContent='Paid trial data unavailable. Owner: check database readiness and enrollment.';}
  }
 
  const awardNode=document.getElementById('sbcMyAwards');let awardRead=0;
@@ -47,7 +47,7 @@
    awardNode.replaceChildren(heading);
    if(!d.awards.length){status.textContent='No achievements recorded yet.';awardNode.append(status);}
    else for(const a of d.awards){const item=document.createElement('p');item.textContent=(labels[a.code]||a.code)+' · '+(a.periodKey==='LIFETIME'?'Milestone':a.periodKey);awardNode.append(item);}
-  }catch{if(seq===awardRead){status.textContent='Achievement history unavailable.';awardNode.replaceChildren(heading,status);}}
+  }catch{if(seq===awardRead){status.textContent='Achievement data unavailable. Owner: check workforce database readiness.';awardNode.replaceChildren(heading,status);}}
  }
  const academyNode=document.getElementById('sbcMyAcademyReadiness');let academyRead=0;
  async function loadAcademy(){
@@ -60,16 +60,16 @@
  function renderProfile(){
   if(!profileNode)return;
   const es=document.documentElement.lang==='es';
-  if(!profile?.tier){profileNode.textContent=es?'Perfil de puesto sin verificar. Consulte al propietario.':'Workstation tier not verified. Ask the owner to configure your profile.';return;}
+  if(!profile?.tier){profileNode.textContent=profileStatus==='loading'?(es?'Verificando perfil…':'Checking workstation profile…'):profileStatus==='unavailable'?(es?'Datos del perfil no disponibles. Consulte al propietario.':'Workstation profile data unavailable. Owner: check workforce database readiness.'):(es?'Perfil de puesto sin verificar. Consulte al propietario.':'Workstation tier not verified. Ask the owner to configure your profile.');return;}
   const label=profile.tier==='senior'?(es?'Gerente de cuentas sénior':'Senior Account Manager'):(es?'Gerente de cuentas estándar':'Standard Account Manager');
   profileNode.textContent=label+' · '+(es?'Mínimo semanal: ':'Weekly revenue minimum: ')+money(profile.weeklyQuotaCents)+' · '+(es?'Compensación y permisos por separado.':'Signed compensation and calling permissions are separate.');
  }
  async function loadProfile(){
-  if(!profileNode)return;const seq=++profileRead;profile=null;renderProfile();
+  if(!profileNode)return;const seq=++profileRead;profile=null;profileStatus='loading';renderProfile();
   try{const response=await fetch('/api/sbc/sales/workstation/me',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
    const data=await response.json();if(!response.ok||data.ok!==true)throw Error('UNAVAILABLE');
-   if(seq===profileRead){profile=data.profile;renderProfile();}
-  }catch{if(seq===profileRead){profile=null;renderProfile();}}
+   if(seq===profileRead){profile=data.profile;profileStatus='loaded';renderProfile();}
+  }catch{if(seq===profileRead){profile=null;profileStatus='unavailable';renderProfile();}}
  }
 
  function card(label,value){

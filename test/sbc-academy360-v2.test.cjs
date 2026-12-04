@@ -44,6 +44,7 @@ test('stage progress requires a passed structured sample, and a later critical f
   s.attempts.push({userId:'am',courseId:A.COURSE_ID,moduleId:id,type:'sbc_am_objective',passed:true,score:100});
   s.attempts.push({userId:'am',courseId:A.COURSE_ID,moduleId:id,type:'sbc_am_roleplay_for_owner_review',response:note});
  }
+ assert.equal(G.canEnter(s,'am','am-02'),false);assert.equal(G.canEnter(s,'am','am-03'),false);
  assert.equal(G.canEnter(s,'am','am-04'),false);
  for(const id of ['am-01','am-02','am-03'])s.attempts.push({userId:'am',courseId:A.COURSE_ID,moduleId:id,type:'sbc_am_work_sample',passed:true,score:100,workSample:{version:'2026.11.22.2',critical:[]}});
  assert.equal(G.canEnter(s,'am','am-04'),true);
