@@ -209,9 +209,9 @@ test('owner roster and employee window disclose verified profile-specific rubric
  h.setRole('owner');profile=null;const absent=await h.request('GET','/owner/roster');assert.equal(absent.data.learners[0].profile,null);assert.deepEqual(absent.data.learners[0].rubric,[]);
 });
 
-test('expert study is authenticated, clock-gated, read-only and never confers certification',async()=>{
+test('expert study is authenticated, optionally available anytime, read-only and never confers certification',async()=>{
  const h=harness(), query={expert:'1'};
- const denied=await h.request('GET','/window',{query});assert.equal(denied.status,409);
+ const optional=await h.request('GET','/window',{query});assert.equal(optional.status,200);assert.equal(optional.data.expertStudy.optional,true);assert.equal(h.counts.save,0);
  await h.request('POST','/window/start');
  const r=await h.request('GET','/window',{query});assert.equal(r.status,200);
  const x=r.data.expertStudy;assert.equal(x.optional,true);assert.equal(x.playbackVerified,false);
@@ -227,7 +227,7 @@ test('expert study is authenticated, clock-gated, read-only and never confers ce
 
 test('Filipino study companion covers every module and provides fictional practice without authority or writes',async()=>{
  const h=harness(),query={filStudy:'1'};
- assert.equal((await h.request('GET','/window',{query})).status,409);
+ const optional=await h.request('GET','/window',{query});assert.equal(optional.status,200);assert.equal(optional.data.aiPracticeAvailable,false);assert.equal(h.counts.save,0);
  await h.request('POST','/window/start');
  const before=JSON.stringify(h.db),r=await h.request('GET','/window',{query});assert.equal(r.status,200);
  const study=r.data.filipinoStudy;assert.equal(study.optional,true);assert.equal(study.certificationCredit,false);assert.equal(study.mode,'scripted');
@@ -288,10 +288,10 @@ test('Filipino practical assessments keep identical decision IDs, score and crit
  assert.equal(D.grade([0,0,0],'fil').passed,true);assert.equal(D.grade([2,0],'fil').passed,false);assert(D.grade([2,0],'fil').critical.includes('truthfulness'));assert.equal(P.rubric('fil','senior').length,7);
 });
 
-test('field mission server grading requires authorized clock, rejects client score, and changes no records',async()=>{
+test('optional field mission server grading permits anytime practice, rejects client score, and changes no records',async()=>{
  const h=harness(),F=require('../enterprise/sbc-am-field-readiness-v1.cjs'),m=F.MISSIONS[0];
  const body={missionId:m.id,answers:m.steps.map(x=>x.correct),score:100,certified:true};
- assert.notEqual((await h.request('POST','/field-readiness',{body})).status,200);
+ const optional=await h.request('POST','/field-readiness',{body});assert.equal(optional.status,200);assert.equal(optional.data.certificationCredit,false);assert.equal(h.counts.save,0);
  await h.request('POST','/window/start');const before=JSON.stringify(h.db),saves=h.counts.save;
  const r=await h.request('POST','/field-readiness',{body});assert.equal(r.status,200);assert.equal(r.data.passed,true);assert.equal(r.data.certificationCredit,false);
  body.answers[0]=(body.answers[0]+1)%3;const fail=await h.request('POST','/field-readiness',{body});assert.equal(fail.data.passed,false);assert.equal(fail.data.score,80);
