@@ -153,3 +153,13 @@ test('coaching explicitly calls for day 10 retention review while still requirin
  assert(out.actions.includes('REVIEW_LEAD_AND_TOOL_ACCESS'));
  assert.equal(out.automaticPersonnelAction,false);
 });
+
+test('new Standard launch ramp has no first-week revenue minimum and independent weekly targets',()=>{
+ const r1=review({tier:'standard',startDate:'2026-12-07',throughDate:'2026-12-11'});
+ assert.equal(r1.targetCents,0);assert.equal(r1.grade,null);assert.equal(r1.ramp.weeks[0].status,'TRAINING_FIRST');
+ const r2=review({tier:'standard',startDate:'2026-12-07',throughDate:'2026-12-18',credits:[sale('a','a','2026-12-11',20000),sale('b','b','2026-12-18',50000)]});
+ assert.equal(r2.targetCents,50000);assert.equal(r2.day10Review.collectedCents,50000);assert.equal(r2.day10Review.targetCents,50000);assert.equal(r2.day10Review.band,'MEETS');assert.equal(r2.ramp.weeks[1].stretchCents,75000);
+ const r4=review({tier:'standard',startDate:'2026-12-07',throughDate:'2027-01-01'});assert.equal(r4.targetCents,225000);assert.equal(r4.ramp.weeks[2].targetCents,75000);assert.equal(r4.ramp.weeks[3].targetCents,100000);assert.equal(r4.ramp.automaticPersonnelAction,false);
+ const old=review({tier:'standard',startDate:'2026-11-30',throughDate:'2026-12-11'});assert.equal(old.targetCents,100000);assert.equal(old.ramp,undefined);
+ const senior=review({tier:'senior',startDate:'2026-12-07',throughDate:'2026-12-11'});assert.equal(senior.targetCents,100000);
+});
