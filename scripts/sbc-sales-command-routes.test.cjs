@@ -504,3 +504,19 @@ test('workforce policy guide returns own signed terms only; HR and owner see pro
  assert.equal((await env.call('GET',uri,{id:'r',tenantId:1,role:'lead_researcher'})).code,403);assert.equal(env.writes,0);
  assert(ROLE.allowed('GET',uri));assert(!ROLE.allowed('POST',uri));
 });
+
+// Release regression: read-only workforce snapshots must support a new employee
+// before any Academy state exists, without creating records or granting clearance.
+test('guided practicum reads tolerate missing Academy state without mutating it',()=>{
+ const P=require('../enterprise/sbc-am-guided-practicum-v1.cjs');
+ for(const state of [undefined,null,{}]){
+  assert.equal(P.status(state,'m1').required,false);
+  assert.equal(P.status(state,'m1').next,null);
+  assert.equal(P.canEnter(state,'m1',0),true);
+ }
+ const db={users:[{id:'m1',role:'account_manager',tenantId:1,active:true}]};
+ const G=require('../enterprise/sbc-am-academy-gates-v1.cjs');
+ assert.equal(G.readiness(undefined,db,'m1').ready,false);
+ assert.equal(G.hasClearance(undefined,db,'m1'),false);
+ assert.equal(db.settings,undefined);
+});

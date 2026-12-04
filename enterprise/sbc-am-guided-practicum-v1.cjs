@@ -16,7 +16,7 @@ const BUNDLES=[
  {title:'Established auto shop: Advanced website + 1,000 additional cards, subject to proof',ids:['advanced','cards1000']}
 ];
 const fail=(code,status=422)=>{throw Object.assign(Error(code),{status});};
-const records=s=>Array.isArray(s.amGuidedPracticum)?s.amGuidedPracticum:[];
+const records=s=>Array.isArray(s?.amGuidedPracticum)?s.amGuidedPracticum:[];
 const enrollment=(s,id)=>records(s).find(r=>r.version===VERSION&&r.userId===String(id));
 function enroll(s,id,tenant){
  if(!Number.isSafeInteger(tenant)||tenant<1)fail('GUIDED_TENANT_INVALID',403);
