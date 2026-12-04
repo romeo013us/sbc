@@ -64,3 +64,5 @@ test('guided classroom puts current lesson before optional resource library',()=
  assert(js.includes('state.questions.length'));assert(js.includes('product exam'));
  assert(js.includes('function followNext'));
 });
+
+test('training mode separates live work navigation from classroom and preserves help',()=>{const html=src('public/sbc-account-manager-v1.html'),js=src('public/sbc-account-manager-v1.js'),academy=src('public/sbc-am-academy.html');for(const id of ['guidedTrainingNav','guidedHelp','guidedProgress','guidedLessonHost'])assert(html.includes('id="'+id+'"'));assert(js.includes("state.portfolioStatus==='training'"));assert(academy.includes('id="classroomProgress"'));assert(academy.includes('id="requestOwnerCertification"'));});
