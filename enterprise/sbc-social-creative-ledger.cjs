@@ -11,16 +11,7 @@ function assertActor(actor,tenant,roles){
  if(!Number.isSafeInteger(tenant)||tenant<1||actor?.tenantId!==tenant||typeof actor.id!=='string'||!actor.id.trim()||actor.id.length>120||!roles.includes(actor.role))err('CREATIVE_ACCESS_DENIED');
  return actor;
 }
-function planReplenishment(now,rows){
- if(!Number.isFinite(now)||!Array.isArray(rows))err('INVALID_CREATIVE_PLAN');
- const day=businessDate(now),next=iso(Date.parse(day+'T00:00:00Z')+86400000).slice(0,10);
- const future=[...new Map([...slots(day),...slots(next)].map(s=>[s.key,s])).values()].filter(s=>Date.parse(s.at)>now).slice(0,14);
- if(future.length!==14)err('INCOMPLETE_SLOT_PLAN');
- const active=new Map(rows.filter(r=>['APPROVED','DRAFT'].includes(r.state)).map(r=>[r.key??r.slot_key,r]));
- const approved=future.filter(s=>active.get(s.key)?.state==='APPROVED').length;
- const drafts=future.filter(s=>active.get(s.key)?.state==='DRAFT').length;
- return {slots:future,approved,drafts,missing:future.filter(s=>!active.has(s.key)),low:approved<6,belowFloor:approved<14};
-}
+const {planInventory:planReplenishment,resolvePublicationSlot}=require('./sbc-creative-four-hour-plan.cjs');
 function receiptStatus(claim,proof,verifiedArtworkHash){
  if(!claim?.provider_id||!proof?.verified_at||proof.provider_id!==claim.provider_id||proof.day_et!==claim.day_et||proof.platform!==claim.platform||proof.slot!==claim.slot)return 'UNVERIFIED';
  const posted=Date.parse(proof.published_at),scheduled=Date.parse(claim.scheduled_at);
@@ -86,8 +77,8 @@ function createLedger({pool,corporateTenant,writerReady=()=>false,clock=Date.now
   return row.png;
  }
  async function claim(actor,{day,platform,slot}={}){
-  if(!Object.hasOwn(CHANNELS,platform)||!['AM','PM'].includes(slot))err('INVALID_SLOT');
-  const wanted=slots(day).find(s=>s.day===day&&s.hour===(slot==='AM'?10:22));
+  if(!Object.hasOwn(CHANNELS,platform)||!/^\d{2}$/.test(slot))err('INVALID_SLOT');
+  const wanted=resolvePublicationSlot(day,platform,slot);
   if(!wanted||Date.parse(wanted.at)>clock()||businessDate(clock())!==day)err('SLOT_NOT_DUE');
   return tx(actor,['system'],async c=>{
    const [[existing]]=await c.query('SELECT asset_sha256 FROM '+CLAIMS+' WHERE tenant_id=? AND day_et=? AND platform=? AND slot=? FOR UPDATE',[tenant,day,platform,slot]);
