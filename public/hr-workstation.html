@@ -67,7 +67,7 @@ footer{font-size:12px;color:#839ab1;text-align:center;margin-top:24px}
 <button data-sbc-en="Payout Providers" data-sbc-fil="Mga provider ng pagbabayad" type="button" role="tab" data-hr-tab="providers" aria-selected="false">Payout Providers</button>
 <button data-sbc-en="Holidays &amp; Policies" data-sbc-fil="Mga holiday at patakaran" type="button" role="tab" data-hr-tab="holidays" aria-selected="false">Holidays &amp; Policies</button>
 <button type="button" role="tab" data-hr-tab="academy" aria-selected="false">🎓 Academy 360</button></nav><p class="muted tiny" id="sbc-hr-section-status" role="status">Showing Team. Choose a section above.</p><div class="sections sbc-tabbed">
-<details id="sbcPolicyGuide" style="margin:12px 0;padding:12px;border:1px solid currentColor;border-radius:10px"><summary style="cursor:pointer;font-weight:700">SBC Policy &amp; Product Guide 360</summary><p data-policy-status role="status" aria-live="polite">Open to load your role-specific policy.</p><div data-policy-body></div></details><section class="panel" data-hr-panel="team"><h2 data-sbc-en="👥 Team Directory" data-sbc-fil="👥 Direktoryo ng koponan">👥 Team Directory</h2><p class="muted tiny">Only staff in your authorized tenant. Sensitive documents, account numbers and login secrets are not exposed.</p><div id="workers" class="list"></div></section>
+<details id="sbcPolicyGuide" style="margin:12px 0;padding:12px;border:1px solid currentColor;border-radius:10px"><summary style="cursor:pointer;font-weight:700">SBC Policy &amp; Product Guide 360</summary><p data-policy-status role="status" aria-live="polite">Open to load your role-specific policy.</p><div data-policy-body></div></details><section class="panel" data-hr-panel="team"><h2 data-sbc-en="👥 Team Directory" data-sbc-fil="👥 Direktoryo ng koponan">👥 Team Directory</h2><p class="muted tiny">Only staff in your authorized tenant. Sensitive documents, account numbers and login secrets are not exposed.</p><div id="workers" class="list"></div><section id="hrProfileReview" class="panel" hidden><h3>Owner · Workforce profile review</h3><p class="muted tiny">Review the employee’s saved onboarding profile and agreement acknowledgments. Approving a profile does not grant Academy certification, start a clock, or authorize payments.</p><button type="button" id="hrProfileReload">Refresh submitted profiles</button><p id="hrProfileStatus" role="status" aria-live="polite"></p><div id="hrProfileRecords"></div></section></section>
 <section class="panel" data-hr-panel="providers" hidden><h2 data-sbc-en="🌍 Payout Provider Review" data-sbc-fil="🌍 Pagsusuri ng provider ng pagbabayad">🌍 Payout Provider Review</h2>
 <p class="muted tiny">Wise is not required. Propose a payment provider, then obtain owner approval. No transfer or bank account collection occurs here.</p>
 <form id="providerForm"><div class="formgrid" style="grid-template-columns:1fr">
@@ -167,7 +167,27 @@ let hrSalesSequence=0;
  }
  $('hrSalesRefresh').addEventListener('click',loadHrSales);
  $('hrSalesMonth').addEventListener('change',loadHrSales);
-async function reload(){model=await api('/api/hr/overview');render();void loadHrSales();}
+let profileReviewSequence=0;
+async function loadHrProfiles(){
+ const seq=++profileReviewSequence,panel=$('hrProfileReview'),out=$('hrProfileRecords'),status=$('hrProfileStatus');
+ panel.hidden=model?.actor?.role!=='owner';out.replaceChildren();
+ if(panel.hidden)return;
+ status.textContent='Reading saved workforce profiles…';
+ try{
+  const rows=await api('/api/v9/onboarding');
+  if(seq!==profileReviewSequence||model?.actor?.role!=='owner')return;
+  if(!Array.isArray(rows))throw Error('Profile response unavailable');
+  const ids=new Set((model.people||[]).map(p=>String(p.id)));
+  const fields=[['Legal name','legalName'],['Preferred name','preferredName'],['Email','email'],['Phone','phone'],['Address','address'],['City','city'],['Region','region'],['Postal code','postalCode'],['Country','country'],['Time zone','timezone'],['Remote location','remoteLocation'],['Payment method','paymentMethod']];
+  const checks=[['Contractor agreement','contractorAgreementAccepted'],['Confidentiality','confidentialityAccepted'],['Code of conduct','codeOfConductAccepted'],['Remote location confirmed','remoteLocationConfirmed'],['Headset confirmed','headsetConfirmed']];
+  const selected=rows.filter(r=>r?.user?.id!=null&&ids.has(String(r.user.id))&&r.onboarding);
+  out.innerHTML=selected.map(({user,onboarding:o})=>'<details class="worker"><summary><strong>'+escape(user.name)+'</strong> · '+escape(o.status||'Not Started')+' · '+escape(o.updatedAt?'Saved '+o.updatedAt:'No saved timestamp')+'</summary><dl>'+fields.map(([label,key])=>'<dt>'+escape(label)+'</dt><dd>'+escape(o[key]||'Not provided')+'</dd>').join('')+checks.map(([label,key])=>'<dt>'+escape(label)+'</dt><dd>'+escape(o[key]===true?'Acknowledged':'Not acknowledged')+'</dd>').join('')+'</dl><p>Owner verified: '+(o.ownerVerified===true?'Yes':'No')+'</p>'+(o.status==='Pending Owner Verification'&&o.ownerVerified!==true?'<button type="button" data-profile-verify="'+escape(user.id)+'">Approve reviewed profile</button>':'')+'</details>').join('');
+  status.textContent=selected.length+' authorized profile(s) loaded from SBC records.';
+ }catch(e){if(seq===profileReviewSequence){out.replaceChildren();status.textContent='Profile review unavailable: '+e.message;}}
+}
+$('hrProfileReload').onclick=()=>void loadHrProfiles();
+$('hrProfileRecords').onclick=e=>{const b=e.target.closest('button[data-profile-verify]');if(!b||model?.actor?.role!=='owner'||!confirm('Confirm you reviewed the actual profile and agreements. Approve onboarding only?'))return;action(()=>api('/api/v9/onboarding/'+encodeURIComponent(b.dataset.profileVerify)+'/verify','POST',{approved:true}));};
+async function reload(){model=await api('/api/hr/overview');render();void loadHrSales();void loadHrProfiles();}
 async function action(fn){if(busy)return;busy=true;try{await fn();await reload();notice('Saved. No external payment was made.');}catch(e){notice(e.message,true)}finally{busy=false}}
 $('loginForm').onsubmit=e=>{e.preventDefault();action(async()=>{
  await api('/api/login','POST',{username:$('username').value.trim(),password:$('password').value});

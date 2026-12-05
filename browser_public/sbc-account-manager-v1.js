@@ -456,13 +456,20 @@
  async function loadAmOnboarding(user,force=false){
   const panel=$('sbcAmOnboarding'),form=$('sbcAmOnboardingForm'),status=$('sbcAmOnboardingStatus'),retry=$('sbcAmOnboardingRetry');
   if(!panel||!form||!status||!retry)return;
-  if(user?.role!=='account_manager'||!user.id){panel.hidden=true;form.reset();form.hidden=true;delete panel.dataset.loadedUser;return;}
+  const tab=$('sbcAmProfileTab');if(tab)tab.hidden=user?.role!=='account_manager'||!user?.id;
+  if(user?.role!=='account_manager'||!user.id){panel.hidden=true;form.reset();form.hidden=true;delete panel.dataset.loadedUser;delete panel.dataset.setupReady;return;}
   panel.hidden=false;$('sbcAmWelcome').textContent='Welcome to Successful By Choice, '+(user.name||'Account Manager')+'!';
   if(panel.dataset.loadedUser===String(user.id)&&!force)return;
   if(panel.dataset.loading==='1')return;
   panel.dataset.loading='1';form.hidden=true;retry.hidden=true;status.textContent='Checking your saved profile…';
   const fields=["legalName","preferredName","email","phone","address","city","region","postalCode","country","timezone","remoteLocation","paymentMethod"],checks=["contractorAgreementAccepted","confidentialityAccepted","codeOfConductAccepted","remoteLocationConfirmed","headsetConfirmed"];
-  function show(record){status.textContent=(record.status||'Not Started')+' · '+(record.ownerVerified===true?'Owner verification recorded.':'Owner verification pending.')+' Academy certification is separate.';const ready=['Approved','Pending Owner Verification'].includes(record.status)&&record.headsetConfirmed===true;panel.dataset.setupReady=String(ready);$('guidedLessonHost').hidden=state.portfolioStatus==='training'&&!ready;if(ready){panel.hidden=true;form.hidden=true;}else{panel.hidden=false;$('sbcAmOnboardingDetails').open=true;}}
+  function show(record){
+   const stamp=record.updatedAt&&Number.isFinite(Date.parse(record.updatedAt))?'Saved '+new Date(record.updatedAt).toLocaleString():'No saved timestamp yet';
+   status.textContent=stamp+' · '+(record.status||'Not Started')+' · '+(record.ownerVerified===true?'Owner verification recorded.':'Owner verification pending.')+' · Academy certification is separate.';
+   const ready=['Approved','Pending Owner Verification'].includes(record.status)&&record.headsetConfirmed===true;
+   panel.dataset.setupReady=String(ready);$('guidedLessonHost').hidden=state.portfolioStatus==='training'&&!ready;
+   panel.hidden=false;form.hidden=false;$('sbcAmOnboardingDetails').open=true;
+  }
   async function request(path,options={}){
    const response=await fetch(path,{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json',...(options.body?{'Content-Type':'application/json'}:{})},...options});
    const data=await response.json().catch(()=>null);
@@ -474,7 +481,7 @@
    const record=await request('/api/v9/onboarding');
    for(const key of fields)form.elements.namedItem(key).value=typeof record[key]==='string'?record[key]:'';
    for(const key of checks)form.elements.namedItem(key).checked=record[key]===true;
-   show(record);form.hidden=panel.dataset.setupReady==='true';panel.dataset.loadedUser=String(user.id);
+   show(record);retry.hidden=false;panel.dataset.loadedUser=String(user.id);
    if(record.status!=='Approved')$('sbcAmOnboardingDetails').open=true;
    form.onsubmit=async event=>{
     event.preventDefault();const button=form.querySelector('button[type="submit"]');button.disabled=true;status.textContent='Saving your profile…';
@@ -482,7 +489,9 @@
      const data={};for(const key of fields)data[key]=form.elements.namedItem(key).value.trim();
      for(const key of checks)data[key]=form.elements.namedItem(key).checked;
      const saved=await request('/api/v9/onboarding/'+encodeURIComponent(user.id),{method:'PUT',body:JSON.stringify(data)});
-     show(saved);if(panel.dataset.setupReady==='true'){page('academy');$('guidedLessonHost').scrollIntoView?.({block:'start'});}
+     const confirmed=await request('/api/v9/onboarding');
+     if([...fields,...checks].some(key=>confirmed[key]!==data[key]))throw Error('Saved values could not be confirmed.');
+     show(confirmed);status.textContent='Saved and confirmed from SBC records · '+status.textContent;
     }catch(_){status.textContent='Profile save not confirmed. Your entries are still here; try again or contact the owner.';}
     finally{button.disabled=false;}
    };
@@ -526,7 +535,7 @@ async function load(){message('');state.portfolioStatus='pending';renderProfessi
   $('sbcAccountCount').textContent=state.portfolioStatus==='training'?'Training mode · account access unlocks after certification.':'Account list unavailable. Sign in or ask the owner for access.';
   $('accountGrid').innerHTML=state.portfolioStatus==='training'?'<p class="empty">Live accounts are locked until Academy certification. Open your training or Product Playbook.</p>':'<p class="empty">Account data could not be verified. Check your login or ask the owner to enable the workstation.</p>';
   if(e.message==='ACCOUNT_MANAGER_ACADEMY_CERTIFICATION_REQUIRED'){
-   const setup=$('sbcAmOnboarding');if(setup?.dataset.setupReady==='true'){setup.hidden=true;$('guidedLessonHost').hidden=false;}else{$('guidedLessonHost').hidden=true;setup.hidden=false;}
+   const setup=$('sbcAmOnboarding');$('guidedLessonHost').hidden=setup?.dataset.setupReady!=='true';if(setup)setup.hidden=false;
    if(new URLSearchParams(location.search).get('classroomHelp')==='1'){setTimeout(()=>window.SBCConnect360?.open(),0);}
    $('rolePill').textContent='WORKSTATION EXPLORATION';
    renderAccountGrid();page(new URLSearchParams(location.search).get('classroomHelp')==='1'?'academy':state.view);
