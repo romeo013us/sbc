@@ -138,13 +138,27 @@
  }
  function renderProfessionalWorkspace(){
   document.body.dataset.amPortfolioState=state.portfolioStatus;
-  if($('guidedTrainingNav'))$('guidedTrainingNav').hidden=state.portfolioStatus!=='training';
+  // Navigation is available before certification; only live CRM operations are gated.
+  const exploring=state.portfolioStatus==='training',live=state.portfolioStatus==='verified';
+  if($('guidedTrainingNav'))$('guidedTrainingNav').hidden=true;
+  if($('sbcAmExplorationNotice'))$('sbcAmExplorationNotice').hidden=!exploring;
+  for(const id of ['sbcAmManualReview','sbcAmManualRequest'])if($(id))$(id).disabled=!live;
+  const draft=$('socialForm')?.querySelector('button[type="submit"]');if(draft)draft.disabled=!live;
+  if(exploring){
+   $('sbcAmManualStatus').textContent='Explore the keypad without placing a call. Live console and number verification unlock after certification.';
+   $('socialList').textContent='Exploration only: try writing a sample caption here. No draft is saved or sent before certification.';
+   $('handoffList').textContent='Explore this screen: reviewed leads appear here for assignment or return to research after clearance. No live handoffs are loaded.';
+  }
   const summary=$('sbcAmTodaySummary'),board=$('sbcAmPipelineBoard'),list=$('sbcAmFollowupList'),count=$('sbcAmPipelineCount'),fc=$('sbcAmFollowupCount');
   if(!summary||!board||!list)return;
   if(state.portfolioStatus!=='verified'){
-   const msg=state.portfolioStatus==='training'?'Training mode · Finish onboarding and Academy 360 before live CRM access. Your product playbook, handbook, personal readiness and internal messaging remain available.':state.portfolioStatus==='pending'?'Checking authenticated portfolio…':'Portfolio unavailable · Refresh or sign in again. No customer records are being shown.';
+   const msg=state.portfolioStatus==='training'?'Exploration mode · All workstation tabs are open. Review the layout, products and workflow; live customer activity unlocks after certification.':state.portfolioStatus==='pending'?'Checking authenticated portfolio…':'Portfolio unavailable · Refresh or sign in again. No customer records are being shown.';
    summary.innerHTML='<h3>'+escapeHtml(msg)+'</h3><button class="button secondary" type="button" data-am-go="academy">Open onboarding &amp; Academy</button> <button class="button secondary" type="button" data-am-go="playbook">Open product playbook</button>';
-   board.textContent=msg;list.textContent=msg;count.textContent='';fc.textContent='';return;
+   if(exploring){
+    board.innerHTML=amWorkspaceModel([],miamiToday()).stages.map(s=>'<section><h3>'+escapeHtml(s.label)+'</h3><p class="muted">Preview of pipeline stage · live records not loaded.</p></section>').join('');
+    list.innerHTML='<p class="muted">Example workflow (not a CRM record): review due follow-ups, record the conversation, and set the next agreed action. Use Academy practice to rehearse.</p>';
+    count.textContent='Pipeline layout preview · no customer data';fc.textContent='Explore the queue filters above';
+   }else{board.textContent=msg;list.textContent=msg;count.textContent='';fc.textContent='';}return;
   }
   const m=amWorkspaceModel(state.accounts,miamiToday());
   const stat=(label,value)=>'<article><div class="muted">'+escapeHtml(label)+'</div><p class="sbc-am-pro-stat">'+escapeHtml(value)+'</p></article>';
@@ -258,7 +272,6 @@
   return d.data;
  }
  function page(view){
-  if(state.portfolioStatus==='training'&&view!=='academy')view='academy';
   if(!document.getElementById('view-'+view))return;
   if(view!==state.view&&window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before switching workspace tabs.',true);return;}
   const wasCalls=state.view==='calls';state.view=view;
@@ -389,6 +402,10 @@
   return reviews.map(x=>'<div class="meta"><strong>'+escapeHtml(label)+'</strong> · '+escapeHtml(spanish?'Fecha límite':'Due')+': '+escapeHtml(String(x.dueAt||'').slice(0,10))+' · '+escapeHtml(x.orderId||'')+'<br>'+escapeHtml(account.doNotContact?(spanish?'Contacto bloqueado; consulte al propietario.':'Contact suppressed; refer to owner.'):(spanish?'Revisar la satisfacción y las oportunidades; no autoriza contacto.':'Review satisfaction and service opportunities; this is not contact permission.'))+'</div>').join('');
  }
  function renderAccountGrid(){
+  if(state.portfolioStatus==='training'){
+   $('sbcAccountCount').textContent='Exploration mode · live records are not loaded.';
+   $('accountGrid').innerHTML='<article class="account-card"><h3>Example workflow · no customer record</h3><p>After clearance, select an assigned account to review its contact, conversation history, next action, quotation and delivery. You can practice those steps in Academy 360.</p></article>';return;
+  }
   const term=String($('sbcAccountSearch')?.value||'').trim().toLowerCase();
   const source=state.view==='calls'?(window.SBCCallCommand?.reviewQueue(state.accounts)||[]):state.accounts;
   const matches=source.filter(a=>!term||
@@ -511,8 +528,8 @@ async function load(){message('');state.portfolioStatus='pending';renderProfessi
   if(e.message==='ACCOUNT_MANAGER_ACADEMY_CERTIFICATION_REQUIRED'){
    const setup=$('sbcAmOnboarding');if(setup?.dataset.setupReady==='true'){setup.hidden=true;$('guidedLessonHost').hidden=false;}else{$('guidedLessonHost').hidden=true;setup.hidden=false;}
    if(new URLSearchParams(location.search).get('classroomHelp')==='1'){setTimeout(()=>window.SBCConnect360?.open(),0);}
-   message('Complete Academy 360 certification to unlock customer accounts and live calling. Sales resources and training remain available. Internal team messaging is available through Messaging 360.',true);
-   $('rolePill').textContent='TRAINING REQUIRED';page('academy');
+   $('rolePill').textContent='WORKSTATION EXPLORATION';
+   renderAccountGrid();page(new URLSearchParams(location.search).get('classroomHelp')==='1'?'academy':state.view);
   }else{message('Workspace unavailable: '+e.message,true);$('rolePill').textContent='NOT AUTHORIZED';}}}
  const revenuePlays=[
   ['Personalized website preview','For a qualified business with no site or a clear website gap. Build and review a real account-specific preview before mentioning it on a human-led call.','generate-website','Prepare website preview'],
@@ -859,7 +876,7 @@ async function load(){message('');state.portfolioStatus='pending';renderProfessi
   $('socialChannel').innerHTML=state.channels.length?state.channels.map(c=>`<option value="${escapeHtml(c.id)}">${escapeHtml(c.platform)} · ${escapeHtml(c.providerAccountId)} · ${escapeHtml(c.status)}</option>`).join(''):'<option value="">No authorized social account</option>';
   $('socialList').innerHTML=state.posts.length?state.posts.map(p=>`<article class="post-row"><div><span class="tag">${escapeHtml(p.platform)} · ${escapeHtml(p.status)}</span><p>${escapeHtml(p.body)}</p><p class="muted">Created ${escapeHtml(p.createdAt||'')} · Approval ${escapeHtml(p.approvedBy||'Required')}</p></div><div class="controls">${p.status==='DRAFT'?`<button class="button secondary" data-action="submit" data-id="${escapeHtml(p.id)}">Submit for approval</button>`:''}${p.status==='PENDING_APPROVAL'&&state.role==='owner'?`<button class="button secondary" data-action="approve" data-id="${escapeHtml(p.id)}">Owner approve</button>`:''}${p.status==='APPROVED'&&state.role==='owner'?`<button class="button" data-action="schedule" data-id="${escapeHtml(p.id)}">Schedule</button>`:''}</div></article>`).join(''):'<p class="empty">No posts for this customer. Create a draft only after you have verified the business details.</p>';
  }
- async function action(name,id){try{state.busy=true;message('');
+ async function action(name,id){if(state.portfolioStatus!=='verified'){message('Exploration only · live actions require certification.',true);return;}try{state.busy=true;message('');
   if(['approve','schedule','assign'].includes(name)&&state.role!=='owner')throw Error('OWNER_APPROVAL_REQUIRED');if(name==='open-revenue-account'){openWorkspaceAccount(id);return;}if(name==='open-account'){openAccount(id);return;}if(name==='generate-website'){await openAccountWebsite(id);return;}
   if(name==='refresh-revenue-actions'){await loadRevenueActions();return;}
   if(name==='book-zoom'){await openBookingEditor(id);return;}
@@ -926,8 +943,8 @@ async function load(){message('');state.portfolioStatus='pending';renderProfessi
  });
  $('sbcManagerOutcomeForm').addEventListener('submit',submitQuickOutcome);
  $('sbcManagerOutcomeForm').elements.outcome.addEventListener('change',()=>{ $('sbcQuickStatus').dataset.saved='';updateQuickForm();});
- $('socialCustomer').addEventListener('change',()=>socialLoad().catch(e=>message(e.message,true)));
- $('socialForm').addEventListener('submit',async e=>{e.preventDefault();try{const f=e.target;
+ $('socialCustomer').addEventListener('change',()=>{if(state.portfolioStatus==='verified')socialLoad().catch(e=>message(e.message,true));});
+ $('socialForm').addEventListener('submit',async e=>{e.preventDefault();if(state.portfolioStatus!=='verified'){message('Exploration only · no social draft was saved.',true);return;}try{const f=e.target;
   await api('/api/account-social/v1/posts',{method:'POST',body:{channelId:f.elements.channelId.value,body:f.elements.body.value,mediaUrl:f.elements.mediaUrl.value,ctaUrl:f.elements.ctaUrl.value}});
   f.elements.body.value='';f.elements.mediaUrl.value='';f.elements.ctaUrl.value='';await socialLoad();message('Draft saved. No public post was sent.');}catch(error){message('Draft not saved: '+error.message,true)}});
  document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(b&&!state.busy)action(b.dataset.action,b.dataset.id)});
