@@ -67,7 +67,7 @@ footer{font-size:12px;color:#839ab1;text-align:center;margin-top:24px}
 <button data-sbc-en="Payout Providers" data-sbc-fil="Mga provider ng pagbabayad" type="button" role="tab" data-hr-tab="providers" aria-selected="false">Payout Providers</button>
 <button data-sbc-en="Holidays &amp; Policies" data-sbc-fil="Mga holiday at patakaran" type="button" role="tab" data-hr-tab="holidays" aria-selected="false">Holidays &amp; Policies</button>
 <button type="button" role="tab" data-hr-tab="academy" aria-selected="false">🎓 Academy 360</button></nav><p class="muted tiny" id="sbc-hr-section-status" role="status">Showing Team. Choose a section above.</p><div class="sections sbc-tabbed">
-<details id="sbcPolicyGuide" style="margin:12px 0;padding:12px;border:1px solid currentColor;border-radius:10px"><summary style="cursor:pointer;font-weight:700">SBC Policy &amp; Product Guide 360</summary><p data-policy-status role="status" aria-live="polite">Open to load your role-specific policy.</p><div data-policy-body></div></details><section class="panel" data-hr-panel="team"><h2 data-sbc-en="👥 Team Directory" data-sbc-fil="👥 Direktoryo ng koponan">👥 Team Directory</h2><p class="muted tiny">Only staff in your authorized tenant. Sensitive documents, account numbers and login secrets are not exposed.</p><div id="workers" class="list"></div><section id="hrProfileReview" class="panel" hidden><h3>Owner · Workforce profile review</h3><p class="muted tiny">Review the employee’s saved onboarding profile and agreement acknowledgments. Approving a profile does not grant Academy certification, start a clock, or authorize payments.</p><button type="button" id="hrProfileReload">Refresh submitted profiles</button><p id="hrProfileStatus" role="status" aria-live="polite"></p><div id="hrProfileRecords"></div></section></section>
+<details id="sbcPolicyGuide" style="margin:12px 0;padding:12px;border:1px solid currentColor;border-radius:10px"><summary style="cursor:pointer;font-weight:700">SBC Policy &amp; Product Guide 360</summary><p data-policy-status role="status" aria-live="polite">Open to load your role-specific policy.</p><div data-policy-body></div></details><section class="panel" data-hr-panel="team"><h2 data-sbc-en="👥 Team Directory" data-sbc-fil="👥 Direktoryo ng koponan">👥 Team Directory</h2><p class="muted tiny">Only staff in your authorized tenant. Sensitive documents, account numbers and login secrets are not exposed.</p><div id="workers" class="list"></div><section id="hrEmployeeEditor" class="panel" hidden><div class="row"><h3 id="hrEmployeeName">Employee record</h3><button id="hrEmployeeClose" type="button">Close record</button></div><p id="hrEmployeeStatus" role="status" aria-live="polite"></p><div id="hrEmployeeBody"></div></section><section id="hrProfileReview" class="panel" hidden><h3>Owner · Workforce profile review</h3><p class="muted tiny">Review the employee’s saved onboarding profile and agreement acknowledgments. Approving a profile does not grant Academy certification, start a clock, or authorize payments.</p><button type="button" id="hrProfileReload">Refresh submitted profiles</button><p id="hrProfileStatus" role="status" aria-live="polite"></p><div id="hrProfileRecords"></div></section></section>
 <section class="panel" data-hr-panel="providers" hidden><h2 data-sbc-en="🌍 Payout Provider Review" data-sbc-fil="🌍 Pagsusuri ng provider ng pagbabayad">🌍 Payout Provider Review</h2>
 <p class="muted tiny">Wise is not required. Propose a payment provider, then obtain owner approval. No transfer or bank account collection occurs here.</p>
 <form id="providerForm"><div class="formgrid" style="grid-template-columns:1fr">
@@ -127,7 +127,7 @@ function render(){
  const metrics=[['Team members',count.staff],['Active',count.active],['Drafts to review',count.pendingDrafts],['Provider reviews',count.unreviewedPayoutMethods]];
  html('stats',metrics.map(x=>'<div class="metric"><span>'+escape(x[0])+'</span><strong>'+escape(String(x[1]??0))+'</strong></div>').join(''));
  html('workers',people.map(p=>'<div class="worker"><div class="row"><strong>'+escape(p.name)+'</strong><span class="tag">'+escape(p.active?'ACTIVE':'INACTIVE')+'</span></div>'+
-  '<div class="line">'+escape(p.role)+' · '+escape(p.country)+'<br>Onboarding: '+escape(p.onboardingStatus)+
+  '<div class="actions"><button type="button" data-employee-open="'+escape(p.id)+'">Open employee record</button></div><div class="line">'+escape(p.role)+' · '+escape(p.country)+'<br>Onboarding: '+escape(p.onboardingStatus)+
   ' · Rate: '+escape(p.agreedRateUsd==null?'Not configured':'$'+p.agreedRateUsd+'/hr')+
   '<br>Recorded pay cycle: '+escape(p.payPeriod||'Not configured')+'<br>Closed time clock: '+escape(String(p.completedTimeHours))+' h · Open shifts: '+escape(String(p.openShifts))+
   '<br>Payout preference: '+escape(p.payoutPreference)+' · '+escape(p.payoutPreferenceStatus)+'</div>'+
@@ -167,6 +167,27 @@ let hrSalesSequence=0;
  }
  $('hrSalesRefresh').addEventListener('click',loadHrSales);
  $('hrSalesMonth').addEventListener('change',loadHrSales);
+
+let employeeSequence=0;
+const employeeFields=[['Legal name','legalName'],['Preferred name','preferredName'],['Email','email'],['Phone','phone'],['Address','address'],['City','city'],['Region','region'],['Postal code','postalCode'],['Country','country'],['Time zone','timezone'],['Remote work location','remoteLocation'],['Payment method (no bank details)','paymentMethod']];
+async function openEmployee(id){
+ const seq=++employeeSequence,panel=$('hrEmployeeEditor'),body=$('hrEmployeeBody'),status=$('hrEmployeeStatus');
+ panel.hidden=false;body.replaceChildren();status.textContent='Reading canonical saved employee record…';panel.scrollIntoView?.({block:'start'});
+ try{
+  const d=await api('/api/hr/employees/'+encodeURIComponent(id));if(seq!==employeeSequence)return;
+  if(d.ok!==true||String(d.worker?.id)!==String(id)||!d.profile)throw Error('Employee record unavailable');
+  const p=d.profile,w=d.worker,summary=(model.people||[]).find(x=>String(x.id)===String(id))||{};
+  $('hrEmployeeName').textContent=w.name+' · '+w.role;
+  status.textContent=(p.updatedAt?'Last saved: '+p.updatedAt:'No submitted profile timestamp')+' · '+(p.status||'Not Started')+' · Owner verified: '+(p.ownerVerified?'Yes':'No');
+  body.innerHTML='<form id="hrEmployeeProfileForm"><h4>Contact &amp; work profile</h4><div class="formgrid">'+employeeFields.map(([label,key])=>'<label>'+escape(label)+'<input name="'+escape(key)+'" value="'+escape(p[key]||'')+'" maxlength="500"></label>').join('')+'</div><button type="submit" class="primary">Save employee profile</button></form><h4>Employee acknowledgments</h4><p>'+[['Contractor agreement','contractorAgreementAccepted'],['Confidentiality','confidentialityAccepted'],['Code of conduct','codeOfConductAccepted'],['Remote work location','remoteLocationConfirmed'],['Headset','headsetConfirmed']].map(([label,k])=>escape(label)+': '+(p[k]?'Confirmed':'Pending')).join(' · ')+'</p><h4>Workforce administration</h4><p>Rate: '+escape(summary.agreedRateUsd??'Not configured')+' USD/hr · Pay cycle: '+escape(summary.payPeriod||'Not configured')+' · Closed hours: '+escape(summary.completedTimeHours??'Unavailable')+'</p><div class="actions"><button type="button" id="hrEmployeeTime">Review time and pay</button><button type="button" id="hrEmployeeProvider">Review payout provider</button></div>'+(model.actor?.role==='owner'?'<form id="hrEmployeeAccountForm"><h4>Owner · Account settings</h4><label>Display name<input name="name" value="'+escape(w.name)+'" required></label><label>Username<input name="username" value="'+escape(w.username||'')+'" required></label><label>Active access<select name="active"><option value="true"'+(w.active?' selected':'')+'>Active</option><option value="false"'+(!w.active?' selected':'')+'>Inactive</option></select></label><button type="submit">Save account settings</button></form>':'');
+  $('hrEmployeeProfileForm').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget,b=form.querySelector('button[type="submit"]');b.disabled=true;try{const data={expectedUpdatedAt:p.updatedAt||null};for(const [,key] of employeeFields)data[key]=form.elements.namedItem(key).value;const saved=await api('/api/hr/employees/'+encodeURIComponent(id)+'/profile','PUT',data);if(saved.ok!==true)throw Error('Save not confirmed');await reload();await openEmployee(id);notice('Employee profile saved. Owner approval may be required again.');}catch(err){status.textContent='Save not confirmed: '+err.message;b.disabled=false;}};
+  if($('hrEmployeeAccountForm'))$('hrEmployeeAccountForm').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget;if(!confirm('Save these account access settings?'))return;try{await api('/api/users/'+encodeURIComponent(id),'PUT',{name:f.elements.name.value,username:f.elements.username.value,active:f.elements.active.value==='true'});await reload();await openEmployee(id);notice('Account settings saved.');}catch(err){status.textContent='Account update not confirmed: '+err.message;}};
+  $('hrEmployeeTime').onclick=()=>{document.querySelector('[data-hr-tab="time"]').click();$('draftWorker').value=id;};
+  $('hrEmployeeProvider').onclick=()=>{document.querySelector('[data-hr-tab="providers"]').click();$('providerWorker').value=id;};
+ }catch(e){if(seq===employeeSequence)status.textContent='Employee record unavailable: '+e.message;}
+}
+$('hrEmployeeClose').onclick=()=>{employeeSequence++;$('hrEmployeeEditor').hidden=true;$('hrEmployeeBody').replaceChildren();};
+
 let profileReviewSequence=0;
 async function loadHrProfiles(){
  const seq=++profileReviewSequence,panel=$('hrProfileReview'),out=$('hrProfileRecords'),status=$('hrProfileStatus');
@@ -194,14 +215,14 @@ $('loginForm').onsubmit=e=>{e.preventDefault();action(async()=>{
  $('password').value='';const me=await api('/api/me');current=me.user;if(current?.id&&['owner','hr_manager'].includes(current.role))try{globalThis.SBCWorkforceTheme?.attach(current.role,current.id);}catch(_){/* Theme cannot block HR access. */}await reload();});
 };
 $('reload').onclick=()=>action(async()=>{await reload();});
-$('signout').onclick=async()=>{const b=$('signout');if(b.disabled||busy)return;b.disabled=true;try{const result=await api('/api/logout','POST');if(result.ok!==true||result.signedOut!==true)throw Error('Sign-out not confirmed.');current=null;model=null;$('workspace').hidden=true;location.replace('/');}catch(e){b.disabled=false;notice('Sign-out not confirmed. Please retry.',true);}};
+$('signout').onclick=async()=>{const b=$('signout');if(b.disabled||busy)return;b.disabled=true;try{const result=await api('/api/logout','POST');if(result.ok!==true||result.signedOut!==true)throw Error('Sign-out not confirmed.');current=null;model=null;$('workspace').hidden=true;employeeSequence++;profileReviewSequence++;$('hrEmployeeBody').replaceChildren();$('hrProfileRecords').replaceChildren();location.replace('/');}catch(e){b.disabled=false;notice('Sign-out not confirmed. Please retry.',true);}};
 $('providerForm').onsubmit=e=>{e.preventDefault();action(()=>api('/api/hr/payout-preferences','POST',{
  workerId:$('providerWorker').value,provider:$('providerChoice').value}));};
 $('draftForm').onsubmit=e=>{e.preventDefault();action(()=>api('/api/hr/drafts','POST',{
  workerId:$('draftWorker').value,provider:$('draftProvider').value,periodStart:$('periodStart').value,
  periodEnd:$('periodEnd').value,hours:Number($('reviewHours').value),proposedUsd:Number($('proposedUsd').value),
  note:$('draftNote').value}));};
-$('workers').onclick=e=>{const b=e.target.closest('button[data-pref]');if(!b)return;
+$('workers').onclick=e=>{const open=e.target.closest('button[data-employee-open]');if(open){void openEmployee(open.dataset.employeeOpen);return;}const b=e.target.closest('button[data-pref]');if(!b)return;
  action(()=>api('/api/hr/payout-preferences/'+encodeURIComponent(b.dataset.pref)+'/decision','POST',{decision:b.dataset.decision}));};
 $('drafts').onclick=e=>{const b=e.target.closest('button[data-draft]');if(!b)return;
  action(()=>api('/api/hr/drafts/'+encodeURIComponent(b.dataset.draft)+'/decision','POST',{decision:b.dataset.decision}));};

@@ -28,3 +28,23 @@ assert.equal(scripts.length,1);new vm.Script(scripts[0],{filename:'hr-manager-wo
 console.log('PASS V66.150: existing owner HR intact, HR manager creation + independent login, owner-only approval UI and no secrets');
 
 for(const label of ['sbcHiringOnboardingPolicy','classification clearance','seven calendar days','itemized final amounts','does not write or approve an HR record'])assert(html.includes(label),label);
+
+const HR=require('../enterprise/v66149-hr-workstation-policy.cjs');
+const member={id:'am1',name:'Example employee',role:'account_manager',tenantId:1};
+const record={legalName:'Example',email:'employee@example.test',status:'Pending Owner Verification',contractorAgreementAccepted:true,paymentAccountLast4:'1234',notes:'private',updatedAt:'2026-12-04T00:00:00Z'};
+const detail=HR.employeeRecord({worker:member,onboarding:record,actor:{role:'hr_manager'},tenantId:1});
+assert.equal(detail.profile.email,'employee@example.test');
+assert.equal(detail.profile.contractorAgreementAccepted,true);
+assert.equal(detail.profile.paymentAccountLast4,undefined);
+assert.equal(detail.profile.notes,undefined);
+assert.throws(()=>HR.employeeRecord({worker:{...member,tenantId:2},onboarding:record,actor:{role:'hr_manager'},tenantId:1}),/HR_WORKER_NOT_FOUND/);
+assert.throws(()=>HR.employeeRecord({worker:member,onboarding:record,actor:{role:'account_manager'},tenantId:1}),/HR_ACCESS_DENIED/);
+assert.equal(HR.allowed('GET','/api/hr/employees/am1'),true);
+assert.equal(HR.allowed('PUT','/api/hr/employees/am1/profile'),true);
+assert.equal(HR.allowed('POST','/api/hr/employees/am1/verify'),false);
+const updated=HR.editEmployeeProfile(record,{email:'new@example.test'},'hr_manager');
+assert.equal(updated.email,'new@example.test');assert.equal(updated.contractorAgreementAccepted,true);
+assert.equal(updated.ownerVerified,false);
+assert.throws(()=>HR.editEmployeeProfile(record,{ownerVerified:true},'hr_manager'),/HR_PROFILE_FIELD_FORBIDDEN/);
+assert.throws(()=>HR.editEmployeeProfile(record,{contractorAgreementAccepted:false},'hr_manager'),/HR_PROFILE_FIELD_FORBIDDEN/);
+assert(html.includes('data-employee-open'));assert(html.includes('/api/hr/employees/'));assert(html.includes('hrEmployeeEditor'));
