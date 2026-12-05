@@ -66,3 +66,28 @@ test('guided classroom puts current lesson before optional resource library',()=
 });
 
 test('training mode separates live work navigation from classroom and preserves help',()=>{const html=src('public/sbc-account-manager-v1.html'),js=src('public/sbc-account-manager-v1.js'),academy=src('public/sbc-am-academy.html');for(const id of ['guidedTrainingNav','guidedHelp','guidedProgress','guidedLessonHost'])assert(html.includes('id="'+id+'"'));assert(js.includes("state.portfolioStatus==='training'"));assert(academy.includes('id="classroomProgress"'));assert(academy.includes('id="requestOwnerCertification"'));});
+
+test('uncertified AM can visit every workstation tab without making live requests',()=>{
+ const js=src('public/sbc-account-manager-v1.js'),html=src('public/sbc-account-manager-v1.html'),css=src('public/sbc-account-manager-v1.css');
+ const {JSDOM}=require(process.env.SBC_TEST_JSDOM_MODULE||'jsdom');
+ const dom=new JSDOM(html,{url:'https://sbc.test/sbc-account-manager-v1.html',runScripts:'outside-only'}),d=dom.window.document;
+ const state={portfolioStatus:'training',view:'today'},calls=[];
+ const start=js.indexOf(' function page(view){'),end=js.indexOf(' function accountOptions()',start);
+ assert(start>=0&&end>start);
+ const page=require('node:vm').runInNewContext(js.slice(start,end)+'\npage',{state,document:d,window:{},$:id=>d.getElementById(id),renderAccountGrid(){},renderProfessionalWorkspace(){},renderProductPlaybook(){},socialLoad(){calls.push('social');},loadHandoffs(){calls.push('handoffs');},showSocialUnavailable(){}});
+ for(const tab of d.querySelectorAll('.sidebar nav .tab[data-view]')){
+  page(tab.dataset.view);
+  assert.equal(state.view,tab.dataset.view);
+  assert.equal(d.getElementById('view-'+tab.dataset.view).hidden,false);
+  assert.equal(tab.getAttribute('aria-current'),'page');
+ }
+ assert.deepEqual(calls,[]);
+ assert.doesNotMatch(css,/body\[data-am-portfolio-state="training"\] \.sidebar nav:not/);
+ assert.doesNotMatch(css,/body\[data-am-portfolio-state="training"\] #sbcAmPublicSites/);
+ assert.doesNotMatch(css,/body\[data-am-portfolio-state="training"\] #sbcConnectEntry/);
+ assert.match(js,/WORKSTATION EXPLORATION/);
+ const gate=require('../enterprise/sbc-am-academy-gates-v1.cjs');
+ for(const [method,route] of [['GET','/api/v6606/crm/account-portfolios/mine'],['POST','/api/account-social/v1/posts'],['POST','/api/appointments'],['GET','/api/users']])assert.equal(gate.isTrainingSafeRoute(method,route),false);
+ for(const name of ['sbc-account-manager-v1.js','sbc-account-manager-v1.css','sbc-account-manager-v1.html'])assert.equal(src('public/'+name),src('browser_public/'+name));
+ dom.window.close();
+});
