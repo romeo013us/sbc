@@ -3,6 +3,7 @@
 // librsvg and ImageMagick are free local tools; no runtime npm dependency or paid service.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {spawnSync}=require('node:child_process');
+const {publicationSlots}=require('./sbc-creative-four-hour-plan.cjs');
 const PALETTE=['#0A192F','#0066CC','#FF6B00','#FFFFFF'];
 const COPY=[
  ['Websites','Build your online presence','A professional website for your business','Explore website design','Make your first impression count','A mobile-friendly home for your brand','Turn visits into inquiries','Give customers a clear way to contact you'],
@@ -46,7 +47,7 @@ function validateFingerprint(row){if(!row||!validHash(row.sha256,64)||!validHash
 function duplicate(candidate,history){
  validateFingerprint(candidate);if(!Array.isArray(history))fail('INVALID_ASSET_HISTORY');
  for(const row of history)validateFingerprint(row);
- return history.some(row=>row.sha256===candidate.sha256)||history.slice(-30).some(row=>distance(row.dhash,candidate.dhash)<=6);
+ return history.some(row=>row.sha256===candidate.sha256)||history.slice(-336).some(row=>distance(row.dhash,candidate.dhash)<=6);
 }
 const xml=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 function wrap(text,limit){
@@ -131,11 +132,11 @@ function generate({startDay,logo,history=[],renderer,targetSlots}={}){
  const requested=targetSlots===undefined?slots(startDay):targetSlots;
  if(!Array.isArray(requested)||requested.length<1||requested.length>14||new Set(requested.map(s=>s?.key)).size!==requested.length)fail('INVALID_TARGET_SLOT');
  for(const slot of requested){
-  const exact=slots(slot?.day).find(s=>s.key===slot.key&&s.at===slot.at&&s.hour===slot.hour);
+  const exact=[...slots(slot?.day),...publicationSlots(slot?.day)].find(s=>s.key===slot.key&&s.at===slot.at&&s.hour===slot.hour);
   if(!exact)fail('INVALID_TARGET_SLOT');
   // Calendar-derived identity keeps copy consistent when filling a partial queue.
-  const index=Math.floor(Date.parse(slot.day+'T00:00:00Z')/86400000)*2+(slot.hour===22?1:0);
-  const [width,height]=slot.hour===22?[1200,630]:[1080,1080];let row;
+  const index=exact.platform?Math.floor(Date.parse(slot.day+'T00:00:00Z')/86400000)*24+publicationSlots(slot.day).findIndex(s=>s.key===slot.key):Math.floor(Date.parse(slot.day+'T00:00:00Z')/86400000)*2+(slot.hour===22?1:0);
+  const [width,height]=exact.platform==='instagram'?[1080,1080]:exact.platform?[1200,630]:slot.hour===22?[1200,630]:[1080,1080];let row;
   for(let variant=0;variant<48;variant++){
    const card=svgCard({logo,slot,index,variant,width,height});
    const pixels=render(card.svg,width,height,renderer);

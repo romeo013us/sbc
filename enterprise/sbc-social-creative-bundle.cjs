@@ -4,6 +4,7 @@
 // independently. The signer must use the real renderer's calculated dHash.
 const crypto=require('node:crypto');
 const {slots}=require('./sbc-social-asset-engine.cjs');
+const {publicationSlots}=require('./sbc-creative-four-hour-plan.cjs');
 const MAX_TOTAL=5*1024*1024,MAX_IMAGE=2*1024*1024,MAX_MANIFEST=64*1024;
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 const fail=code=>{throw Error(code)};
@@ -19,7 +20,7 @@ function pngDimensions(png){
 function metadata(row){
  const {key,at,hour,day,sha256,dhash,width,height,service,caption}=row||{};
  if(!hex(sha256,64)||!hex(dhash,16)||!['1080x1080','1200x630'].includes(width+'x'+height)||!['Websites','Hosting','Printing','Office Box','SEO','Notary'].includes(service)||typeof caption!=='string'||!caption.trim()||caption.length>1000)fail('CREATIVE_BUNDLE_METADATA');
- if(typeof day!=='string'||!slots(day).some(s=>s.key===key&&s.at===at&&s.hour===hour))fail('CREATIVE_BUNDLE_SLOT');
+ if(typeof day!=='string'||![...slots(day),...publicationSlots(day)].some(s=>s.key===key&&s.at===at&&s.hour===hour))fail('CREATIVE_BUNDLE_SLOT');
  return {key,at,hour,day,sha256,dhash,width,height,service,caption};
 }
 function checkRows(rows){
