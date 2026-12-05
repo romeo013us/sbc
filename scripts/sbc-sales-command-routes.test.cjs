@@ -504,3 +504,18 @@ test('workforce policy guide returns own signed terms only; HR and owner see pro
  assert.equal((await env.call('GET',uri,{id:'r',tenantId:1,role:'lead_researcher'})).code,403);assert.equal(env.writes,0);
  assert(ROLE.allowed('GET',uri));assert(!ROLE.allowed('POST',uri));
 });
+
+test('guided practicum read-only status handles absent training state without creating enrollment or granting clearance',()=>{
+ const guided=require('../enterprise/sbc-am-guided-practicum-v1.cjs');
+ const gates=require('../enterprise/sbc-am-academy-gates-v1.cjs');
+ const db={users:[{id:'m1',tenantId:1,role:'account_manager',active:true}]};
+ const before=JSON.stringify(db);
+ for(const state of [undefined,null,{}]){
+  assert.deepEqual(guided.status(state,'m1'),{required:false,ready:true,passed:[],next:null,requiredActivities:6});
+  const facts=gates.readiness(state,db,'m1');
+  assert.equal(facts.ready,false);
+  assert.equal(facts.done,0);
+  assert.equal(gates.hasClearance(state,db,'m1'),false);
+ }
+ assert.equal(JSON.stringify(db),before);
+});
