@@ -91,3 +91,32 @@ test('uncertified AM can visit every workstation tab without making live request
  for(const name of ['sbc-account-manager-v1.js','sbc-account-manager-v1.css','sbc-account-manager-v1.html'])assert.equal(src('public/'+name),src('browser_public/'+name));
  dom.window.close();
 });
+
+test('saved AM profile is always accessible, reopens persisted values and never starts training',async()=>{
+ const html=src('public/sbc-account-manager-v1.html'),js=src('public/sbc-account-manager-v1.js');
+ const {JSDOM}=require(process.env.SBC_TEST_JSDOM_MODULE||'jsdom');
+ const dom=new JSDOM(html,{url:'https://sbc.test/sbc-account-manager-v1.html',runScripts:'outside-only'}),d=dom.window.document;
+ const $=id=>d.getElementById(id),state={portfolioStatus:'training'},requests=[];
+ let saved={status:'Pending Owner Verification',legalName:'Fictional AM',email:'fictional@example.test',headsetConfirmed:true,contractorAgreementAccepted:true,updatedAt:'2026-12-04T00:00:00Z'};
+ const start=js.indexOf(' async function loadAmOnboarding('),end=js.indexOf('\nasync function load()',start);
+ const fn=require('node:vm').runInNewContext(js.slice(start,end)+'\nloadAmOnboarding',{$,state,fetch:async(url,opts)=>{requests.push([url,opts.method||'GET']);if(opts.method==='PUT')saved={...saved,...JSON.parse(opts.body)};return {ok:true,json:async()=>({...saved})}},page(){throw Error('Profile save must not change tabs or enter training')}});
+ const user={id:'am1',role:'account_manager',name:'Fictional AM'};
+ await fn(user);
+ assert.equal($('sbcAmOnboarding').hidden,false);
+ assert.equal($('sbcAmOnboardingForm').hidden,false);
+ assert.equal($('sbcAmOnboardingForm').elements.namedItem('legalName').value,'Fictional AM');
+ assert.equal($('sbcAmOnboardingForm').elements.namedItem('contractorAgreementAccepted').checked,true);
+ assert.equal(d.querySelector('[data-view="profile"]').hidden,false);
+ assert.equal($('sbcAmOnboarding').closest('.view').id,'view-profile');
+ assert.match($('sbcAmOnboardingStatus').textContent,/Saved/);
+ assert.equal($('guidedLessonHost').hidden,false);
+ $('sbcAmOnboardingForm').elements.namedItem('preferredName').value='Updated';
+ await $('sbcAmOnboardingForm').onsubmit({preventDefault(){}});
+ assert.equal($('sbcAmOnboardingForm').hidden,false);
+ assert.equal(saved.preferredName,'Updated');
+ assert.deepEqual(requests,[['/api/v9/onboarding','GET'],['/api/v9/onboarding/am1','PUT'],['/api/v9/onboarding','GET']]);
+ await fn(user,true);assert.equal($('sbcAmOnboardingForm').elements.namedItem('preferredName').value,'Updated');
+ assert.equal($('sbcAmOnboardingForm').hidden,false);
+ for(const name of ['sbc-account-manager-v1.js','sbc-account-manager-v1.html','hr-workstation.html'])assert.equal(src('public/'+name),src('browser_public/'+name));
+ dom.window.close();
+});
