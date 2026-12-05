@@ -120,3 +120,17 @@ test('saved AM profile is always accessible, reopens persisted values and never 
  for(const name of ['sbc-account-manager-v1.js','sbc-account-manager-v1.html','hr-workstation.html'])assert.equal(src('public/'+name),src('browser_public/'+name));
  dom.window.close();
 });
+
+test('top lesson reader includes complete written content in both languages, independent of media availability',()=>{
+ const html=src('public/sbc-am-academy.html'),js=src('public/sbc-am-academy-v1.js');
+ assert.match(html,/<header class="bar">[\s\S]*?id="readLessonAloud"[\s\S]*?<\/header>/);
+ for(const id of ['readLessonAloud','pauseLessonAloud','stopLessonAloud','lessonReadRate','lessonReadStatus'])assert(html.includes('id="'+id+'"'));
+ const start=js.indexOf(' function lessonReadingText('),end=js.indexOf('\n function readFullLesson(',start);
+ assert(start>=0&&end>start);
+ const read=require('node:vm').runInNewContext(js.slice(start,end)+'\nlessonReadingText');
+ const fixture={title:'Title',description:'Objective',lesson:{learn:['First','Second','Third','Fourth','Fifth'],deepDive:['Detailed A','Detailed B'],practice:{prompt:'Practice prompt'}},academyMedia:{scenario:'Scenario',script:'Script',redFlags:'Risk'},translations:{es:{title:'Título',objective:'Objetivo',learn:['Uno','Dos','Tres','Cuatro','Cinco'],deepDive:['Detalle A','Detalle B'],scenario:'Caso',script:'Guion',redFlags:'Riesgo',practice:'Práctica'}}};
+ for(const [lang,points] of [['en',['Title','Objective','First','Second','Third','Fourth','Fifth','Detailed A','Detailed B','Risk','Scenario','Script','Practice prompt']],['es',['Título','Objetivo','Uno','Dos','Tres','Cuatro','Cinco','Detalle A','Detalle B','Riesgo','Caso','Guion','Práctica']]]){
+  const text=read(fixture,lang).join(' ');for(const p of points)assert(text.includes(p),lang+': '+p);
+ }
+ assert.equal(html,src('browser_public/sbc-am-academy.html'));assert.equal(js,src('browser_public/sbc-am-academy-v1.js'));
+});

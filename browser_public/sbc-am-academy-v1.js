@@ -188,7 +188,7 @@
   for(const id of STAGES[stage(state.moduleId)][1]){const m=state.course?.modules.find(m=>m.id===id);if(!m)continue;const b=document.createElement('button');b.type='button';b.textContent=(complete(id)?'✓ ':'')+title(m);b.setAttribute('aria-current',String(id===state.moduleId));b.disabled=!moduleUnlocked(id)||state.busy;b.onclick=()=>select(id);modules.append(b);}
  }
  function scenes(){const m=mod(),x=localized(m);return state.lang==='es'?[x.scenario,x.learn[0],x.learn[3],x.script]:[m.academyMedia.scenario,m.lesson.learn[0],m.lesson.learn[3],m.academyMedia.script];}
- function stopVoice(){state.speaking=false;state.paused=false;state.voice=null;try{window.speechSynthesis?.cancel()}catch(_){}$('playScene').textContent=t('▶ Narrate','▶ Narrar');$('pauseVoice').textContent=t('Pause','Pausar');}
+ function stopVoice(){state.speaking=false;state.paused=false;state.voice=null;state.voiceMode=null;try{window.speechSynthesis?.cancel()}catch(_){}$('playScene').textContent=t('▶ Narrate','▶ Narrar');$('pauseVoice').textContent=t('Pause','Pausar');resetLessonReader();}
  function renderScene(){
   if(!mod())return;const labels=state.lang==='es'?['Comprenda la necesidad','Haga una pregunta útil','Aplique el proceso','Confirme el siguiente paso']:['Understand the need','Ask a useful question','Apply the process','Confirm the next action'];
   $('sceneTitle').textContent=labels[state.scene];$('sceneCount').textContent=String(state.scene+1).padStart(2,'0')+' / 04';$('mockTitle').textContent=labels[state.scene];$('mockBody').textContent=scenes()[state.scene];$('screenLabel').textContent='SBC · '+t('FICTIONAL CASE','CASO FICTICIO');
@@ -206,10 +206,55 @@
   };
   return candidates.sort((a,b)=>score(b)-score(a))[0]||null;
  }
+
+ function resetLessonReader(){
+  const start=$('readLessonAloud'),pause=$('pauseLessonAloud'),stop=$('stopLessonAloud'),status=$('lessonReadStatus'),progress=$('lessonReadProgress');
+  if(!start||!pause||!stop||!status||!progress)return;
+  start.textContent=t('🔊 Read lesson aloud','🔊 Leer lección en voz alta');
+  pause.textContent=t('Pause','Pausar');stop.textContent=t('Stop','Detener');
+  pause.disabled=true;stop.disabled=true;start.disabled=!mod();
+  progress.value=0;progress.max=1;
+  status.textContent=t('Listen to the complete written lesson at your own pace.','Escuche toda la lección escrita a su propio ritmo.');
+ }
+ function lessonReadingText(m,lang){
+  if(!m)return [];
+  const es=lang==='es',x=es?m.translations?.es:null,l=m.lesson||{},media=m.academyMedia||{};
+  const parts=es?[x?.title,x?.objective,'Lo que debe saber.',...(x?.learn||[]),'Guía de estudio.',...(x?.deepDive||[]),'Límite crítico.',x?.redFlags,'Caso de práctica.',x?.scenario,'Ejemplo de conversación.',x?.script,'Ejercicio.',x?.practice]:[m.title,m.description,'What you must know.',...(l.learn||[]),'Study guide.',...(l.deepDive||[]),'Critical boundary.',media.redFlags,'Practice scenario.',media.scenario,'Sample conversation.',media.script,'Practice exercise.',l.practice?.prompt];
+  return parts.filter(v=>typeof v==='string'&&v.trim()).flatMap(v=>{
+   const words=v.trim().split(/\s+/),chunks=[];let chunk='';
+   for(const word of words){if(chunk&&chunk.length+word.length+1>220){chunks.push(chunk);chunk='';}chunk+=(chunk?' ':'')+word;}
+   if(chunk)chunks.push(chunk);return chunks;
+  });
+ }
+ function readFullLesson(){
+  const m=mod(),lang=state.lang,status=$('lessonReadStatus'),progress=$('lessonReadProgress');
+  if(!m){status.textContent=t('Load a lesson first.','Cargue una lección primero.');return;}
+  if(state.voiceMode==='lesson'&&state.speaking){stopVoice();return;}
+  const parts=lessonReadingText(m,lang);
+  if(!window.speechSynthesis||!window.SpeechSynthesisUtterance||!parts.length){status.textContent=t('Read aloud is unavailable on this device. The written lesson is still available.','La lectura no está disponible en este dispositivo. Puede leer la lección escrita.');return;}
+  stopVoice();window.SBC_AM_EXPERT_CLASSROOM?.stopAll();
+  for(const node of document.querySelectorAll('video,audio'))try{node.pause();}catch(_){}
+  state.speaking=true;state.voiceMode='lesson';const id=m.id;let index=0;
+  $('readLessonAloud').textContent=t('🔊 Stop reading','🔊 Detener lectura');$('pauseLessonAloud').disabled=false;$('stopLessonAloud').disabled=false;progress.max=parts.length;progress.value=0;
+  function next(){
+   if(!state.speaking||state.voiceMode!=='lesson'||state.moduleId!==id||state.lang!==lang)return;
+   if(index>=parts.length){stopVoice();progress.max=parts.length;progress.value=parts.length;status.textContent=t('Written lesson finished. Continue when ready.','Lección escrita terminada. Continúe cuando esté listo.');return;}
+   const u=new window.SpeechSynthesisUtterance(parts[index]);u.lang=lang==='es'?'es-ES':'en-US';
+   const v=chooseVoice(window.speechSynthesis.getVoices(),lang,null);if(v)u.voice=v;
+   u.rate=Number($('lessonReadRate').value)||1;state.voice=u;
+   progress.value=index;
+   status.textContent=t('Reading lesson · section ','Leyendo lección · sección ')+(index+1)+' / '+parts.length;
+   u.onend=()=>{if(state.voice!==u||!state.speaking||state.voiceMode!=='lesson')return;index++;next();};
+   u.onerror=()=>{if(state.voice!==u)return;stopVoice();status.textContent=t('Voice playback was interrupted or unavailable. Try Read lesson aloud again.','La voz se interrumpió o no está disponible. Intente leer de nuevo.');};
+   try{window.speechSynthesis.speak(u);}catch(_){u.onerror();}
+  }
+  next();
+ }
+
  function narrate(){
   if(state.speaking){stopVoice();return;}
   if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){$('voiceStatus').textContent=t('Narration is unavailable. The full written lesson remains available.','La narración no está disponible. Puede leer la lección completa.');return;}
-  stopVoice();state.speaking=true;const id=state.moduleId,lang=state.lang;
+  stopVoice();state.speaking=true;state.voiceMode='scene';const id=state.moduleId,lang=state.lang;
   function next(){if(!state.speaking||state.moduleId!==id||state.lang!==lang)return;const u=new SpeechSynthesisUtterance(scenes()[state.scene]);const v=chooseVoice(speechSynthesis.getVoices(),lang,null);u.lang=lang==='es'?'es-ES':'en-US';if(v)u.voice=v;u.rate=Number($('voiceRate').value)||.95;state.voice=u;$('playScene').textContent=t('Stop narration','Detener narración');$('voiceStatus').textContent=t('Narrating scene ','Narrando escena ')+(state.scene+1)+' / 4';u.onend=()=>{if(state.voice!==u||!state.speaking)return;if(state.scene<3){state.scene++;renderScene();next();}else stopVoice();};u.onerror=()=>{if(state.voice===u){stopVoice();$('voiceStatus').textContent=t('Voice could not play. Read the written transcript.','No se pudo reproducir la voz. Lea la transcripción.');}};speechSynthesis.speak(u);}
   next();
  }
@@ -220,7 +265,7 @@
   input.placeholder=t('Search pricing, hosting, calls, payments…','Buscar precios, alojamiento, llamadas, pagos…');input.value='';
   const render=()=>{const query=input.value.trim().toLocaleLowerCase(),modules=query?state.course.modules:[m];host.replaceChildren();let count=0;for(const item of modules){const data=localized(item),points=state.lang==='es'?data.deepDive:item.lesson?.deepDive;const found=(points||[]).filter(point=>!query||(title(item)+' '+point).toLocaleLowerCase().includes(query));if(!found.length)continue;const heading=document.createElement('h3');heading.textContent=title(item);const list=document.createElement('ul');for(const point of found){const li=document.createElement('li');li.textContent=point;list.append(li);count++;}host.append(heading,list);}if(!count)host.textContent=t('No matching study notes. Try a different term or ask the owner.','No hay notas coincidentes. Pruebe otra palabra o consulte al dueño.');};input.oninput=render;render();
  }
- function renderLesson(){const m=mod();if(!m)return;const x=localized(m),es=state.lang==='es';$('lessonKicker').textContent=t('STAGE ','ETAPA ')+(stage(m.id)+1)+' / 8 · '+m.minutes+t(' core minutes',' minutos');$('lessonTitle').textContent=title(m);$('lessonObjective').textContent=es?x.objective:m.description;$('scenario').textContent=es?x.scenario:m.academyMedia.scenario;$('sampleScript').textContent='“'+(es?x.script:m.academyMedia.script)+'”';$('redFlags').textContent=es?x.redFlags:m.academyMedia.redFlags;$('practicePrompt').textContent=es?x.practice:m.lesson.practice.prompt;const list=document.createElement('ul');for(const point of es?x.learn:m.lesson.learn){const li=document.createElement('li');li.textContent=point;list.append(li);}$('learnPoints').replaceChildren(list);renderDeepReference(m);renderScene();window.SBC_ACADEMY_VIDEO?.render(m.id,state.lang);window.SBC_AM_EXPERT_CLASSROOM?.render($('academyExpertClassroom'),m.id,state.lang,()=>$('goProve').click());}
+ function renderLesson(){const m=mod();if(!m)return;resetLessonReader();const x=localized(m),es=state.lang==='es';$('lessonKicker').textContent=t('STAGE ','ETAPA ')+(stage(m.id)+1)+' / 8 · '+m.minutes+t(' core minutes',' minutos');$('lessonTitle').textContent=title(m);$('lessonObjective').textContent=es?x.objective:m.description;$('scenario').textContent=es?x.scenario:m.academyMedia.scenario;$('sampleScript').textContent='“'+(es?x.script:m.academyMedia.script)+'”';$('redFlags').textContent=es?x.redFlags:m.academyMedia.redFlags;$('practicePrompt').textContent=es?x.practice:m.lesson.practice.prompt;const list=document.createElement('ul');for(const point of es?x.learn:m.lesson.learn){const li=document.createElement('li');li.textContent=point;list.append(li);}$('learnPoints').replaceChildren(list);renderDeepReference(m);renderScene();window.SBC_ACADEMY_VIDEO?.render(m.id,state.lang);window.SBC_AM_EXPERT_CLASSROOM?.render($('academyExpertClassroom'),m.id,state.lang,()=>$('goProve').click());}
  function fieldset(q,i,prefix){const field=document.createElement('fieldset');field.className=prefix==='lab'?'lab-field':'quiz-item';const legend=document.createElement('legend');legend.textContent=(i+1)+'. '+(q.label||q.prompt);field.append(legend);for(const [j,choice] of (q.options||q.choices).entries()){const l=document.createElement('label'),input=document.createElement('input'),text=document.createElement('span');input.type='radio';input.name=prefix+'-'+(q.id||i);input.value=String(j);input.required=true;text.textContent=choice;l.append(input,text);field.append(l);}return field;}
  const quizLanguage=()=>$('quizLanguage').value==='auto'?state.lang:$('quizLanguage').value;
  $('quizLanguage').onchange=async()=>{if(state.busy)return;const response=$('practiceResponse').value,artifact=$('caseArtifact').value;await select(state.moduleId);$('practiceResponse').value=response;$('caseArtifact').value=artifact;};
@@ -271,6 +316,10 @@
  function askTrainer(cert=false){const msg=cert?t('All lesson evidence is recorded. Ask your owner in Messaging 360 to schedule your observed capstone and certification review. Nothing has been sent automatically.','Solicite al dueño la revisión final en Mensajería 360. No se ha enviado nada automáticamente.'):t('Ask your trainer in Messaging 360.','Consulte a su entrenador en Mensajería 360.');$('classroomHelpStatus').textContent=msg;notice(msg);try{if(window.parent!==window&&window.parent.SBCConnect360?.open){window.parent.SBCConnect360.open();return;}}catch(_){}window.location.href='/sbc-account-manager-v1.html?classroomHelp=1';}
  $('classroomHelp').onclick=()=>askTrainer();$('requestOwnerCertification').onclick=()=>askTrainer(true);
  $('continueLesson').onclick=()=>{const id=STAGES.flatMap(s=>s[1]).find(id=>!complete(id));if(id&&id!==state.moduleId){select(id).then(()=>{showTab('Lesson');renderGuidance();});}else followNext();};
+ $('readLessonAloud').onclick=readFullLesson;
+ $('stopLessonAloud').onclick=stopVoice;
+ $('pauseLessonAloud').onclick=()=>{if(!state.speaking||state.voiceMode!=='lesson')return;try{if(state.paused){window.speechSynthesis.resume();state.paused=false;}else{window.speechSynthesis.pause();state.paused=true;}$('pauseLessonAloud').textContent=state.paused?t('Resume','Continuar'):t('Pause','Pausar');}catch(_){stopVoice();}};
+ for(const media of document.querySelectorAll('video,audio'))media.addEventListener('play',()=>{if(state.speaking)stopVoice();});
  $('clearNarration').onclick=()=>{$('academyIllustratedMore').open=true;window.SBC_AM_EXPERT_CLASSROOM?.stopAll();try{$('academyRecording').pause();$('academyAudioRecording').pause();}catch(_){}narrate();};
  $('playScene').onclick=()=>{window.SBC_AM_EXPERT_CLASSROOM?.stopAll();narrate();};$('pauseVoice').onclick=()=>{if(!state.speaking)return;if(state.paused){speechSynthesis.resume();state.paused=false;}else{speechSynthesis.pause();state.paused=true;}$('pauseVoice').textContent=state.paused?t('Resume','Continuar'):t('Pause','Pausar');};
  $('prevScene').onclick=()=>{stopVoice();state.scene=Math.max(0,state.scene-1);renderScene();};$('nextScene').onclick=()=>{stopVoice();state.scene=Math.min(3,state.scene+1);renderScene();};

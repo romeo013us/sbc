@@ -90,3 +90,11 @@ test('AM onboarding matches the training-first launch and offers direct official
  assert.match(pane,/18-hour target/);assert.match(pane,/24-hour planned budget/);assert.match(pane,/100% product exam/);assert.match(pane,/85%/);assert.match(pane,/optional study/i);
  assert.match(pane,/<a[^>]*href="\/sbc-am-academy\.html"[^>]*>Open Academy 360/);
 });
+
+test('AM uses one persistent Academy 360 navigation control in the top taskbar',()=>{
+ const html=read('public/sbc-account-manager-v1.html');
+ assert.equal((html.match(/<button\b[^>]*\bdata-view="academy"/g)||[]).length,1);
+ assert.match(html,/<div class="top-actions">[\s\S]*?data-view="academy"[^>]*>🎓\s*<span>Academy 360<\/span>/);
+ assert.match(html,/<iframe[^>]*src="\/sbc-am-academy\.html"/);
+ assert.equal(html,read('browser_public/sbc-account-manager-v1.html'));
+});
