@@ -19,7 +19,7 @@ function registerCreativeMachine(app,{corporateTenant,getPool,canWrite,getKey=()
      if(Object.keys(req.body).length!==0)return res.status(400).json({ok:false,error:'EMPTY_PLAN_REQUEST_REQUIRED'});
      const ledger=ledgerFactory({pool,corporateTenant,writerReady:canWrite,clock});
      const data=await ledger.snapshot(actor);
-     return res.json({ok:true,tenantId:corporateTenant,approved:data.approved,drafts:data.drafts,low:data.approved<6,missing:data.missing,assets:data.assets.map(a=>({sha256:a.sha256,dhash:a.dhash}))});
+     return res.json({ok:true,tenantId:corporateTenant,approved:data.approved,drafts:data.drafts,low:data.low,target:data.target,missing:data.missing,assets:data.assets.map(a=>({sha256:a.sha256,dhash:a.dhash}))});
     }
     const publicKey=getSigningKey();
     if(!publicKey)return res.status(503).json({ok:false,error:'CREATIVE_IMPORT_KEY_UNCONFIGURED'});
