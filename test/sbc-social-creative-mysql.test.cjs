@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const mysql=require('mysql2/promise');
 const {createLedger}=require('../enterprise/sbc-social-creative-ledger.cjs');
-const {slots}=require('../enterprise/sbc-social-asset-engine.cjs');
+const {resolvePublicationSlot,planInventory}=require('../enterprise/sbc-creative-four-hour-plan.cjs');
 const {recordSlot,reconcileSlots}=require('../routes/sbc-marketing-receipts.cjs');
 test('isolated MySQL8 preserves creative approvals, serializes claims and joins verified receipt evidence',async t=>{
  if(process.env.SBC_CREATIVE_MYSQL_CI!=='YES')throw Error('Disposable MySQL acceptance environment required');
@@ -11,8 +11,10 @@ test('isolated MySQL8 preserves creative approvals, serializes claims and joins 
  const migration=fs.readFileSync(path.join(__dirname,'../migrations/20261125_001_sbc_creative_inventory.sql'),'utf8');
  for(const sql of migration.split(';').map(x=>x.trim()).filter(Boolean))await pool.query(sql);
  const tenant=98101,owner={tenantId:tenant,id:'owner',role:'owner'},system={tenantId:tenant,id:'publisher',role:'system'};
- let now=Date.parse('2026-11-25T17:00:00Z'),writer=true;
- const slot=slots('2026-11-25')[1];
+ let now=Date.parse('2026-12-05T17:00:00Z'),writer=true;
+ const slot=resolvePublicationSlot('2026-12-05','instagram','13');
+ assert(slot&&Date.parse(slot.at)>now,'real four-hour occurrence must be in the future');
+ assert(planInventory(now,[]).missing.some(s=>s.key===slot.key),'fixture must be in the current replenishment plan');
  // DB contract fixture, not a claim of a rendered PNG; rendering and signature
  // acceptance use separate tests with the real renderer.
  const png=Buffer.from('isolated-test-artwork'),sha256=crypto.createHash('sha256').update(png).digest('hex');
@@ -27,13 +29,13 @@ test('isolated MySQL8 preserves creative approvals, serializes claims and joins 
  writer=true;await ledger.approve(owner,sha256);
  assert.equal((await ledger.snapshot(owner)).approved,1);
  assert.deepEqual(await ledger.artwork(system,sha256),png);
- await assert.rejects(ledger.claim(system,{day:slot.day,platform:'instagram',slot:'PM'}),/SLOT_NOT_DUE/);
+ await assert.rejects(ledger.claim(system,{day:slot.day,platform:slot.platform,slot:slot.slot}),/SLOT_NOT_DUE/);
  now=Date.parse(slot.at);
- const claims=await Promise.allSettled([1,2].map(()=>ledger.claim(system,{day:slot.day,platform:'instagram',slot:'PM'})));
+ const claims=await Promise.allSettled([1,2].map(()=>ledger.claim(system,{day:slot.day,platform:slot.platform,slot:slot.slot})));
  assert.equal(claims.filter(x=>x.status==='fulfilled').length,1);
  assert.match(claims.find(x=>x.status==='rejected').reason.message,/SLOT_ALREADY_CLAIMED/);
  const postId='9810100001';
- await recordSlot(pool,tenant,slot.day,{platform:'instagram',slot:'PM',postId});
+ await recordSlot(pool,tenant,slot.day,{platform:slot.platform,slot:slot.slot,postId});
  assert.equal((await ledger.receipts(owner,slot.day))[0].status,'UNVERIFIED');
  await reconcileSlots(pool,tenant,{day:slot.day,channels:[{platform:'instagram',receipts:[{id:postId,link:'https://www.instagram.com/p/test/',publishedAt:slot.at}]}]});
  const fresh=createLedger({pool,corporateTenant:tenant,writerReady:()=>writer,clock:()=>now});
