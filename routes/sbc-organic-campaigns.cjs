@@ -7,6 +7,7 @@ const {createGateway}=require('../enterprise/sbc-campaign-gateway.cjs');
 function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,getData,authorize,secret,
  cutover=()=>process.env.SBC_NATIVE_MARKETING_FROM_UTC,trackingOrigin=process.env.SBC_MARKETING_TRACKING_ORIGIN,clock=Date.now,log=()=>{}}){
  const parse=require('express').json({limit:'12kb',strict:true});
+ require('./sbc-marketing-ai.cjs').register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,getData,canWrite,clock});
  const gateway=createGateway({authorize,secret});
  const worker=createWorker({tenant:corporateTenant,getPool,canWrite,gateway,cutover,clock,log,trackingOrigin});
  const timer=setInterval(()=>worker.run().catch(()=>log('campaign_cycle_unavailable')),60000);
