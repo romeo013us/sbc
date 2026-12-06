@@ -73,12 +73,17 @@ function server(){
  });
 }
 function screenshotName(id,lang,index){return id+'-'+lang+'-'+String(index+1).padStart(2,'0')+'.webp';}
+async function openSceneTab(page,scene){
+ const tab=page.locator('[data-view="'+scene+'"]');
+ if(!await tab.isVisible())await page.locator('#sbcApexMoreTools > summary').click();
+ await tab.click();
+}
 async function show(page,scene,lang){
  if(['account','notes'].includes(scene)){
-  await page.locator('[data-view="accounts"]').click();
+  await openSceneTab(page,'accounts');
   await page.locator('#accountGrid [data-action="open-account"]').first().click();
  }else{
-  await page.locator('[data-view="'+scene+'"]').click();
+  await openSceneTab(page,scene);
  }
  if(scene==='notes'){
   const field=page.locator('#noteForm input[name="summary"]');
@@ -186,4 +191,4 @@ if(require.main===module){
  const task=process.argv[2];
  Promise.resolve().then(()=>task==='--plan'?console.log(plan().map(x=>x.id+'-'+x.lang).join('\n')):task==='--generate'?generate():task==='--verify'?verify():(()=>{throw Error('Expected --plan, --generate or --verify');})()).catch(err=>{console.error(err.stack||err);process.exitCode=1;});
 }
-module.exports={plan,makeVtt,stamp,api,fakeAccounts,actions};
+module.exports={plan,makeVtt,stamp,api,fakeAccounts,actions,openSceneTab};

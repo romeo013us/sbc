@@ -171,15 +171,19 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    if(!['owner','hr_manager','account_manager'].includes(role)||req.user.active===false)throw Object.assign(Error('POLICY_ROLE_DENIED'),{status:403});
    const t=CALC.tenant(tenantForRead(req)),month=monthReq(req);
    if(Number(req.user.tenantId??req.user.tenant_id)!==t)throw Object.assign(Error('POLICY_TENANT_MISMATCH'),{status:403});
-   let signedTier=null;
+   let signedTier=null,signedTermsStatus='not_applicable';
    if(role==='account_manager'){
     const ctx=getContext(),m=CALC.id(req.user.id);
     staff(ctx,t,m);
-    if(!ctx?.mysqlPool)throw Error('POLICY_LEDGER_UNAVAILABLE');
-    const [terms]=await ctx.mysqlPool.query('SELECT tier FROM sbc_commission_terms_v1 WHERE tenant_id=? AND manager_id=? AND month_key=? LIMIT 1',[t,m,month]);
-    signedTier=terms[0]?.tier??null;
+    try{
+     if(!ctx?.mysqlPool)throw Error('POLICY_LEDGER_UNAVAILABLE');
+     const [terms]=await ctx.mysqlPool.query('SELECT tier FROM sbc_commission_terms_v1 WHERE tenant_id=? AND manager_id=? AND month_key=? LIMIT 1',[t,m,month]);
+     if(!Array.isArray(terms)||terms.length>1)throw Error('POLICY_LEDGER_UNAVAILABLE');
+     signedTier=terms[0]?.tier??null;
+     signedTermsStatus=signedTier?'recorded':'not_recorded';
+    }catch(_){signedTermsStatus='unavailable';}
    }
-   return res.json({ok:true,readOnly:true,policy:require('../enterprise/sbc-workforce-policy-guide-v3.cjs').guide({role,signedTier,month})});
+   return res.json({ok:true,readOnly:true,policy:{...require('../enterprise/sbc-workforce-policy-guide-v3.cjs').guide({role,signedTier,month}),signedTermsStatus}});
   }catch(e){return error(res,e)}
  });
  // Owner capacity simulation; inventory is a reviewed planning input, not an automatic clearance.

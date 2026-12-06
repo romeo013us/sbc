@@ -101,3 +101,11 @@ test('assigned account managers may reach private website concept handoff endpoi
   ['POST','/api/website-production/customers/cust_123/ai-proposals/uploads/123']
  ])assert.equal(allowed(...methodPath),false,methodPath.join(' '));
 });
+
+test('uncertified managers may read their own policy, not owner diagnostics or live sales actions',()=>{
+ const academy=require('../enterprise/sbc-am-academy-gates-v1.cjs'),role=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
+ const safe=['/api/sbc/workforce/policy-guide','/api/sbc/sales/workforce/academy/me','/api/sbc/sales/workforce/trial/me','/api/sbc/sales/workforce/awards/me','/api/sbc/sales/workstation/me','/api/sbc/sales/compensation/me'];
+ for(const url of safe){assert(academy.isTrainingSafeRoute('GET',url),url);assert(role.allowed('GET',url),url);assert(!academy.isTrainingSafeRoute('POST',url),url);}
+ for(const url of ['/api/owner/sales-command/workforce/readiness','/api/owner/sales-command/readiness','/api/sbc/sales/actions/today','/api/v6606/crm/account-portfolios/mine'])assert(!academy.isTrainingSafeRoute('GET',url),url);
+ assert(!academy.isTrainingSafeRoute('POST','/api/v6606/crm/account-portfolios/test/call-start'));
+});

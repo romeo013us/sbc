@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const ROUTE=require('../routes/sbc-sales-command-v1.cjs');
 const STAGE=require('./v66160-stage-sales-command.cjs');
 const ROLE=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
-function setup(recovery=false,locked=null,profiles=[],trials=[],termsTier='standard',awards=[]){
+function setup(recovery=false,locked=null,profiles=[],trials=[],termsTier='standard',awards=[],termsError=null){
  const handlers=new Map(),calls=[];
  const db={creditFixtures:[],persistedOrderFixtures:[],users:[{id:'m1',tenantId:1,role:'account_manager',name:'Manager One',active:true},
                   {id:'m2',tenantId:2,role:'account_manager',name:'Foreign Worker',active:true}]};
@@ -15,7 +15,7 @@ function setup(recovery=false,locked=null,profiles=[],trials=[],termsTier='stand
   if(sql.startsWith('SELECT award_code,period_key,month_key,week_start,awarded_at FROM sbc_am_award_v2'))return [awards.filter(a=>a.tenant_id===args[0]&&a.manager_id===args[1])];
   if(sql.startsWith('SELECT m.tier,c.start_day,c.end_day FROM sbc_am_trial_member_v2'))return [trials.filter(p=>p.tenant_id===args[0]&&p.manager_id===args[1])];
   if(sql.startsWith('SELECT tier, revision FROM sbc_am_workstation_profile_v2'))return [profiles.filter(p=>p.tenant_id===args[0]&&p.manager_id===args[1])];
-  if(sql.startsWith('SELECT tier FROM sbc_commission_terms_v1'))return [[{tier:termsTier}]];
+  if(sql.startsWith('SELECT tier FROM sbc_commission_terms_v1')){if(termsError)throw Object.assign(Error('ledger unavailable'),{code:termsError});return [[{tier:termsTier}]];}
   if(sql.startsWith('SELECT * FROM sbc_commission_statement_v1'))return [locked?[locked]:[]];
   if(sql.startsWith('SELECT order_id FROM sbc_sales_credit_v1'))return [[]];
   throw Error('Unexpected read query: '+sql);
@@ -518,4 +518,11 @@ test('guided practicum read-only status handles absent training state without cr
   assert.equal(gates.hasClearance(state,db,'m1'),false);
  }
  assert.equal(JSON.stringify(db),before);
+});
+
+test('missing commission schema leaves general onboarding policy visible without pretending terms are absent',async()=>{
+ const env=setup(false,null,[],[],'standard',[],'ER_NO_SUCH_TABLE'),uri='/api/sbc/workforce/policy-guide';
+ const am=await env.call('GET',uri,{id:'m1',tenantId:1,role:'account_manager'});
+ assert.equal(am.code,200);assert.equal(am.json.policy.signedTermsStatus,'unavailable');assert.equal(am.json.policy.activeTerms,null);assert.equal(am.json.policy.proposed.active,false);assert.equal(am.json.policy.automaticPayment,false);assert.equal(env.writes,0);
+ const cross=await env.call('GET',uri,{id:'m2',tenantId:2,role:'account_manager'});assert.equal(cross.code,403);
 });
