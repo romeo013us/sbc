@@ -157,6 +157,17 @@
   const action=restricted?'Review restriction with owner; do not contact.':deliveryCount>0?'Review recorded delivery tasks and customer needs.':validDate&&date<=day?'Review the recorded follow-up and confirm contact permission.':stage.toLowerCase()==='customer'?'Review current services and customer needs; confirm records before recommending changes.':'Review verified business information and discover needs before recommending any product.';
   return {stage:stage||'Not recorded',contact:restricted?'Restricted — internal review only':'Unverified — review call readiness',followup:validDate?(date<day?'Overdue':date===day?'Due today':'Upcoming')+' · '+date:'No valid follow-up recorded',deliveryCount,historyCount,action};
  }
+ async function apexHeadset(w){
+  const result={microphone:false,voiceSdk:typeof w?.Twilio?.Device==='function',providerVerified:false};
+  if(!w?.isSecureContext||typeof w.navigator?.mediaDevices?.getUserMedia!=='function')return result;
+  let stream;
+  try{
+   stream=await w.navigator.mediaDevices.getUserMedia({audio:true,video:false});
+   result.microphone=stream.getAudioTracks().some(t=>t.readyState==='live');
+  }catch(_){result.microphone=false;}
+  finally{if(stream){for(const t of stream.getTracks()){try{t.stop();}catch(_){}}}}
+  return result;
+ }
  let apexRows=null,apexIndex=0;
  function renderApexStart(){
   const button=$('sbcApexStartDay'),label=$('sbcApexStartStatus');if(!button||!label)return;
@@ -1012,6 +1023,13 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
  document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(b&&!state.busy)action(b.dataset.action,b.dataset.id)});
  ['en','es'].forEach(lang=>{$('lang-'+lang).addEventListener('click',()=>{state.lang=lang;document.documentElement.lang=lang;document.querySelectorAll('[data-t]').forEach(x=>{x.textContent=dict[lang]?.[x.dataset.t]||x.dataset.en});$('lang-en').setAttribute('aria-pressed',String(lang==='en'));$('lang-es').setAttribute('aria-pressed',String(lang==='es'));page(state.view);renderAccountGrid();if(state.selected){const a=state.accounts.find(x=>x.id===state.selected);if(a)window.SBCCallCommand?.open({account:a,accounts:state.accounts,role:state.role,lang:state.lang,onNext:openAccount});}});});
  $('sbcAmTodayRefresh').addEventListener('click',load);
+ $('sbcApexHeadsetTest')?.addEventListener('click',async()=>{
+  const button=$('sbcApexHeadsetTest'),output=$('sbcApexHeadsetStatus');if(!button||!output||button.disabled)return;
+  button.disabled=true;output.textContent='Checking local microphone permission and voice SDK…';
+  try{const r=await apexHeadset(window);output.textContent=(r.microphone?'Microphone access detected.':'Microphone unavailable or permission denied. Check browser and device settings.')+' '+(r.voiceSdk?'Voice SDK detected.':'Voice SDK not detected.')+' Provider connectivity and call quality still require an authorized internal test call.';}
+  catch(_){output.textContent='Local diagnostic could not complete. No call was placed.';}
+  finally{button.disabled=false;}
+ });
  $('sbcApexStartDay')?.addEventListener('click',()=>{const row=apexNext(state.portfolioStatus,state.accounts,apexRows);if(row)openWorkspaceAccount(String(row.customerId));});
  for(const [id,delta] of [['sbcApexPrev',-1],['sbcApexNext',1]])$(id)?.addEventListener('click',()=>{if(state.portfolioStatus!=='verified'||window.SBCCallCommandLiveV3?.isBusy())return;apexIndex+=delta;renderAccountGrid();});
  $('sbcAmPipelineSearch').addEventListener('input',renderProfessionalWorkspace);
