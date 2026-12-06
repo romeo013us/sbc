@@ -5,7 +5,7 @@ const js=read('public/sbc-account-manager-v1.js'),html=read('public/sbc-account-
 function helpers(){
  const a=js.indexOf(' function apexNext('),b=js.indexOf(' function renderProfessionalWorkspace()',a);
  assert(a>=0&&b>a,'missing Apex selection and pagination helpers');
- return new Function(js.slice(a,b)+';return {apexNext,apexPage,apexBrief}')();
+ return new Function(js.slice(a,b)+';return {apexNext,apexPage,apexBrief,apexHeadset}')();
 }
 test('guided queue preserves server ordering, excludes unknown accounts, and never opens live records while training',()=>{
  const {apexNext}=helpers(),accounts=[{id:'a'},{id:'b'}],rows=[{customerId:'foreign',type:'INBOUND_REVIEW'},{customerId:'b',type:'DUE_CALLBACK'},{customerId:'a',type:'RESEARCHED_LEAD'}];
@@ -44,4 +44,18 @@ test('account briefing gives appropriate internal next steps without inferring s
  const b=apexBrief('verified',{id:'a',status:'Customer',followUp:'2026-12-07',productionFollowups:[{}]},'2026-12-07');
  assert.equal(b.action,'Review recorded delivery tasks and customer needs.');assert.equal(b.followup,'Due today · 2026-12-07');
  assert.equal(b.deliveryCount,1);assert.equal(b.historyCount,null);
+});
+
+test('headset diagnostic releases microphone tracks and never places calls',async()=>{
+ const {apexHeadset}=helpers();let released=0,requests=0;
+ const track={readyState:'live',stop(){released++;}};
+ const result=await apexHeadset({isSecureContext:true,Twilio:{Device:class{}},navigator:{mediaDevices:{getUserMedia:async opts=>{requests++;assert.deepEqual(opts,{audio:true,video:false});return {getTracks:()=>[track],getAudioTracks:()=>[track]};}}}});
+ assert.equal(result.microphone,true);assert.equal(result.voiceSdk,true);assert.equal(released,1);assert.equal(requests,1);assert.equal(result.providerVerified,false);
+});
+test('headset diagnostic handles denied permission and insecure context without implying provider readiness',async()=>{
+ const {apexHeadset}=helpers();
+ const denied=await apexHeadset({isSecureContext:true,navigator:{mediaDevices:{getUserMedia:async()=>{throw Error('denied');}}}});
+ assert.equal(denied.microphone,false);assert.equal(denied.providerVerified,false);
+ const insecure=await apexHeadset({isSecureContext:false,navigator:{mediaDevices:{getUserMedia:async()=>{throw Error('must not prompt');}}}});
+ assert.equal(insecure.microphone,false);assert.equal(insecure.providerVerified,false);
 });
