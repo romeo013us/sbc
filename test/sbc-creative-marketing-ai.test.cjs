@@ -27,3 +27,14 @@ test('connection is disabled until owner setup, unauthorized MCP calls cannot re
  r=res();await routes.get('POST /api/marketing/ai-connection/setup')({headers:{origin:P.ORIGIN},user:{id:'o',role:'owner'},body:{confirm:'ENABLE SBC MARKETING AI'}},r);assert.equal(r.code,423);assert.equal(calls,0);
  r=res();await routes.get('POST /mcp/sbc-marketing')({headers:{},body:{jsonrpc:'2.0',id:2,method:'tools/list'}},r);assert.equal(r.body.result.tools.length,3);assert.equal(calls,0);
 });
+
+test('owner setup refuses missing content schema before creating OAuth grants',async()=>{
+ const routes=new Map(),app={get:(p,...h)=>routes.set('GET '+p,h.at(-1)),post:(p,...h)=>routes.set('POST '+p,h.at(-1))};
+ const calls=[];const user={id:'o',role:'owner',tenantId:1,active:true};
+ require('../routes/sbc-marketing-ai.cjs').register(app,{auth:()=>{},ownerOnly:()=>{},tenantOf:()=>1,corporateTenant:1,getPool:()=>({query:async(sql)=>{calls.push(sql);if(sql.includes('FROM sbc_marketing_content'))throw Object.assign(Error('missing'),{code:'ER_NO_SUCH_TABLE'});return [[]];}}),getData:()=>({users:[user]}),canWrite:()=>true});
+ const r={code:200,setHeader(){},status(n){this.code=n;return this;},json(v){this.body=v;return this;}};
+ await routes.get('POST /api/marketing/ai-connection/setup')({headers:{origin:P.ORIGIN},user,body:{confirm:'ENABLE SBC MARKETING AI'}},r);
+ assert.equal(r.code,409);assert.equal(r.body.error,'MARKETING_CONTENT_SCHEMA_REQUIRED');assert.equal(calls.length,1);
+ assert(calls[0].includes('FROM sbc_marketing_content'));
+ assert(!r.body.clientSecret);
+});
