@@ -37,7 +37,7 @@ test('account briefing never treats missing data as a sales opportunity or permi
  assert.equal(a.contact,'Unverified — review call readiness');assert.equal(a.followup,'No valid follow-up recorded');assert.equal(a.historyCount,null);
  const b=apexBrief('verified',{id:'b',status:'DNC',followUp:'2026-12-06',timeline:[{}]},'2026-12-07');
  assert.equal(b.contact,'Restricted — internal review only');assert.equal(b.action,'Review restriction with owner; do not contact.');
- assert.equal(b.followup,'Overdue · 2026-12-06');assert.equal(b.historyCount,1);
+ assert.equal(b.followup,'Overdue · 2026-12-06');assert.equal(b.historyCount,null);
 });
 test('account briefing gives appropriate internal next steps without inferring sales or product ownership',()=>{
  const {apexBrief}=helpers();
@@ -58,4 +58,11 @@ test('headset diagnostic handles denied permission and insecure context without 
  assert.equal(denied.microphone,false);assert.equal(denied.providerVerified,false);
  const insecure=await apexHeadset({isSecureContext:false,navigator:{mediaDevices:{getUserMedia:async()=>{throw Error('must not prompt');}}}});
  assert.equal(insecure.microphone,false);assert.equal(insecure.providerVerified,false);
+});
+
+test('placeholder timeline is not authoritative CRM notes; count only the loaded history response',()=>{
+ const {apexBrief}=helpers(),a={id:'a',timeline:[]};
+ assert.equal(apexBrief('verified',a,'2026-12-07').historyCount,null);
+ assert.equal(apexBrief('verified',a,'2026-12-07',[{},{}]).historyCount,2);
+ assert.equal(apexBrief('verified',a,'2026-12-07',[]).historyCount,0);
 });
