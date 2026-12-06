@@ -93,7 +93,7 @@
     "test:v6564-mysql-lease-lifecycle": "node hotfix-assets/v6564-mysql-lease-lifecycle-test.js",
     "test:v6565-dashboard-stability": "node hotfix-assets/v6565-dashboard-stability-test.js",
     "test:v6566-circuit-breaker": "node --test scripts/v66-circuit-breaker-behavior.test.cjs",
-    "test:v6567-marketing-hub": "node hotfix-assets/v6567-marketing-hub-test.js",
+    "test:v6567-marketing-hub": "node hotfix-assets/v6567-marketing-hub-test.js && node --test test/sbc-brand-authority-360.test.cjs",
     "test:v6568-stale-force-unlock": "node hotfix-assets/v6568-stale-force-unlock-test.js",
     "test:v6569-growth-503-sentry": "node hotfix-assets/v6569-growth-503-sentry-test.js",
     "test:v6570-lease-session-verification": "node hotfix-assets/v6570-lease-session-verification-test.js",
