@@ -6581,6 +6581,8 @@ app.post('/api/system/resilience-evidence',auth,ownerOnly,async(req,res)=>{
   await saveData();res.json({ok:true,kind,recordedAt:db.settings[key].verifiedAt});
 });
 app.get('/api/catalog',auth,(req,res)=>res.json(CATALOG));
+// SUPER SBC: owner-only draft preview; no order, payment, or production write.
+app.post('/api/owner/super-sbc/cart/preview',auth,ownerOnly,require('./routes/super-sbc-cart-preview.cjs').createPreviewHandler({catalog:()=>CATALOG,enabled:()=>process.env.SBC_SUPER_CART_PREVIEW_ENABLED==='true',requireTenant:requireRequestTenant}));
 
 
 // ===================== SBC V9 WORKFORCE / TRAINING / DEMO SYSTEM =====================
