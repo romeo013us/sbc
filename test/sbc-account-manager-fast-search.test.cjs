@@ -12,12 +12,14 @@ function harness(accounts,language='en'){
  const start=ui.indexOf('function productionReview(');
  const end=ui.indexOf('async function load(',start);
  assert(start>=0&&end>start,'account search must have a directly testable renderer');
- const nodes={sbcAccountSearch:{value:''},sbcAccountCount:{textContent:''},accountGrid:{innerHTML:''}};
- const state={accounts,lang:language};
+ const nodes={sbcAccountSearch:{value:''},sbcAccountCount:{textContent:''},accountGrid:{innerHTML:''},sbcApexAccountPager:{hidden:true},sbcApexPrev:{},sbcApexNext:{},sbcApexPageStatus:{}};
+ const state={accounts,lang:language,portfolioStatus:'verified'};
  const scope={state,$:id=>nodes[id],String,Math,escapeHtml:value=>String(value??'')
    .replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]))};
- vm.runInNewContext(ui.slice(start,end),scope,{filename:'sbc-manager-search-extracted.js'});
- return {render:scope.renderAccountGrid,nodes,state};
+ const helperStart=ui.indexOf(' function apexNext('),helperEnd=ui.indexOf(' function renderProfessionalWorkspace()',helperStart);
+ assert(helperStart>=0&&helperEnd>helperStart);
+ vm.runInNewContext(ui.slice(helperStart,helperEnd)+'\n'+ui.slice(start,end)+'\n;globalThis.setPage=i=>{apexIndex=i;};',scope,{filename:'sbc-manager-search-extracted.js'});
+ return {render:scope.renderAccountGrid,setPage:scope.setPage,nodes,state};
 }
 
 test('large assigned portfolios stay fast with a bounded set of visible account cards',()=>{
@@ -79,7 +81,7 @@ test('find-account field is keyboard accessible and bilingual',()=>{
  assert.match(html,/data-t="accountSearch"/);
  const js=read('public/sbc-account-manager-v1.js');
  assert.match(js,/accountSearch:'Buscar cuenta/i);
- assert.match(js,/\$\('sbcAccountSearch'\)\.addEventListener\('input',renderAccountGrid\)/);
+ assert.match(js,/\$\('sbcAccountSearch'\)\.addEventListener\('input',\(\)=>\{apexIndex=0;renderAccountGrid\(\);\}\)/);
  const css=read('public/sbc-account-manager-v1.css');
  assert.match(css,/#sbcAccountSearch:focus-visible/);
  assert.equal(css,read('browser_public/sbc-account-manager-v1.css'));
@@ -89,4 +91,11 @@ test('post-delivery tasks appear only on assigned cards, with escaped evidence a
  const h=harness([{id:'c1',businessName:'First',doNotContact:true,productionFollowups:[{orderId:'<img src=x>',dueAt:'2026-12-01T15:00:00Z'}]},{id:'c2',businessName:'Second'}]);
  h.render();assert.match(h.nodes.accountGrid.innerHTML,/Post-delivery satisfaction/);assert.match(h.nodes.accountGrid.innerHTML,/Contact suppressed/);assert.match(h.nodes.accountGrid.innerHTML,/&lt;img src=x&gt;/);assert.doesNotMatch(h.nodes.accountGrid.innerHTML,/<img/);
  h.nodes.sbcAccountSearch.value='Second';h.render();assert.doesNotMatch(h.nodes.accountGrid.innerHTML,/Post-delivery satisfaction/);
+});
+
+test('pagination reaches later assigned records, bounds rendering and resets for a narrow search',()=>{
+ const h=harness(Array.from({length:180},(_,i)=>({id:'c'+i,businessName:'Business '+i})));
+ h.render();assert.equal(h.nodes.sbcApexAccountPager.hidden,false);assert.equal(h.nodes.sbcApexPrev.disabled,true);
+ h.setPage(4);h.render();assert.match(h.nodes.accountGrid.innerHTML,/Business 179/);assert.doesNotMatch(h.nodes.accountGrid.innerHTML,/Business 0<\/h3>/);assert.equal(h.nodes.sbcApexNext.disabled,true);
+ h.nodes.sbcAccountSearch.value='Business 12';h.setPage(0);h.render();assert.match(h.nodes.accountGrid.innerHTML,/Business 12<\/h3>/);
 });
