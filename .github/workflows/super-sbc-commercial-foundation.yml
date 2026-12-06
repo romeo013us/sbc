@@ -1,0 +1,26 @@
+name: Super SBC commercial foundation
+on:
+  pull_request:
+    paths:
+      - 'server.js'
+      - 'enterprise/super-sbc-*.cjs'
+      - 'test/super-sbc-*.test.cjs'
+      - 'routes/super-sbc-*.cjs'
+      - '.github/workflows/super-sbc-commercial-foundation.yml'
+permissions:
+  contents: read
+jobs:
+  focused-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Command Center syntax check
+        run: node --check server.js
+      - name: Commercial, lifecycle and growth tests
+        run: node --test test/super-sbc-commercial-model.test.cjs test/super-sbc-lifecycle.test.cjs test/super-sbc-growth.test.cjs test/super-sbc-cart-preview.test.cjs
