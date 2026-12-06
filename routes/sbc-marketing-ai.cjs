@@ -36,6 +36,10 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,getData,c
   if(req.body?.confirm!=='ENABLE SBC MARKETING AI')throw err('EXPLICIT_OWNER_SETUP_REQUIRED');
   const p=pool(true);
   // Explicit owner maintenance only. No boot DDL, arbitrary SQL, or destructive migration.
+  // Validate the existing Content Studio schema BEFORE provisioning credentials.
+  // Setup never creates a second content table or bypasses canonical schema ownership.
+  try{await p.query('SELECT tenant_id,item_id,title,platform,offer,body,media_url,cta_url,cta,status,created_by,created_at,updated_at,scheduled_at FROM sbc_marketing_content WHERE tenant_id=? LIMIT 0',[tenant]);}
+  catch(e){if(['ER_NO_SUCH_TABLE','ER_BAD_FIELD_ERROR'].includes(e.code))throw err('MARKETING_CONTENT_SCHEMA_REQUIRED',409);throw e;}
   await p.query(SCHEMA);
   const id='sbc-client-'+randomBytes(16).toString('hex'),secret=P.newOpaque();
   await put(p,{id,kind:'client',owner:ownerId(req),client:id,secret,ttl:90*86400000,payload:{redirect:P.REDIRECT,resource:P.RESOURCE,scope:P.SCOPE}});
