@@ -2,6 +2,7 @@ name: Super SBC commercial foundation
 on:
   pull_request:
     paths:
+      - 'server.js'
       - 'enterprise/super-sbc-*.cjs'
       - 'test/super-sbc-*.test.cjs'
       - 'routes/super-sbc-*.cjs'
@@ -19,5 +20,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Command Center syntax check
+        run: node --check server.js
       - name: Commercial, lifecycle and growth tests
         run: node --test test/super-sbc-commercial-model.test.cjs test/super-sbc-lifecycle.test.cjs test/super-sbc-growth.test.cjs test/super-sbc-cart-preview.test.cjs
