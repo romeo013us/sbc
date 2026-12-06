@@ -1,0 +1,31 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+const js=read('public/sbc-account-manager-v1.js'),html=read('public/sbc-account-manager-v1.html');
+function helpers(){
+ const a=js.indexOf(' function apexNext('),b=js.indexOf(' function renderProfessionalWorkspace()',a);
+ assert(a>=0&&b>a,'missing Apex selection and pagination helpers');
+ return new Function(js.slice(a,b)+';return {apexNext,apexPage}')();
+}
+test('guided queue preserves server ordering, excludes unknown accounts, and never opens live records while training',()=>{
+ const {apexNext}=helpers(),accounts=[{id:'a'},{id:'b'}],rows=[{customerId:'foreign',type:'INBOUND_REVIEW'},{customerId:'b',type:'DUE_CALLBACK'},{customerId:'a',type:'RESEARCHED_LEAD'}];
+ assert.equal(apexNext('verified',accounts,rows).customerId,'b');
+ assert.equal(apexNext('training',accounts,rows),null);
+ assert.equal(apexNext('verified',accounts,[rows[0]]),null);
+ assert.equal(apexNext('verified',accounts,null),null);
+});
+test('pagination reaches all 500 loaded records without pretending to fetch more',()=>{
+ const {apexPage}=helpers(),rows=Array.from({length:500},(_,i)=>i);
+ const first=apexPage(rows,0),last=apexPage(rows,99);
+ assert.equal(first.rows.length,40);assert.equal(last.index,12);assert.deepEqual(last.rows,rows.slice(480));
+ assert.equal(apexPage([],2).index,0);assert.equal(apexPage(rows,-1).index,0);
+});
+test('Apex retains official training and every existing workspace while adding guided navigation',()=>{
+ for(const view of ['today','accounts','pipeline','followups','calls','sales','handoffs','social','playbook','resources','website-value','controls','profile','academy'])assert(html.includes('data-view="'+view+'"'));
+ assert(html.includes('id="sbcApexStartDay"'));assert(html.includes('id="sbcApexAccountPager"'));
+ assert(html.includes('id="sbcApexPracticum"'));assert(html.includes('No extra certification credit'));
+ assert(html.includes('18-hour target')&&html.includes('100% product exam')&&html.includes('85%'));
+ assert(html.includes('src="/sbc-am-academy.html"'));
+ assert(html.includes('id="sbcApexMoreTools"'));
+ for(const f of ['sbc-account-manager-v1.html','sbc-account-manager-v1.js','sbc-account-manager-v1.css'])assert.equal(read('public/'+f),read('browser_public/'+f));
+});
