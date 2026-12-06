@@ -5,7 +5,7 @@ const js=read('public/sbc-account-manager-v1.js'),html=read('public/sbc-account-
 function helpers(){
  const a=js.indexOf(' function apexNext('),b=js.indexOf(' function renderProfessionalWorkspace()',a);
  assert(a>=0&&b>a,'missing Apex selection and pagination helpers');
- return new Function(js.slice(a,b)+';return {apexNext,apexPage}')();
+ return new Function(js.slice(a,b)+';return {apexNext,apexPage,apexBrief}')();
 }
 test('guided queue preserves server ordering, excludes unknown accounts, and never opens live records while training',()=>{
  const {apexNext}=helpers(),accounts=[{id:'a'},{id:'b'}],rows=[{customerId:'foreign',type:'INBOUND_REVIEW'},{customerId:'b',type:'DUE_CALLBACK'},{customerId:'a',type:'RESEARCHED_LEAD'}];
@@ -28,4 +28,20 @@ test('Apex retains official training and every existing workspace while adding g
  assert(html.includes('src="/sbc-am-academy.html"'));
  assert(html.includes('id="sbcApexMoreTools"'));
  for(const f of ['sbc-account-manager-v1.html','sbc-account-manager-v1.js','sbc-account-manager-v1.css'])assert.equal(read('public/'+f),read('browser_public/'+f));
+});
+
+test('account briefing never treats missing data as a sales opportunity or permission to call',()=>{
+ const {apexBrief}=helpers();
+ assert.equal(apexBrief('training',{id:'a'},'2026-12-07'),null);
+ const a=apexBrief('verified',{id:'a',status:'Lead'},'2026-12-07');
+ assert.equal(a.contact,'Unverified — review call readiness');assert.equal(a.followup,'No valid follow-up recorded');assert.equal(a.historyCount,null);
+ const b=apexBrief('verified',{id:'b',status:'DNC',followUp:'2026-12-06',timeline:[{}]},'2026-12-07');
+ assert.equal(b.contact,'Restricted — internal review only');assert.equal(b.action,'Review restriction with owner; do not contact.');
+ assert.equal(b.followup,'Overdue · 2026-12-06');assert.equal(b.historyCount,1);
+});
+test('account briefing gives appropriate internal next steps without inferring sales or product ownership',()=>{
+ const {apexBrief}=helpers();
+ const b=apexBrief('verified',{id:'a',status:'Customer',followUp:'2026-12-07',productionFollowups:[{}]},'2026-12-07');
+ assert.equal(b.action,'Review recorded delivery tasks and customer needs.');assert.equal(b.followup,'Due today · 2026-12-07');
+ assert.equal(b.deliveryCount,1);assert.equal(b.historyCount,null);
 });
