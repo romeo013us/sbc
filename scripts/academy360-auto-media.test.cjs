@@ -54,3 +54,14 @@ test('fictional-data disclosure never intercepts learner controls in automated s
  const source=fs.readFileSync(path.join(__dirname,'academy360-auto-media.cjs'),'utf8');
  assert.match(source,/pointer-events:none!important/);
 });
+
+test('Apex media capture expands the real More work tools menu before clicking a hidden scene',async()=>{
+ let open=false,clicked=false;
+ const tab={isVisible:async()=>open,click:async()=>{assert(open,'hidden scene cannot be clicked');clicked=true;}};
+ const page={locator(selector){if(selector==='[data-view="website-value"]')return tab;if(selector==='#sbcApexMoreTools > summary')return {click:async()=>{open=true;}};throw Error('Unexpected selector '+selector);}};
+ await m.openSceneTab(page,'website-value');assert(open);assert(clicked);
+});
+test('Apex media capture leaves visible primary navigation alone',async()=>{
+ let clicked=false;const page={locator(selector){assert.equal(selector,'[data-view="accounts"]');return {isVisible:async()=>true,click:async()=>{clicked=true;}};}};
+ await m.openSceneTab(page,'accounts');assert(clicked);
+});
