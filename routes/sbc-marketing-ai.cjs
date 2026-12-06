@@ -5,7 +5,7 @@ const express=require('express'),{rateLimit}=require('express-rate-limit'),{rand
 const P=require('../enterprise/sbc-marketing-ai-policy.cjs');
 const TABLE='sbc_marketing_ai_grants_v1';
 const SCHEMA='CREATE TABLE IF NOT EXISTS '+TABLE+' (tenant_id BIGINT NOT NULL, grant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, kind VARCHAR(12) NOT NULL, owner_id VARCHAR(120) NOT NULL, client_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, secret_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, payload JSON NOT NULL, expires_at DATETIME(3) NOT NULL, revoked_at DATETIME(3) NULL, created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), PRIMARY KEY(tenant_id,grant_id), KEY sbc_ai_client(tenant_id,client_id,kind), KEY sbc_ai_expiry(tenant_id,expires_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
-const BASE='/api/marketing/ai-connection',AUTH='/oauth/sbc-marketing/authorize',TOKEN='/oauth/sbc-marketing/token',META='/.well-known/oauth-protected-resource/mcp/sbc-marketing',MCP='/mcp/sbc-marketing';
+const BASE='/api/marketing/ai-connection',AUTH='/oauth/sbc-marketing/authorize',TOKEN_PATH='/oauth/sbc-marketing/token',META='/.well-known/oauth-protected-resource/mcp/sbc-marketing',MCP='/mcp/sbc-marketing';
 const noCache=res=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');};
 const challenge=res=>{res.setHeader('WWW-Authenticate','Bearer resource_metadata="'+P.ORIGIN+META+'"');return res.status(401).json({error:'authorization_required'});};
 const sqlTime=ms=>new Date(ms).toISOString().slice(0,23).replace('T',' ');
@@ -25,7 +25,7 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,getData,c
  async function consume(p,id,kind){const [r]=await p.query('UPDATE '+TABLE+' SET revoked_at=UTC_TIMESTAMP(3) WHERE tenant_id=? AND grant_id=? AND kind=? AND revoked_at IS NULL AND expires_at>UTC_TIMESTAMP(3)',[tenant,id,kind]);return r.affectedRows===1;}
  function wrap(fn){return async(req,res)=>{noCache(res);try{await fn(req,res);}catch(e){return res.status(e.status||503).json({ok:false,error:e.status?e.message:'SBC_MARKETING_AI_UNAVAILABLE'});}};}
  app.get(META,(req,res)=>{noCache(res);res.json({resource:P.RESOURCE,authorization_servers:[P.ORIGIN],scopes_supported:P.SCOPE.split(' '),bearer_methods_supported:['header'],resource_name:'SBC Marketing AI'});});
- app.get('/.well-known/oauth-authorization-server',(req,res)=>{noCache(res);res.json({issuer:P.ORIGIN,authorization_endpoint:P.ORIGIN+AUTH,token_endpoint:P.ORIGIN+TOKEN,response_types_supported:['code'],grant_types_supported:['authorization_code'],token_endpoint_auth_methods_supported:['client_secret_post','client_secret_basic'],code_challenge_methods_supported:['S256'],scopes_supported:P.SCOPE.split(' '),authorization_response_iss_parameter_supported:true});});
+ app.get('/.well-known/oauth-authorization-server',(req,res)=>{noCache(res);res.json({issuer:P.ORIGIN,authorization_endpoint:P.ORIGIN+AUTH,token_endpoint:P.ORIGIN+TOKEN_PATH,response_types_supported:['code'],grant_types_supported:['authorization_code'],token_endpoint_auth_methods_supported:['client_secret_post','client_secret_basic'],code_challenge_methods_supported:['S256'],scopes_supported:P.SCOPE.split(' '),authorization_response_iss_parameter_supported:true});});
  app.get(BASE,auth,ownerOnly,wrap(async(req,res)=>{
   if(!owner(req))throw err('OWNER_SCOPE_REQUIRED',403);
   const p=pool();let rows;try{[rows]=await p.query('SELECT grant_id,created_at,expires_at FROM '+TABLE+' WHERE tenant_id=? AND owner_id=? AND kind=? AND revoked_at IS NULL AND expires_at>UTC_TIMESTAMP(3) ORDER BY created_at DESC LIMIT 20',[tenant,ownerId(req),'client']);}catch(e){if(e.code==='ER_NO_SUCH_TABLE')return res.json({ok:true,configured:false,clients:[],endpoint:P.RESOURCE});throw e;}
@@ -63,7 +63,7 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,getData,c
   if(req.body.decision==='deny'){out.searchParams.set('error','access_denied');return res.redirect(303,out.href);}
   const code=P.newOpaque();await put(p,{id:P.hash(code),kind:'code',owner:grant.owner_id,client:grant.client_id,secret:code,payload:q,ttl:120000});out.searchParams.set('code',code);return res.redirect(303,out.href);
  }));
- app.post(TOKEN,rate,form,async(req,res)=>{
+ app.post(TOKEN_PATH,rate,form,async(req,res)=>{
   noCache(res);try{
    const q=req.body||{};let cid=q.client_id,secret=q.client_secret;
    if(typeof req.headers.authorization==='string'&&req.headers.authorization.startsWith('Basic ')){if(cid||secret)throw Error('invalid_client');const raw=Buffer.from(req.headers.authorization.slice(6),'base64').toString('utf8'),i=raw.indexOf(':');if(i<0)throw Error('invalid_client');cid=decodeURIComponent(raw.slice(0,i));secret=decodeURIComponent(raw.slice(i+1));}
