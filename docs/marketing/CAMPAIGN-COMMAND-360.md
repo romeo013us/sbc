@@ -1,0 +1,9 @@
+# Campaign Command 360 — owner creative composer
+
+Marketing Hub → Campaign Command 360 prepares a single campaign brief with approved service facts, channel-specific social copy, a matching commercial email draft, a meeting-booking playbook, tagged links and original-logo artwork in four formats. No AI logo substitution or paid image API. The browser validates the exact Git blob identity of the shipped SBC logo before drawing and offers a PNG export. The actual image quality and safe-zone layout require owner review.
+
+Generate a pack, render a format, review/download the PNG and export the campaign JSON for reuse. Facebook, Instagram and Google copy can be handed to the existing Content Studio; explicitly save and attach approved hosted artwork before requesting approval. LinkedIn copy is prepared for the existing authorized organic campaign workflow. The composer does not upload PNGs, queue a campaign automatically, send email, send SMS, or change the four-hour publisher ownership/cutover.
+
+Email is a draft only. The existing consented marketing adapter remains separate; the GoDaddy notification gateway is not a marketing sender. Validate recipient eligibility, postal address, unsubscribe handling and provider status before any commercial send. The call playbook is for human-led prospect conversations and permission-based follow-up; no AI calling or automatic texting is activated.
+
+Acceptance: run the consolidated release gate, verify the sealed candidate, deploy through GoDaddy preview then publish; owner tests the real screen, all four artwork formats, exact logo, mobile legibility, actual draft save and review. External media hosting, LinkedIn dispatch, email-provider integration, inbound replies and campaign-level revenue reporting remain separate integration gates. No false delivery or revenue records.
