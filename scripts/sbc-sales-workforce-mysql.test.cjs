@@ -38,3 +38,11 @@ test('disposable MySQL: existing migration sequence unlocks sales and workforce 
   assert.equal(writes,0);
  }finally{await pool.end();}
 });
+
+test('P0 repair bundle is byte-for-byte equivalent at statement level to reviewed canonical migrations',()=>{
+ const parse=sql=>sql.split('\n').filter(x=>!x.trimStart().startsWith('--')).join('\n').split(';').map(x=>x.trim()).filter(Boolean);
+ const bundle=parse(fs.readFileSync(path.join(__dirname,'../ops/sbc-workforce-onboarding-schema-repair.sql'),'utf8'));
+ const canonical=files.flatMap(file=>parse(fs.readFileSync(path.join(__dirname,'../migrations',file),'utf8')));
+ assert.deepEqual(bundle,canonical);assert.equal(bundle.length,9);
+ assert(bundle.every(s=>/^CREATE TABLE IF NOT EXISTS sbc_/.test(s)));
+});
