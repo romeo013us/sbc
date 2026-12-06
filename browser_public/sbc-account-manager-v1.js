@@ -146,14 +146,14 @@
   index=Math.min(total-1,Math.max(0,Number.isSafeInteger(index)?index:0));
   return {rows:rows.slice(index*size,(index+1)*size),index,total};
  }
- function apexBrief(status,account,day){
+ function apexBrief(status,account,day,loadedNotes=null){
   if(status!=='verified'||!account||account.id==null)return null;
   const stage=String(account.status||'').trim();
   const restricted=account.doNotContact===true||account.doNotCall===true||account.salesSuppressed===true||/^(?:do not call|do not contact|dnc|opt.?out|unsubscribe|lost|deleted|bad number|wrong number|not interested|not qualified|closed|duplicate)$/i.test(stage);
   const date=String(account.followUp||'').slice(0,10);
   const validDate=/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date;
   const deliveryCount=Array.isArray(account.productionFollowups)?account.productionFollowups.length:null;
-  const historyCount=Array.isArray(account.timeline)?account.timeline.length:null;
+  const historyCount=Array.isArray(loadedNotes)?loadedNotes.length:null;
   const action=restricted?'Review restriction with owner; do not contact.':deliveryCount>0?'Review recorded delivery tasks and customer needs.':validDate&&date<=day?'Review the recorded follow-up and confirm contact permission.':stage.toLowerCase()==='customer'?'Review current services and customer needs; confirm records before recommending changes.':'Review verified business information and discover needs before recommending any product.';
   return {stage:stage||'Not recorded',contact:restricted?'Restricted — internal review only':'Unverified — review call readiness',followup:validDate?(date<day?'Overdue':date===day?'Due today':'Upcoming')+' · '+date:'No valid follow-up recorded',deliveryCount,historyCount,action};
  }
@@ -251,7 +251,7 @@
   const host=$('sbcAmAccountActions');if(!host)return;
   const id=escapeHtml(account.id),blocked=blockedAccount(account);
   const brief=apexBrief(state.portfolioStatus,account,miamiToday());
-  const briefing=brief?'<section class="panel apex-brief" aria-label="Contextual account briefing"><h4>Kim · account preparation</h4><p class="muted">Rule-based guidance from your loaded CRM record; not AI analysis or authorization to contact.</p><p><strong>Next step:</strong> '+escapeHtml(brief.action)+'</p><p><strong>Recorded stage:</strong> '+escapeHtml(brief.stage)+' · <strong>Follow-up:</strong> '+escapeHtml(brief.followup)+'</p><p><strong>Contact:</strong> '+escapeHtml(brief.contact)+'</p><p>Recorded interactions: '+escapeHtml(brief.historyCount??'Unknown')+' · Delivery tasks: '+escapeHtml(brief.deliveryCount??'Unknown')+'</p></section>':'';
+  const briefing=brief?'<section class="panel apex-brief" aria-label="Contextual account briefing"><h4>Kim · account preparation</h4><p class="muted">Rule-based guidance from your loaded CRM record; not AI analysis or authorization to contact.</p><p><strong>Next step:</strong> '+escapeHtml(brief.action)+'</p><p><strong>Recorded stage:</strong> '+escapeHtml(brief.stage)+' · <strong>Follow-up:</strong> '+escapeHtml(brief.followup)+'</p><p><strong>Contact:</strong> '+escapeHtml(brief.contact)+'</p><p>Recent CRM notes loaded: <span id="sbcApexNoteCount">'+escapeHtml(brief.historyCount??'Not loaded')+'</span> · Delivery tasks: '+escapeHtml(brief.deliveryCount??'Unknown')+'</p></section>':'';
   host.innerHTML='<h3>Account 360 · quick actions</h3><p>Keep discovery, follow-up, quote requests and delivery attached to the same relationship.</p>'+briefing+'<div id="sbcAmVerifiedContact"><p class="muted">Loading verified CRM contact record…</p></div><div class="controls">'+
    (!blocked&&amQualificationStages.includes(account.status)?'<button type="button" class="button secondary" data-am-account-action="stage" data-am-id="'+id+'">Update qualification stage</button>':'')+
    '<button class="button secondary" type="button" data-am-account-action="note" data-am-id="'+id+'">Add CRM note</button>'+
@@ -839,13 +839,18 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
   };
   return window.SBC_AI_SITE_HANDOFF.open(account,{serviceApi,openModal});
  }
+ let apexHistoryEpoch=0;
  async function loadAccountHistoryV5(id){
+  const epoch=++apexHistoryEpoch,account=state.accounts.find(a=>String(a.id)===String(id));
+  const current=()=>epoch===apexHistoryEpoch&&state.portfolioStatus==='verified'&&String(state.selected)===String(id)&&state.accounts.includes(account);
+  const initial=$('sbcApexNoteCount');if(initial)initial.textContent='Not loaded';
   try{
    const response=await fetch('/api/v6606/crm/account-portfolios/'+encodeURIComponent(id)+'/history',
     {credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
    const data=await response.json().catch(()=>({}));
-   if(state.selected!==id)return;
-   if(!response.ok||data.ok!==true)throw Error(data.code||'CRM_HISTORY_UNAVAILABLE');
+   if(!current())return;
+   if(!response.ok||data.ok!==true||String(data.id)!==String(id)||!Array.isArray(data.notes))throw Error(data.code||'CRM_HISTORY_UNAVAILABLE');
+   const count=$('sbcApexNoteCount');if(count)count.textContent=String(apexBrief(state.portfolioStatus,account,miamiToday(),data.notes).historyCount)+(data.notes.length===25?' (latest 25)':'');
    const contact=$('sbcAmVerifiedContact');
    if(contact&&data.profile&&String(data.id)===String(id)){
     const fields=[['Contact',data.profile.contactName],['Phone',data.profile.phone],['Email',data.profile.email],['Website',data.profile.website],['Industry',data.profile.industry],['Address',data.profile.address]];
@@ -854,7 +859,7 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
    $('timeline').innerHTML=(data.notes||[]).length?data.notes.map(n=>'<div class="timeline-row"><span class="tag">CRM note</span> '+
     escapeHtml(n.note)+'<div class="muted">'+escapeHtml(n.createdAt)+' · '+escapeHtml(n.authorName)+'</div></div>').join(''):
     '<p class="empty">No CRM account notes yet. All notes are attached to this existing business record.</p>';
-  }catch(error){if(state.selected===id){$('timeline').textContent='CRM history not confirmed: '+String(error.message||error);const contact=$('sbcAmVerifiedContact');if(contact)contact.textContent='CRM contact details could not be verified. Refresh this account.';}}
+  }catch(error){if(current()){const count=$('sbcApexNoteCount');if(count)count.textContent='Unavailable';$('timeline').textContent='CRM history not confirmed: '+String(error.message||error);const contact=$('sbcAmVerifiedContact');if(contact)contact.textContent='CRM contact details could not be verified. Refresh this account.';}}
  }
  async function loadAccountResearchV4(id){
   let host=$('sbcAccountResearchV4');
