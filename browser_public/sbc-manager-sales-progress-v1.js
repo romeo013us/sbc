@@ -101,6 +101,16 @@
     root.append(card(es?'Nivel de rendimiento':'Performance level',band[g.band]||'—'));
    }
   }
+  const ch=current.champions;
+  if(ch&&ch.coachingOnly===true){
+   const heading=document.createElement('h2');heading.textContent='Sales Champions 360';heading.style.gridColumn='1 / -1';root.append(heading);
+   const note=document.createElement('p');note.style.gridColumn='1 / -1';note.textContent=es?'Compite contra tus metas y récords personales. Ventas registradas; premios monetarios no activados.':'Beat your own records and climb the company achievement ladder. Recorded sales may be incomplete. Cash bonus program not active.';root.append(note);
+   root.append(card(es?'Nivel de esta semana':'Weekly champion level',ch.level|| (es?'Por alcanzar':'Chase Bronze')));
+   root.append(card(es?'Siguiente nivel':'Next achievement',ch.nextLevel?ch.nextLevel+' · '+money(ch.remainingCents)+(es?' restantes':' to go'):'Legend — keep growing'));
+   root.append(card(es?'Mejor semana completada':'Personal best completed week',ch.bestCompletedWeekCents===null?'—':money(ch.bestCompletedWeekCents)));
+   root.append(card(es?'Mejor día registrado':'Personal best recorded day',ch.bestRecordedDayCents===null?'—':money(ch.bestRecordedDayCents)));
+   const meter=document.createElement('progress');meter.setAttribute('aria-label',es?'Progreso hacia el siguiente nivel':'Progress toward next achievement');meter.max=Math.max(1,ch.weekRevenueCents+ch.remainingCents);meter.value=ch.weekRevenueCents;meter.style.width='100%';meter.style.gridColumn='1 / -1';root.append(meter);
+  }
   const locked=current.lockedStatement,states={DRAFT:es?'Pendiente de aprobación':'Pending owner approval',APPROVED:es?'Aprobada; pago no registrado':'Approved; payment not recorded',PAID:es?'Pago externo registrado':'External payment recorded'};
   if(locked&&states[locked.status])root.append(card(states[locked.status],money(locked.commissionCents)));
   if(current.commissionHold)root.append(card(es?'Fecha de pago de comisión separada':'Separate commission payday',current.commissionHold.payday));

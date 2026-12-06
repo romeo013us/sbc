@@ -5,6 +5,7 @@
  */
 const crypto=require('node:crypto');
 const CALC=require('../enterprise/sbc-sales-compensation-v1.cjs');
+const CHAMPIONS=require('../enterprise/sbc-sales-champions-360.cjs');
 const HIRING=require('../enterprise/sbc-sales-hiring-scorecard-v1.cjs');
 const HR_COMP=require('../enterprise/sbc-hr-compensation-v1.cjs');
 const HOLD=require('../enterprise/sbc-commission-hold-v1.cjs');
@@ -139,7 +140,8 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    // Current performance is informational; no changes to close/approve/pay.
    const asOf=Date.now();
    return {...report,earningsProgress:month===CALC.miamiMonth(asOf)?
-    CALC.earningsProgress({tenantId:t,managerId:m,tier:terms[0]?.tier??null,credits:credits.map(creditRow),asOf}):null};
+    CALC.earningsProgress({tenantId:t,managerId:m,tier:terms[0]?.tier??null,credits:credits.map(creditRow),asOf}):null,
+    champions:month===CALC.miamiMonth(asOf)?CHAMPIONS.progress({tenantId:t,managerId:m,credits:credits.map(creditRow),asOf}):null};
  }
  // Stateless advisory endpoints: no applicant storage, no worker mutation or provider calls.
  app.post('/api/owner/sales-command/hiring/evaluate',auth,(req,res)=>{
