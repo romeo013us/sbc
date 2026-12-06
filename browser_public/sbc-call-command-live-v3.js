@@ -10,7 +10,7 @@
 })(typeof window!=='undefined'?window:{},function(){
  'use strict';
  let W=null,host=null,current=null,call=null,device=null,busy=false,connecting=false,muted=false,
-  timer=null,startedAt=0,requestId='',readiness=null;
+  timer=null,startedAt=0,requestId='',readiness=null,attemptEpoch=0,readinessEpoch=0;
  const $=id=>W?.document?.getElementById(id);
  const escapeHtml=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  function note(s,error=false){const n=$('sbcCcV3Status');if(n){n.textContent=String(s);n.dataset.error=String(Boolean(error));}}
@@ -97,16 +97,17 @@
  }
  async function refresh(){
   if(!current)return;
-  const id=String(current.account.id);
+  const id=String(current.account.id),epoch=++readinessEpoch;
+  const valid=()=>epoch===readinessEpoch&&current&&String(current.account.id)===id;
   readiness=null;controls();
   const pill=$('sbcCcV3Pill');if(pill)pill.textContent='CHECKING';
   try{
    const d=await api('/api/v6606/crm/account-portfolios/'+encodeURIComponent(id)+'/call-readiness');
-   if(!current||String(current.account.id)!==id)return;
+   if(!valid())return;
    readiness=d;note(statusText(d),!d.liveCallAvailable);
    if(pill){pill.textContent=d.liveCallAvailable?'READY':'REVIEW REQUIRED';pill.dataset.ready=String(Boolean(d.liveCallAvailable));}
    controls();
-  }catch(e){if(current&&String(current.account.id)===id){note('Cannot verify call readiness: '+e.message,true);if(pill)pill.textContent='BLOCKED';controls();}}
+  }catch(e){if(valid()){note('Cannot verify call readiness: '+e.message,true);if(pill)pill.textContent='BLOCKED';controls();}}
  }
  async function history(){
   if(!current)return;
@@ -125,9 +126,10 @@
   }catch(e){if(current&&String(current.account.id)===id)target.textContent='Call history unverified: '+e.message}
  }
  function cleanupCall(){
-  clearTimer();try{call?.disconnect?.()}catch{}
-  try{device?.destroy?.()}catch{}
+  ++attemptEpoch;clearTimer();const oldCall=call,oldDevice=device;
   call=null;device=null;busy=false;connecting=false;muted=false;
+  try{oldCall?.disconnect?.()}catch{}
+  try{oldDevice?.destroy?.()}catch{}
   controls();
  }
  async function start(){
@@ -135,29 +137,30 @@
   if(!W.isSecureContext||!W.crypto?.randomUUID||!W.Twilio?.Device){
    return note('Secure HTTPS, browser microphone access and the Twilio Voice SDK are required.',true);
   }
-  const id=String(current.account.id);
+  const id=String(current.account.id),epoch=++attemptEpoch;
+  const valid=()=>busy&&epoch===attemptEpoch&&current&&String(current.account.id)===id;
   busy=true;connecting=true;controls();note('Preparing a one-use, server-authorized call…');
   try{
    if(!requestId)requestId=W.crypto.randomUUID().replace(/-/g,'');
    const d=await api('/api/v6606/crm/account-portfolios/'+encodeURIComponent(id)+'/call-start',
     {method:'POST',body:JSON.stringify({requestId})});
-   if(!current||String(current.account.id)!==id)throw Error('ACCOUNT_CHANGED');
+   if(!valid())return;
    note('Connecting to Twilio. Allow microphone access when prompted.');
-   device=new W.Twilio.Device(d.token,{logLevel:'warn'});
-   const active=await device.connect({params:{AttemptId:d.attemptId}});
-   if(!busy||!current||String(current.account.id)!==id){try{active?.disconnect?.()}catch{}throw Error('CALL_ABORTED')}
+   const attemptDevice=device=new W.Twilio.Device(d.token,{logLevel:'warn'});
+   const active=await attemptDevice.connect({params:{AttemptId:d.attemptId}});
+   if(!valid()){try{active?.disconnect?.()}catch{}return;}
    call=active;connecting=false;startedAt=Date.now();muted=false;
    controls();note('Connecting to the requested business…');
    timer=setInterval(()=>{const el=$('sbcCcV3Timer');if(!el)return;
     const s=Math.floor((Date.now()-startedAt)/1000);
     el.textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
    },1000);
-   call.on?.('accept',()=>{connecting=false;controls();note('Connected. Listen first, confirm the need, and agree on one next step. Save the outcome below when finished.');});
-   call.on?.('disconnect',()=>{cleanupCall();requestId='';note('Call ended locally. Refresh provider history to confirm the final status.');history().catch(()=>{})});
-   call.on?.('error',e=>{cleanupCall();note('Twilio call error: '+String(e?.message||'Unknown error'),true);history().catch(()=>{})});
-  }catch(e){cleanupCall();note('Call was not established: '+String(e?.message||e)+'. The server may hold this attempt briefly to prevent duplicate calling.',true);refresh().catch(()=>{})}
+   call.on?.('accept',()=>{if(!valid()||call!==active)return;connecting=false;controls();note('Connected. Listen first, confirm the need, and agree on one next step. Save the outcome below when finished.');});
+   call.on?.('disconnect',()=>{if(!valid()||call!==active)return;cleanupCall();requestId='';note('Call ended locally. Refresh provider history to confirm the final status.');history().catch(()=>{})});
+   call.on?.('error',e=>{if(!valid()||call!==active)return;cleanupCall();note('Twilio call error: '+String(e?.message||'Unknown error'),true);history().catch(()=>{})});
+  }catch(e){if(!valid())return;cleanupCall();note('Call was not established: '+String(e?.message||e)+'. The server may hold this attempt briefly to prevent duplicate calling.',true);refresh().catch(()=>{})}
  }
- function end(){if(!busy)return;note('Ending the call…');if(call)try{call.disconnect()}catch{}else if(device){try{device.disconnectAll()}catch{}}cleanupCall();requestId='';history().catch(()=>{})}
+ function end(){if(!busy)return;note('Ending the call…');readiness=null;cleanupCall();requestId='';refresh().catch(()=>{});history().catch(()=>{})}
  function mute(){if(!call)return;muted=!muted;try{call.mute(muted);controls();note(muted?'Microphone muted.':'Microphone active.')}catch{muted=!muted;note('Mute not available.',true)}}
  async function saveVerification(event){
   event.preventDefault();
@@ -216,7 +219,7 @@
   host.querySelector('#sbcCcV3OwnerForm')?.addEventListener('submit',saveVerification);
   controls();refresh().catch(()=>{});
  }
- function close(){if(busy)end();W?.document?.removeEventListener('keydown',onShortcut);current=null;readiness=null;requestId='';if(host)host.replaceChildren();host=null}
+ function close(){++readinessEpoch;if(busy){readiness=null;cleanupCall();}W?.document?.removeEventListener('keydown',onShortcut);current=null;readiness=null;requestId='';if(host)host.replaceChildren();host=null}
  const isBusy=()=>busy;
  return Object.freeze({open,close,isBusy,render,statusText,readableReason});
 });
