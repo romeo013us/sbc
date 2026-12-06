@@ -146,6 +146,17 @@
   index=Math.min(total-1,Math.max(0,Number.isSafeInteger(index)?index:0));
   return {rows:rows.slice(index*size,(index+1)*size),index,total};
  }
+ function apexBrief(status,account,day){
+  if(status!=='verified'||!account||account.id==null)return null;
+  const stage=String(account.status||'').trim();
+  const restricted=account.doNotContact===true||account.doNotCall===true||account.salesSuppressed===true||/^(?:do not call|do not contact|dnc|opt.?out|unsubscribe|lost|deleted|bad number|wrong number|not interested|not qualified|closed|duplicate)$/i.test(stage);
+  const date=String(account.followUp||'').slice(0,10);
+  const validDate=/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date;
+  const deliveryCount=Array.isArray(account.productionFollowups)?account.productionFollowups.length:null;
+  const historyCount=Array.isArray(account.timeline)?account.timeline.length:null;
+  const action=restricted?'Review restriction with owner; do not contact.':deliveryCount>0?'Review recorded delivery tasks and customer needs.':validDate&&date<=day?'Review the recorded follow-up and confirm contact permission.':stage.toLowerCase()==='customer'?'Review current services and customer needs; confirm records before recommending changes.':'Review verified business information and discover needs before recommending any product.';
+  return {stage:stage||'Not recorded',contact:restricted?'Restricted — internal review only':'Unverified — review call readiness',followup:validDate?(date<day?'Overdue':date===day?'Due today':'Upcoming')+' · '+date:'No valid follow-up recorded',deliveryCount,historyCount,action};
+ }
  let apexRows=null,apexIndex=0;
  function renderApexStart(){
   const button=$('sbcApexStartDay'),label=$('sbcApexStartStatus');if(!button||!label)return;
@@ -228,7 +239,9 @@
  function renderAccountActions(account){
   const host=$('sbcAmAccountActions');if(!host)return;
   const id=escapeHtml(account.id),blocked=blockedAccount(account);
-  host.innerHTML='<h3>Account 360 · quick actions</h3><p>Keep discovery, follow-up, quote requests and delivery attached to the same relationship.</p><div id="sbcAmVerifiedContact"><p class="muted">Loading verified CRM contact record…</p></div><div class="controls">'+
+  const brief=apexBrief(state.portfolioStatus,account,miamiToday());
+  const briefing=brief?'<section class="panel apex-brief" aria-label="Contextual account briefing"><h4>Kim · account preparation</h4><p class="muted">Rule-based guidance from your loaded CRM record; not AI analysis or authorization to contact.</p><p><strong>Next step:</strong> '+escapeHtml(brief.action)+'</p><p><strong>Recorded stage:</strong> '+escapeHtml(brief.stage)+' · <strong>Follow-up:</strong> '+escapeHtml(brief.followup)+'</p><p><strong>Contact:</strong> '+escapeHtml(brief.contact)+'</p><p>Recorded interactions: '+escapeHtml(brief.historyCount??'Unknown')+' · Delivery tasks: '+escapeHtml(brief.deliveryCount??'Unknown')+'</p></section>':'';
+  host.innerHTML='<h3>Account 360 · quick actions</h3><p>Keep discovery, follow-up, quote requests and delivery attached to the same relationship.</p>'+briefing+'<div id="sbcAmVerifiedContact"><p class="muted">Loading verified CRM contact record…</p></div><div class="controls">'+
    (!blocked&&amQualificationStages.includes(account.status)?'<button type="button" class="button secondary" data-am-account-action="stage" data-am-id="'+id+'">Update qualification stage</button>':'')+
    '<button class="button secondary" type="button" data-am-account-action="note" data-am-id="'+id+'">Add CRM note</button>'+
    (!blocked?'<button class="button secondary" type="button" data-am-account-action="followup" data-am-id="'+id+'">Schedule follow-up</button><button class="button secondary" type="button" data-am-account-action="quote" data-am-id="'+id+'">Prepare quote request</button><button class="button secondary" type="button" data-action="book-zoom" data-id="'+id+'">Book appointment</button>':'')+
