@@ -194,7 +194,7 @@
   text('h3','Compensation and commission — '+p.month);
   if(p.role==='account_manager'){
    const a=p.activeTerms;
-   text('p',a?'Your recorded signed monthly tier: '+a.tier+' · '+cash(a.hourlyCents)+'/hour · '+cash(a.quotaCents)+' monthly collected-sales threshold · '+rate(a.commissionBps)+' eligible gross-profit commission. Signed calendar-month terms remain controlling.':'No signed monthly terms recorded. Ask HR to verify your agreement; no proposed rate is activated by this guide.');
+   text('p',a?'Your recorded signed monthly tier: '+a.tier+' · '+cash(a.hourlyCents)+'/hour · '+cash(a.quotaCents)+' monthly collected-sales threshold · '+rate(a.commissionBps)+' eligible gross-profit commission. Signed calendar-month terms remain controlling.':p.signedTermsStatus==='unavailable'?'Signed terms could not be verified. Ask HR to restore access and confirm your signed agreement; no proposed rate is activated.':'No signed monthly terms recorded. Ask HR to verify your agreement; no proposed rate is activated by this guide.');
   }else text('p','Review each employee’s signed terms in Sales Command / HR; proposed company terms below are not individual agreements.');
   text('h3','Proposed V3 policy — NOT active for payout');
   for(const [tier,t] of Object.entries(p.proposed).filter(([k,v])=>['standard','senior'].includes(k)&&v)){
