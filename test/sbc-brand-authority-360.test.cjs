@@ -1,0 +1,9 @@
+'use strict';
+const test=require('node:test'), assert=require('node:assert/strict');
+const {normalizeRecord,summarize,upsert,scopeKey,competitors}=require('../enterprise/sbc-brand-authority-360.cjs');
+const base={kind:'backlink',source:'https://example.org/article',target:'https://sbcmia.com/',status:'verified',observedAt:'2026-12-06',evidence:'Editorial article includes a link'};
+test('verified links require evidence and an observed date',()=>{assert.throws(()=>normalizeRecord({...base,evidence:''}));assert.throws(()=>normalizeRecord({...base,observedAt:'2026-02-30'}));});
+test('rejects credentials, non-HTTPS URLs, non-SBC targets and invalid kinds',()=>{for(const change of [{source:'javascript:alert(1)'},{source:'https://user:pass@example.org/'},{target:'https://sbcmia.com.evil.test/'},{kind:'fake'}])assert.throws(()=>normalizeRecord({...base,...change}));});
+test('deduplicates a source and target, counts verified independently of opportunities',()=>{let records=upsert([],base);records=upsert(records,{...base,source:'https://example.org/article#top'});records=upsert(records,{...base,source:'https://other.example.org/',status:'opportunity',observedAt:'',evidence:''});assert.equal(records.length,2);assert.equal(summarize(records).verifiedBacklinks,1);assert.equal(summarize(records).opportunities,1);});
+test('owner scope is tenant isolated and rejects non owners or missing identifiers',()=>{assert.equal(scopeKey({role:'owner',id:2,tenantId:3}),'3:2');assert.notEqual(scopeKey({role:'owner',id:2,tenantId:4}),'3:2');assert.equal(scopeKey({role:'am',id:2,tenantId:3}),null);assert.equal(scopeKey({role:'owner',id:2}),null);});
+test('competitor baseline is a research list, not claimed measured backlinks',()=>{assert.equal(competitors.length,10);assert.ok(competitors.includes('godaddy.com'));assert.ok(competitors.includes('hubspot.com'));});
