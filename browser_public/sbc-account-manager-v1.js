@@ -301,7 +301,7 @@
  }
  let revenueActionsRequest=0,closingCatalog=[];
  async function loadRevenueActions(){
-  if(!['owner','account_manager'].includes(state.role))return;
+  if(state.portfolioStatus!=='verified'||!['owner','account_manager'].includes(state.role))return;
   const request=++revenueActionsRequest,role=state.role;
   const host=todayActionHost();
   host.setAttribute('aria-busy','true');
@@ -498,7 +498,14 @@
   }catch(_){delete panel.dataset.loadedUser;status.textContent='Could not verify your profile. Retry or use Help Chat to contact the owner.';retry.hidden=false;}
   finally{delete panel.dataset.loading;}
  }
-async function load(){message('');state.portfolioStatus='pending';renderProfessionalWorkspace();try{
+let workspaceLoad=null,handoffRead=0,socialRead=0;
+async function load(){
+ if(window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before refreshing the workspace.',true);return;}
+ if(workspaceLoad)return workspaceLoad;
+ workspaceLoad=loadWorkspace().finally(()=>{workspaceLoad=null;});
+ return workspaceLoad;
+}
+async function loadWorkspace(){message('');state.portfolioStatus='pending';++revenueActionsRequest;++handoffRead;++socialRead;renderProfessionalWorkspace();try{
   const me=await fetch('/api/me',{credentials:'same-origin',headers:{Accept:'application/json'}});
   const identity=await me.json().catch(()=>({}));
   if(!me.ok||identity.ok!==true||!['owner','account_manager'].includes(identity.user?.role)||identity.user.active===false)throw Error('ACCOUNT_MANAGER_AUTHORIZATION_REQUIRED');
@@ -870,18 +877,28 @@ async function load(){message('');state.portfolioStatus='pending';renderProfessi
   }catch(error){if(state.selected===id)host.textContent='V5 account plan unavailable or access denied: '+String(error.message||error)}
  }
  async function loadHandoffs(){
-  if(!state.role)return;
-  const role=state.role;
-  try{const rows=await api('/api/account-social/v1/research/queue');if(state.role!==role)return;if(!Array.isArray(rows))throw Error('HANDOFF_RESPONSE_INVALID');state.handoffs=rows;state.handoffStatus='ready';}
-  catch(error){if(state.role!==role)return;state.handoffs=[];state.handoffStatus='unavailable';}
+  if(state.portfolioStatus!=='verified'||!state.role)return;
+  const role=state.role,request=++handoffRead;
+  const current=()=>request===handoffRead&&state.portfolioStatus==='verified'&&state.role===role;
+  try{const rows=await api('/api/account-social/v1/research/queue');if(!current())return;if(!Array.isArray(rows))throw Error('HANDOFF_RESPONSE_INVALID');state.handoffs=rows;state.handoffStatus='ready';}
+  catch(error){if(!current())return;state.handoffs=[];state.handoffStatus='unavailable';}
   renderHandoffs();
  }
  function showSocialUnavailable(){state.channels=[];state.posts=[];$('socialChannel').replaceChildren();$('socialList').textContent='Social Studio unavailable. Owner must configure the authorized integration.';}
  function renderHandoffs(){const list=$('handoffList');if(state.handoffStatus==='unavailable'){list.textContent='Research handoffs unavailable. The optional integration is not connected or accessible. Your CRM portfolio remains separate.';return;}if(state.handoffStatus==='pending'){list.textContent='Checking research handoffs…';return;}list.innerHTML=state.handoffs.length?state.handoffs.map(h=>`<article class="handoff-row"><div><h3>${escapeHtml(h.customerId)}</h3><span class="tag">${escapeHtml(h.status)}</span><p class="muted">${escapeHtml(h.summary||'')}</p><p class="muted">Researcher: ${escapeHtml(h.researcherId)} · Manager: ${escapeHtml(h.managerId||'Awaiting assignment')}</p>${h.retryNotBefore?`<p class="muted">No phone retry before ${escapeHtml(h.retryNotBefore)}</p>`:''}</div><div class="controls">${h.status==='READY_FOR_REVIEW'&&state.role==='owner'?`<button class="button secondary" data-action="assign" data-id="${escapeHtml(h.id)}">Assign manager</button>`:''}${h.status==='ASSIGNED'?`<button class="button secondary" data-action="return" data-id="${escapeHtml(h.id)}">Return for research</button>`:''}</div></article>`).join(''):'<p class="empty">No handoff records for this account. Research remains in Lorna’s own workstation.</p>';}
- async function socialLoad(){const select=$('socialCustomer');if(!select.value&&state.accounts.length)select.value=state.accounts[0].id;
-  const id=select.value;if(!id){$('socialList').innerHTML='<p class="empty">Assign a customer account first.</p>';return;}
-  const [channels,posts]=await Promise.all([api(`/api/account-social/v1/accounts/${encodeURIComponent(id)}/channels`),api(`/api/account-social/v1/accounts/${encodeURIComponent(id)}/posts`)]);
-  state.channels=channels||[];state.posts=posts||[];
+ async function socialLoad(){const select=$('socialCustomer');if(state.portfolioStatus!=='verified')return;
+  if(!select.value&&state.accounts.length)select.value=state.accounts[0].id;
+  const id=select.value,request=++socialRead,role=state.role;
+  const current=()=>request===socialRead&&state.portfolioStatus==='verified'&&state.role===role&&select.value===id;
+  state.channels=[];state.posts=[];$('socialChannel').innerHTML='';
+  if(!id){$('socialList').innerHTML='<p class="empty">Assign a customer account first.</p>';return;}
+  $('socialList').innerHTML='<p class="empty">Checking authorized social accounts…</p>';
+  let channels,posts;
+  try{[channels,posts]=await Promise.all([api(`/api/account-social/v1/accounts/${encodeURIComponent(id)}/channels`),api(`/api/account-social/v1/accounts/${encodeURIComponent(id)}/posts`)]);}
+  catch(error){if(current())throw error;return;}
+  if(!current())return;
+  if(!Array.isArray(channels)||!Array.isArray(posts))throw Error('SOCIAL_RESPONSE_INVALID');
+  state.channels=channels;state.posts=posts;
   $('socialChannel').innerHTML=state.channels.length?state.channels.map(c=>`<option value="${escapeHtml(c.id)}">${escapeHtml(c.platform)} · ${escapeHtml(c.providerAccountId)} · ${escapeHtml(c.status)}</option>`).join(''):'<option value="">No authorized social account</option>';
   $('socialList').innerHTML=state.posts.length?state.posts.map(p=>`<article class="post-row"><div><span class="tag">${escapeHtml(p.platform)} · ${escapeHtml(p.status)}</span><p>${escapeHtml(p.body)}</p><p class="muted">Created ${escapeHtml(p.createdAt||'')} · Approval ${escapeHtml(p.approvedBy||'Required')}</p></div><div class="controls">${p.status==='DRAFT'?`<button class="button secondary" data-action="submit" data-id="${escapeHtml(p.id)}">Submit for approval</button>`:''}${p.status==='PENDING_APPROVAL'&&state.role==='owner'?`<button class="button secondary" data-action="approve" data-id="${escapeHtml(p.id)}">Owner approve</button>`:''}${p.status==='APPROVED'&&state.role==='owner'?`<button class="button" data-action="schedule" data-id="${escapeHtml(p.id)}">Schedule</button>`:''}</div></article>`).join(''):'<p class="empty">No posts for this customer. Create a draft only after you have verified the business details.</p>';
  }
