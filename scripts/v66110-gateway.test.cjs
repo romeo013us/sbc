@@ -14,6 +14,7 @@ const expected='http://127.0.0.1:2525/api/email/send';
      assert.ok(options.signal);
      const body=JSON.parse(options.body);
      assert.equal(body.from,undefined);
+     assert.equal(body.replyTo,'info@sbcmia.com');
      assert.deepEqual(body.to,['owner@example.org']);
      assert.equal(body.subject,'SBC test');
      assert.equal(body.text,'fixture');
@@ -22,6 +23,19 @@ const expected='http://127.0.0.1:2525/api/email/send';
  });
  assert.equal(good.messageId,'synthetic-gateway-id');
  assert.equal(calls,1);
+ // Blank or missing reply routing must never send a customer to the app-only address.
+ for(const replyTo of [undefined,'','   ',null,'customer@example.org']){
+   const desired=replyTo?.trim()||'info@sbcmia.com';
+   const sent=await gateway.sendEmail({to:'owner@example.org',subject:'test',text:'fixture',replyTo},{
+     fetch:async(url,options)=>{
+       const body=JSON.parse(options.body);
+       assert.equal(body.replyTo,desired);
+       assert.equal(body.from,undefined);
+       return {ok:true,status:200,json:async()=>({success:true,messageId:'reply-route-fixture'})};
+     }
+   });
+   assert.equal(sent.messageId,'reply-route-fixture');
+ }
  await assert.rejects(()=>gateway.sendEmail({to:'not-email',subject:'t',text:'x'},{
    fetch:()=>{throw Error('MUST_NOT_FETCH')}
  }),{code:'EMAIL_RECIPIENT_INVALID'});

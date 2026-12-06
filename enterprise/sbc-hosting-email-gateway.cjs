@@ -18,7 +18,8 @@ async function sendEmail({to,subject,text,html,replyTo}={},deps={}){
  const payload={to:recipients,subject:title};
  if(text)payload.text=String(text);
  if(html)payload.html=String(html);
- if(replyTo)payload.replyTo=String(replyTo);
+ // Route ordinary replies to the monitored SBC mailbox; preserve explicit workflow overrides.
+ payload.replyTo=String(replyTo??'').trim()||'info@sbcmia.com';
  // Never supply from; platform selects the verified canonical sender.
  const request=deps.fetch||globalThis.fetch;
  if(typeof request!=='function')throw Object.assign(new Error('EMAIL_GATEWAY_FETCH_UNAVAILABLE'),{code:'EMAIL_GATEWAY_FETCH_UNAVAILABLE'});
