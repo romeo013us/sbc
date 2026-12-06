@@ -4,6 +4,7 @@ on:
     paths:
       - 'enterprise/super-sbc-*.cjs'
       - 'test/super-sbc-*.test.cjs'
+      - 'routes/super-sbc-*.cjs'
       - '.github/workflows/super-sbc-commercial-foundation.yml'
 permissions:
   contents: read
@@ -19,4 +20,4 @@ jobs:
         with:
           node-version: '22'
       - name: Commercial, lifecycle and growth tests
-        run: node --test test/super-sbc-commercial-model.test.cjs test/super-sbc-lifecycle.test.cjs test/super-sbc-growth.test.cjs
+        run: node --test test/super-sbc-commercial-model.test.cjs test/super-sbc-lifecycle.test.cjs test/super-sbc-growth.test.cjs test/super-sbc-cart-preview.test.cjs
