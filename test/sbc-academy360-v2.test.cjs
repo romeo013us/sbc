@@ -365,3 +365,13 @@ test('AM-03 curriculum refresh preserves existing course identity and learner ev
  assert.equal(state.progress,progress);assert.equal(state.attempts,attempts);
  assert.equal(A.install(state,c=>c),false);
 });
+
+test('website preview retry names the exact decision, selected option and critical reason without grading the written note',()=>{
+ const P=require('../enterprise/sbc-am-practice-v2.cjs'),artifact='Fictional restaurant website draft needs approved assets and verified tests before launch.';
+ for(const lang of ['en','es','fil']){
+  const lab=P.publicLab('am-07',lang),r=P.gradeLab('am-07',{lang,artifact,decisions:{preview:0,truth:1,next:0}});
+  assert.equal(r.score,67);assert.equal(r.passed,false);assert.deepEqual(r.critical,['preview']);
+  const f=r.feedback[0];assert.equal(f.question,lab.fields[0].label);assert.equal(f.selected,lab.fields[0].options[0]);assert.equal(f.critical,true);assert.equal(f.correct,false);assert.equal(r.feedback[1].critical,false);
+  assert.equal(r.artifactReview,'OWNER_REVIEW_REQUIRED');assert(!JSON.stringify(lab).includes('"correct"'));
+ }
+});
