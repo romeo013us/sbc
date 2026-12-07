@@ -404,9 +404,9 @@
   try{
    const params=new URLSearchParams({managerId:$('workforceManager').value,tier:$('workforceTier').value,startDate:$('workforceStart').value,throughDate:$('workforceThrough').value});
    const data=await api('/api/owner/sales-command/workforce/review?'+params),r=data.review;
+   if(r.ramp){result.textContent='Recorded receipts '+money(r.revenueCents)+'. Standard AM: 10 full selling days after training and clearance; $500 in first 5 and $500 in next 5; $1,000 total minimum; third selling week $750. Legacy calendar review is not a verified selling-day assessment. Obtain actual selling-day evidence and review with owner; no automatic retention or payroll decision.';return;}
    result.textContent='Collected '+money(r.revenueCents)+' / '+money(r.targetCents)+' · Grade '+(r.grade??'not graded')+' · '+r.newPayingCustomers+' new paying customers · Day 10 milestone: '+r.twoCustomerMilestone+'. Ledger completeness not verified; review lead quality and signed terms. No payroll or personnel action.';
    const d=r.day10Review;
-   if(r.ramp){result.textContent+=' Training-first Standard ramp: '+r.ramp.weeks.map(w=>'Week '+w.week+' '+money(w.collectedCents)+' / '+(w.week===1?'no minimum':money(w.targetCents))).join(' · ')+'. Week two stretch $750. Coaching review only; signed compensation unchanged.';}
    if(d&&d.band!=='LEGACY_REVIEW'&&!r.ramp){
     const labels={BELOW_MINIMUM:'below 50% retention floor',FINAL_WARNING:'final warning range',CONDITIONAL:'conditional retention range',MEETS:'meets target',EXCEEDS:'exceeds target',EXCEPTIONAL:'exceptional'};
     result.textContent+=' Day-10 benchmark (provisional): '+(d.band==='PENDING'?'pending; target '+money(d.targetCents)+'; minimum '+money(d.minimumCents):money(d.collectedCents)+' / '+money(d.targetCents)+' through '+d.throughDate+'; '+(labels[d.band]||'review required')+'. Confirm actual scheduled opportunity and signed policy before retention decision.');
