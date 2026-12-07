@@ -1,14 +1,19 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {planReplenishment,assertActor,receiptStatus}=require('../enterprise/sbc-social-creative-ledger.cjs');
-const {slots}=require('../enterprise/sbc-social-asset-engine.cjs');
-const now=Date.parse('2026-11-25T17:00:00Z');
+const {publicationSlots}=require('../enterprise/sbc-creative-four-hour-plan.cjs');
+const now=Date.parse('2026-12-07T15:00:00Z');
 test('rolling plan counts only usable future approved slots; keeps drafts for review',()=>{
- const [expired,first,second,third]=slots('2026-11-25');
+ const daily=publicationSlots('2026-12-07');
+ const expired=daily.filter(s=>Date.parse(s.at)<=now).at(-1);
+ const [first,second,third]=daily.filter(s=>Date.parse(s.at)>now);
  const rows=[{key:expired.key,state:'APPROVED'},{key:first.key,state:'APPROVED'},{key:second.key,state:'DRAFT'},{key:third.key,state:'REVOKED'}];
  const p=planReplenishment(now,rows);
- assert.equal(p.approved,1);assert.equal(p.drafts,1);assert.equal(p.missing.length,12);
- assert.equal(p.slots.length,14);assert.equal(p.low,true);
+ assert.equal(p.approved,1);assert.equal(p.drafts,1);assert.equal(p.missing.length,166);
+ assert.equal(p.slots.length,168);assert.equal(p.low,true);
+ assert(!p.slots.some(x=>x.key===expired.key));
+ assert.equal(new Set(p.slots.map(x=>x.key)).size,168);
+ assert(p.slots.every(s=>Date.parse(s.at)>now));
  assert(!p.missing.some(x=>x.key===second.key));
  assert(p.missing.some(x=>x.key===third.key));
 });
