@@ -9,3 +9,23 @@ test('audio selection rejects non-audio and oversized files',()=>{assert.equal(F
 test('chapter map follows certification sequence, keeps completed chapters accessible and respects existing gates',()=>{const course={modules:[{id:'am-01',title:'Start'},{id:'am-02',title:'CRM'},{id:'am-03',title:'Accounts'}]};const rows=F.chapters(course,['am-01','am-02','am-03'],new Set(['am-01']),new Set(['am-01','am-02']),'am-02');assert.deepEqual(rows.map(x=>[x.number,x.id,x.status,x.available]),[[1,'am-01','complete',true],[2,'am-02','current',true],[3,'am-03','locked',false]]);});
 test('chapter study search cannot leak unrelated chapter content',()=>{const course={modules:[{id:'am-01',title:'Start',lesson:{deepDive:['CRM basics','Hosting overview']}},{id:'am-02',title:'Accounts',lesson:{deepDive:['CRM assignment']}}]};assert.deepEqual(F.reference(course,'am-01','crm','en'),['CRM basics']);assert.deepEqual(F.reference(course,'am-02','hosting','en'),[]);assert.deepEqual(F.reference(course,'not-found','','en'),[]);});
 test('master playbook numbers chapters in the actual certification order',()=>{const course={modules:[{id:'am-06',title:'Proposal'},{id:'am-07',title:'Demo'}]};const text=F.playbook(course,{name:'JM'},'2026-12-07',['am-07','am-06']);assert.ok(text.includes('Chapter 1 — Demo'));assert.ok(text.indexOf('Chapter 1 — Demo')<text.indexOf('Chapter 2 — Proposal'));});
+
+
+test('chapter search finds authorized study content and never makes locked chapters available',()=>{
+ const c={modules:[{id:'a',title:'Domains',lesson:{learn:['DNS basics']}},{id:'b',title:'Hidden checkout',lesson:{deepDive:['DNS secret']}}]};
+ const rows=F.chapters(c,['a','b'],new Set(),new Set(['a']),'a');
+ assert.deepEqual(F.findChapters(c,rows,'dns').map(x=>x.id),['a']);
+ assert.deepEqual(F.findChapters(c,rows,'checkout'),[]);
+ assert.equal(F.findChapters(c,rows,'').length,2);
+});
+test('master playbook includes published scripts and optional call coaching without answer keys',()=>{
+ const c={modules:[{id:'a',title:'Welcome',lesson:{learn:['Value'],deepDive:['Scope']},academyMedia:{script:'Sample opener',scenario:'Fictional client',redFlags:'No guarantees'},quiz:{correct:'PRIVATE'}}]};
+ const book=F.playbook(c,{name:'JM'},'2026-12-07');
+ assert.match(book,/Sample opener/);assert.match(book,/No guarantees/);assert.match(book,/Sample call library/);assert.match(book,/entry-level/i);assert.doesNotMatch(book,/PRIVATE/);
+ assert.ok(F.calls.length>=3);
+});
+test('guided session recovery explains what to do without claiming a score or progress loss',()=>{
+ assert.match(F.guidedError('KIM_SESSION_NOT_FOUND'),/resume/i);
+ assert.match(F.guidedError('KIM_REVISION_CONFLICT'),/resume/i);
+ assert.equal(F.guidedError('ACADEMY_SAVE_NOT_CONFIRMED').includes('confirmed'),true);
+});
