@@ -5,7 +5,7 @@
  * Tenant/customer information is NEVER included in built-in lessons.
  */
 const VERSION='2026.11.22.2';
-const CURRICULUM_VERSION='2026.12.04.1';
+const CURRICULUM_VERSION='2026.12.07.1';
 const PRODUCT=require('./sbc-am-product-mastery-v1.cjs');
 // Additive bilingual study content; preserve practical/certification version and historical attempts.
 const DEPTH={
