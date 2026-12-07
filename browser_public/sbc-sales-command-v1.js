@@ -182,7 +182,23 @@
  };
  const ask=message=>window.confirm(message);
  let profileSnapshot=null,profileRequest=0;
- function resetProfile(){profileRequest++;profileSnapshot=null;$('workstationSave').disabled=true;$('promotionReview').disabled=true;$('coachingReview').disabled=true;$('coachingLedger').checked=false;$('coachingResult').textContent='Load an employee for coaching review.';for(const id of ['workstationBilingual','promotionLedger','promotionTrial','promotionQuality','promotionReliability'])$(id).checked=false;$('promotionAgreement').value='';$('promotionStatus').textContent='Load and review employee evidence.';$('workstationAcademy').textContent='Academy readiness not loaded.';}
+ const funnelKeys=['attempts','conversations','opportunities','quotes','wins'];
+ const funnelBox=make('details');funnelBox.id='sbcKpiFunnelReview';
+ funnelBox.append(make('summary','KPI coaching · verified cohort review'),make('p','Enter nested counts from the same prospect cohort for comparable completed periods. Wins are collected sales. Do not combine unrelated event totals. Owner review is advisory; no assignment or score is saved.'));
+ const funnelFields={};
+ for(const period of ['before','after']){
+  const group=make('fieldset');group.append(make('legend',period==='before'?'Baseline cohort':'Follow-up cohort (optional)'));
+  const inputs={};for(const key of funnelKeys){const label=make('label',key+' '),input=make('input');input.type='number';input.min='0';input.max='1000000';input.step='1';input.autocomplete='off';label.append(input);group.append(label);inputs[key]=input;}
+  const label=make('label',' I reviewed this cohort and its source evidence. '),check=make('input');check.type='checkbox';label.prepend(check);group.append(label);funnelBox.append(group);funnelFields[period]={inputs,check};
+ }
+ $('coachingResult').before(funnelBox);
+ function resetFunnel(){for(const {inputs,check} of Object.values(funnelFields)){check.checked=false;for(const input of Object.values(inputs))input.value='';}}
+ function funnelInput(period){const f=funnelFields[period];if(!f.check.checked)return null;const counts={};for(const key of funnelKeys){const v=f.inputs[key].value;if(v.trim()===''||!f.inputs[key].checkValidity())throw Error('Enter all five valid cohort counts');counts[key]=Number(v);}return {counts,ownerReviewed:true};}
+ function funnelPayload(){const before=funnelInput('before'),after=funnelInput('after');return {...(before?{funnel:before}:{}),...(before&&after?{comparison:{before,after}}:{})};}
+ const lessonNames={'am-04':'Research Trust & Outreach Safety','am-05':'Discovery Mastery','am-06':'Product & Price Intelligence','am-07':'Instant Sites Demonstration','am-08':'Objection Lab','am-09':'Follow-Up Engine','am-10':'Quotes & Fulfillment','am-12':'Final Field Simulation'};
+ function showFunnel(out,d){if(d.funnel){for(const s of d.funnel.stages)out.append(make('p',s.key+': '+(s.ratePercent===null?'Unavailable':s.ratePercent+'%')+' / '+s.targetPercent+'% target · '+s.status.replaceAll('_',' ')+' · sample '+s.denominator));for(const item of d.funnel.recommendations)out.append(make('p','Recommended Academy review: '+item.moduleIds.map(id=>lessonNames[id]||id).join(', ')+'. '+item.action));}if(d.comparison){for(const s of d.comparison.stages)out.append(make('p',s.key+' change: '+(s.changePoints===null?'Insufficient comparable evidence':s.changePoints+' percentage points')));out.append(make('p','Before/after comparison is not proof of training causation.'));}}
+
+ function resetProfile(){resetFunnel();profileRequest++;profileSnapshot=null;$('workstationSave').disabled=true;$('promotionReview').disabled=true;$('coachingReview').disabled=true;$('coachingLedger').checked=false;$('coachingResult').textContent='Load an employee for coaching review.';for(const id of ['workstationBilingual','promotionLedger','promotionTrial','promotionQuality','promotionReliability'])$(id).checked=false;$('promotionAgreement').value='';$('promotionStatus').textContent='Load and review employee evidence.';$('workstationAcademy').textContent='Academy readiness not loaded.';}
  async function loadProfile(){
   resetProfile();const seq=profileRequest,managerId=$('workstationManager').value,status=$('workstationStatus');
   if(!managerId){status.textContent='Choose an active Account Manager first.';return;}
@@ -205,10 +221,11 @@
  $('coachingReview').addEventListener('click',async()=>{
   const snap=profileSnapshot,seq=profileRequest,out=$('coachingResult');if(!snap)return;
   const btn=$('coachingReview');btn.disabled=true;
-  try{const d=await api('/api/owner/sales-command/workforce/coaching-review','POST',{managerId:snap.managerId,ledgerReviewed:$('coachingLedger').checked});
+  try{const d=await api('/api/owner/sales-command/workforce/coaching-review','POST',{managerId:snap.managerId,ledgerReviewed:$('coachingLedger').checked,...funnelPayload()});
    if(seq!==profileRequest)return;
    const labels={REVIEW_PAID_TRAINING:'Review paid training allowance and support',COMPLETE_ACADEMY_AND_PRACTICE:'Complete Academy and practice',CONFIRM_TRIAL_ENROLLMENT:'Confirm trial enrollment',PREPARE_ASSIGNED_LEADS_AND_TOOLS:'Prepare assigned leads and tools',WAIT_FOR_COMPLETED_REPORTING_DAY:'Wait for a completed reporting day',RECONCILE_SALES_EVIDENCE:'Reconcile sales evidence',REVIEW_LEAD_AND_TOOL_ACCESS:'Check lead quality, assignment and tool access',PRACTICE_DISCOVERY_AND_CLOSING:'Coach discovery and closing skills',REVIEW_RETENTION_AND_FOLLOW_UP_QUALITY:'Review retention and follow-up quality',OWNER_DAY10_RETENTION_REVIEW:'Mandatory day-10 retention review: verify signed policy, payment evidence and fair selling opportunity',OWNER_TRIAL_REVIEW:'Complete owner trial review'};
    out.textContent=(d.coaching.actions.map(x=>labels[x]||x).join(' · ')||'No current coaching action suggested.')+'. Rule-based suggestions; owner review required.';
+   showFunnel(out,d);
   }catch(err){if(seq===profileRequest)out.textContent='Coaching review unavailable: '+err.message;}
   finally{if(seq===profileRequest)btn.disabled=false;}
  });
