@@ -58,22 +58,27 @@ function overview({tenantId,users,v9,actor}={}){
   const id=text(u.id),onboarding=data.onboarding?.[id]||{},comp=data.compensation?.[id]||{};
   const shifts=entries.filter(e=>e&&text(e.userId)===id).slice(0,2000);
   const completed=shifts.filter(e=>e.clockIn&&e.clockOut);
-  const minutes=completed.reduce((sum,e)=>{
+  const totals=completed.reduce((sum,e)=>{
    const duration=Date.parse(e.clockOut)-Date.parse(e.clockIn);
    if(!Number.isFinite(duration)||duration<0||duration>24*3600000)return sum;
-   const breaks=(Array.isArray(e.breaks)?e.breaks:[]).reduce((n,b)=>{
+   let unpaid=0,all=0;
+   for(const b of (Array.isArray(e.breaks)?e.breaks:[])){
     const ms=Date.parse(b?.end)-Date.parse(b?.start);
-    return n+(Number.isFinite(ms)&&ms>0?ms:0);
-   },0);
-   return sum+Math.max(0,Math.round((duration-breaks)/60000));
-  },0);
+    if(!Number.isFinite(ms)||ms<=0)continue;
+    all+=ms;if(!(b.kind==='paid_lunch'&&b.paid===true))unpaid+=ms;
+   }
+   sum.paid+=Math.max(0,Math.round((duration-unpaid)/60000));
+   sum.work+=Math.max(0,Math.round((duration-all)/60000));
+   return sum;
+  },{paid:0,work:0});
   return {id,name:text(u.name).slice(0,130),role:text(u.role),active:u.active!==false,
    country:text(onboarding.country||'Not recorded').slice(0,80),
    onboardingStatus:text(onboarding.status||'Not Started').slice(0,80),
    classification:'NOT_VERIFIED',
    agreedRateUsd:Number.isFinite(Number(comp.payRate))?Number(comp.payRate):null,
    payPeriod:text(comp.payPeriod||'Not configured').slice(0,30),
-   completedTimeHours:Math.round(minutes/60*100)/100,
+   completedTimeHours:Math.round(totals.paid/60*100)/100,
+   completedWorkHours:Math.round(totals.work/60*100)/100,
    openShifts:shifts.filter(e=>e.clockIn&&!e.clockOut).length,
    payoutPreference:method(prefs[id]?.provider)||'Not selected',
    payoutPreferenceStatus:text(prefs[id]?.status||'Not reviewed'),

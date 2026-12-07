@@ -1,0 +1,9 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {scorecard,recordedProjection,WEIGHTS}=require('../enterprise/sbc-performance-intelligence-v1.cjs');
+const complete=Object.fromEntries(Object.keys(WEIGHTS).map(k=>[k,{actual:100,target:100,verified:true}]));
+test('weights total 100 and perfect evidence earns God Tier',()=>{assert.equal(Object.values(WEIGHTS).reduce((a,b)=>a+b,0),100);assert.equal(scorecard(complete).score,100);assert.equal(scorecard(complete).classification,'GOD_TIER');});
+test('missing evidence is not zero or a rescaled score',()=>{const r=scorecard({sales:{actual:0,target:500,verified:true}});assert.equal(r.score,null);assert.equal(r.coveragePoints,30);assert.equal(r.categories.sales.points,0);assert.equal(r.categories.profit.points,null);});
+test('overachievement capped; invalid denominator and unverified evidence withheld',()=>{const r=scorecard({...complete,sales:{actual:1000,target:100,verified:true},profit:{actual:1,target:0,verified:true}});assert.equal(r.categories.sales.points,30);assert.equal(r.score,null);});
+test('recorded revenue is provisional, period-specific and owner profit private',()=>{const r={revenueCents:12345,profitCents:5000,earningsProgress:{weekRevenueCents:12345,weekMinimumCents:50000,weekStart:'2026-12-07',throughDay:'2026-12-07'}};const am=recordedProjection(r,{owner:false,month:'2026-12'});assert.equal(am.weekly.recordedCents,12345);assert.equal(am.weekly.remainingCents,37655);assert.equal(am.ledgerCompletenessVerified,false);assert.equal(am.scorecard.score,null);assert.equal('recordedProfitCents' in am,false);assert.equal(recordedProjection(r,{owner:true,month:'2026-12'}).recordedProfitCents,5000);});
+test('historical month never invents a current weekly value',()=>{assert.equal(recordedProjection({revenueCents:0},{month:'2026-11'}).weekly,null);});
