@@ -101,6 +101,16 @@
     root.append(card(es?'Nivel de rendimiento':'Performance level',band[g.band]||'—'));
    }
   }
+  const pi=current.performanceIntelligence;
+  if(pi){
+   const heading=document.createElement('h2');heading.textContent='Performance Intelligence 360';heading.style.gridColumn='1 / -1';root.append(heading);
+   const note=document.createElement('p');note.style.gridColumn='1 / -1';note.textContent='Recorded ledger only. Overall score withheld until all eight evidence categories are verified.';root.append(note);
+   root.append(card('Verified scorecard coverage',String(pi.scorecard.coveragePoints)+' / 100'));
+   root.append(card('Weekly remaining recorded target',pi.weekly?.remainingCents==null?'Not confirmed':money(pi.weekly.remainingCents)));
+   for(const [key,v] of Object.entries(pi.scorecard.categories))root.append(card(key.replace(/([A-Z])/g,' $1')+' · '+v.weight+' points',v.points==null?'Evidence required':String(v.points)));
+   const training=document.createElement('details');training.style.gridColumn='1 / -1';const summary=document.createElement('summary');summary.textContent='Coaching playbook · match training to KPI gaps';training.append(summary);
+   for(const item of pi.coaching||[]){const p=document.createElement('p');p.textContent=item.trigger+' — '+item.training+'. '+item.action;training.append(p);}root.append(training);
+  }
   const ch=current.champions;
   if(ch&&ch.coachingOnly===true){
    const heading=document.createElement('h2');heading.textContent='Sales Champions 360';heading.style.gridColumn='1 / -1';root.append(heading);
