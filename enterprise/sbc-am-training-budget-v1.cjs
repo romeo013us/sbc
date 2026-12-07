@@ -27,6 +27,10 @@ function start(state,db,userId,at=new Date().toISOString()){
  state.amTrainingWindows.push(window);
  return {window,created:true};
 }
+function activeMilliseconds(e,first,end){
+ const ranges=[...(Array.isArray(e.breaks)?e.breaks:[]),...(e.activeBreak?[{start:e.activeBreak.start,end:new Date(end).toISOString()}]:[])].map(b=>[Math.max(first,Date.parse(b.start)),Math.min(end,Date.parse(b.end))]).filter(([a,b])=>Number.isFinite(a)&&Number.isFinite(b)&&b>a).sort((a,b)=>a[0]-b[0]);
+ let removed=0,last=first;for(const [a,b] of ranges){removed+=Math.max(0,b-Math.max(a,last));last=Math.max(last,b);}return Math.max(0,end-first-removed);
+}
 function asOf(state,db,userId,now=Date.now()){
  const w=state?.amTrainingWindows?.find(x=>String(x.userId)===String(userId));
  if(!w)return {status:'NOT_STARTED',active:false,trainingMinutes:0,shiftsUsed:0,minutesRemaining:POLICY.baseMinutes,
@@ -44,14 +48,14 @@ function asOf(state,db,userId,now=Date.now()){
   shifts++;if(e.clockOut)closedShifts++;
   // The official time clock remains the payroll authority. Here the gross
   // time-clock elapsed is a conservative training budget, not wage arithmetic.
-  totalMilliseconds+=clipped;
+  totalMilliseconds+=activeMilliseconds(e,first,Math.min(end,timestamp));
  }
  const minutes=Math.ceil(totalMilliseconds/60000);
  const cap=POLICY.baseMinutes+Math.max(0,Number(w.extensionMinutes)||0);
  const maxShifts=POLICY.baseShifts+Math.max(0,Number(w.extensionShifts)||0);
  const budgetReached=totalMilliseconds>=cap*60000||closedShifts>=maxShifts;
- const live=Boolean(relevant.find(e=>!e.clockOut));
- return {status:budgetReached?'OWNER_REVIEW_REQUIRED':'IN_PROGRESS',active:!budgetReached&&live,
+ const open=relevant.find(e=>!e.clockOut),live=Boolean(open),onBreak=Boolean(open?.activeBreak);
+ return {status:budgetReached?'OWNER_REVIEW_REQUIRED':'IN_PROGRESS',active:!budgetReached&&live&&!onBreak,onBreak,paidLunch:onBreak&&open.activeBreak.kind==='paid_lunch'&&open.activeBreak.paid===true,
   trainingMinutes:minutes,shiftsUsed:shifts,closedShifts,
   minutesRemaining:Math.max(0,cap-minutes),shiftsRemaining:Math.max(0,maxShifts-closedShifts),
   approvedMinutes:cap,approvedShifts:maxShifts,extensionMinutes:Number(w.extensionMinutes)||0,extensionShifts:Number(w.extensionShifts)||0,
@@ -64,6 +68,7 @@ function permit(state,db,userId,now=Date.now()){
  if(status.status==='NOT_STARTED')throw Object.assign(Error('ACADEMY_TRAINING_NOT_STARTED'),{status:409});
  if(status.ownerReviewRequired)throw Object.assign(Error('ACADEMY_OWNER_REVIEW_REQUIRED'),{status:423});
  if(!status.clockedIn)throw Object.assign(Error('ACADEMY_CLOCK_IN_TRAINING_REQUIRED'),{status:409});
+ if(status.onBreak)throw Object.assign(Error('ACADEMY_ACTIVE_BREAK'),{status:409});
  return status;
 }
 function extend(state,db,userId,{ownerId,reason,minutes=0,shifts=0,at}={}){
