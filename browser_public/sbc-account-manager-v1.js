@@ -1044,3 +1044,20 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
  document.addEventListener('click',e=>{const go=e.target.closest('[data-am-go]'),open=e.target.closest('[data-am-open]'),act=e.target.closest('[data-am-account-action]');if(go)page(go.dataset.amGo);else if(open)openWorkspaceAccount(open.dataset.amOpen);else if(act)openAmAccountEditor(act.dataset.amAccountAction,act.dataset.amId);});
  renderProductPlaybook();page('today');load();
 })();
+
+
+/* SBC paid lunch controls: authenticated server timestamps are authoritative. */
+;(()=>{
+ const host=document.getElementById('sbcAmTodaySummary');if(!host)return;
+ const panel=document.createElement('section');panel.className='panel';panel.hidden=true;panel.setAttribute('aria-label','Paid lunch');
+ const heading=document.createElement('h3');heading.textContent='Paid lunch · 1:00–1:30 PM Eastern';
+ const status=document.createElement('p');status.setAttribute('role','status');status.textContent='Checking time clock…';
+ const button=document.createElement('button');button.type='button';button.className='button secondary';button.disabled=true;button.textContent='Start Lunch';
+ panel.append(heading,status,button);host.after(panel);
+ let open=null,busy=false,ready=false,requestVersion=0;
+ async function request(url,body){const options={credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}};if(body){options.method='POST';options.headers['Content-Type']='application/json';options.body=JSON.stringify(body);}const r=await fetch(url,options);const d=await r.json().catch(()=>null);if(!r.ok||!d||d.ok===false)throw Error(d?.error||'Time clock unavailable');return d;}
+ function paint(){if(!ready||busy){button.disabled=true;return;}const b=open?.activeBreak;const lunch=b?.kind==='paid_lunch'&&b?.paid===true;button.textContent=lunch?'End Lunch':'Start Lunch';button.disabled=!open||Boolean(b&&!lunch);if(lunch){const elapsed=Math.max(0,Math.floor((Date.now()-Date.parse(b.start))/1000));const remaining=Math.max(0,1800-elapsed);status.textContent=remaining?'On paid lunch · '+Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0')+' remaining. End lunch when you return.':'Scheduled lunch duration reached. End lunch when you return; actual time is recorded.';}else status.textContent=!open?'Clock in using the authorized workforce clock first.':b?'Another break is active. End it before starting lunch.':'One paid 30-minute meal period. Record actual start and end; do not clock out for lunch.';}
+ async function refresh(){if(busy||!ready)return;const version=++requestVersion;try{const d=await request('/api/v9/time/status');if(version!==requestVersion||busy)return;open=d.open||null;paint();}catch(e){if(version!==requestVersion)return;open=null;button.disabled=true;status.textContent=e.message;}}
+ button.addEventListener('click',async()=>{if(busy||!open)return;busy=true;++requestVersion;button.disabled=true;try{const action=open.activeBreak?.kind==='paid_lunch'?'lunch_end':'lunch_start';open=await request('/api/v9/time/clock',{action});busy=false;paint();}catch(e){busy=false;button.disabled=true;status.textContent=e.message;await refresh();}});
+ request('/api/me').then(d=>{if(d.user?.role!=='account_manager'||d.user?.active===false)return;ready=true;panel.hidden=false;refresh();setInterval(()=>{if(open?.activeBreak?.kind==='paid_lunch'&&!busy)paint();},1000);setInterval(refresh,15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});}).catch(()=>{});
+})();
