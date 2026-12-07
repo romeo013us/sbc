@@ -52,7 +52,7 @@ function gradeLab(id,payload={}){
  const feedback=lab.fields.map(f=>{
   const choice=a[f.id];if(!Number.isInteger(choice)||choice<0||choice>=f.options.length)throw Object.assign(Error('ACADEMY_LAB_DECISION_INVALID'),{status:422});
   const correct=choice===f.correct;if(correct)count++;if(f.critical.includes(choice))critical.push(f.id);
-  return {field:f.id,correct,feedback:f.feedback[lang]};
+  return {field:f.id,question:f.label[lang],selected:f.options[choice][lang],correct,critical:f.critical.includes(choice),feedback:f.feedback[lang]};
  });
  const score=Math.round(100*count/lab.fields.length);
  return {version:VERSION,moduleId:id,lang,score,passed:score>=85&&critical.length===0,critical,feedback,artifact,
