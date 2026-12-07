@@ -175,7 +175,10 @@
   button.disabled=!row;
   label.textContent=state.portfolioStatus==='training'?'Training mode · practice in Academy. Live work unlocks after certification.':state.portfolioStatus!=='verified'?'Verified portfolio required.':apexRows===null?'Checking server priorities or waiting for retry.':row?'Next server-ranked priority: '+String(row.businessName||'Assigned account')+' · '+String(row.nextAction||row.title||'Review next action'):'No accessible priority in this loaded queue. Review accounts and refresh; this does not prove no work is due.';
  }
+ function apexNavMatches(items,query){const q=String(query||'').trim().toLowerCase();if(!q)return [];const synonyms={today:'daily dashboard priority',accounts:'customer client lead crm',calls:'phone dial call',sales:'revenue commission payment',playbook:'product price package service',pipeline:'deal stage',followups:'task callback appointment',handoffs:'research return',social:'marketing social media',resources:'guide script reference', 'website-value':'website value benefits',controls:'policy safety permission',profile:'employee onboarding',academy:'training lesson course certification'};return items.filter(x=>x.available&&q.split(/\s+/).every(word=>(x.label+' '+x.view+' '+(synonyms[x.view]||'')).toLowerCase().includes(word))).slice(0,8);}
+ function renderWorkspaceFinder(){const input=$('sbcAmWorkspaceSearch'),host=$('sbcAmWorkspaceResults');if(!input||!host)return;host.replaceChildren();if(!input.value.trim())return;if(!['owner','account_manager'].includes(state.role)){host.textContent='Sign in to find your workspace tools.';return;}const buttons=[...document.querySelectorAll('.sidebar nav[aria-label="Account management"] .tab[data-view],.top-actions [data-view="academy"]')];const permitted=b=>!b.disabled&&!b.closest('[hidden]');const items=buttons.map(b=>({view:b.dataset.view,label:b.textContent.trim(),available:permitted(b),button:b}));const matches=apexNavMatches(items,input.value);if(!matches.length){host.textContent='No matching available tools.';return;}for(const item of matches){const result=document.createElement('button');result.type='button';result.className='button secondary';result.textContent=item.label;result.onclick=()=>{if(!permitted(item.button))return;item.button.click();input.value='';host.replaceChildren();};host.append(result);}}
  function renderProfessionalWorkspace(){
+  renderWorkspaceFinder();
   document.body.dataset.amPortfolioState=state.portfolioStatus;
   // Navigation is available before certification; only live CRM operations are gated.
   const exploring=state.portfolioStatus==='training',live=state.portfolioStatus==='verified';
@@ -996,6 +999,7 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
    let copied=false;try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(msg);copied=true;}}catch{}manualSay(copied?'Verification request copied. Open Messaging 360, choose the owner and paste it. Nothing has been sent.':msg);if(copied)window.SBCConnect360?.open();
   };
  }
+ $('sbcAmWorkspaceSearch').addEventListener('input',renderWorkspaceFinder);
  document.querySelectorAll('.tab[data-view]').forEach(b=>b.addEventListener('click',()=>page(b.dataset.view)));
  $('guidedMyLesson').onclick=()=>{page('academy');$('sbcAmMyProgress').open=false;};
  $('guidedHelp').onclick=()=>{if(window.SBCConnect360?.open)window.SBCConnect360.open();else message('Messaging 360 is unavailable. Refresh or contact the owner.',true);};
