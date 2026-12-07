@@ -245,3 +245,16 @@ body #modal #sbcAiDesk .sbc-ai-image-editor small{display:block;margin-top:10px;
 
 /* Preserve role-hidden shortcuts even when focused navigation sets display:flex. */
 #sbcFocusNav > [hidden]{display:none!important}
+
+/* Executive Command 360 — owner focus, accessible density and mobile layout. */
+#sbc-owner-daily-home .sbc-x360,#sbc-owner-daily-home .sbc-x360-legacy{grid-column:1/-1;min-width:0}
+.sbc-x360{padding:clamp(14px,2vw,24px);border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:18px;background:var(--card,transparent)}
+.sbc-x360-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.sbc-x360-head h2{font-size:clamp(24px,3vw,36px);letter-spacing:-.035em;margin:4px 0}.sbc-x360-head p{margin:4px 0}.sbc-x360-kicker{font-size:11px;font-weight:750;letter-spacing:.12em}
+.sbc-x360-note{font-size:12px;line-height:1.5;opacity:.82;margin:8px 0}
+.sbc-x360-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.sbc-x360-card,.sbc-x360-queue,.sbc-x360-evidence,.sbc-x360-legacy{border:1px solid color-mix(in srgb,currentColor 19%,transparent);border-radius:12px;padding:14px;min-width:0;overflow-wrap:anywhere}
+.sbc-x360-card h3,.sbc-x360-queue h3{font-size:16px;margin:0 0 10px}.sbc-x360-queue{margin-bottom:12px}
+.sbc-x360-metric,.sbc-x360-action{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent);padding:8px 0}
+.sbc-x360-metric:last-child,.sbc-x360-action:last-child{border:0}.sbc-x360-metric span{font-size:13px}.sbc-x360-metric strong{font-size:14px;text-align:right}.sbc-x360-action p{font-size:12px;margin:4px 0}.sbc-x360-action>div{flex:1;min-width:180px}.sbc-x360-evidence{margin-top:12px}.sbc-x360-legacy>summary,.sbc-x360-evidence>summary{cursor:pointer;font-weight:650;padding:6px}.sbc-x360-legacy>.sbc-x360-grid{margin-top:12px}
+@media(max-width:760px){.sbc-x360-grid{grid-template-columns:minmax(0,1fr)}.sbc-x360-metric strong{text-align:left}}
