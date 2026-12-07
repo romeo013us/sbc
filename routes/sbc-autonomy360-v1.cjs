@@ -1,5 +1,6 @@
 'use strict';
 const {createStore}=require('../enterprise/sbc-autonomy-ledger-v1.cjs');
+const EVENTS=require('../enterprise/sbc-autonomy-business-events-v1.cjs');
 const {businessDate,validDay}=require('../enterprise/sbc-marketing-readback.cjs');
 function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,clock=Date.now}){
  const base='/api/owner/autonomy360';
@@ -14,5 +15,7 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
  });}
  mount('get','/status',async(store,tenant,day)=>({jobs:await store.summary(tenant,day),coverageComplete:false,score:null,externalCalls:0,publicationPerformed:false}));
  mount('post','/reconcile',async(store,tenant,day)=>store.cycle(tenant,day));
+ mount('get','/business-events',async(_store,tenant)=>({events:await EVENTS.summary(getPool(),tenant),coverageComplete:false,score:null,externalCalls:0}));
+ mount('post','/business-events/reconcile',async(_store,tenant)=>EVENTS.reconcileAssignments(getPool(),tenant,{canWrite}));
 }
 module.exports={register};
