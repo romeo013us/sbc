@@ -17,7 +17,7 @@
  const sections=[
  {id:'start',title:pair('01 · Open the conversation','01 · Iniciar la conversación'),items:[
   item('cold','Recommended: 20-second local opener','Recomendado: apertura local de 20 segundos',
-   "Hi, this is [your full name] with Successful By Choice here in Miami. We help local businesses make it easier for customers to find and contact them online. I had one quick question about [business name]. Could I take 20 seconds to explain why I called?",
+   "Hi, this is [your full name] with Successful By Choice here in Miami. We build new businesses. We fix old businesses. And we help businesses find business. I had one quick question about [business name]. Could I take 20 seconds to explain why I called?",
    "Hola, soy [nombre y apellido] de Successful By Choice, aquí en Miami. Ayudamos a negocios locales a que sus clientes los encuentren y contacten más fácilmente por internet. Tengo una pregunta breve sobre [nombre del negocio]. ¿Me permite 20 segundos para decirle por qué llamo?",
    'Then ask ONE relevant discovery question. No generic monologue. Only mention a detail you verified.',
    'Después, haga UNA pregunta relevante. Evite discursos. Mencione únicamente datos que haya verificado.'),

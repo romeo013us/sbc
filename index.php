@@ -240,7 +240,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['sbc_form'])) {
 <head>
  <meta charset="UTF-8" />
  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
- <meta name="description" content="Successful By Choice helps businesses build a professional presence from one place — Google Business Profiles, social media setup, websites, hosting, domains, business email, printing, signage, notary services and more." />
+ <meta name="description" content="Successful By Choice. We build new businesses. We fix old businesses. And we help businesses find business. Websites, hosting, branding, printing, SEO and marketing solutions." />
  <meta name="theme-color" content="#0f172a" />
  <link rel="canonical" href="https://sbcmia.com/" />
  <title>Successful By Choice | One Place for Your Business Solutions</title>
@@ -683,7 +683,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['sbc_form'])) {
  <div class="container hero-grid">
  <div>
  <span class="eyebrow"><i class="fa-solid fa-bolt"></i> Built for small & growing businesses</span>
- <h1>Get your business <span>online, branded & ready to grow.</span></h1>
+ <h1>We build new businesses.<br><span>We fix old businesses.</span><br>And we help businesses find business.</h1>
  <p class="hero-copy"><strong>Build your business. Build it right.</strong><br>
 Successful By Choice makes it easier to build a professional business presence without piecing everything together yourself — Google Business Profiles, social media, websites, domains, hosting, business email, printing, signage, notary services and more.</p>
 <div class="hero-note"><i class="fa-solid fa-user"></i><span>One place. Multiple solutions. A real person behind the solution.</span></div>
