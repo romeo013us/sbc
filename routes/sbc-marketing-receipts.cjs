@@ -102,7 +102,15 @@ function registerMarketingReceipts(app, {auth,ownerOnly,tenantOf,corporateTenant
   require('./sbc-creative-inventory.cjs').registerCreativeInventory(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,clock});
   require('./sbc-creative-machine.cjs').registerCreativeMachine(app,{corporateTenant,getPool,canWrite,clock});
   const read = createReadback({getKey,clock,request});
-  const refresh=createReceiptRefresh({read,getPool,canWrite,tenant:corporateTenant,clock});
+  const refresh=createReceiptRefresh({read,getPool,canWrite,tenant:corporateTenant,clock,
+    reconcile:async(pool,tenant,report,permitted)=>{
+      await reconcileSlots(pool,tenant,report,permitted);
+      // Reuse the sole readback scheduler; no extra network calls or publishing.
+      if(process.env.SBC_AUTONOMY_RECEIPT_SHADOW==='true'&&permitted()===true){
+        try{await require('../enterprise/sbc-autonomy-ledger-v1.cjs').createStore(pool,{canWrite:permitted}).cycle(tenant,report.day);}
+        catch{console.warn('[SBC_AUTONOMY360] shadow ledger unavailable; existing receipt verification unaffected');}
+      }
+    }});
   if(backgroundRefresh===true)refresh.start();
   const base = '/api/marketing/publication-receipts';
   function mount(method,path,handler) {
