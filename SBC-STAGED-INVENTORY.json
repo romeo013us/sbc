@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "status": "STAGING CANDIDATE ONLY \u2014 NOT LIVE CERTIFIED",
-  "sourceCommit": "54ac94bd0499b3a2d78ac3d6a5148f0fbdce3da5",
+  "sourceCommit": "3934749009d50b261600074eda2873820cecae6d",
   "files": {
     ".gitignore": "386b125f247ba4d984a9a56677db0dc162c5baa9f1a6607cb6dd895df8b36636",
     ".guardian/release-gate.json": "9670d15e402b5f554b8d1e0c891287aa9a5b1a325e01a16e755b692860f6abfb",
@@ -19,7 +19,7 @@
     "RELEASE-MANIFEST-V56.25.0.json": "545ca496a3b956c7c9023fc368138a878b6c6afffd0c72cf9406b4b22c4286eb",
     "SBC-COMPLETE-APP-PACKAGE-INFO.json": "72153f8eeb41689c12e4a97c891ad07b2289ebee0a6160b164069b364222ae47",
     "SBC-CONNECTED-JOURNEY-QA.json": "1384e8cc5f8e2118620b76d6379926938f4258ee6c2a24952c3eecc9994060c0",
-    "SBC-DEPLOY-RECEIPT.json": "9a908031c39597cb9aceb7b5df86321ce3207971ca8f481e262146d668c6e828",
+    "SBC-DEPLOY-RECEIPT.json": "b6b71225b44f544825d2fff62f1c5236081889776221f31a2fc6350d9c879b0b",
     "SBC-P0P1-PREVIEW-QA.json": "cd5c017c6403715df30f5d916ce01f502731bdf72d9ffb39a89c5f7b0ab4b2c5",
     "START-HERE-SBC-COMMAND-CENTER-V66.txt": "ade97e1c1fb37e4398759ffb22dc47bdd25df0be196bc2002417418db36847c8",
     "V56.1.0-BUILD-MANIFEST.json": "6df195078d9702def09174072355f43a54e6d81d9ef7a1b4f9bc39e232a47749",
@@ -1191,7 +1191,7 @@
     "hotfix-assets/v6571-bilingual-sales-ops-test.js": "3c47fa2674b90ef10114394b0bfc85e6c1df22bb11cea296754bd668228a2e23",
     "hotfix-assets/v6571-bilingual-sales-ops.js": "29e569be0c2ca00e8fc562ca54d093488c5a99e96f17024612a479542fe4e557",
     "hotfix-assets/v6694-owner-qa-route.cjs": "8c5cd0a834ec391e1b71149f4d9cbcd63b3c6825e4497b02eefa7023a534ea3b",
-    "index.php": "35f2f07d358d00bd45793e4b85b975f6d1025f3f3e16873b3d091a96d55f940d",
+    "index.php": "ee19b323151ba97c7dab8b8646e734b65417ab4fb8c97d9d58f8784a8aabd4ff",
     "infra/docker-compose.enterprise.yml": "9a60e263c02095d0bea184ba84ad8f478daa602fc81b6582e3fe593382acb1e4",
     "infra/edge/nginx-supernova-upstream.conf.example": "587f5af121338eb561021f3e65acb68d9556500428ef6ff1f3024beeefab8acf",
     "infra/edge/tenant-config-cache.js": "6ee71c7f0d9aadd52b3722844b977e20c8cc51970ab9a85505bde448bb8efe80",
