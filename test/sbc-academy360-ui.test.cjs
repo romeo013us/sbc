@@ -35,6 +35,8 @@ test('authenticated product mastery studio exposes catalog, recall, scenarios an
  try{
   await wait(()=>d.querySelectorAll('#quizQuestions input').length===15,'initial Academy');
   click(d,'productMasteryLoad');await wait(()=>!d.getElementById('productMasteryContent').hidden,'optional study available off clock');assert(d.getElementById('labSubmit').disabled);assert.equal(f.db.settings.v9.timeEntries.length,0);
+  const chapterSearch=d.getElementById('academyChapterSearch');chapterSearch.value='definitely-no-such-chapter';chapterSearch.dispatchEvent(new dom.window.Event('input',{bubbles:true}));assert.equal(d.querySelectorAll('#stageNav button').length,0);chapterSearch.value='';chapterSearch.dispatchEvent(new dom.window.Event('input',{bubbles:true}));assert.equal(d.querySelectorAll('#stageNav button').length,12);assert.equal(d.querySelectorAll('#stageNav button:disabled').length,11);
+  assert.equal(d.querySelectorAll('#academySampleSelect option').length,3);d.getElementById('academySampleSelect').value='1';d.getElementById('academySampleSelect').dispatchEvent(new dom.window.Event('change',{bubbles:true}));assert.match(d.getElementById('academySampleTranscript').textContent,/entry-level solution/);assert.equal(G.hasClearance(T.ensureState(f.db),f.db,'am'),false);
   click(d,'clockInAcademy');await wait(()=>!d.getElementById('labSubmit').disabled,'official clock');
   click(d,'productMasteryLoad');await wait(()=>!d.getElementById('productMasteryContent').hidden,'product study');
   assert(d.getElementById('productMasteryPanel').textContent.includes('Start here'));
@@ -144,6 +146,15 @@ test('learner interface completes all twelve Spanish labs and owner interface re
     }else{
      const K=require('../enterprise/sbc-am-kim-simulator-v1.cjs'),persona=K.PERSONAS.find(p=>p.id===({'day3-barber':'skeptical-barber','day3-auto':'busy-mechanic','day3-restaurant':'budget-restaurant'}[key]));
      click(d,'guidedContinue');await wait(()=>d.querySelectorAll('#guidedActivityBody [data-guided-choice]').length>0,'guided call started');
+     if(key==='day3-restaurant'){
+      // Reproduce a missing pre-upgrade/expired session in the actual UI; completed checkpoints remain saved.
+      T.ensureState(f.db).amGuidedKimSessions=[];
+      d.querySelectorAll('#guidedActivityBody [data-guided-choice]')[0].click();click(d,'guidedContinue');
+      await wait(()=>d.getElementById('guidedContinue').textContent==='Resume simulated call'&&!d.getElementById('guidedContinue').disabled,'restaurant recovery');
+      assert.match(d.getElementById('guidedActivityStatus').textContent,/Earlier completed checkpoints are unaffected/);
+      assert.equal(require('../enterprise/sbc-am-guided-practicum-v1.cjs').status(T.ensureState(f.db),'am').next,'day3-restaurant');
+      click(d,'guidedContinue');await wait(()=>d.querySelectorAll('#guidedActivityBody [data-guided-choice]').length>0&&!d.getElementById('guidedContinue').disabled,'restaurant resumed');
+     }
      for(const choice of [0,1,persona.pitch.correct,...persona.objections.map(o=>o.correct),persona.close.correct]){
       d.querySelectorAll('#guidedActivityBody [data-guided-choice]')[choice].click();click(d,'guidedContinue');await wait(()=>!d.getElementById('guidedContinue').disabled,'guided call response');
      }
