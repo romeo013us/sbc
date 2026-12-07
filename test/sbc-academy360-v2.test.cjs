@@ -337,3 +337,31 @@ test('guided practicum is ordered, graded on the server and cannot be replaced b
  assert.equal(P.publicActivity('day1-match').questions.some(q=>Object.hasOwn(q,'correct')),false);
  assert.equal(P.publicActivity('day4-exam').questions.length,27);
 });
+
+test('AM-03 Account 360 practice is self-contained in the work sample in every supported language',()=>{
+ const P=require('../enterprise/sbc-am-practice-v2.cjs');
+ for(const lang of ['en','es','fil']){
+  const lab=P.publicLab('am-03',lang);
+  assert.match(lab.artifactPrompt,/Account 360/i);
+  assert.match(lab.artifactPrompt,/source|fuente|pinagmulan/i);
+  assert.match(lab.artifactPrompt,/status|estado|katayuan/i);
+  assert.match(lab.artifactPrompt,/date|fecha|petsa/i);
+  assert.equal(lab.fictional,true);assert.equal(lab.passScore,85);
+  assert.deepEqual(lab.fields.map(f=>f.id),['systems','facts','next']);
+ }
+ const result=P.gradeLab('am-03',{lang:'en',decisions:{systems:0,facts:2,next:0},artifact:'Fictional business, fictional directory source, unknown need, research hold, next review Friday with account manager.'});
+ assert.equal(result.passed,true);
+ assert.match(A.COURSE.modules.find(m=>m.id==='am-03').lesson.practice.prompt,/work.sample/i);
+ assert.doesNotMatch(A.COURSE.modules.find(m=>m.id==='am-03').lesson.practice.prompt,/open.*mock|practice-only mock/i);
+});
+
+test('AM-03 curriculum refresh preserves existing course identity and learner evidence',()=>{
+ const prior={id:A.COURSE_ID,curriculumVersion:'2026.12.04.1',status:'published',createdAt:'2026-12-04'};
+ const progress=[{userId:'am',moduleId:'am-02',status:'completed'}],attempts=[{userId:'am',moduleId:'am-02',score:100}];
+ const state={courses:[prior],progress,attempts};
+ assert.equal(A.install(state,c=>JSON.parse(JSON.stringify(c))),true);
+ assert.equal(state.courses[0],prior);assert.equal(prior.createdAt,'2026-12-04');
+ assert.match(prior.modules.find(m=>m.id==='am-03').lesson.practice.prompt,/work sample/i);
+ assert.equal(state.progress,progress);assert.equal(state.attempts,attempts);
+ assert.equal(A.install(state,c=>c),false);
+});
