@@ -1,0 +1,94 @@
+/* SBC Executive Command 360 — read-only, owner-scoped, progressive enhancement. */
+(function(root,factory){
+ const M=factory();if(typeof module==='object'&&module.exports){module.exports=M;return;}
+ if(root.SBC_OWNER_EXECUTIVE_360)return;root.SBC_OWNER_EXECUTIVE_360=M;M.install(root);
+})(typeof window!=='undefined'?window:globalThis,function(){
+ 'use strict';
+ const n=v=>Number.isSafeInteger(v)&&v>=0?v:null;
+ const signed=v=>Number.isSafeInteger(v)?v:null;
+ const ok=v=>v?.ok===true?v:null;
+ const count=(v,k)=>v&&typeof v==='object'&&!Array.isArray(v)?n(v[k]??0):null;
+ const missing=v=>Array.isArray(v?.missingTables)?v.missingTables.filter(x=>typeof x==='string'&&/^sbc_[a-z0-9_]+$/.test(x)):null;
+ function eligible(s){return s?.me?.role==='owner'&&s.view==='dashboard'&&s.data?.readOnly!==true&&s.data?.recovery?.required===false;}
+ function team(rows,me){
+  const tenant=Number(me?.tenantId??me?.tenant_id);
+  if(me?.role!=='owner'||!Number.isSafeInteger(tenant)||tenant<1||!Array.isArray(rows))return [];
+  return rows.filter(u=>u&&u.role==='account_manager'&&u.active!==false&&Number(u.tenantId??u.tenant_id)===tenant&&typeof u.id==='string'&&u.id.length>0&&u.id.length<=120).map(u=>({id:u.id,name:String(u.name||u.username||'Account manager').slice(0,130)})).slice(0,6);
+ }
+ function model(input={}){
+  const h=ok(input.health),c=ok(input.commercial)?.result||null,w=ok(input.workforce),s=ok(input.sales),o=ok(input.overview),a=ok(input.automation),e=ok(input.events);
+  const health=!h?'Unavailable':h.productionReady===true&&h.writerLeaseReady===true&&h.recoveryEvaluated===true&&h.recoveryRequired===false&&h.database==='connected'?'Ready':'Review required';
+  const workforceMissing=missing(w),salesMissing=missing(s);
+  const automation={verified:count(a?.jobs,'VERIFIED'),dead:count(a?.jobs,'DEAD_LETTER'),queued:count(a?.jobs,'QUEUED'),retry:count(a?.jobs,'RETRY'),running:count(a?.jobs,'RUNNING'),eventsVerified:count(e?.events,'VERIFIED'),coverageComplete:false};
+  const actions=[];
+  const add=(key,priority,title,detail,route)=>actions.push({key,priority,title,detail,route});
+  if(health!=='Ready')add('runtime',1,'Verify runtime and recovery','Readiness or writer lease is not confirmed. Preserve existing safeguards.','recovery');
+  if(w?.schemaReady!==true||w?.writeReady!==true)add('workforce',2,'Resolve workforce readiness',workforceMissing?.length?workforceMissing.length+' required tables missing. Review existing migration and enrollment.':'Schema / writer readiness not confirmed. Review HR and Academy.','team');
+  if(s?.schemaReady!==true||s?.writeReady!==true)add('sales',3,'Resolve sales ledger readiness',salesMissing?.length?salesMissing.length+' required tables missing. Do not estimate commissions.':'Sales ledger or writer readiness not confirmed.','sales');
+  if(automation.dead>0||automation.retry>0)add('automation',4,'Review automation exceptions','Retry or dead-letter jobs require reconciliation, not automatic replay.','automation');
+  else if(!a||!e)add('automation',4,'Verify automation evidence','One or more ledgers are unavailable. Do not treat unverified work as completed.','automation');
+  if(n(c?.leads?.dueFollowUps)>0)add('followups',5,'Review due follow-ups',c.leads.dueFollowUps+' eligible contacts due in the CRM cache.','followups');
+  if(n(c?.fulfillment?.capturedOrdersWithoutRecordedDelivery)>0)add('delivery',6,'Review paid-order delivery',c.fulfillment.capturedOrdersWithoutRecordedDelivery+' captured orders without recorded delivery.','orders');
+  if(!c)add('commercial',5,'Refresh commercial evidence','Revenue and lead snapshot not available.','sales');
+  actions.sort((a,b)=>a.priority-b.priority);
+  return {health,workforceMissing,salesMissing,workforceReady:w?.schemaReady===true&&w?.writeReady===true,salesReady:s?.schemaReady===true&&s?.writeReady===true,
+   today:n(c?.revenue?.todayCents),target:n(c?.revenue?.dailyTargetCents),gap:n(c?.revenue?.dailyGapCents),credited:n(o?.teamRevenueCents),commission:n(o?.commissionLiabilityCents),profit:o?.profitCoverage?.status==='matched_snapshot'?signed(o.profitCoverage.matchedContributionCents):null,month:o?.month||null,
+   eligible:n(c?.leads?.eligibleTotal),unassigned:n(c?.leads?.unassignedPool),assigned:n(c?.leads?.assignedToActiveManagers),due:n(c?.leads?.dueFollowUps),managers:n(c?.workforce?.activeManagers),researchers:n(c?.workforce?.activeResearchers),delivery:n(c?.fulfillment?.capturedOrdersWithoutRecordedDelivery),asOf:c?.asOf||null,automation,actions};
+ }
+ function install(win){
+  const d=win.document;let active=null,cache=null,epoch=0,controller=null,queued=false;
+  const fmt=v=>v===null||v===undefined?'Unavailable':String(v.toLocaleString('en-US'));
+  const money=v=>v===null||v===undefined?'Unavailable':new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(v/100);
+  function el(tag,value,cls){const x=d.createElement(tag);if(value!==undefined)x.textContent=String(value);if(cls)x.className=cls;return x;}
+  function button(label,fn){const b=el('button',label,'btn small');b.type='button';b.addEventListener('click',fn);return b;}
+  const go=route=>{const map={team:'workforce',followups:'followups',orders:'orders',recovery:'dashboard'};if(route==='sales'){win.open('/sbc-sales-command.html','_blank','noopener');return;}if(route==='automation'){const x=d.querySelector('.nav-item[data-view="automation"]')||d.querySelector('.nav-item[data-view="kimautomation"]');if(x){x.click();return;}win.SBC_COMMAND_FOCUS?.showAll();return;}if(route==='recovery'){win.SBC_COMMAND_FOCUS?.showAll();return;}if(map[route]&&typeof win.sbcNavigate==='function')win.sbcNavigate(map[route]);};
+  function metric(parent,label,value){const x=el('div',undefined,'sbc-x360-metric');x.append(el('span',label),el('strong',value));parent.append(x);}
+  function card(grid,title,items,note){const c=el('article',undefined,'sbc-x360-card');c.append(el('h3',title));items.forEach(([k,v])=>metric(c,k,v));if(note)c.append(el('p',note,'sbc-x360-note'));grid.append(c);return c;}
+  function scope(){const s=win.state;return eligible(s)?String(s.me.id??'')+'|'+String(s.me.tenantId??s.me.tenant_id??''):null;}
+  function paint(panel,snapshot){
+   const m=model(snapshot?.data),body=panel.querySelector('.sbc-x360-body');if(!body)return;
+   body.replaceChildren();const note=el('p',snapshot?.loading?'Reading current evidence…':snapshot?.at?'Read at '+new Date(snapshot.at).toLocaleTimeString('en-US',{timeZone:'America/New_York'})+' ET · refresh on demand':'No verified snapshot yet.','sbc-x360-note');body.append(note);
+   const queue=el('section',undefined,'sbc-x360-queue');queue.append(el('h3','Your decision queue'));if(snapshot?.loading&&!snapshot?.at)queue.append(el('p','Checking readiness and commercial evidence.'));else if(!m.actions.length)queue.append(el('p','No exceptions in the available sources. This is not full production certification.'));else for(const x of m.actions){const row=el('div',undefined,'sbc-x360-action');const copy=el('div');copy.append(el('strong',x.title),el('p',x.detail));row.append(copy,button('Review',()=>go(x.route)));queue.append(row);}body.append(queue);
+   const grid=el('div',undefined,'sbc-x360-grid');
+   card(grid,'Revenue & cash evidence',[['Recorded captures today',money(m.today)],['Daily team goal',money(m.target)],['Gap to goal',money(m.gap)],['Reconciled AM sales · '+(m.month||'month'),money(m.credited)],['Matched contribution · month',money(m.profit)],['Recorded commission liability',money(m.commission)]],'Recorded Square metadata and reconciled ledger only. Contribution is not net profit or bank balance. Owner sales excluded from AM totals.');
+   card(grid,'Sales engine',[['Eligible leads · cache',fmt(m.eligible)],['Unassigned eligible',fmt(m.unassigned)],['Assigned to active AMs',fmt(m.assigned)],['Due follow-ups',fmt(m.due)],['Paid orders pending recorded delivery',fmt(m.delivery)]],'Planning counts, not verified outreach clearance or inventory freshness.');
+   const staff=card(grid,'People & Academy',[['Active AM accounts',fmt(m.managers)],['Active researcher accounts',fmt(m.researchers)],['Workforce schema / writer',m.workforceReady?'Ready':'Review required'],['Sales schema / writer',m.salesReady?'Ready':'Review required']],'Account counts are not certification. Academy records are read from the existing owner endpoint.');
+   for(const row of snapshot?.academy||[]){const a=ok(row.result)?.academy;metric(staff,row.name,a?fmt(n(a.completedModules))+' / '+fmt(n(a.totalModules))+' modules · '+fmt(n(a.trainingMinutes))+' min · '+(a.certified===true?'Certified':'Certification pending'):'Academy evidence unavailable');}
+   if(!snapshot?.academy?.length)staff.append(el('p','Individual progress not available in this snapshot.','sbc-x360-note'));
+   card(grid,'Automation & system integrity',[['Runtime readiness',m.health],['Verified ledger jobs today',fmt(m.automation.verified)],['Queued / retry',fmt(m.automation.queued)+' / '+fmt(m.automation.retry)],['Dead-letter jobs',fmt(m.automation.dead)],['Verified assignment events',fmt(m.automation.eventsVerified)]],'Ledger coverage incomplete; no company-wide autonomy score. No additional publisher or provider calls.');
+   body.append(grid);
+   if(m.workforceMissing?.length||m.salesMissing?.length){const det=el('details',undefined,'sbc-x360-evidence');det.append(el('summary','Database readiness evidence'));for(const x of [...new Set([...(m.workforceMissing||[]),...(m.salesMissing||[])])])det.append(el('p',x));body.append(det);}
+   body.append(el('p','Commercial source: '+(m.asOf||'Unavailable')+' · no automatic hiring, outreach, migration, payment or publishing.','sbc-x360-note'));
+  }
+  async function refresh(panel,key){
+   if(!panel.isConnected||scope()!==key||active?.busy)return;
+   const generation=++epoch;controller?.abort();controller=new win.AbortController();const signal=controller.signal;
+   active.busy=true;panel.querySelector('button[data-refresh]').disabled=true;
+   const previous=cache?.key===key?cache:null;paint(panel,{...previous,loading:true});
+   async function read(path){try{const local=new win.AbortController();const cancel=()=>local.abort();signal.addEventListener('abort',cancel,{once:true});if(signal.aborted)local.abort();const timer=win.setTimeout(cancel,12000);try{const r=await win.fetch(path,{method:'GET',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'},signal:local.signal});if(!r.ok)return null;const v=await r.json();return ok(v);}finally{win.clearTimeout(timer);signal.removeEventListener('abort',cancel);}}catch(_){return null;}}
+   const data={};const entries=[['health','/api/health'],['commercial','/api/owner/sales-command/commercial-execution'],['workforce','/api/owner/sales-command/workforce/readiness'],['sales','/api/owner/sales-command/readiness'],['automation','/api/owner/autonomy360/status'],['events','/api/owner/autonomy360/business-events']];
+   for(let i=0;i<entries.length&&!signal.aborted;i+=3)await Promise.all(entries.slice(i,i+3).map(async([k,p])=>{data[k]=await read(p);}));
+   if(data.sales?.schemaReady===true&&!signal.aborted)data.overview=await read('/api/owner/sales-command/overview');
+   let people=team(win.state?.data?.users,win.state?.me);if(!people.length&&Array.isArray(data.overview?.managers))people=data.overview.managers.filter(x=>x.active===true&&typeof x.managerId==='string').slice(0,6).map(x=>({id:x.managerId,name:String(x.name||'Account manager').slice(0,130)}));
+   const academy=[];for(let i=0;i<people.length&&!signal.aborted;i+=3){const rows=await Promise.all(people.slice(i,i+3).map(async p=>({name:p.name,result:await read('/api/owner/sales-command/workforce/academy?managerId='+encodeURIComponent(p.id))})));academy.push(...rows);}
+   if(epoch!==generation||scope()!==key||!panel.isConnected)return;
+   cache={key,data,academy,at:Date.now()};active.busy=false;panel.querySelector('button[data-refresh]').disabled=false;paint(panel,cache);
+  }
+  function mount(){
+   queued=false;const key=scope(),home=d.getElementById('sbc-owner-daily-home');const focus=d.documentElement.dataset.sbcOwnerRoutine==='true';
+   if(!key||!home||!focus){if(active){++epoch;controller?.abort();active.panel.remove();active=null;}if(!key||cache?.key!==key)cache=null;return;}
+   if(active?.panel.isConnected&&active.home===home&&active.key===key)return;
+   ++epoch;controller?.abort();if(active)active.panel.remove();
+   const panel=el('section',undefined,'sbc-x360');panel.setAttribute('aria-label','Executive Command 360');
+   const head=el('header',undefined,'sbc-x360-head'),heading=el('div');heading.append(el('p','SUCCESSFUL BY CHOICE · OWNER OS','sbc-x360-kicker'),el('h2','Executive Command 360'),el('p','Run the company. Know what matters. Act with evidence.'));const reload=button('Refresh briefing',()=>refresh(panel,key));reload.dataset.refresh='true';head.append(heading,reload);panel.append(head,el('div',undefined,'sbc-x360-body'));home.prepend(panel);
+   // Preserve the original six controls as a single reversible detail group.
+   const legacy=Array.from(home.children).filter(x=>x.matches('[data-sbc-owner-daily-card]'));if(legacy.length){const detail=el('details',undefined,'sbc-x360-legacy');detail.append(el('summary','Daily operations · tasks, quotes, production and shortcuts'));const inner=el('div',undefined,'sbc-x360-grid');legacy.forEach(x=>inner.append(x));detail.append(inner);home.append(detail);}
+   active={panel,home,key,busy:false};const saved=cache?.key===key?cache:null;paint(panel,saved);if(!saved||Date.now()-saved.at>60000)void refresh(panel,key);
+  }
+  function schedule(){if(queued)return;queued=true;win.queueMicrotask(mount);}
+  const content=d.getElementById('content');if(content&&typeof win.MutationObserver==='function')new win.MutationObserver(schedule).observe(content,{childList:true,subtree:true});
+  if(typeof win.MutationObserver==='function')new win.MutationObserver(schedule).observe(d.documentElement,{attributes:true,attributeFilter:['data-sbc-owner-routine']});
+  win.addEventListener('sbc:authenticated',schedule);win.addEventListener('sbc:view-rendered',schedule);schedule();
+ }
+ return Object.freeze({model,team,eligible,install});
+});
