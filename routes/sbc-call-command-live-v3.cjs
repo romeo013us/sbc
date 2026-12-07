@@ -55,6 +55,8 @@ async function authorize(ctx,row,user,tenant,cfg,queryable=ctx.mysqlPool){
  // and tenant-scoped CRM language state, including signed Twilio webhooks. A
  // missing/partially loaded CRM cache must fail closed rather than bypass approval.
  if(user?.role==='account_manager'){
+  const openShifts=(ctx.db?.settings?.v9?.timeEntries||[]).filter(e=>String(e.userId)===String(user.id)&&!e.clockOut);
+  if(openShifts.some(e=>Boolean(e.activeBreak)))reasons.push('ACCOUNT_MANAGER_ON_BREAK');
   const worker=(ctx.db?.users||[]).find(u=>String(u.id)===String(user.id)&&
    Number(u.tenantId??u.tenant_id)===Number(tenant)&&u.role==='account_manager'&&u.active!==false);
   if(!worker)reasons.push('ACCOUNT_MANAGER_NOT_ACTIVE');
