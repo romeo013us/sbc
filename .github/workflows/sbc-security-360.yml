@@ -1,0 +1,26 @@
+name: SBC Security 360 — evidence and production dependency audit
+on:
+  pull_request:
+  push:
+    branches: [a-sbc-master]
+permissions:
+  contents: read
+jobs:
+  security-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test test/sbc-security-360-v1.test.cjs
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm audit --omit=dev --audit-level=high
