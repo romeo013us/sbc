@@ -121,6 +121,18 @@
    ...profitCoverageCards(summary.profitCoverage)
   ]);
   table(managers);
+  const old=document.getElementById('sbcPerformanceIntelligenceOwner');if(old)old.remove();
+  const panel=make('section');panel.id='sbcPerformanceIntelligenceOwner';panel.className='panel';
+  panel.append(make('h2','Performance Intelligence 360'),make('p','Recorded financial evidence and coaching coverage. Missing evidence is not a zero score. No automatic employment or pay decisions.'));
+  for(const m of managers){const pi=m.performanceIntelligence;if(!pi)continue;
+   const row=make('details');row.append(make('summary',m.name+' · '+(pi.scorecard.score==null?'Score pending evidence':pi.scorecard.score+' / 100')+' · '+pi.scorecard.coveragePoints+' / 100 evidence coverage'));
+   row.append(make('p','Recorded weekly remaining target: '+(pi.weekly?.remainingCents==null?'Not confirmed':money(pi.weekly.remainingCents))));
+   row.append(make('p','Recorded month gross profit: '+(pi.recordedProfitCents==null?'Unavailable':money(pi.recordedProfitCents))+' · ledger completeness not verified'));
+   for(const [key,v] of Object.entries(pi.scorecard.categories))row.append(make('p',key.replace(/([A-Z])/g,' $1')+' ('+v.weight+' points): '+(v.points==null?'Evidence required':v.points)));
+   for(const item of pi.coaching||[])row.append(make('p',item.trigger+' — '+item.training+'. '+item.action));panel.append(row);
+  }
+  $('kpis').after(panel);
+
   for(const id of ['termsManager','creditManager','actionManager','workforceManager'])
    options(id,managers,r=>r.name+' · '+r.managerId);
   options('workstationManager',managers.filter(r=>r.active),r=>r.name+' · '+r.managerId);
