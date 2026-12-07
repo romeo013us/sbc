@@ -728,6 +728,17 @@ Successful By Choice makes it easier to build a professional business presence w
  </div>
  </section>
 
+ <section id="sbc-media-coverage" class="section" aria-labelledby="sbc-media-title">
+  <div class="container">
+   <div class="eyebrow">SBC IN THE NEWS</div>
+   <h2 id="sbc-media-title">From Miami to the world.</h2>
+   <div class="hero-proof" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));margin-top:24px">
+    <article class="service-card"><p>ProActive Business Channel · December 2, 2026 · News article</p><h3>Miami Founder Starts Campaign to Spotlight Small Firms</h3><p>Project Zero and the vision behind our independent-business spotlight challenge.</p><p><a href="https://probusinesschannel.com/articles/miami-founder-starts-campaign-to-spotlight-small-firms">Read the original article ↗</a></p></article>
+    <article class="service-card"><p>Free Press Releases · United Kingdom · December 7, 2026 · Press release</p><h3>Miami business launches free global independent-business spotlight challenge</h3><p>Our campaign announcement has been published on the UK platform. One million businesses is our goal; participation is free.</p><p><a href="https://www.freepressreleases.co.uk/releases/miami-business-launches-free-global-independent-business-spotlight-challenge/">Read the UK press release ↗</a></p></article>
+   </div>
+   <p style="margin-top:18px"><a href="https://projectzero.sbcmia.com/">Explore Project Zero ↗</a></p>
+  </div>
+ </section>
  <section id="why-sbc" class="section difference">
   <div class="container">
    <div class="section-heading">
