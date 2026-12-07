@@ -354,3 +354,14 @@ test('AM-03 Account 360 practice is self-contained in the work sample in every s
  assert.match(A.COURSE.modules.find(m=>m.id==='am-03').lesson.practice.prompt,/work.sample/i);
  assert.doesNotMatch(A.COURSE.modules.find(m=>m.id==='am-03').lesson.practice.prompt,/open.*mock|practice-only mock/i);
 });
+
+test('AM-03 curriculum refresh preserves existing course identity and learner evidence',()=>{
+ const prior={id:A.COURSE_ID,curriculumVersion:'2026.12.04.1',status:'published',createdAt:'2026-12-04'};
+ const progress=[{userId:'am',moduleId:'am-02',status:'completed'}],attempts=[{userId:'am',moduleId:'am-02',score:100}];
+ const state={courses:[prior],progress,attempts};
+ assert.equal(A.install(state,c=>JSON.parse(JSON.stringify(c))),true);
+ assert.equal(state.courses[0],prior);assert.equal(prior.createdAt,'2026-12-04');
+ assert.match(prior.modules.find(m=>m.id==='am-03').lesson.practice.prompt,/work sample/i);
+ assert.equal(state.progress,progress);assert.equal(state.attempts,attempts);
+ assert.equal(A.install(state,c=>c),false);
+});
