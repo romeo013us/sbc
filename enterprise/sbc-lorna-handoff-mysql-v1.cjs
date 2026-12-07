@@ -42,6 +42,10 @@ function createMysqlHandoffRepository({pool,lookupCustomer,lookupWorker}={}){
      if(!updates.managerId)throw Error('MANAGER_ID_REQUIRED');
      await conn.query('INSERT INTO sbc_account_ownership_v1(tenant_id,customer_id,manager_id,assigned_by,updated_at) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE manager_id=VALUES(manager_id),assigned_by=VALUES(assigned_by),updated_at=VALUES(updated_at)',
       [t,existing[0].customer_id,updates.managerId,'owner-handoff',dateSql(updates.updatedAt)]);
+     // Opt-in only after the reviewed migration. Event and ownership commit together.
+     if(process.env.SBC_AUTONOMY_HANDOFF_OUTBOX==='true'){
+      await require('./sbc-autonomy-business-events-v1.cjs').recordAssignment(conn,{tenantId:Number(t),handoffId:String(id),customerId:String(existing[0].customer_id),managerId:String(updates.managerId),occurredAt:new Date(updates.updatedAt).toISOString()});
+     }
     }
     return true;
    });
