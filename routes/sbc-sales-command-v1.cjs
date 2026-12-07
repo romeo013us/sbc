@@ -10,6 +10,7 @@ const HIRING=require('../enterprise/sbc-sales-hiring-scorecard-v1.cjs');
 const HR_COMP=require('../enterprise/sbc-hr-compensation-v1.cjs');
 const HOLD=require('../enterprise/sbc-commission-hold-v1.cjs');
 const WORKFORCE=require('../enterprise/sbc-workforce-performance-v2.cjs');
+const PERFORMANCE=require('../enterprise/sbc-performance-intelligence-v1.cjs');
 const ACADEMY_GATES=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const ACADEMY_BUDGET=require('../enterprise/sbc-am-training-budget-v1.cjs');
 const MONEY=require('../enterprise/v6640-payment-evidence.cjs');
@@ -592,7 +593,7 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    for(const u of managers){
     const r=await read(ctx,t,String(u.id),month);
     rows.push({managerId:String(u.id),name:val(u.name||u.username||u.id,130),
-      active:u.active!==false,...r});
+      active:u.active!==false,...r,performanceIntelligence:PERFORMANCE.recordedProjection(r,{owner:true,month})});
    }
    const total=rows.reduce((a,r)=>a+r.revenueCents,0);
    const profit=rows.reduce((a,r)=>a+r.profitCents,0);
@@ -619,7 +620,7 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    const r=await read(ctx,t,actor,month);
    const {profitCents,lockedStatement,...safe}=r; // company gross profit remains owner-private
    const visibleLocked=lockedStatement?((({profitCents,...fields})=>fields)(lockedStatement)):null;
-   return res.json({ok:true,readOnly:true,...safe,lockedStatement:visibleLocked,managerId:actor,
+   return res.json({ok:true,readOnly:true,...safe,lockedStatement:visibleLocked,managerId:actor,performanceIntelligence:PERFORMANCE.recordedProjection(r,{owner:false,month}),
      statusNote:'Estimated until month close and owner approval. No automatic payouts.'});
   }catch(e){return error(res,e)}
  });
