@@ -337,3 +337,20 @@ test('guided practicum is ordered, graded on the server and cannot be replaced b
  assert.equal(P.publicActivity('day1-match').questions.some(q=>Object.hasOwn(q,'correct')),false);
  assert.equal(P.publicActivity('day4-exam').questions.length,27);
 });
+
+test('AM-03 Account 360 practice is self-contained in the work sample in every supported language',()=>{
+ const P=require('../enterprise/sbc-am-practice-v2.cjs');
+ for(const lang of ['en','es','fil']){
+  const lab=P.publicLab('am-03',lang);
+  assert.match(lab.artifactPrompt,/Account 360/i);
+  assert.match(lab.artifactPrompt,/source|fuente|pinagmulan/i);
+  assert.match(lab.artifactPrompt,/status|estado|katayuan/i);
+  assert.match(lab.artifactPrompt,/date|fecha|petsa/i);
+  assert.equal(lab.fictional,true);assert.equal(lab.passScore,85);
+  assert.deepEqual(lab.fields.map(f=>f.id),['systems','facts','next']);
+ }
+ const result=P.gradeLab('am-03',{lang:'en',decisions:{systems:0,facts:2,next:0},artifact:'Fictional business, fictional directory source, unknown need, research hold, next review Friday with account manager.'});
+ assert.equal(result.passed,true);
+ assert.match(A.COURSE.modules.find(m=>m.id==='am-03').lesson.practice.prompt,/work.sample/i);
+ assert.doesNotMatch(A.COURSE.modules.find(m=>m.id==='am-03').lesson.practice.prompt,/open.*mock|practice-only mock/i);
+});
