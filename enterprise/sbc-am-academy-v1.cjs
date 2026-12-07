@@ -621,7 +621,7 @@ learn:[
 ],
 es:['Revise la identidad, el sector, los datos de contacto y la fuente del registro.','Solo gestione las cuentas asignadas a su cartera.','Separe hechos, palabras del cliente, hipótesis y preguntas pendientes.','Después de una conversación autorizada, registre el resultado y la próxima fecha de seguimiento.'],
 say:'Before I recommend anything, I want to make sure I have your business details correct and understand which outcome matters most to you.',
-practice:'Use the practice-only mock Account 360. Enter a sourced business identity, a discovery note, a safe status and a follow-up date.',
+practice:'Continue to Prove and use the built-in work sample as your Account 360 practice. In the fictional case note, enter the business identity and source, discovery note, safe status and follow-up date. Complete each decision and select Score my work sample. Do not open live Account 360.',
 red:'Claiming to have called, marking a lead verified without evidence, editing another account, or logging fabricated contact consent.',
 case:'A phone number returns as disconnected but the email seems correct. What should you do with the account?',
 quiz:[
