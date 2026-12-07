@@ -454,7 +454,9 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
   res.setHeader('Cache-Control','no-store');
   try{const {ctx,t}=gate(req),b=req.body||{},m=CALC.id(b.managerId);staff(ctx,t,m);
    const academy=await academySnapshot(ctx,t,m),trial=await enrolledTrial(ctx,t,m);
-   return res.json({ok:true,readOnly:true,coaching:WORKFORCE.coaching({academy,trial,ledgerReviewed:b.ledgerReviewed===true})});
+   const funnel=b.funnel===undefined?null:PERFORMANCE.diagnoseFunnel(b.funnel);
+   const comparison=b.comparison===undefined?null:PERFORMANCE.compareFunnel(b.comparison);
+   return res.json({ok:true,readOnly:true,coaching:WORKFORCE.coaching({academy,trial,ledgerReviewed:b.ledgerReviewed===true}),funnel,comparison,coachingEvidenceSource:'OWNER_REVIEWED_PREVIEW_NOT_SYSTEM_VERIFIED',automaticAssignment:false});
   }catch(e){return error(res,e)}
  });
  // Four complete Monday-Sunday weeks, all after the employee's trial start.
