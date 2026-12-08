@@ -26,7 +26,10 @@ const AGENTS = [
   {key:'CLOSER', name:'Closing Agent', kind:'worker', brain:'CLOSING', can:['build_quotes','recommend_bundles','create_checkout','schedule_followup'], cannot:['override_catalog','bypass_governor','issue_refund','alter_credentials']},
   {key:'FULFILLMENT', name:'Fulfillment Agent', kind:'worker', brain:'FULFILLMENT', can:['create_jobs','track_provisioning','run_qa','emit_exceptions'], cannot:['issue_refund','change_payment_status','bypass_idempotency']},
   {key:'GUARDIAN', name:'Guardian Agent', kind:'control', brain:'RECOVERY', can:['inspect_health','quarantine_jobs','freeze_agent','escalate'], cannot:['approve_financial_hold','bypass_owner_gate']},
-  {key:'ANALYST', name:'Business Analyst Agent', kind:'intelligence', brain:'TELEMETRY', can:['analyze_metrics','calculate_margin','surface_anomalies','recommend'], cannot:['execute_financial_action','change_catalog']}
+  {key:'ANALYST', name:'Business Analyst Agent', kind:'intelligence', brain:'TELEMETRY', can:['analyze_metrics','calculate_margin','surface_anomalies','recommend'], cannot:['execute_financial_action','change_catalog']},
+  {key:'ACADEMY_TRAINER',name:'Academy Director',kind:'worker',brain:'CONTEXT',can:['prepare_role_guidance','coach_approved_curriculum','escalate_training_gap'],cannot:['grant_certification','change_payroll','bypass_training_gates','require_off_clock_work']},
+  {key:'CUSTOMER_SUPPORT',name:'Customer Success Agent',kind:'worker',brain:'ACCOUNT_MANAGER',can:['triage_cases','prepare_approved_replies','escalate_cases'],cannot:['issue_refunds','alter_credentials','contact_suppressed']},
+  {key:'FINANCE_OPERATIONS',name:'Financial Controller Agent',kind:'worker',brain:'TELEMETRY',can:['reconcile_receipts','identify_discrepancies','prepare_financial_reports'],cannot:['execute_financial_action','alter_compensation','bypass_governor']}
 ];
 
 function id(prefix){ return `${prefix}_${crypto.randomUUID()}`; }
