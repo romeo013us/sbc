@@ -114,3 +114,24 @@ test('staging is idempotent and cannot rewrite unrelated or already-unsafe serve
  assert.equal(STAGE.patchServer(patched),patched);
  assert.throws(()=>STAGE.patchServer('unrelated code'),/OWNER_CSV_IMPORT_ROUTE_NOT_FOUND/);
 });
+
+
+test('Command Center CSV parser preserves aliases and quoted notes, rejects malformed rows',()=>{
+ const source=read('browser_public/app.js');
+ const start=source.indexOf('function parseCSV(text){'),end=source.indexOf('async function submitClientFindrImport()',start);
+ assert(start>=0&&end>start);
+ const sandbox={};
+ vm.runInNewContext(source.slice(start,end)+';this.parse=parseCSV;',sandbox);
+ const parse=sandbox.parse;
+ const rows=parse('\uFEFFBusiness Name,Phone Number,Website Status,Research Notes\r\n"Café, LLC",3055550101,No website,"Line 1\nLine 2"');
+ assert.equal(rows[0].business_name,'Café, LLC');
+ assert.equal(rows[0].phone,'3055550101');
+ assert.equal(rows[0].website_status,'No website');
+ assert.equal(rows[0].research_notes,'Line 1\nLine 2');
+ assert.throws(()=>parse('Business Name,Phone\nExample'),/row 2/i);
+ assert.throws(()=>parse('Business Name,Phone\nExample,123,extra'),/row 2/i);
+ assert.throws(()=>parse('Business Name,Phone\nEx"ample,123'),/row 2/i);
+ assert.throws(()=>parse('Business Name,Phone\nEx\u0000ample,123'),/row 2/i);
+ assert.throws(()=>parse('PK\u0003\u0004xl/workbook.xml'),/spreadsheet/i);
+ assert.throws(()=>parse('Unrelated,Phone\nExample,123'),/business name/i);
+});
