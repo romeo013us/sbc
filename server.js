@@ -10826,7 +10826,7 @@ registerV56190CapabilityFabric(app,{auth,ownerOnly});
 registerV56200RevenueProof(app,{auth,ownerOnly});
 registerV56210CommercialReadiness(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null})});
 registerV56220EconomicControl(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null,sqlDateTime})});
-try{V56220_ECONOMIC_CONTROL.init({db,mysqlPool,audit,saveData,user:null,sqlDateTime});}catch(e){console.warn('[V56.22 ECONOMIC CONTROL] startup:',e.message);}
+try{V56220_ECONOMIC_CONTROL.init({get db(){return db},get mysqlPool(){return mysqlPool},audit,saveData,user:null,sqlDateTime,canWrite:()=>!SBC_RUNTIME_READ_ONLY&&Boolean(mysqlPool)&&sbcWriterLeaseReady&&MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&!sbcShutdownStarted});}catch(e){console.warn('[V56.22 ECONOMIC CONTROL] startup:',e.message);}
 registerV56221RevenueMarketing(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null,sqlDateTime})});
 try{V56221_REVENUE_MARKETING.configure({db,mysqlPool,audit,saveData,user:null,sqlDateTime});V56221_REVENUE_MARKETING.start();}catch(e){console.warn('[V56.22.1 REVENUE MARKETING] startup:',e.message);}
 const SBC_KIM_DESTINATION_AUTOPILOT = V56230_DESTINATION_ENGINE.createController({db,mysqlPool,audit,saveData,sqlDateTime,marketing:V56221_REVENUE_MARKETING,kimMission:global.__SBC_KIM_MISSION_CONTROLLER,economicControl:V56220_ECONOMIC_CONTROL,logger:console});
