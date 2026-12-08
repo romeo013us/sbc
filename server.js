@@ -3083,7 +3083,7 @@ require('./routes/sbc-marketing-receipts.cjs').registerMarketingReceipts(app,{
   canWrite:() => !SBC_RUNTIME_READ_ONLY && MYSQL_RECOVERY_EVALUATED && !MYSQL_RECOVERY_REQUIRED && sbcWriterLeaseReady,
   getKey:() => process.env.SBC_WINDSOR_API_KEY
 });
-require('./routes/sbc-autonomy360-v1.cjs').register(app,{auth,ownerOnly,tenantOf:requireRequestTenant,corporateTenant:TENANT_DEFAULT_ID,getPool:()=>mysqlPool,canWrite:()=>!SBC_RUNTIME_READ_ONLY&&!sbcShutdownStarted&&MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&sbcWriterLeaseReady});
+const SBC_NATIVE_AUTONOMY=require('./routes/sbc-autonomy360-v1.cjs').register(app,{auth,ownerOnly,tenantOf:requireRequestTenant,corporateTenant:TENANT_DEFAULT_ID,getPool:()=>mysqlPool,canWrite:()=>!SBC_RUNTIME_READ_ONLY&&!sbcShutdownStarted&&MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&sbcWriterLeaseReady,reconcilePaidOrders:(tenant,options)=>SBC_CUSTOMER_JOURNEY.reconcilePaidOrders(tenant,options)});
 async function sbcEnsureMarketingHubSchema(){
  if(!mysqlPool)throw Object.assign(new Error('MARKETING_MYSQL_UNAVAILABLE'),{status:503});
  if(SBC_RUNTIME_READ_ONLY||!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!sbcWriterLeaseReady)throw Object.assign(new Error('MARKETING_WRITER_GATE_CLOSED'),{status:423});
@@ -4542,6 +4542,7 @@ async function gracefulShutdown(signal='SIGTERM'){
   try{RUNTIME_HARDENING.beginShutdown();}catch{}
   console.log(`[SBC SHUTDOWN] ${signal} received; draining active work.`);
   for(const t of sbcBackgroundTimers)try{clearInterval(t)}catch{}
+  try{SBC_NATIVE_AUTONOMY.stop()}catch{}
   try{if(mysqlKeepaliveTimer)clearInterval(mysqlKeepaliveTimer)}catch{}
   mysqlKeepaliveTimer=null;
   const deadline=Date.now()+Math.max(1000,Math.min(15000,Number(process.env.SBC_SHUTDOWN_DRAIN_MS||10000)));
