@@ -1,0 +1,46 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {supportPlan,financeReport,financeCycle}=require('../enterprise/sbc-native-service-agents-v1.cjs');
+const now=Date.parse('2026-12-08T14:00:00Z'),customer={id:'c',tenantId:1},msg={id:'m',customerId:'c',senderType:'customer',body:'Where can I view my orders?',createdAt:new Date(now-1000).toISOString()};
+test('support answers an exact approved navigation question, not a financial or credential request',()=>{assert.equal(supportPlan(msg,customer,1,now).state,'ANSWER');for(const body of ['refund me','reset my password','Where can I view my orders? Also refund me'])assert.equal(supportPlan({...msg,body},customer,1,now).state,'REVIEW');});
+test('support excludes other tenants, stale messages and suppressed accounts',()=>{assert.equal(supportPlan(msg,{...customer,tenantId:2},1,now),null);assert.equal(supportPlan({...msg,createdAt:new Date(now-172800000).toISOString()},customer,1,now),null);assert.equal(supportPlan(msg,{...customer,doNotContact:true},1,now).state,'REVIEW');});
+const order=(id,patch={})=>({id,tenant_id:1,price:'199.00',status:'New',notes:JSON.stringify({squareOrderId:'sq-'+id,squarePaymentId:'pay-'+id,squarePaymentStatus:'COMPLETED',squarePaymentCompletedAt:'2026-12-08T13:00:00Z'}),...patch});
+test('finance distinguishes recorded capture from cash, status-only and duplicate evidence',()=>{const r=financeReport([order('a'),order('b',{status:'Paid',notes:'{}'}),order('c',{notes:order('a').notes}),order('d'),order('e',{tenant_id:2}),order('f',{customer_name:'SBC SYSTEM TEST — DO NOT SERVICE'})],1);assert.equal(r.recordedCaptureCount,1);assert.equal(r.recordedOrderValueCents,19900);assert.equal(r.duplicateEvidenceCount,2);assert.equal(r.statusOnlyCount,1);assert.equal(r.bankVerified,false);});
+test('finance writes an evidence snapshot once and verifies readback',async()=>{let stored=null,writes=0;const pool={query:async(sql,args)=>{if(sql.includes('FROM sbc_orders'))return [[order('a')]];if(sql.startsWith('SELECT'))return [stored?[{value_json:stored}]:[]];writes++;stored=args[3];return [{affectedRows:1}];}};const opts={pool,tenant:1,canWrite:()=>true};assert.equal((await financeCycle(opts)).created,1);assert.equal((await financeCycle(opts)).created,0);assert.equal(writes,1);});
+test('finance fails closed when the writer is held',async()=>{await assert.rejects(financeCycle({pool:{query:()=>{throw Error('unexpected query');}},tenant:1,canWrite:()=>false}),/WRITER_CLOSED/);});
+
+test('support persists an in-portal answer and does not duplicate on replay',async()=>{
+ const {supportCycle}=require('../enterprise/sbc-native-service-agents-v1.cjs');
+ const db={customers:[customer],customerAccounts:[{customerId:'c',active:true,passwordHash:'fixture'}],customerMessages:[msg],tasks:[]};let saved=JSON.parse(JSON.stringify(db)),commits=0;
+ const pool={query:async()=>[[{payload:JSON.stringify(saved)}]]};
+ const service={db,transaction:async(work,keys,verify,shouldCommit)=>{const v=work();if(shouldCommit(v)){commits++;saved=JSON.parse(JSON.stringify(db));}await verify(v);return v;}};
+ const opts={service,pool,tenant:1,canWrite:()=>true,clock:()=>now};
+ assert.equal((await supportCycle(opts)).created,1);assert.equal(saved.customerMessages.length,2);assert.match(saved.customerMessages[1].body,/Open Orders/);
+ assert.equal((await supportCycle(opts)).created,0);assert.equal(commits,1);
+});
+test('ambiguous support requests become existing journey tasks without a customer response',async()=>{
+ const {supportCycle}=require('../enterprise/sbc-native-service-agents-v1.cjs');
+ const db={customers:[customer],customerAccounts:[{customerId:'c',active:true,passwordHash:'fixture'}],customerMessages:[{...msg,body:'Please refund my payment'}],tasks:[]};let saved=JSON.parse(JSON.stringify(db));
+ const pool={query:async()=>[[{payload:JSON.stringify(saved)}]]};
+ const service={db,ownerFor:()=>({id:'owner'}),task:(c,title,key)=>{const task={id:'t',tenantId:1,customerId:c.id,title,journeyTaskKey:key};db.tasks.push(task);return task;},transaction:async(work,keys,verify,shouldCommit)=>{const v=work();if(shouldCommit(v))saved=JSON.parse(JSON.stringify(db));await verify(v);return v;}};
+ const opts={service,pool,tenant:1,canWrite:()=>true,clock:()=>now};
+ assert.equal((await supportCycle(opts)).held,1);assert.equal(saved.tasks.length,1);assert.equal(saved.customerMessages.length,1);assert.equal((await supportCycle(opts)).created,0);
+});
+test('support never reports a reply verified when workspace persistence is absent',async()=>{
+ const {supportCycle}=require('../enterprise/sbc-native-service-agents-v1.cjs');
+ const db={customers:[customer],customerAccounts:[{customerId:'c',active:true,passwordHash:'fixture'}],customerMessages:[msg],tasks:[]},saved=JSON.stringify(db);
+ const service={db,transaction:async(work,keys,verify)=>{const v=work();await verify(v);return v;}};
+ await assert.rejects(supportCycle({service,pool:{query:async()=>[[{payload:saved}]]},tenant:1,canWrite:()=>true,clock:()=>now}),/SUPPORT_READBACK_FAILED/);
+});
+test('native supervisor runs service agents independently and surfaces held work',async()=>{
+ const {createRuntime}=require('../enterprise/sbc-autonomy-runtime-v1.cjs');const pool={};let finance=0;
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),support:async()=>{throw Error('SUPPORT_READBACK_FAILED');},finance:async()=>{finance++;return {created:1,eligible:1,held:1,remaining:0};}});
+ await runtime.tick();assert.equal(finance,1);assert.equal(runtime.status().lanes.support.reason,'SUPPORT_READBACK_FAILED');assert.equal(runtime.status().lanes.finance.created,1);assert.equal(runtime.status().businessOutcome,'review_required');
+});
+
+test('opted out and protected QA customers cannot receive automated answers',()=>{
+ for(const patch of [{optedOut:true},{isTestRecord:true},{status:'Archived'}])assert.equal(supportPlan(msg,{...customer,...patch},1,now).state,'REVIEW');
+});
+test('refunded and charged-back orders are never counted as current recorded captures',()=>{
+ const r=financeReport([order('a',{status:'Refunded'}),order('b',{status:'Chargeback'}),order('c')],1);assert.equal(r.recordedCaptureCount,1);assert.equal(r.recordedOrderValueCents,19900);
+});

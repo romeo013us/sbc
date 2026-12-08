@@ -5,8 +5,10 @@ const {businessDate,validDay}=require('../enterprise/sbc-marketing-readback.cjs'
 const {createRuntime}=require('../enterprise/sbc-autonomy-runtime-v1.cjs');
 const ACADEMY_DIRECTOR=require('../enterprise/sbc-academy-director-v1.cjs');
 const AM_GATES=require('../enterprise/sbc-am-academy-gates-v1.cjs');
-function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,reconcilePaidOrders,reconcileInquiryTasks,getDb,clock=Date.now,backgroundRuntime=process.env.NODE_ENV==='production'&&process.env.SBC_RUNTIME_ROLE==='writer'&&process.env.SBC_AUTONOMY_RUNTIME_ENABLED!=='false'}){
- const runtime=createRuntime({tenant:corporateTenant,getPool,canWrite,clock,inquiries:reconcileInquiryTasks,delivery:reconcilePaidOrders,academy:typeof getDb==='function'?(tenant,options)=>{const pool=getPool();return ACADEMY_DIRECTOR.cycle({db:getDb(),pool,tenant,canWrite:()=>canWrite()===true&&getPool()===pool,amGates:AM_GATES,limit:options.limit});}:undefined,log:e=>console.info('[SBC_AUTONOMY360] '+JSON.stringify(e))});
+const SERVICE_AGENTS=require('../enterprise/sbc-native-service-agents-v1.cjs');
+function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,reconcilePaidOrders,reconcileInquiryTasks,getDb,getJourney,agentsAllowed=()=>false,clock=Date.now,backgroundRuntime=process.env.NODE_ENV==='production'&&process.env.SBC_RUNTIME_ROLE==='writer'&&process.env.SBC_AUTONOMY_RUNTIME_ENABLED!=='false'}){
+ const guard=()=>{if(agentsAllowed()!==true)throw Error('AGENT_POLICY_HOLD');};
+ const runtime=createRuntime({tenant:corporateTenant,getPool,canWrite,clock,inquiries:reconcileInquiryTasks,delivery:reconcilePaidOrders,academy:typeof getDb==='function'?(tenant,options)=>{guard();const pool=getPool();return ACADEMY_DIRECTOR.cycle({db:getDb(),pool,tenant,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool,amGates:AM_GATES,limit:options.limit});}:undefined,support:typeof getJourney==='function'?(tenant,options)=>{guard();const pool=getPool();return SERVICE_AGENTS.supportCycle({service:getJourney(),pool,tenant,clock,limit:options.limit,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool});}:undefined,finance:typeof getJourney==='function'?(tenant)=>{guard();const pool=getPool();return SERVICE_AGENTS.financeCycle({pool,tenant,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool});}:undefined,log:e=>console.info('[SBC_AUTONOMY360] '+JSON.stringify(e))});
  if(backgroundRuntime===true)runtime.start();
  app.get('/api/sbc/academy-director/v1/my-guidance',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
@@ -30,6 +32,7 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
    const store=createStore(pool,{canWrite});res.json({ok:true,day,...await handler(store,tenant,day)});
   }catch(e){res.status(503).json({ok:false,error:'AUTONOMY_LEDGER_UNAVAILABLE'});}
  });}
+ mount('get','/api/owner/autonomy360/finance-evidence',async(_store,tenant)=>{const [rows]=await getPool().query("SELECT value_json,updated_at FROM sbc_agent_memory WHERE tenant_id=? AND scope_type='finance_operations' AND scope_id='orders' AND memory_key='order_evidence_v1' LIMIT 1",[tenant]);const r=rows[0];return {report:r?(typeof r.value_json==='string'?JSON.parse(r.value_json):r.value_json):null,updatedAt:r?.updated_at??null,liveProviderVerified:false};});
  mount('get','/api/owner/autonomy360/status',async(store,tenant,day)=>({jobs:await store.summary(tenant,day),coverageComplete:false,score:null,externalCalls:0,publicationPerformed:false,runtime:runtime.status()}));
  mount('post','/api/owner/autonomy360/reconcile',async(store,tenant,day)=>store.cycle(tenant,day));
  mount('get','/api/owner/autonomy360/business-events',async(_store,tenant)=>({events:await EVENTS.summary(getPool(),tenant),coverageComplete:false,score:null,externalCalls:0}));
