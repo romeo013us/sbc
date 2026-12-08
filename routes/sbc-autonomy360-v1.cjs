@@ -3,8 +3,8 @@ const {createStore}=require('../enterprise/sbc-autonomy-ledger-v1.cjs');
 const EVENTS=require('../enterprise/sbc-autonomy-business-events-v1.cjs');
 const {businessDate,validDay}=require('../enterprise/sbc-marketing-readback.cjs');
 const {createRuntime}=require('../enterprise/sbc-autonomy-runtime-v1.cjs');
-function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,clock=Date.now,backgroundRuntime=process.env.NODE_ENV==='production'&&process.env.SBC_RUNTIME_ROLE==='writer'&&process.env.SBC_AUTONOMY_RUNTIME_ENABLED!=='false'}){
- const runtime=createRuntime({tenant:corporateTenant,getPool,canWrite,clock});
+function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,reconcilePaidOrders,clock=Date.now,backgroundRuntime=process.env.NODE_ENV==='production'&&process.env.SBC_RUNTIME_ROLE==='writer'&&process.env.SBC_AUTONOMY_RUNTIME_ENABLED!=='false'}){
+ const runtime=createRuntime({tenant:corporateTenant,getPool,canWrite,clock,delivery:reconcilePaidOrders});
  if(backgroundRuntime===true)runtime.start();
  app.get('/api/owner/autonomy360/runtime',auth,ownerOnly,(req,res)=>{
   res.setHeader('Cache-Control','no-store');
