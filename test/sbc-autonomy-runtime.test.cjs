@@ -17,3 +17,8 @@ test('paid-order lane never runs without writer and returns only bounded aggrega
  let called=0;const runtime=createRuntime({tenant:1,getPool:()=>({}),canWrite:()=>false,delivery:async()=>{called++;return {created:1};}});
  await runtime.tick();assert.equal(called,0);assert.equal(runtime.status().lanes.delivery.status,'blocked');assert.equal(runtime.status().externalCalls,0);
 });
+
+test('inquiry recovery runs independently and reports only bounded aggregate work',async()=>{
+ const pool={};let called=0;const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),inquiries:async(t,opts)=>{called++;assert.equal(t,1);assert.equal(opts.limit,20);return {created:1,eligible:2,held:1,remaining:1};},delivery:async()=>({created:0,eligible:0,held:0,remaining:0})});
+ await runtime.tick();assert.equal(called,1);assert.equal(runtime.status().lanes.inquiries.created,1);assert.equal(runtime.status().lanes.inquiries.held,1);assert.equal(runtime.status().externalCalls,0);
+});
