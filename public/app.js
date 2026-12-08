@@ -43,7 +43,7 @@ window.submitTrainingAssessmentV2=window.submitTrainingAssessmentV2||function(..
 }catch(err){console.warn('[SBC PROFILE STABILITY] Preferences unavailable',err);}})();
 
 function sbcShowLogin(reason=''){try{state.me=null;/* V65.1.23: an expired session must never leave the body-level Lead Workspace modal covering the login/sign-out controls. */const leadModal=document.getElementById('sbc-lead-workspace');if(leadModal)leadModal.classList.remove('is-open');const leadLauncher=document.getElementById('sbc-lead-workspace-launcher');if(leadLauncher)leadLauncher.hidden=true;const login=document.querySelector('#login'),app=document.querySelector('#app'),err=document.querySelector('#loginError');if(login)login.classList.remove('hidden');if(app)app.classList.add('hidden');if(err)err.textContent=reason||'Your SBC session expired or is no longer available. Sign in again.';}catch{}}
-async function api(url,opt={}){if(state.me?.role==='demo'&&String(opt.method||'GET').toUpperCase()!=='GET'&&!String(url).includes('/api/logout'))throw new Error('Demo mode is read-only. This action is disabled for the demo account.');const controller=new AbortController();const timeout=Number(opt.timeoutMs||125000);const timer=setTimeout(()=>controller.abort(),timeout);try{const headers={'Content-Type':'application/json','Accept':'application/json',...(opt.headers||{})};const fetchOpt={...opt,headers,credentials:opt.credentials||'include',signal:opt.signal||controller.signal};delete fetchOpt.timeoutMs;const r=await fetch(url,fetchOpt);const raw=await r.text();let j=null;try{j=raw?JSON.parse(raw):{}}catch{}const html=!j&&(/<!doctype\s+html|<html[\s>]|<body[\s>]/i.test(raw));if(html){if(r.status===401){if(!String(url).includes('/api/login'))sbcShowLogin('Your SBC authentication session is missing or expired. Sign in again.');throw new Error('Your SBC authentication session is missing or expired. Sign in again.')}throw new Error(`The server returned HTML instead of JSON for ${url}. This is an endpoint/proxy response, not proof that your session expired. Your current screen has been preserved; refresh or report this endpoint.`)}if(!r.ok){if(r.status===401&&!String(url).includes('/api/login'))sbcShowLogin('Your SBC authentication session is missing or expired. Sign in again.');const msg=r.status===423?(j?.message||'Recovery lock active: production writes are suspended until authoritative MySQL recovery is verified.'):j?.message||j?.error||(r.status===403?'Access denied for this workspace role.':`Request failed (${r.status})`);throw new Error(msg)}if(j===null)throw new Error(`The server response for ${url} was not valid JSON.`);return j}catch(e){if(e?.name==='AbortError')throw new Error(`SBC request timed out: ${url}`);throw e}finally{clearTimeout(timer)}}
+async function api(url,opt={}){if(state.me?.role==='demo'&&String(opt.method||'GET').toUpperCase()!=='GET'&&!String(url).includes('/api/logout'))throw new Error('Demo mode is read-only. This action is disabled for the demo account.');const controller=new AbortController();const timeout=Number(opt.timeoutMs||125000);const timer=setTimeout(()=>controller.abort(),timeout);try{const headers={'Content-Type':'application/json','Accept':'application/json',...(opt.headers||{})};const fetchOpt={...opt,headers,credentials:opt.credentials||'include',signal:opt.signal||controller.signal};delete fetchOpt.timeoutMs;const r=await fetch(url,fetchOpt);const raw=await r.text();let j=null;try{j=raw?JSON.parse(raw):{}}catch{}const html=!j&&(/<!doctype\s+html|<html[\s>]|<body[\s>]/i.test(raw));if(html){if(r.status===401){if(!String(url).includes('/api/login'))sbcShowLogin('Your SBC authentication session is missing or expired. Sign in again.');throw new Error('Your SBC authentication session is missing or expired. Sign in again.')}throw new Error(`The server returned HTML instead of JSON for ${url}. This is an endpoint/proxy response, not proof that your session expired. Your current screen has been preserved; refresh or report this endpoint.`)}if(!r.ok){if(r.status===401&&!String(url).includes('/api/login'))sbcShowLogin('Your SBC authentication session is missing or expired. Sign in again.');const msg=r.status===423?(j?.message||'Recovery lock active: production writes are suspended until authoritative MySQL recovery is verified.'):j?.message||j?.error||(r.status===403?'Access denied for this workspace role.':`Request failed (${r.status})`);if(url==='/api/crm/leads/import'&&j?.code==='CORRUPT_CRM_TEXT_REJECTED'&&Array.isArray(j.invalidRows)){const details=j.invalidRows.slice(0,50).map(x=>'Data row '+Number(x.row)+': '+(Array.isArray(x.fields)?x.fields.map(String).join(', '):'invalid text')).join('; ');throw new Error(msg+(details?' '+details+'. Correct these fields and re-upload.':''));}if(url==='/api/crm/leads/import'&&j?.code==='SBC_IMPORT_WRITE_LOCKED')throw new Error(j.error||msg);throw new Error(msg)}if(j===null)throw new Error(`The server response for ${url} was not valid JSON.`);return j}catch(e){if(e?.name==='AbortError')throw new Error(`SBC request timed out: ${url}`);throw e}finally{clearTimeout(timer)}}
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2500)}
 function openModal(title,html){$('#modalTitle').textContent=title;$('#modalBody').innerHTML=html;$('#modal').classList.remove('hidden')}
 function closeModal(){$('#modal').classList.add('hidden')}
@@ -1129,14 +1129,14 @@ function newEmailTemplate(existing={}){const t=existing;openModal(t.id?'Edit ema
 function editEmailTemplate(id){const t=state.data.emailTemplates.find(x=>x.id===id);if(t)newEmailTemplate(t)}
 function importClientFindr(){
   state._importRows=null;
-  openModal('Import CSV Leads', '<div class="import-drop"><p><strong>Select a CSV of business prospects.</strong> You can use a saved SBC lead export or another legitimate business contact list.</p><p class="mini">Matching business names, phones, and emails are skipped by the CRM. Existing records stay intact. Source, industry, website status, and research notes are preserved when provided.</p><input id="clientFindrFile" type="file" accept=".csv,text/csv"><div id="importPreview" class="mini" style="margin-top:12px"></div><p class="mini">Preview can reject writes by design; imports must be committed by the authorized writer environment.</p></div>');
+  openModal('Import CSV Leads', '<div class="import-drop"><p><strong>Select a CSV of business prospects.</strong> You can use a saved SBC lead export or another legitimate business contact list.</p><p class="mini">Matching business names, phones, and emails are skipped by the CRM. Existing records stay intact. Source, industry, website status, and research notes are preserved when provided.</p><input id="clientFindrFile" type="file" accept=".csv,text/csv"><div id="importPreview" class="mini" style="margin-top:12px"></div><p class="mini">Preview is read-only. Saving requires the authorized writer. Export Excel workbooks as CSV UTF-8; maximum 1,000 leads per batch.</p></div>');
   const input=$('#clientFindrFile');
   input.onchange=async e=>{
     const f=e.target.files&&e.target.files[0];
     if(!f)return;
     try{
       if(f.size>25*1024*1024)throw Error('CSV exceeds 25 MB.');
-      const rows=parseCSV(await f.text());
+      const rows=parseCSV(await readLeadCSV(f));
       if(!rows.length)throw Error('No lead rows found in this CSV.');
       if(rows.length>1000)throw Error('Maximum 1000 rows per batch. Split larger files.');
       const present=state.data&&Array.isArray(state.data.customers)?state.data.customers:[];
@@ -1149,7 +1149,7 @@ function importClientFindr(){
       );
       const possibleDuplicates=rows.filter(hasDuplicate).length;
       state._importRows=rows;
-      $('#importPreview').innerHTML=rows.length+' rows ready · '+possibleDuplicates+' possible existing matches in loaded CRM. <button class="btn primary small" onclick="submitClientFindrImport()">Import '+rows.length+' leads</button><div class="mini">The server performs the final duplicate check and returns added/skipped counts.</div>';
+      $('#importPreview').innerHTML='<div id="importReviewStatus" role="status">'+rows.length+' rows ready · '+possibleDuplicates+' possible existing matches in loaded CRM.</div> <button class="btn primary small" onclick="submitClientFindrImport()">Import '+rows.length+' leads</button><div class="mini">The server performs the final duplicate check and returns added/skipped counts.</div>';
     }catch(err){
       state._importRows=null;
       $('#importPreview').textContent=String(err&&err.message||err);
@@ -1158,34 +1158,40 @@ function importClientFindr(){
 }
 function parseCSV(text){
   const data=String(text||'').replace(/^\uFEFF/,'');
-  const rows=[]; let row=[],cell='',quoted=false;
+  if(/^PK[\x03\x05\x07]/.test(data)||data.startsWith('\u00D0\u00CF')||/\[Content_Types\]\.xml|\bxl\/(?:workbook|styles|sharedStrings)\.xml\b/u.test(data))throw Error('Spreadsheet binary detected. Export the workbook as CSV UTF-8, not XLSX or XLS. No records imported.');
+  const records=[];let row=[],cell='',quoted=false,closed=false,line=1,startLine=1;
+  const finishCell=()=>{row.push(cell.trim());cell='';closed=false;};
+  const finishRow=()=>{finishCell();if(row.some(Boolean))records.push({values:row,line:startLine});row=[];};
   for(let i=0;i<data.length;i++){
-    const ch=data[i];
-    if(ch==='"'){
-      if(quoted&&data[i+1]==='"'){cell+='"';i++;}
-      else quoted=!quoted;
-    }else if(ch===','&&!quoted){row.push(cell.trim());cell='';}
-    else if((ch==='\n'||ch==='\r')&&!quoted){
-      row.push(cell.trim());cell='';
-      if(row.some(x=>x!==''))rows.push(row);
-      row=[];if(ch==='\r'&&data[i+1]==='\n')i++;
-    }else cell+=ch;
+    const ch=data[i];if(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uFFFD]/u.test(ch))throw Error('Invalid or binary text on CSV row '+line+'. Re-export as CSV UTF-8.');
+    if(quoted){if(ch==='"'){if(data[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}}else{cell+=ch;if(ch==='\n'||(ch==='\r'&&data[i+1]!=='\n'))line++;}continue;}
+    if(ch===','){finishCell();continue;}
+    if(ch==='\n'||ch==='\r'){finishRow();if(ch==='\r'&&data[i+1]==='\n')i++;line++;startLine=line;continue;}
+    if(closed){if(ch===' '||ch==='\t')continue;throw Error('Unexpected text after quoted field on CSV row '+line+'.');}
+    if(ch==='"'){if(cell.trim())throw Error('Unexpected quote on CSV row '+line+'.');cell='';quoted=true;}else cell+=ch;
   }
-  if(quoted)throw Error('Malformed CSV: unmatched quote.');
-  row.push(cell.trim());if(row.some(x=>x!==''))rows.push(row);
-  if(rows.length<2)return [];
-  const headers=rows.shift();
-  if(!headers.some(Boolean))throw Error('CSV headers missing.');
-  return rows.map(values=>{
-    const item={};headers.forEach((header,i)=>{if(header)item[header]=values[i]||'';});
-    return item;
-  });
+  if(quoted)throw Error('Unclosed quoted field on CSV row '+startLine+'.');
+  finishRow();
+  if(records.length<2)throw Error('CSV needs a header and at least one lead.');
+  const aliases={business:'business_name',businessname:'business_name',company:'business_name',company_name:'business_name',companyname:'business_name',contact:'contact_name',contactname:'contact_name',name:'contact_name',phone_number:'phone',phonenumber:'phone',email_address:'email',emailaddress:'email',websitestatus:'website_status',leadsource:'lead_source',researchnotes:'research_notes',businesscategory:'business_category'};
+  const headers=records.shift().values.map(h=>{const key=h.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase().trim().replace(/[\s-]+/g,'_');return Object.prototype.hasOwnProperty.call(aliases,key)?aliases[key]:key;});
+  if(!headers.includes('business_name'))throw Error('CSV requires a Business Name or Company Name column.');
+  if(headers.some(h=>!h)||new Set(headers).size!==headers.length)throw Error('CSV contains blank or duplicate column headers. Correct the header row.');
+  return records.map(({values,line})=>{if(values.length!==headers.length)throw Error('CSV row '+line+' has '+values.length+' fields; expected '+headers.length+'.');const item=Object.create(null);headers.forEach((header,i)=>{item[header]=values[i];});if(!item.business_name)throw Error('Business name missing on CSV row '+line+'.');return item;});
+}
+async function readLeadCSV(file){
+  const bytes=new Uint8Array(await file.arrayBuffer());
+  if((bytes[0]===0x50&&bytes[1]===0x4b&&[3,5,7].includes(bytes[2]))||(bytes[0]===0xd0&&bytes[1]===0xcf&&bytes[2]===0x11&&bytes[3]===0xe0))throw Error('Excel workbook detected. Save As CSV UTF-8 (.csv), then upload the exported CSV.');
+  let encoding='utf-8';
+  if(bytes[0]===0xff&&bytes[1]===0xfe)encoding='utf-16le';
+  else if(bytes[0]===0xfe&&bytes[1]===0xff)encoding='utf-16be';
+  try{return new TextDecoder(encoding,{fatal:true}).decode(bytes);}catch(_){throw Error('CSV encoding is invalid. Export as CSV UTF-8 and try again.');}
 }
 async function submitClientFindrImport(){
   const inputRows=state._importRows||[];
   if(!inputRows.length){toast('Choose a CSV first.');return;}
   const rows=inputRows.map(r=>({
-    businessName:r.businessName||r.business_name||r.business||r.company||r['Business Name']||r['Company Name']||'',
+    businessName:r.business_name||r.businessName||r.business||r.company||r['Business Name']||r['Company Name']||'',
     contactName:r.contactName||r.contact_name||r.contact||r['Contact Name']||r.Name||'',
     phone:r.phone||r.Phone||r['Phone Number']||'',
     email:r.email||r.Email||'',
@@ -1194,7 +1200,7 @@ async function submitClientFindrImport(){
     address:r.address||r.Address||'',
     industry:r.industry||r.Industry||r.business_category||'',
     source:r.source||r.lead_source||'SBC CSV Import',
-    notes:r.notes||r.research_notes||'Imported from SBC CSV.'
+    notes:[r.notes||r.research_notes,r.decision_maker_notes,r.research_reference_url?('Research reference: '+r.research_reference_url):''].filter(Boolean).join(' | ')||'Imported from SBC CSV.'
   }));
   const btn=document.querySelector('#importPreview button');
   if(btn){btn.disabled=true;btn.textContent='Checking with CRM…';}
@@ -1208,7 +1214,7 @@ async function submitClientFindrImport(){
       throw new Error('CRM did not return a valid read-only import preview. No records imported.');
     const ready=Number(preview.ready||0),duplicates=Number(preview.duplicates||0);
     const summary=ready+' new leads ready · '+duplicates+' duplicates already in CRM.';
-    const panel=document.getElementById('importPreview');
+    const panel=document.getElementById('importReviewStatus');
     if(panel)panel.textContent=summary;
     if(ready===0){toast('No new leads to import. '+duplicates+' duplicates found.');return;}
     if(!confirm(summary+'\n\nCommit the '+ready+' new leads to the SBC database?'))return;
@@ -1230,7 +1236,7 @@ async function submitClientFindrImport(){
     }else{
       toast(message||'Lead import failed. No completed import was confirmed.');
     }
-    const panel=document.getElementById('importPreview');
+    const panel=document.getElementById('importReviewStatus');
     if(panel)panel.textContent='Import not confirmed: '+message;
   }finally{
     if(btn&&document.contains(btn)){btn.disabled=false;btn.textContent='Preview & Import Leads';}
