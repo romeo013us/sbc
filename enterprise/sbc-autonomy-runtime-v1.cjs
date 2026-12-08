@@ -8,11 +8,11 @@ const {daySlots}=require('./creative-intelligence/marketing-cadence.cjs');
 const INTERVAL=60000;
 const OUTCOMES=new Set(['VERIFIED','RETRY','RECONCILE','DEAD_LETTER','LEASE_LOST','SUPERSEDED']);
 const count=n=>Number.isSafeInteger(n)&&n>=0?n:null;
-const safeCode=e=>e?.code==='ER_NO_SUCH_TABLE'?'SCHEMA_MISSING':e?.message==='AUTONOMY_WRITER_CLOSED'?'WRITER_CLOSED':'LEDGER_UNAVAILABLE';
+const safeCode=e=>e?.code==='ER_NO_SUCH_TABLE'?'SCHEMA_MISSING':['AUTONOMY_WRITER_CLOSED','WRITER_UNAVAILABLE'].includes(e?.message)?'WRITER_CLOSED':e?.message==='INQUIRY_READBACK_UNAVAILABLE'?'INQUIRY_READBACK_UNAVAILABLE':e?.message==='JOURNEY_NOT_COMMITTED'?'JOURNEY_NOT_COMMITTED':'LEDGER_UNAVAILABLE';
 function tally(values){const out={};for(const v of Array.isArray(values)?values:[])if(OUTCOMES.has(v))out[v]=(out[v]||0)+1;return out;}
-function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=createStore,assignments=reconcileAssignments,delivery,schedule=setTimeout,cancel=clearTimeout}){
+function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=createStore,assignments=reconcileAssignments,inquiries,delivery,schedule=setTimeout,cancel=clearTimeout}){
  if(!Number.isSafeInteger(tenant)||tenant<1)throw Error('INVALID_TENANT');
- const laneNames=['receipts','assignments',...(typeof delivery==='function'?['delivery']:[])];
+ const laneNames=['receipts','assignments',...(typeof inquiries==='function'?['inquiries']:[]),...(typeof delivery==='function'?['delivery']:[])];
  const laneState=(status,reason)=>Object.fromEntries(laneNames.map(k=>[k,{status,...(reason?{reason}:{})}]));
  let enabled=false,running=false,timer=null,lastStartedAt=null,lastCompletedAt=null,lastOutcome='not_run',nextRunAt=null,lanes=laneState('not_run');
  const iso=()=>new Date(clock()).toISOString();
@@ -39,10 +39,11 @@ function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=crea
    if(!gate())lanes.assignments={status:'blocked',reason:'WRITER_CLOSED'};
    else try{const v=await assignments(pool,tenant,{canWrite:gate,requestedJobs:20});lanes.assignments={status:'completed',processed:count(v.processed),outcomes:Object.fromEntries(Object.entries(v.outcomes||{}).filter(([k,n])=>OUTCOMES.has(k)&&count(n)!==null))};}
    catch(e){lanes.assignments={status:'blocked',reason:safeCode(e)};}
-   if(typeof delivery==='function'){
-    if(!gate())lanes.delivery={status:'blocked',reason:'WRITER_CLOSED'};
-    else try{const v=await delivery(tenant,{limit:20});lanes.delivery={status:'completed',created:count(v.created),eligible:count(v.eligible),held:count(v.held),remaining:count(v.remaining)};}
-    catch(e){lanes.delivery={status:'blocked',reason:safeCode(e)};}
+   for(const [name,work] of [['inquiries',inquiries],['delivery',delivery]]){
+    if(typeof work!=='function')continue;
+    if(!gate())lanes[name]={status:'blocked',reason:'WRITER_CLOSED'};
+    else try{const v=await work(tenant,{limit:20});lanes[name]={status:'completed',created:count(v.created),eligible:count(v.eligible),held:count(v.held),remaining:count(v.remaining)};}
+    catch(e){lanes[name]={status:'blocked',reason:safeCode(e)};}
    }
    lastOutcome=Object.values(lanes).every(l=>l.status==='completed')?'completed':Object.values(lanes).every(l=>l.status==='blocked')?'blocked':'partial';
   }catch{lastOutcome='blocked';lanes=laneState('blocked','RUNTIME_UNAVAILABLE');}
