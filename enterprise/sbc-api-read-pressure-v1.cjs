@@ -2,6 +2,7 @@
 // Only known, read-only workspace endpoints can use the verified-session quota.
 // Public routes, login, writes, unknown paths and invalid sessions retain the IP quota.
 const READS=new Set([
+ '/api/hr/overview','/api/hr/sales-compensation','/api/hr/drafts','/api/v9/onboarding','/api/sbc/academy-am/v1/owner/roster',
  '/api/me','/api/bootstrap','/api/settings','/api/message-templates','/api/v9/time/status',
  '/api/owner/recovery/status','/api/fantastic4/autonomous/toggle',
  '/api/owner/sales-command/commercial-execution','/api/owner/sales-command/workforce/readiness',
@@ -10,7 +11,7 @@ const READS=new Set([
  '/api/owner/sales-command/overview','/api/owner/sales-command/workforce/academy',
  '/api/sbc/academy-am/v1/window','/api/training','/api/training/courses/sbc-account-manager-mastery-20261122'
 ]);
-function eligible(req){return req.method==='GET'&&READS.has(String(req.originalUrl||'').split('?')[0]);}
+function eligible(req){const path=String(req.originalUrl||'').split('?')[0];return req.method==='GET'&&(READS.has(path)||/^\/api\/hr\/employees\/[A-Za-z0-9_-]{1,120}$/.test(path));}
 function create({publicLimit,precheckLimit,sessionUser,hasCredential,clock=Date.now,windowMs=900000,max=1200,capacity=10000}){
  if(![publicLimit,precheckLimit,sessionUser,hasCredential,clock].every(f=>typeof f==='function')||!Number.isSafeInteger(windowMs)||windowMs<1000||!Number.isSafeInteger(max)||max<1||!Number.isSafeInteger(capacity)||capacity<1)throw Error('API_PRESSURE_CONFIG_INVALID');
  const buckets=new Map(),verified=new WeakMap();
