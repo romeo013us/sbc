@@ -3227,11 +3227,12 @@ app.post('/api/kim/v329/training/verify',auth,kimV329Gate,(req,res)=>res.json({o
 app.get('/api/kim/v329/audit',auth,kimV329Gate,(req,res)=>res.json({ok:true,audit:V329.state.audit.slice(0,100)}));
 function localRateLimit({windowMs=60000,max=12,message='Too many requests. Try again later.'}={}){const m=new Map();return (req,res,next)=>{const key=req.ip||req.socket?.remoteAddress||'x',a=m.get(key)||[];const nowMs=Date.now(),recent=a.filter(t=>nowMs-t<windowMs);if(recent.length>=max)return res.status(429).json({error:message,retryAfterSeconds:Math.ceil((windowMs-(nowMs-(recent[0]||nowMs)))/1000)});recent.push(nowMs);m.set(key,recent);if(m.size>10000&&Math.random()<0.01){for(const [k,v] of m){if(!v.some(t=>nowMs-t<windowMs))m.delete(k)}}next()}}
 function rateLimit(){return localRateLimit({windowMs:60000,max:12,message:'Too many login attempts. Try again in a minute.'})}
-const apiRateLimiter = expressRateLimit ? expressRateLimit({windowMs:Number(process.env.SBC_API_RATE_WINDOW_MS||15*60*1000),max:Number(process.env.SBC_API_RATE_MAX||300),standardHeaders:'draft-7',legacyHeaders:false,skip:(req)=>req.method==='OPTIONS',handler:(req,res)=>res.status(429).json({error:'SBC API rate limit reached. Try again later.',requestId:req.requestId||null})}) : localRateLimit({windowMs:15*60*1000,max:300,message:'SBC API rate limit reached. Try again later.'});
+const apiPublicRateLimiter = expressRateLimit ? expressRateLimit({windowMs:Number(process.env.SBC_API_RATE_WINDOW_MS||15*60*1000),max:Number(process.env.SBC_API_RATE_MAX||300),standardHeaders:'draft-7',legacyHeaders:false,skip:(req)=>req.method==='OPTIONS',handler:(req,res)=>res.status(429).json({error:'SBC API rate limit reached. Try again later.',requestId:req.requestId||null})}) : localRateLimit({windowMs:15*60*1000,max:300,message:'SBC API rate limit reached. Try again later.'});
 // P0 dashboard read pressure: preserve the public/write IP quota, and give
 // only verified workspace identities a separate bounded read allowance.
 const apiWorkspacePrecheck = expressRateLimit ? expressRateLimit({windowMs:15*60*1000,max:2400,standardHeaders:'draft-7',legacyHeaders:false,handler:(req,res)=>res.status(429).json({error:'SBC API rate limit reached. Try again later.',code:'SBC_API_RATE_LIMIT',requestId:req.requestId||null})}) : localRateLimit({windowMs:15*60*1000,max:2400,message:'SBC API rate limit reached. Try again later.'});
-const apiPressure=require('./enterprise/sbc-api-read-pressure-v1.cjs').create({publicLimit:apiRateLimiter,precheckLimit:apiWorkspacePrecheck,sessionUser,hasCredential:req=>Boolean(sessionCookieToken(req)|| (process.env.SBC_AUTH_MODE==='jwt'&&String(req.headers.authorization||'').startsWith('Bearer ')))});
+const apiPressure=require('./enterprise/sbc-api-read-pressure-v1.cjs').create({publicLimit:apiPublicRateLimiter,precheckLimit:apiWorkspacePrecheck,sessionUser,hasCredential:req=>Boolean(sessionCookieToken(req)|| (process.env.SBC_AUTH_MODE==='jwt'&&String(req.headers.authorization||'').startsWith('Bearer ')))});
+const apiRateLimiter=apiPressure.middleware; // Preserve the release-stage API registration contract.
 
 function totals(items){const subtotal=items.reduce((a,x)=>a+(Number(x.qty)||0)*(Number(x.unitPrice)||0),0);return subtotal}
 
@@ -3459,7 +3460,7 @@ const SBC_APPOINTMENT_RECOVERY=require('./enterprise/sbc-appointment-recovery.cj
  senders:{email:(c,subject,body)=>sendEmail(c,subject,body),sms:(c,subject,body)=>sendSms({...c,smsConsent:true},body)}
 });
 
-app.use('/api', apiPressure.middleware);
+app.use('/api', apiRateLimiter);
 /* SBC_MARKET_INTELLIGENCE */
 require('./enterprise/sbc-market-intelligence.cjs').register(app,{
   auth,ownerOnly,requireTenant:requireRequestTenant,isSiteTenant:sbcMarketSiteTenant,
