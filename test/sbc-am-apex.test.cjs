@@ -74,3 +74,5 @@ test('workspace finder matches task aliases without exposing unavailable navigat
  assert.deepEqual(apexNavMatches(items,'profile'),[]);
  assert.deepEqual(apexNavMatches(items,''),[]);
 });
+
+ test('workspace finder occupies a full bounded grid row and wraps labels on mobile',()=>{const css=read('public/sbc-account-manager-v1.css');assert.match(css,/#sbcAmWorkspaceFinder\s*\{[^}]*grid-column:1\/-1[^}]*min-width:0/);assert.match(css,/#sbcAmWorkspaceFinder input\s*\{[^}]*min-width:0[^}]*max-width:100%/);assert.match(css,/#sbcAmWorkspaceResults button\s*\{[^}]*white-space:normal[^}]*overflow-wrap:anywhere/);assert.match(html,/id="sbcAmWorkspaceFinder"/);});
