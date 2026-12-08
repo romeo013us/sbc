@@ -155,6 +155,10 @@ function coaching({academy,trial,ledgerReviewed=false}={}){
  if(!academy.certified)actions.push(academy.ownerReviewRequired?'REVIEW_PAID_TRAINING':'COMPLETE_ACADEMY_AND_PRACTICE');
  if(!trial)actions.push('CONFIRM_TRIAL_ENROLLMENT');
  else if(trial.stage==='UPCOMING')actions.push('PREPARE_ASSIGNED_LEADS_AND_TOOLS');
+ else if(trial.sellingDayAssessment?.status==='EVIDENCE_REQUIRED'){
+  actions.push('VERIFY_FULL_SELLING_DAY_EVIDENCE');
+  if(!ledgerReviewed)actions.push('RECONCILE_SALES_EVIDENCE');
+ }
  else{
   const r=trial.review;
   if(!r)actions.push('WAIT_FOR_COMPLETED_REPORTING_DAY');
@@ -172,6 +176,11 @@ function coaching({academy,trial,ledgerReviewed=false}={}){
 }
 // Separate evidence-based launch review. Legacy signed trial reports remain unchanged.
 const SELLING_DAY_POLICY=Object.freeze({version:'2026-12-07-full-selling-days-v1',firstFiveTargetCents:50000,secondFiveTargetCents:50000,retentionMinimumCents:100000,thirdWeekTargetCents:75000,requiredFullDays:10,automaticPersonnelAction:false});
+// The post-clearance policy cannot be evaluated from scheduled weekdays.
+function unverifiedSellingDayAssessment(tier,startDate){
+ if(!rampApplies(tier,startDate))return null;
+ return {policy:SELLING_DAY_POLICY.version,status:'EVIDENCE_REQUIRED',fullSellingDays:null,day5:null,day10:null,collectedCents:null,firstFiveCents:null,secondFiveCents:null,targetCents:SELLING_DAY_POLICY.retentionMinimumCents,remainingCents:null,evidenceComplete:false,ownerReviewRequired:true,automaticPersonnelAction:false,earnedPayUnaffected:true,limitations:'Verified post-clearance full selling days and reconciled credit evidence are not available from the enrollment report. Calendar projections are not retention evidence.'};
+}
 function performanceBand(cents){money(cents);return cents>=200000?'ELITE':cents>=150000?'HIGH_PERFORMING':cents>=100000?'ESTABLISHED':cents>=75000?'DEVELOPING':cents>=50000?'MINIMUM':'BELOW_MINIMUM';}
 function sellingDayReview({clearanceDate,throughDate,days=[],credits=[],evidenceComplete=false}={}){
  day(clearanceDate);day(throughDate);if(throughDate<clearanceDate)throw Error('INVALID_SELLING_RANGE');
@@ -192,4 +201,4 @@ function sellingDayReview({clearanceDate,throughDate,days=[],credits=[],evidence
  const complete=evidenceComplete===true&&unverified.length===0;
  return {policy:SELLING_DAY_POLICY.version,fullSellingDays:eligible.length,day5,day10,firstFiveCents,secondFiveCents:collectedCents-firstFiveCents,collectedCents,targetCents:100000,remainingCents:Math.max(0,100000-collectedCents),evidenceComplete:complete,unverifiedDates:unverified,status:!complete?'EVIDENCE_REQUIRED':!day10?'PENDING':collectedCents>=100000?'MEETS_MINIMUM':'BELOW_MINIMUM',ownerReviewRequired:true,automaticPersonnelAction:false,earnedPayUnaffected:true,limitations:'Requires authorized verified selling-day evidence and reconciled receipts. No inference from calendar weekdays; no employment or payroll action.'};
 }
-module.exports={POLICY,STANDARD_RAMP,review,miamiDay,trialPlan,enrollmentPlan,paySchedule,recognition,seniorReview,trialPayroll,coaching,SELLING_DAY_POLICY,sellingDayReview,performanceBand};
+module.exports={POLICY,STANDARD_RAMP,review,miamiDay,trialPlan,enrollmentPlan,paySchedule,recognition,seniorReview,trialPayroll,coaching,SELLING_DAY_POLICY,sellingDayReview,unverifiedSellingDayAssessment,performanceBand};

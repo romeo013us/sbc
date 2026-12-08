@@ -418,7 +418,7 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    const r=WORKFORCE.review({tier:row.tier,startDate:plan.startDate,throughDate,credits:validated});
    review={...r,grade:null,gradeWithheldReason:'LEDGER_COMPLETENESS_NOT_VERIFIED'};
   }
-  return {tier:row.tier,startDate:plan.startDate,endDate:plan.endDate,checkpoints:plan.checkpoints,review,stage:today<plan.startDate?'UPCOMING':today>plan.endDate?'OWNER_REVIEW_DUE':'IN_PROGRESS'};
+  return {tier:row.tier,startDate:plan.startDate,endDate:plan.endDate,checkpoints:plan.checkpoints,review,sellingDayAssessment:WORKFORCE.unverifiedSellingDayAssessment(row.tier,plan.startDate),stage:today<plan.startDate?'UPCOMING':today>plan.endDate?'OWNER_REVIEW_DUE':'IN_PROGRESS'};
  }
  app.get('/api/sbc/sales/workforce/trial/me',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');

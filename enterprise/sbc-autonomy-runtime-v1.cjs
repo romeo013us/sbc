@@ -10,14 +10,31 @@ const OUTCOMES=new Set(['VERIFIED','RETRY','RECONCILE','DEAD_LETTER','LEASE_LOST
 const count=n=>Number.isSafeInteger(n)&&n>=0?n:null;
 const safeCode=e=>e?.code==='ER_NO_SUCH_TABLE'?'SCHEMA_MISSING':['AUTONOMY_WRITER_CLOSED','WRITER_UNAVAILABLE'].includes(e?.message)?'WRITER_CLOSED':e?.message==='INQUIRY_READBACK_UNAVAILABLE'?'INQUIRY_READBACK_UNAVAILABLE':e?.message==='JOURNEY_NOT_COMMITTED'?'JOURNEY_NOT_COMMITTED':'LEDGER_UNAVAILABLE';
 function tally(values){const out={};for(const v of Array.isArray(values)?values:[])if(OUTCOMES.has(v))out[v]=(out[v]||0)+1;return out;}
-function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=createStore,assignments=reconcileAssignments,inquiries,delivery,schedule=setTimeout,cancel=clearTimeout}){
+function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=createStore,assignments=reconcileAssignments,inquiries,delivery,schedule=setTimeout,cancel=clearTimeout,log=()=>{}}){
  if(!Number.isSafeInteger(tenant)||tenant<1)throw Error('INVALID_TENANT');
  const laneNames=['receipts','assignments',...(typeof inquiries==='function'?['inquiries']:[]),...(typeof delivery==='function'?['delivery']:[])];
  const laneState=(status,reason)=>Object.fromEntries(laneNames.map(k=>[k,{status,...(reason?{reason}:{})}]));
  let enabled=false,running=false,timer=null,lastStartedAt=null,lastCompletedAt=null,lastOutcome='not_run',nextRunAt=null,lanes=laneState('not_run');
+ let lastLoggedAt=null,lastSignature=null;
  const iso=()=>new Date(clock()).toISOString();
+ function businessOutcome(){
+  if(lastOutcome==='not_run')return 'not_verified';
+  if(lastOutcome==='blocked')return 'blocked';
+  if(lastOutcome==='partial')return 'review_required';
+  const exceptions=x=>Object.entries(x||{}).some(([k,n])=>['RETRY','RECONCILE','DEAD_LETTER','LEASE_LOST'].includes(k)&&n>0);
+  if(lanes.receipts.days?.some(d=>exceptions(d.outcomes)||d.observedSlots===null||d.expectedDueSlots>d.observedSlots)||exceptions(lanes.assignments.outcomes)||['inquiries','delivery'].some(k=>lanes[k]&&(lanes[k].held>0||lanes[k].remaining>0)))return 'review_required';
+  return 'local_cycle_only';
+ }
+ function heartbeat(){
+  const now=clock(),outcome=businessOutcome();
+  const signature=JSON.stringify([lastOutcome,outcome,Object.entries(lanes).map(([k,l])=>[k,l.status,l.reason||null,l.days?.map(d=>[d.status,d.reason||null])||null])]);
+  const work=Object.values(lanes).some(l=>l.created>0||l.processed>0||l.days?.some(d=>d.recovered>0||Object.values(d.outcomes||{}).some(n=>n>0)));
+  if(lastLoggedAt!==null&&now-lastLoggedAt<900000&&signature===lastSignature&&!work)return;
+  lastLoggedAt=now;lastSignature=signature;
+  try{log({at:lastCompletedAt,outcome:lastOutcome,businessOutcome:outcome,lanes:JSON.parse(JSON.stringify(lanes)),coverageComplete:false,externalCalls:0,costCents:0});}catch{}
+ }
  const permitted=()=>canWrite()===true;
- function status(){return {mode:enabled?'enabled':'disabled',running,lastStartedAt,lastCompletedAt,lastOutcome,nextRunAt,lanes:JSON.parse(JSON.stringify(lanes)),coverageComplete:false,externalCalls:0,costCents:0,publicationPerformed:false};}
+ function status(){return {mode:enabled?'enabled':'disabled',running,lastStartedAt,lastCompletedAt,lastOutcome,businessOutcome:businessOutcome(),nextRunAt,lanes:JSON.parse(JSON.stringify(lanes)),coverageComplete:false,externalCalls:0,costCents:0,publicationPerformed:false};}
  async function tick(){
   if(running)return status();
   running=true;lastStartedAt=iso();lanes=laneState('not_run');
@@ -47,7 +64,7 @@ function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=crea
    }
    lastOutcome=Object.values(lanes).every(l=>l.status==='completed')?'completed':Object.values(lanes).every(l=>l.status==='blocked')?'blocked':'partial';
   }catch{lastOutcome='blocked';lanes=laneState('blocked','RUNTIME_UNAVAILABLE');}
-  finally{running=false;lastCompletedAt=iso();}
+  finally{running=false;lastCompletedAt=iso();heartbeat();}
  }
  function arm(delay){if(!enabled||timer!==null)return;nextRunAt=new Date(clock()+delay).toISOString();timer=schedule(async()=>{timer=null;nextRunAt=null;if(!enabled)return;try{await tick();}finally{arm(INTERVAL);}},delay);timer?.unref?.();}
  return {tick,status,start(){if(!enabled){enabled=true;arm(0);}},stop(){enabled=false;if(timer!==null)cancel(timer);timer=null;nextRunAt=null;}};

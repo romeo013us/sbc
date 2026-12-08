@@ -22,3 +22,23 @@ test('inquiry recovery runs independently and reports only bounded aggregate wor
  const pool={};let called=0;const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),inquiries:async(t,opts)=>{called++;assert.equal(t,1);assert.equal(opts.limit,20);return {created:1,eligible:2,held:1,remaining:1};},delivery:async()=>({created:0,eligible:0,held:0,remaining:0})});
  await runtime.tick();assert.equal(called,1);assert.equal(runtime.status().lanes.inquiries.created,1);assert.equal(runtime.status().lanes.inquiries.held,1);assert.equal(runtime.status().externalCalls,0);
 });
+
+test('production heartbeat reports first cycle, changed blocker and periodic evidence without raw errors',async()=>{
+ let now=Date.parse('2026-12-08T03:21:15Z'),allowed=false;const pool={},events=[];
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>allowed,clock:()=>now,log:e=>events.push(e),
+ receiptStore:()=>({cycle:async()=>{throw Object.assign(Error('private diagnostic secret'),{code:'ER_NO_SUCH_TABLE'});}}),
+ assignments:async()=>({processed:0,outcomes:{}}),inquiries:async()=>({created:0,eligible:0,held:0,remaining:0}),delivery:async()=>({created:0,eligible:0,held:0,remaining:0})});
+ await runtime.tick();assert.equal(events.length,1);assert.equal(events[0].outcome,'blocked');
+ now+=60000;await runtime.tick();assert.equal(events.length,1);
+ allowed=true;now+=60000;await runtime.tick();assert.equal(events.length,2);assert.equal(events[1].outcome,'partial');assert.equal(events[1].lanes.receipts.days[0].reason,'SCHEMA_MISSING');
+ assert.doesNotMatch(JSON.stringify(events),/private diagnostic secret/);
+ now+=900000;await runtime.tick();assert.equal(events.length,3);
+});
+test('held or queued business handoffs are not presented as proof of complete operations',async()=>{
+ const pool={};const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),inquiries:async()=>({created:0,eligible:2,held:1,remaining:2}),delivery:async()=>({created:0,eligible:0,held:0,remaining:0})});
+ await runtime.tick();assert.equal(runtime.status().lastOutcome,'completed');assert.equal(runtime.status().businessOutcome,'review_required');assert.equal(runtime.status().coverageComplete,false);
+});
+test('a failing diagnostic logger cannot prevent subsequent native cycles',async()=>{
+ const pool={};let runs=0;const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,log:()=>{throw Error('logger unavailable');},receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>{runs++;return {processed:0,outcomes:{}};}});
+ await runtime.tick();await runtime.tick();assert.equal(runs,2);
+});
