@@ -161,6 +161,36 @@ function createService({db,id,now=()=>new Date().toISOString(),save,writerReady=
  }
  const reconcile=(actor,tid)=>transaction(()=>{if(actor?.role!=='owner'||!active(actor,tid))fail('OWNER_REQUIRED',403);let created=0;const paid=paidForTenant(tid);
   for(const o of db.orders||[])if(sameTenant(o,tid)&&syncPaidOrder(o,paid))created++;return {ok:true,durable:true,created};});
+ // Recover missing internal review work only from persisted website inquiry proof.
+ async function reconcileInquiryTasks(tid,{limit=20}={}){
+  if(!Number.isSafeInteger(tid)||tid<1||!Number.isSafeInteger(limit)||limit<1||limit>20)fail('INVALID_AUTONOMY_SCOPE',400);
+  ensureWriter();if(typeof confirmInquiry!=='function')fail('INQUIRY_READBACK_UNAVAILABLE',503);
+  const missing=c=>sameTenant(c,tid)&&c.webLeadPendingReview===true&&!(db.tasks||[]).some(t=>sameTenant(t,tid)&&t.journeyTaskKey==='inquiry:'+c.id);
+  const candidates=[];let eligible=0,held=0;
+  for(const c of db.customers||[]){
+   if(!missing(c))continue;
+   const i=(getState(c).inquiries||[]).find(x=>x.status==='Needs review'&&typeof x.activityId==='string'&&x.activityId&&typeof x.id==='string'&&x.id);
+   if(!i)continue;eligible++;
+   if(candidates.length<limit)candidates.push({cid:String(c.id),iid:i.id,aid:i.activityId});
+  }
+  const verified=[];
+  for(const x of candidates){
+   ensureWriter();
+   try{if(await confirmInquiry(tid,x.cid,x.aid)===true)verified.push(x);else held++;}catch{held++;}
+  }
+  return transaction(()=>{
+   let created=0;
+   for(const x of verified){
+    const c=(db.customers||[]).find(c=>sameTenant(c,tid)&&String(c.id)===x.cid);
+    if(!c||!missing(c))continue;
+    const i=(getState(c).inquiries||[]).find(i=>i.id===x.iid&&i.activityId===x.aid&&i.status==='Needs review');
+    if(!i||!ownerFor(c)){held++;continue;}
+    task(c,suppressed(c)?'Review inquiry and contact restrictions':i.intent==='callback'?'Verify inquiry and confirm requested call':'Review new service inquiry','inquiry:'+c.id,'Recovered from a persisted website inquiry. Verify identity and current contact permissions before follow-up.');
+    created++;
+   }
+   return {ok:true,durable:true,created,eligible,held,remaining:Math.max(0,eligible-created),externalCalls:0,costCents:0};
+  },['tasks'],undefined,r=>r.created>0);
+ }
  // Internal writer-only recovery: never charge, release, deliver, or contact anyone.
  function reconcilePaidOrders(tid,{limit=20}={}){
   if(!Number.isSafeInteger(tid)||tid<1||!Number.isSafeInteger(limit)||limit<1||limit>20)fail('INVALID_AUTONOMY_SCOPE',400);
@@ -226,7 +256,7 @@ function createService({db,id,now=()=>new Date().toISOString(),save,writerReady=
   event(c,'reschedule_requested',{appointmentId:a.id});return {ok:true,durable:true,status:'Awaiting confirmation',originalAppointmentUnchanged:true};
  })}
  async function checkoutCustomer(tid,b){const receipt=await intake(tid,b);return (db.customers||[]).find(c=>sameTenant(c,tid)&&(getState(c).inquiries||[]).some(i=>i.id===receipt.id))}
- return {db,now,id,publicOrigin,serialize,transaction,account,ownerFor,event,task,queue,detail,intake,checkoutCustomer,review,syncPaidOrder,reconcile,reconcilePaidOrders,progress,portalSummary,portalCustomer,approve,reschedule};
+ return {db,now,id,publicOrigin,serialize,transaction,account,ownerFor,event,task,queue,detail,intake,checkoutCustomer,review,syncPaidOrder,reconcile,reconcilePaidOrders,reconcileInquiryTasks,progress,portalSummary,portalCustomer,approve,reschedule};
 }
 function requireRelease(order){const plan=parsed(order).customerJourney;if(plan&&!plan.steps?.some(s=>s.key==='release'&&s.completed===true))throw Object.assign(Error('CUSTOMER_APPROVAL_AND_OWNER_RELEASE_REQUIRED'),{code:'CUSTOMER_APPROVAL_AND_OWNER_RELEASE_REQUIRED'});return order}
 module.exports={createService,getState,editState,hash,safeUrl,parsed,sourcePage,normalize,contactMatch,requireRelease};
