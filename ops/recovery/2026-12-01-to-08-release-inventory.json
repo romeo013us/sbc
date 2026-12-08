@@ -1,0 +1,2821 @@
+{
+  "range": {
+    "from": "2026-12-01",
+    "through": "2026-12-08"
+  },
+  "scope": "GitHub code inventory only; not a database backup or live certification",
+  "commandCenter": {
+    "dec1Baseline": "6b4c7cebfab1f4c28cd3fbe00f95ec62cb68a6ea",
+    "source": "1579cff6fb5a5d04a4ca0658447ed9d4a80f6213",
+    "seal": "7e4ceea584edfb1e20ff54ce9c5b6eb1b70f8529",
+    "ahead": 456,
+    "behind": 0,
+    "changedFiles": [
+      {
+        "filename": ".github/workflows/sbc-security-360.yml",
+        "status": "added",
+        "additions": 26,
+        "deletions": 0,
+        "changes": 26,
+        "previous_filename": null
+      },
+      {
+        "filename": ".github/workflows/super-sbc-commercial-foundation.yml",
+        "status": "added",
+        "additions": 26,
+        "deletions": 0,
+        "changes": 26,
+        "previous_filename": null
+      },
+      {
+        "filename": "SBC-DEPLOY-RECEIPT.json",
+        "status": "modified",
+        "additions": 3,
+        "deletions": 3,
+        "changes": 6,
+        "previous_filename": null
+      },
+      {
+        "filename": "SBC-FLAT-RELEASE-IDENTITY.json",
+        "status": "modified",
+        "additions": 4,
+        "deletions": 4,
+        "changes": 8,
+        "previous_filename": null
+      },
+      {
+        "filename": "SBC-STAGED-INVENTORY.json",
+        "status": "modified",
+        "additions": 224,
+        "deletions": 119,
+        "changes": 343,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/app.js",
+        "status": "modified",
+        "additions": 21,
+        "deletions": 5,
+        "changes": 26,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/hr-workstation.html",
+        "status": "modified",
+        "additions": 49,
+        "deletions": 8,
+        "changes": 57,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/index.html",
+        "status": "modified",
+        "additions": 5,
+        "deletions": 5,
+        "changes": 10,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-academy-feedback-v1.js",
+        "status": "added",
+        "additions": 29,
+        "deletions": 0,
+        "changes": 29,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-academy360-employee-training.js",
+        "status": "modified",
+        "additions": 2,
+        "deletions": 2,
+        "changes": 4,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-account-manager-v1.css",
+        "status": "modified",
+        "additions": 30,
+        "deletions": 0,
+        "changes": 30,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-account-manager-v1.html",
+        "status": "modified",
+        "additions": 13,
+        "deletions": 9,
+        "changes": 22,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-account-manager-v1.js",
+        "status": "modified",
+        "additions": 360,
+        "deletions": 38,
+        "changes": 398,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-am-academy-media-v1.js",
+        "status": "modified",
+        "additions": 26,
+        "deletions": 1,
+        "changes": 27,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-am-academy-owner-v2.js",
+        "status": "modified",
+        "additions": 2,
+        "deletions": 2,
+        "changes": 4,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-am-academy-owner.html",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "changes": 2,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-am-academy-recorder-v1.js",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "changes": 2,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-am-academy-v1.css",
+        "status": "modified",
+        "additions": 37,
+        "deletions": 0,
+        "changes": 37,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-am-academy-v1.js",
+        "status": "modified",
+        "additions": 200,
+        "deletions": 31,
+        "changes": 231,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-am-academy.html",
+        "status": "modified",
+        "additions": 17,
+        "deletions": 16,
+        "changes": 33,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-am-expert-classroom-v1.js",
+        "status": "modified",
+        "additions": 7,
+        "deletions": 5,
+        "changes": 12,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-am-practice-guide-v1.js",
+        "status": "added",
+        "additions": 31,
+        "deletions": 0,
+        "changes": 31,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-am-product-mastery-v1.css",
+        "status": "added",
+        "additions": 8,
+        "deletions": 0,
+        "changes": 8,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-am-product-mastery-v1.js",
+        "status": "added",
+        "additions": 177,
+        "deletions": 0,
+        "changes": 177,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-call-command-live-v3.js",
+        "status": "modified",
+        "additions": 20,
+        "deletions": 17,
+        "changes": 37,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-command-center-focus-v1.css",
+        "status": "modified",
+        "additions": 13,
+        "deletions": 0,
+        "changes": 13,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-command-center-focus-v1.js",
+        "status": "modified",
+        "additions": 5,
+        "deletions": 0,
+        "changes": 5,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-connect-v1.js",
+        "status": "modified",
+        "additions": 28,
+        "deletions": 5,
+        "changes": 33,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-manager-sales-progress-v1.js",
+        "status": "modified",
+        "additions": 32,
+        "deletions": 10,
+        "changes": 42,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-owner-executive-360-v1.js",
+        "status": "added",
+        "additions": 110,
+        "deletions": 0,
+        "changes": 110,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-sales-command-v1.js",
+        "status": "modified",
+        "additions": 39,
+        "deletions": 9,
+        "changes": 48,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-sales-command.html",
+        "status": "modified",
+        "additions": 2,
+        "deletions": 2,
+        "changes": 4,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-sales-playbook-v66106.js",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "changes": 2,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-security-360-v1.css",
+        "status": "added",
+        "additions": 1,
+        "deletions": 0,
+        "changes": 1,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-security-360-v1.js",
+        "status": "added",
+        "additions": 1,
+        "deletions": 0,
+        "changes": 1,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-security-360.html",
+        "status": "added",
+        "additions": 1,
+        "deletions": 0,
+        "changes": 1,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-v6567-marketing-hub.js",
+        "status": "modified",
+        "additions": 174,
+        "deletions": 4,
+        "changes": 178,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-v66-experience-rail.00c35287aa0641d2.js",
+        "status": "added",
+        "additions": 338,
+        "deletions": 0,
+        "changes": 338,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-v66-owner-ui-core.b391a52f3770c3a2.css",
+        "status": "added",
+        "additions": 961,
+        "deletions": 0,
+        "changes": 961,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/sbc-workforce-policy-guide-v3.js",
+        "status": "modified",
+        "additions": 26,
+        "deletions": 1,
+        "changes": 27,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/v10.js",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "changes": 2,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/v43-kim-automation.js",
+        "status": "modified",
+        "additions": 2,
+        "deletions": 2,
+        "changes": 4,
+        "previous_filename": null
+      },
+      {
+        "filename": "browser_public/v564-guardian.js",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "changes": 2,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/SBC-ACADEMY-360-PRODUCT-MASTERY-18H.md",
+        "status": "added",
+        "additions": 14,
+        "deletions": 0,
+        "changes": 14,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/SBC-ACADEMY360-ACCELERATED-LAUNCH.md",
+        "status": "added",
+        "additions": 3,
+        "deletions": 0,
+        "changes": 3,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/SBC-ACADEMY360-FINAL-QUALITY-GATE.md",
+        "status": "added",
+        "additions": 6,
+        "deletions": 0,
+        "changes": 6,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/SBC-ACADEMY360-FOCUSED-CLASSROOM.md",
+        "status": "added",
+        "additions": 2,
+        "deletions": 0,
+        "changes": 2,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/SBC-ACADEMY360-GUIDED-CLASSROOM.md",
+        "status": "added",
+        "additions": 2,
+        "deletions": 0,
+        "changes": 2,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/SBC-ACADEMY360-GUIDED-PRACTICUM.md",
+        "status": "added",
+        "additions": 2,
+        "deletions": 0,
+        "changes": 2,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/SBC-ACADEMY360-HUMAN-TRAINER-ACCEPTANCE.md",
+        "status": "added",
+        "additions": 9,
+        "deletions": 0,
+        "changes": 9,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/SBC-ACADEMY360-LEARN-EARN.md",
+        "status": "added",
+        "additions": 7,
+        "deletions": 0,
+        "changes": 7,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/SBC-ACADEMY360-OPEN-STUDY.md",
+        "status": "added",
+        "additions": 2,
+        "deletions": 0,
+        "changes": 2,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/SBC-ACADEMY360-PHASE2-COMPUTER-LED.md",
+        "status": "added",
+        "additions": 10,
+        "deletions": 0,
+        "changes": 10,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/SBC-ACADEMY360-PHASE2B-GUIDED-SIMULATOR.md",
+        "status": "added",
+        "additions": 4,
+        "deletions": 0,
+        "changes": 4,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/SBC-AUTONOMOUS-ENTERPRISE-360.md",
+        "status": "added",
+        "additions": 19,
+        "deletions": 0,
+        "changes": 19,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/SBC-BRAND-STANDARD.md",
+        "status": "added",
+        "additions": 32,
+        "deletions": 0,
+        "changes": 32,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/SBC-HR-COMMISSION-HOLD-POLICY.md",
+        "status": "added",
+        "additions": 3,
+        "deletions": 0,
+        "changes": 3,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/SBC-HR-HIRING-ONBOARDING-SEPARATION.md",
+        "status": "added",
+        "additions": 19,
+        "deletions": 0,
+        "changes": 19,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/SBC-SECURITY-360-OPERATIONS.md",
+        "status": "added",
+        "additions": 17,
+        "deletions": 0,
+        "changes": 17,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/SBC-STANDARD-AM-LAUNCH-RAMP-20261207.md",
+        "status": "added",
+        "additions": 4,
+        "deletions": 0,
+        "changes": 4,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/marketing/CAMPAIGN-COMMAND-360.md",
+        "status": "added",
+        "additions": 9,
+        "deletions": 0,
+        "changes": 9,
+        "previous_filename": null
+      },
+      {
+        "filename": "docs/marketing/SBC-MARKETING-AI-BRIDGE.md",
+        "status": "added",
+        "additions": 13,
+        "deletions": 0,
+        "changes": 13,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/integration/sbc-snapshot-tenants.cjs",
+        "status": "modified",
+        "additions": 6,
+        "deletions": 2,
+        "changes": 8,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/kim-automation-os-v430.js",
+        "status": "modified",
+        "additions": 13,
+        "deletions": 17,
+        "changes": 30,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-academy-director-v1.cjs",
+        "status": "added",
+        "additions": 61,
+        "deletions": 0,
+        "changes": 61,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-account-manager-role-gate-v2.cjs",
+        "status": "modified",
+        "additions": 7,
+        "deletions": 3,
+        "changes": 10,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-agent-operating-system-v56-25-3.js",
+        "status": "modified",
+        "additions": 4,
+        "deletions": 1,
+        "changes": 5,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-am-academy-es-v2.cjs",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "changes": 2,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-am-academy-gates-v1.cjs",
+        "status": "modified",
+        "additions": 7,
+        "deletions": 4,
+        "changes": 11,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-am-academy-v1.cjs",
+        "status": "modified",
+        "additions": 15,
+        "deletions": 14,
+        "changes": 29,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-am-field-readiness-v1.cjs",
+        "status": "added",
+        "additions": 588,
+        "deletions": 0,
+        "changes": 588,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-am-guided-practicum-v1.cjs",
+        "status": "added",
+        "additions": 61,
+        "deletions": 0,
+        "changes": 61,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-am-kim-personas-v1.json",
+        "status": "added",
+        "additions": 380,
+        "deletions": 0,
+        "changes": 380,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-am-kim-simulator-v1.cjs",
+        "status": "added",
+        "additions": 43,
+        "deletions": 0,
+        "changes": 43,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-am-launch-path-v1.cjs",
+        "status": "added",
+        "additions": 180,
+        "deletions": 0,
+        "changes": 180,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-am-learn-earn-v1.cjs",
+        "status": "added",
+        "additions": 844,
+        "deletions": 0,
+        "changes": 844,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-am-phase2a-v1.cjs",
+        "status": "added",
+        "additions": 474,
+        "deletions": 0,
+        "changes": 474,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-am-practice-v2.cjs",
+        "status": "modified",
+        "additions": 2,
+        "deletions": 2,
+        "changes": 4,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-am-product-mastery-v1.cjs",
+        "status": "added",
+        "additions": 1177,
+        "deletions": 0,
+        "changes": 1177,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-am-skill-profile-v1.cjs",
+        "status": "added",
+        "additions": 22,
+        "deletions": 0,
+        "changes": 22,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-am-training-budget-v1.cjs",
+        "status": "modified",
+        "additions": 10,
+        "deletions": 5,
+        "changes": 15,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-am-visual-sandbox-v1.cjs",
+        "status": "added",
+        "additions": 51,
+        "deletions": 0,
+        "changes": 51,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-automation-evidence-v1.cjs",
+        "status": "added",
+        "additions": 21,
+        "deletions": 0,
+        "changes": 21,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-autonomy-business-events-v1.cjs",
+        "status": "added",
+        "additions": 54,
+        "deletions": 0,
+        "changes": 54,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-autonomy-ledger-v1.cjs",
+        "status": "added",
+        "additions": 54,
+        "deletions": 0,
+        "changes": 54,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-autonomy-runtime-v1.cjs",
+        "status": "added",
+        "additions": 72,
+        "deletions": 0,
+        "changes": 72,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-brand-authority-360.cjs",
+        "status": "added",
+        "additions": 25,
+        "deletions": 0,
+        "changes": 25,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-commission-hold-v1.cjs",
+        "status": "added",
+        "additions": 21,
+        "deletions": 0,
+        "changes": 21,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-connected-journey.cjs",
+        "status": "modified",
+        "additions": 49,
+        "deletions": 3,
+        "changes": 52,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-creative-four-hour-plan.cjs",
+        "status": "added",
+        "additions": 17,
+        "deletions": 0,
+        "changes": 17,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-hosting-email-gateway.cjs",
+        "status": "modified",
+        "additions": 2,
+        "deletions": 1,
+        "changes": 3,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-hr-compensation-v1.cjs",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "changes": 2,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-lorna-handoff-mysql-v1.cjs",
+        "status": "modified",
+        "additions": 4,
+        "deletions": 0,
+        "changes": 4,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-marketing-ai-policy.cjs",
+        "status": "added",
+        "additions": 28,
+        "deletions": 0,
+        "changes": 28,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-native-service-agents-v1.cjs",
+        "status": "added",
+        "additions": 92,
+        "deletions": 0,
+        "changes": 92,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-performance-intelligence-v1.cjs",
+        "status": "added",
+        "additions": 62,
+        "deletions": 0,
+        "changes": 62,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-sales-champions-360.cjs",
+        "status": "added",
+        "additions": 32,
+        "deletions": 0,
+        "changes": 32,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-sales-compensation-v1.cjs",
+        "status": "modified",
+        "additions": 6,
+        "deletions": 3,
+        "changes": 9,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-security-360-v1.cjs",
+        "status": "added",
+        "additions": 24,
+        "deletions": 0,
+        "changes": 24,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-social-asset-engine.cjs",
+        "status": "modified",
+        "additions": 5,
+        "deletions": 4,
+        "changes": 9,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-social-creative-bundle.cjs",
+        "status": "modified",
+        "additions": 2,
+        "deletions": 1,
+        "changes": 3,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-social-creative-ledger.cjs",
+        "status": "modified",
+        "additions": 3,
+        "deletions": 12,
+        "changes": 15,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-windsor-publisher.cjs",
+        "status": "added",
+        "additions": 23,
+        "deletions": 0,
+        "changes": 23,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-workforce-performance-v2.cjs",
+        "status": "modified",
+        "additions": 50,
+        "deletions": 12,
+        "changes": 62,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/sbc-workforce-policy-guide-v3.cjs",
+        "status": "modified",
+        "additions": 4,
+        "deletions": 3,
+        "changes": 7,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/super-sbc-commercial-model.cjs",
+        "status": "added",
+        "additions": 49,
+        "deletions": 0,
+        "changes": 49,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/super-sbc-growth.cjs",
+        "status": "added",
+        "additions": 29,
+        "deletions": 0,
+        "changes": 29,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/super-sbc-lifecycle.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "enterprise/v66149-hr-workstation-policy.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "index.php",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "migrations/20261207_001_sbc_autonomy_jobs.sql",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "migrations/20261207_002_sbc_autonomy_business_events.sql",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "ops/sbc-workforce-onboarding-schema-repair.sql",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "package-lock.json",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "package.json",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/app.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/hr-workstation.html",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/index.html",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-academy-feedback-v1.js",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-academy360-employee-training.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-account-manager-v1.css",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-account-manager-v1.html",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-account-manager-v1.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-am-academy-media-v1.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-am-academy-owner-v2.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-am-academy-owner.html",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-am-academy-recorder-v1.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-am-academy-v1.css",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-am-academy-v1.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-am-academy.html",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-am-expert-classroom-v1.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-am-practice-guide-v1.js",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-am-product-mastery-v1.css",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-am-product-mastery-v1.js",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-call-command-live-v3.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-command-center-focus-v1.css",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-command-center-focus-v1.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-connect-v1.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-manager-sales-progress-v1.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-owner-executive-360-v1.js",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-sales-command-v1.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-sales-command.html",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-sales-playbook-v66106.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-security-360-v1.css",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-security-360-v1.js",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-security-360.html",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-v6567-marketing-hub.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-v66-experience-rail.00c35287aa0641d2.js",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-v66-owner-ui-core.b391a52f3770c3a2.css",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/sbc-workforce-policy-guide-v3.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/v10.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/v43-kim-automation.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "public/v564-guardian.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "routes/account-portfolios-v1.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "routes/sbc-am-academy-v1.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "routes/sbc-autonomy360-v1.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "routes/sbc-call-command-live-v3.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "routes/sbc-creative-machine.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "routes/sbc-marketing-ai.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "routes/sbc-marketing-receipts.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "routes/sbc-organic-campaigns.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "routes/sbc-sales-command-v1.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "routes/security.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "routes/super-sbc-cart-preview.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "scripts/academy360-auto-media.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "scripts/academy360-auto-media.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "scripts/account-manager-role-gate.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "scripts/sbc-offline-interaction-audit.py",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "scripts/sbc-offline-visual-audit.py",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "scripts/sbc-sales-approval-recheck.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "scripts/sbc-sales-champions-360.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "scripts/sbc-sales-command-routes.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "scripts/sbc-sales-compensation-v1.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "scripts/sbc-sales-workforce-mysql.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "scripts/sbc-workforce-performance-v2.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "scripts/v65110-lead-workspace-integration-test.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "scripts/v66110-gateway.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "scripts/v66149-hr-workstation-ui.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "scripts/v66165-am-academy-fast-track.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "server.js",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-academy-day-one-feedback.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-academy-director.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-academy-feedback.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-academy360-entry-routing.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-academy360-field-readiness.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-academy360-learn-earn.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-academy360-learner-ux.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-academy360-media.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-academy360-phase2a.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-academy360-phase2b.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-academy360-product-mastery.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-academy360-single-entry.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-academy360-ui.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-academy360-v2.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-account-manager-fast-search.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-account-manager-runtime-mount.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-account-portfolios.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-am-apex.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-am-launch-war.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-am-practice-guide.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-automation-evidence.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-autonomy-business-events.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-autonomy-ledger.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-autonomy-runtime.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-brand-authority-360.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-connected-journey.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-creative-campaign-command.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-creative-four-hour-plan.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-creative-marketing-ai.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-eos360.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-hr-workforce-completion.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-kpi-coaching.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-native-service-agents.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-owner-clockin-deep-academy.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-owner-executive-360.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-paid-lunch-policy.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-performance-intelligence.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-security-360-v1.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-selling-day-review.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-snapshot-tenants.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-social-creative-ledger.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-social-creative-mysql.test.cjs",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/sbc-windsor-publisher.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/super-sbc-cart-preview.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/super-sbc-commercial-model.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/super-sbc-growth.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "test/super-sbc-lifecycle.test.cjs",
+        "status": "added",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      },
+      {
+        "filename": "website/INFO-SECTION.html",
+        "status": "modified",
+        "additions": 0,
+        "deletions": 0,
+        "changes": 0,
+        "previous_filename": null
+      }
+    ],
+    "stagedInventoryCount": 2572,
+    "stagedInventoryPath": "SBC-STAGED-INVENTORY.json",
+    "productionCertified": false,
+    "sourcePushWorkflows": [
+      {
+        "name": "SBC God Tier connected delivery and portable preflight",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "SBC V66 Quote Safe Draft — Reproducible Candidate ZIP",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "SBC AI Website Handoff",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "Super SBC no-paid-AI action focus and safe motion",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "SBC Account 360 and Focused UX",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "SBC Academy 360 practical readiness",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "SBC Sales Compensation Safety",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "SBC Call Command V3 — Live Calling Security",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "SBC Fantastic 4 Published Smoke (read-only)",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "SBC Security 360 — evidence and production dependency audit",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "SBC Four-Gate Owner Acceptance (safe)",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "SBC MySQL Write Retry Safety",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "SBC Shared Core Contract",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "SBC Owner Contact History Integrity",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "SBC Pre-Marketing Readiness (Static)",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "SBC Call Routing and Spanish Handoff Tests",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "SBC Financial Ledger MySQL Acceptance",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "SBC 9.5 Revenue and Reliability Audit",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ]
+  },
+  "repositories": [
+    {
+      "repository": "romeo013us/sbc",
+      "pullRequests": [
+        {
+          "number": 610,
+          "title": "Integrated sealed-release candidate — Connect 360 and AM Sales Resources",
+          "createdAt": "2026-12-01T00:10:41Z",
+          "merged": true,
+          "mergedAt": "2026-12-01T00:17:00Z",
+          "head": "00ce3dea2b6bc968031681cae8d14f66b7544f09",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/610"
+        },
+        {
+          "number": 611,
+          "title": "Fix Connect 360 activation using the existing encrypted SBC vault",
+          "createdAt": "2026-12-01T01:05:51Z",
+          "merged": true,
+          "mergedAt": "2026-12-01T01:17:32Z",
+          "head": "5c431baa70b4c70993ec3a38813c20d0d184dc9d",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/611"
+        },
+        {
+          "number": 612,
+          "title": "Fix Connect 360 recipient directory for non-expiring workforce accounts",
+          "createdAt": "2026-12-01T01:29:21Z",
+          "merged": false,
+          "mergedAt": null,
+          "head": "2e219e3d83420aae401c29de8fe1e6683300212d",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/612"
+        },
+        {
+          "number": 613,
+          "title": "Integrated maintenance candidate — Office Box workstation themes and Connect 360 directory",
+          "createdAt": "2026-12-01T01:34:04Z",
+          "merged": true,
+          "mergedAt": "2026-12-01T03:33:41Z",
+          "head": "681e04b791a6150ef7d1a758cafd9494e7a46768",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/613"
+        },
+        {
+          "number": 614,
+          "title": "Draft: SBC cinematic pre-meeting sales film pilot",
+          "createdAt": "2026-12-01T04:01:25Z",
+          "merged": true,
+          "mergedAt": "2026-12-01T04:15:35Z",
+          "head": "55cacf0c5b04769fc0ac02ae2cf8ed6d75d7608b",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/614"
+        },
+        {
+          "number": 615,
+          "title": "AM workspace makeover: focused sidebar, call center, theme and Office Box",
+          "createdAt": "2026-12-01T05:15:47Z",
+          "merged": true,
+          "mergedAt": "2026-12-01T06:55:35Z",
+          "head": "e810ae20a813ceeed564ab94f9c3506cf754381a",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/615"
+        },
+        {
+          "number": 616,
+          "title": "Fix redundant Command Center focus-state DOM updates",
+          "createdAt": "2026-12-01T15:07:55Z",
+          "merged": true,
+          "mergedAt": "2026-12-01T15:33:14Z",
+          "head": "d7c7d35d09d557f13ef05b7b3499ccf739874a59",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/616"
+        },
+        {
+          "number": 617,
+          "title": "Restore AM trainee Messaging 360 and expand website sales guide to six reasons",
+          "createdAt": "2026-12-01T17:56:09Z",
+          "merged": true,
+          "mergedAt": "2026-12-01T18:42:43Z",
+          "head": "f84d24c6fa6b2ea89840eb9d814497139081a054",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/617"
+        },
+        {
+          "number": 618,
+          "title": "AM onboarding: guided self-service profile before Academy certification",
+          "createdAt": "2026-12-02T18:15:06Z",
+          "merged": true,
+          "mergedAt": "2026-12-02T19:00:34Z",
+          "head": "c1088e6c9021b20af412038c38bc08460b8e7a15",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/618"
+        },
+        {
+          "number": 619,
+          "title": "Fix owner workforce username editing and persistence",
+          "createdAt": "2026-12-02T19:14:32Z",
+          "merged": true,
+          "mergedAt": "2026-12-02T19:15:19Z",
+          "head": "e5b2492685c8ec48ac34a5ec2b473e5d77b3d58d",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/619"
+        },
+        {
+          "number": 620,
+          "title": "Restore snapshot safety while allowing explicit workforce username changes",
+          "createdAt": "2026-12-02T19:27:13Z",
+          "merged": true,
+          "mergedAt": "2026-12-02T19:50:15Z",
+          "head": "9de00019fd973578b1f1efefa97b78b46f092b7c",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/620"
+        },
+        {
+          "number": 621,
+          "title": "Fix Account Manager portfolio selection and readiness display",
+          "createdAt": "2026-12-02T19:33:04Z",
+          "merged": true,
+          "mergedAt": "2026-12-02T19:50:33Z",
+          "head": "0f4c65fa91081185afc07a2ee9fea5831cd17034",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/621"
+        },
+        {
+          "number": 622,
+          "title": "Professional AM sales workspace — daily work, pipeline, Account 360 and product playbook",
+          "createdAt": "2026-12-02T20:58:36Z",
+          "merged": true,
+          "mergedAt": "2026-12-02T21:01:50Z",
+          "head": "3952ac1185ee09f65918da538a4c6cc0d610a664",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/622"
+        },
+        {
+          "number": 623,
+          "title": "Repair AM release blockers without weakening deployment integrity",
+          "createdAt": "2026-12-02T21:11:38Z",
+          "merged": true,
+          "mergedAt": "2026-12-02T22:47:20Z",
+          "head": "1f8e527bd533bc91a979bf6553d3b97c9e94bdf3",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/623"
+        },
+        {
+          "number": 624,
+          "title": "HR Day Zero: signed monthly commissions with 30-day protection",
+          "createdAt": "2026-12-03T04:59:11Z",
+          "merged": true,
+          "mergedAt": "2026-12-03T05:35:20Z",
+          "head": "a55646ec3142d0fb84d1bac9d6ec1ac82f265358",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/624"
+        },
+        {
+          "number": 625,
+          "title": "HR Day Zero: hiring, classification, onboarding and separation operating standard",
+          "createdAt": "2026-12-03T06:57:19Z",
+          "merged": true,
+          "mergedAt": "2026-12-03T07:02:37Z",
+          "head": "98ac6d39fff40c8289f0155999aaa2b726bf53c0",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/625"
+        },
+        {
+          "number": 626,
+          "title": "Fix HR final compensation release gate",
+          "createdAt": "2026-12-03T14:57:34Z",
+          "merged": true,
+          "mergedAt": "2026-12-03T16:18:26Z",
+          "head": "3cf5ba1477a24206695855d1e881866aad96b4ca",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/626"
+        },
+        {
+          "number": 627,
+          "title": "Fix HR staged inventory checksum and release identity anchor",
+          "createdAt": "2026-12-03T16:17:02Z",
+          "merged": true,
+          "mergedAt": "2026-12-03T16:17:09Z",
+          "head": "3ef0317afcc476863a6dca15fc546ab208aaee95",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/627"
+        },
+        {
+          "number": 629,
+          "title": "P0 Marketing: direct corporate publishing transport (replacement foundation)",
+          "createdAt": "2026-12-03T19:06:21Z",
+          "merged": true,
+          "mergedAt": "2026-12-04T02:37:43Z",
+          "head": "4a044982b514a064b772574416afaaf421d1566a",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/629"
+        },
+        {
+          "number": 630,
+          "title": "Academy 360 — 24-hour product mastery and Account Manager field readiness",
+          "createdAt": "2026-12-04T05:06:15Z",
+          "merged": true,
+          "mergedAt": "2026-12-04T05:31:35Z",
+          "head": "7ae2c9fb28935bacab90c9fd31454d42da829eb4",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/630"
+        },
+        {
+          "number": 631,
+          "title": "Academy 360 Phase 2A — computer-led product matcher and digital shadowing",
+          "createdAt": "2026-12-04T05:51:46Z",
+          "merged": true,
+          "mergedAt": "2026-12-04T06:00:21Z",
+          "head": "1f5b1cbb4a244348f212f251aad912026cdba5fd",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/631"
+        },
+        {
+          "number": 632,
+          "title": "Academy 360 — guided simulator, provider-first Learn & Earn, accelerated launch",
+          "createdAt": "2026-12-04T06:05:56Z",
+          "merged": true,
+          "mergedAt": "2026-12-04T14:47:39Z",
+          "head": "1ce467d36e7d57af9286691500e75ff5120667e6",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/632"
+        },
+        {
+          "number": 633,
+          "title": "Academy 360 — anytime optional learning access",
+          "createdAt": "2026-12-04T14:56:38Z",
+          "merged": false,
+          "mergedAt": null,
+          "head": "a7e9bacfa112bfbdcdda50392edcc343390abae7",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/633"
+        },
+        {
+          "number": 634,
+          "title": "Standard AM — training-first 30-day coaching ramp",
+          "createdAt": "2026-12-04T15:10:33Z",
+          "merged": true,
+          "mergedAt": "2026-12-04T17:04:32Z",
+          "head": "e519d9cb24aaae5d8a3724326c65e4ab4991ea5d",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/634"
+        },
+        {
+          "number": 635,
+          "title": "Academy 360 — final launch quality, anytime study and 18-hour pathway",
+          "createdAt": "2026-12-04T17:07:36Z",
+          "merged": true,
+          "mergedAt": "2026-12-04T18:43:23Z",
+          "head": "f92cecc2347e4f045b0cdba98b086c96c69e907c",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/635"
+        },
+        {
+          "number": 636,
+          "title": "Academy 360 — human-trainer guided mastery and real AM access",
+          "createdAt": "2026-12-04T18:51:38Z",
+          "merged": true,
+          "mergedAt": "2026-12-04T18:56:53Z",
+          "head": "fb8c6e4aa9a2bcf1e2a5e44af844745f431a00d3",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/636"
+        },
+        {
+          "number": 637,
+          "title": "Academy 360 — focused classroom redesign and onboarding consistency",
+          "createdAt": "2026-12-04T19:14:28Z",
+          "merged": true,
+          "mergedAt": "2026-12-04T19:26:41Z",
+          "head": "fec495536217303d843c6fcaf93b0a4176335316",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/637"
+        },
+        {
+          "number": 638,
+          "title": "Academy 360 — guided daily practicum and graduation gates",
+          "createdAt": "2026-12-04T19:34:22Z",
+          "merged": true,
+          "mergedAt": "2026-12-04T19:50:52Z",
+          "head": "9e82ee159bf7fcaeebc4659b9ec7c73a967656d6",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/638"
+        },
+        {
+          "number": 639,
+          "title": "Repair release gate: missing Academy state in workforce reads",
+          "createdAt": "2026-12-04T19:56:12Z",
+          "merged": false,
+          "mergedAt": null,
+          "head": "4fe6942a01e622bcf0ce7afeda769cd1bbeda0a8",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/639"
+        },
+        {
+          "number": 640,
+          "title": "P0: restore Academy workforce integration and verified release gate",
+          "createdAt": "2026-12-05T02:10:20Z",
+          "merged": true,
+          "mergedAt": "2026-12-05T02:18:06Z",
+          "head": "b2d80573b7707dc957deccf4aa68e5e74422d776",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/640"
+        },
+        {
+          "number": 641,
+          "title": "P0: unlock AM workstation navigation before Academy certification",
+          "createdAt": "2026-12-05T02:56:14Z",
+          "merged": true,
+          "mergedAt": "2026-12-05T03:16:40Z",
+          "head": "100a713a5d039a109809bde6bb74f7e4090cad80",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/641"
+        },
+        {
+          "number": 642,
+          "title": "P0: persistent My Profile and owner HR onboarding review",
+          "createdAt": "2026-12-05T03:58:29Z",
+          "merged": true,
+          "mergedAt": "2026-12-05T04:11:28Z",
+          "head": "a20fc6eadc51ec5967baf8c616dccbc71e007594",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/642"
+        },
+        {
+          "number": 643,
+          "title": "P0: actionable HR employee records and reliable onboarding persistence",
+          "createdAt": "2026-12-05T05:15:14Z",
+          "merged": true,
+          "mergedAt": "2026-12-05T05:25:19Z",
+          "head": "3cf3b51cfb70e6fd26407be9e3b288df75eb54ed",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/643"
+        },
+        {
+          "number": 644,
+          "title": "Simplify AM navigation: one official Academy 360 entry",
+          "createdAt": "2026-12-05T05:50:19Z",
+          "merged": true,
+          "mergedAt": "2026-12-05T15:17:07Z",
+          "head": "ba9c19aaf10d0fe4d89adc39b714d7fe933ebaa4",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/644"
+        },
+        {
+          "number": 645,
+          "title": "P0: reconcile creative inventory with six-slot four-channel publishing",
+          "createdAt": "2026-12-05T15:24:51Z",
+          "merged": true,
+          "mergedAt": "2026-12-05T17:23:10Z",
+          "head": "254367d664e5f2987716864e2895a549cab887b8",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/645"
+        },
+        {
+          "number": 646,
+          "title": "Fix four-hour creative MySQL regression fixture",
+          "createdAt": "2026-12-05T17:29:02Z",
+          "merged": true,
+          "mergedAt": "2026-12-06T02:02:25Z",
+          "head": "8d362737d7d9b1cef97d875f6a8a3905f9bdb06c",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/646"
+        },
+        {
+          "number": 647,
+          "title": "Route SBC transactional email replies to info@sbcmia.com",
+          "createdAt": "2026-12-06T01:55:06Z",
+          "merged": true,
+          "mergedAt": "2026-12-06T02:14:56Z",
+          "head": "afc13dfa4c888f3b068c2a8c78bd17529570eec6",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/647"
+        },
+        {
+          "number": 648,
+          "title": "Campaign Command 360: locked SBC logo, multi-channel creative composer and sales handoff",
+          "createdAt": "2026-12-06T03:25:10Z",
+          "merged": true,
+          "mergedAt": "2026-12-06T03:33:46Z",
+          "head": "bc1b08b08a5a9bbc43a9f7ef5cc100473ec8ec86",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/648"
+        },
+        {
+          "number": 649,
+          "title": "SBC Marketing AI Bridge: direct MCP drafts and reports with owner OAuth",
+          "createdAt": "2026-12-06T04:20:50Z",
+          "merged": true,
+          "mergedAt": "2026-12-06T19:53:12Z",
+          "head": "0ab77cc1505571d1749f667ffb94e79c2ac66054",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/649"
+        },
+        {
+          "number": 650,
+          "title": "SUPER SBC God Tier — commercial, lifecycle, commerce and growth foundations (draft)",
+          "createdAt": "2026-12-06T06:41:17Z",
+          "merged": true,
+          "mergedAt": "2026-12-06T19:53:37Z",
+          "head": "ab76b14fc1696dcc25fa0e21c2cbe919e7832fce",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/650"
+        },
+        {
+          "number": 651,
+          "title": "SBC Brand Authority 360 — owner research workspace foundation",
+          "createdAt": "2026-12-06T17:49:11Z",
+          "merged": false,
+          "mergedAt": null,
+          "head": "a59b5bdf417cff2cc4593c97f33d19a3a6044fe7",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/651"
+        },
+        {
+          "number": 653,
+          "title": "Sales Champions 360 — verified milestones and bonus planning",
+          "createdAt": "2026-12-06T19:12:05Z",
+          "merged": true,
+          "mergedAt": "2026-12-06T19:54:14Z",
+          "head": "8cba35b6f44157cce49547541c523ecf08ed1636",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/653"
+        },
+        {
+          "number": 654,
+          "title": "P0 AM launch readiness — refresh, active call and stale customer race hardening",
+          "createdAt": "2026-12-06T19:31:54Z",
+          "merged": true,
+          "mergedAt": "2026-12-06T19:44:15Z",
+          "head": "fef6bcd865a2f29cdbb8eaefbb9a8e30133cf7a9",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/654"
+        },
+        {
+          "number": 655,
+          "title": "Project Apex — guided AM experience and Academy continuity",
+          "createdAt": "2026-12-06T19:47:06Z",
+          "merged": true,
+          "mergedAt": "2026-12-06T20:07:33Z",
+          "head": "b9bebadd31719a38f76e282b2ae5f6d92cfa546a",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/655"
+        },
+        {
+          "number": 656,
+          "title": "Fix #651 — Brand Authority 360 reconciled with current Marketing Hub",
+          "createdAt": "2026-12-06T20:08:43Z",
+          "merged": true,
+          "mergedAt": "2026-12-06T20:24:25Z",
+          "head": "e03812a846ff1516ee8a85b077c5ee577397d7ec",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/656"
+        },
+        {
+          "number": 657,
+          "title": "P0 AM onboarding: repair training policy access, Academy media and workforce schema setup",
+          "createdAt": "2026-12-06T20:51:38Z",
+          "merged": true,
+          "mergedAt": "2026-12-06T21:00:59Z",
+          "head": "0b548c35e0c8c01538f71ce7a1095a5f6b22ee40",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/657"
+        },
+        {
+          "number": 658,
+          "title": "SBC brand rollout: public website, Command Center, Academy and sales playbook",
+          "createdAt": "2026-12-07T02:15:46Z",
+          "merged": true,
+          "mergedAt": "2026-12-07T13:16:27Z",
+          "head": "123b34cc1275df714a9e3ac935effc1191f31ea2",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/658"
+        },
+        {
+          "number": 660,
+          "title": "SBC Workforce: paid lunch and role-specific policy center foundation",
+          "createdAt": "2026-12-07T12:40:13Z",
+          "merged": true,
+          "mergedAt": "2026-12-07T13:42:45Z",
+          "head": "f43a04b6b13d7e91360bba8447857c0c88e5e011",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/660"
+        },
+        {
+          "number": 662,
+          "title": "SBC Autonomous Enterprise 360: verified automation execution foundation",
+          "createdAt": "2026-12-07T13:32:43Z",
+          "merged": true,
+          "mergedAt": "2026-12-07T15:06:50Z",
+          "head": "6a870275ed96a4ace565172481691d1e5f34631e",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/662"
+        },
+        {
+          "number": 663,
+          "title": "SBC homepage: add UK Project Zero press release",
+          "createdAt": "2026-12-07T14:28:13Z",
+          "merged": true,
+          "mergedAt": "2026-12-07T14:44:45Z",
+          "head": "5c715bc3640fbf316a133da7a1737d3fb3dd982c",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/663"
+        },
+        {
+          "number": 664,
+          "title": "SBC Executive Command 360 — evidence-first owner workspace",
+          "createdAt": "2026-12-07T15:45:12Z",
+          "merged": true,
+          "mergedAt": "2026-12-07T17:31:06Z",
+          "head": "1958b0f53f5ebf6a98e2715ca96b0c5d85b14fa7",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/664"
+        },
+        {
+          "number": 665,
+          "title": "SBC Security 360 — owner evidence desk and security release foundation",
+          "createdAt": "2026-12-07T16:53:26Z",
+          "merged": true,
+          "mergedAt": "2026-12-07T17:31:32Z",
+          "head": "c1950b97aca5338f2bb456aad47a2d044031c7ac",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/665"
+        },
+        {
+          "number": 666,
+          "title": "P0 Academy 360: unblock AM-03 Account 360 practice instructions",
+          "createdAt": "2026-12-07T17:19:21Z",
+          "merged": true,
+          "mergedAt": "2026-12-07T17:30:25Z",
+          "head": "989467fc0d18be38ead38b5abcac1f8dc3046933",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/666"
+        },
+        {
+          "number": 667,
+          "title": "SBC Academy 360 — employee feedback, paid lunch, playbook and EOS 360",
+          "createdAt": "2026-12-07T18:26:43Z",
+          "merged": true,
+          "mergedAt": "2026-12-07T18:52:46Z",
+          "head": "f32b0e8983c05a8220f619241505d6e629c76941",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/667"
+        },
+        {
+          "number": 668,
+          "title": "Academy 360 — precise retry coaching and distinct fictional proof steps",
+          "createdAt": "2026-12-07T19:23:22Z",
+          "merged": true,
+          "mergedAt": "2026-12-07T19:47:46Z",
+          "head": "1de316a7fe45b53b9d60e7a5d629f0eceb7d41e0",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/668"
+        },
+        {
+          "number": 669,
+          "title": "Press: add Smart SME founder guest perspective",
+          "createdAt": "2026-12-07T20:03:52Z",
+          "merged": true,
+          "mergedAt": "2026-12-07T20:24:15Z",
+          "head": "74ed62b2e82631604d6f9243264545cc9a3ceb4f",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/669"
+        },
+        {
+          "number": 670,
+          "title": "Academy 360: JM day-one feedback, resumable calls and searchable resources",
+          "createdAt": "2026-12-07T22:01:54Z",
+          "merged": true,
+          "mergedAt": "2026-12-08T01:41:52Z",
+          "head": "46ae1c2f07f93d43cc5a35b703ecbc71358eefe3",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/670"
+        },
+        {
+          "number": 671,
+          "title": "Unified Operations 360: native continuous automation and verified business handoffs",
+          "createdAt": "2026-12-08T01:42:57Z",
+          "merged": true,
+          "mergedAt": "2026-12-08T01:58:46Z",
+          "head": "90516b8b7dcd4b6922ff1d15156bb2303b7d4780",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/671"
+        },
+        {
+          "number": 672,
+          "title": "Production operational truth: native heartbeat and selling-day evidence guards",
+          "createdAt": "2026-12-08T03:25:17Z",
+          "merged": true,
+          "mergedAt": "2026-12-08T03:45:05Z",
+          "head": "c2e88602ed8551aa50e8b3818a9e486c1c55ab11",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/672"
+        },
+        {
+          "number": 674,
+          "title": "Autonomous Enterprise 360: ten-agent registry and scheduled Academy Director guidance",
+          "createdAt": "2026-12-08T13:55:25Z",
+          "merged": true,
+          "mergedAt": "2026-12-08T14:02:05Z",
+          "head": "054c60f3efa0525ec11fd717616fc5c65a62c474",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/674"
+        },
+        {
+          "number": 675,
+          "title": "Autonomous Enterprise 360: scheduled customer support and financial evidence workers",
+          "createdAt": "2026-12-08T14:13:19Z",
+          "merged": true,
+          "mergedAt": "2026-12-08T14:33:37Z",
+          "head": "6c5935fa07b24e958262c00cd4a7304145967f30",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/675"
+        },
+        {
+          "number": 676,
+          "title": "Incident recovery: conservative CRM snapshot reconciliation",
+          "createdAt": "2026-12-08T16:20:51Z",
+          "merged": false,
+          "mergedAt": null,
+          "head": "701c1d3fb3e1fada5205c027cd864e271c65d0c3",
+          "base": "a-sbc-master",
+          "url": "https://github.com/romeo013us/sbc/pull/676"
+        }
+      ]
+    },
+    {
+      "repository": "romeo013us/sbc-office-box",
+      "pullRequests": [
+        {
+          "number": 54,
+          "title": "Upgrade Office Box daily operations and actionable Customer 360",
+          "createdAt": "2026-12-01T18:09:24Z",
+          "merged": true,
+          "mergedAt": "2026-12-01T18:48:56Z",
+          "head": "a1bcf8e70dbed26f534bc1987e7164204093f5d6",
+          "base": "main",
+          "url": "https://github.com/romeo013us/sbc-office-box/pull/54"
+        },
+        {
+          "number": 55,
+          "title": "Office Box V15.6 hardening — tenant-safe economics and release hygiene",
+          "createdAt": "2026-12-01T19:33:47Z",
+          "merged": true,
+          "mergedAt": "2026-12-02T19:00:58Z",
+          "head": "cc494097ba9e5b2dd4342e05436c0fad698f4f20",
+          "base": "main",
+          "url": "https://github.com/romeo013us/sbc-office-box/pull/55"
+        },
+        {
+          "number": 56,
+          "title": "Office Box: adopt SBC parent-brand positioning",
+          "createdAt": "2026-12-07T02:15:49Z",
+          "merged": true,
+          "mergedAt": "2026-12-07T14:44:59Z",
+          "head": "b8a00e4decd4b0be5ce93ee6f5942cd519061eec",
+          "base": "main",
+          "url": "https://github.com/romeo013us/sbc-office-box/pull/56"
+        }
+      ]
+    },
+    {
+      "repository": "romeo013us/Project-Zero",
+      "pullRequests": [
+        {
+          "number": 1,
+          "title": "Project Zero v2.1 — public launch readiness",
+          "createdAt": "2026-12-02T01:40:15Z",
+          "merged": true,
+          "mergedAt": "2026-12-02T01:43:06Z",
+          "head": "914cf62eb905ef54140a2306703ad5b00dd489b8",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/1"
+        },
+        {
+          "number": 2,
+          "title": "Project Zero V2.2 — Pass the Spotlight core",
+          "createdAt": "2026-12-02T04:34:06Z",
+          "merged": true,
+          "mergedAt": "2026-12-02T04:37:08Z",
+          "head": "f613e26079cd2d0054fdeaf7218c3460600ac12e",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/2"
+        },
+        {
+          "number": 3,
+          "title": "Project Zero 2.2.1 — Remember owner securely",
+          "createdAt": "2026-12-02T05:04:43Z",
+          "merged": true,
+          "mergedAt": "2026-12-02T05:06:39Z",
+          "head": "bed68d0aa684334191e596d8078f5388b3bd3370",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/3"
+        },
+        {
+          "number": 4,
+          "title": "Project Zero 2.2.2 — truthful initial page rendering",
+          "createdAt": "2026-12-02T05:12:34Z",
+          "merged": true,
+          "mergedAt": "2026-12-02T05:14:11Z",
+          "head": "7012b83c151a50f556d3666d4f61e6174155d3fe",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/4"
+        },
+        {
+          "number": 5,
+          "title": "Project Zero 2.2.3 — repair owner login UI",
+          "createdAt": "2026-12-02T05:28:59Z",
+          "merged": true,
+          "mergedAt": "2026-12-02T05:30:06Z",
+          "head": "b1ecc73fa59d30e29ebe2dd9526d62077e97ecb9",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/5"
+        },
+        {
+          "number": 6,
+          "title": "Feature Project Zero’s first editorial coverage",
+          "createdAt": "2026-12-02T17:13:29Z",
+          "merged": true,
+          "mergedAt": "2026-12-02T17:24:41Z",
+          "head": "9b58f5d9e9b465c065366083a36a334c2432d44a",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/6"
+        },
+        {
+          "number": 7,
+          "title": "Project Zero — automatic publication and private owner back office",
+          "createdAt": "2026-12-03T01:54:31Z",
+          "merged": true,
+          "mergedAt": "2026-12-03T02:04:12Z",
+          "head": "c2e5073927d699914c31c94e22ed38e0de3583b4",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/7"
+        },
+        {
+          "number": 8,
+          "title": "Fix inactive Google Maps check button",
+          "createdAt": "2026-12-03T02:12:13Z",
+          "merged": true,
+          "mergedAt": "2026-12-03T02:17:38Z",
+          "head": "4c6f58cbe26f4506dac07c3249ea43973993aa17",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/8"
+        },
+        {
+          "number": 9,
+          "title": "Prove spotlight database durability and document live storage acceptance",
+          "createdAt": "2026-12-03T05:48:48Z",
+          "merged": true,
+          "mergedAt": "2026-12-03T05:57:12Z",
+          "head": "d1f39b625ed9da785b937202c5a91f304394cbef",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/9"
+        },
+        {
+          "number": 10,
+          "title": "Community support for existing Project Zero spotlights",
+          "createdAt": "2026-12-03T05:52:01Z",
+          "merged": true,
+          "mergedAt": "2026-12-03T05:56:37Z",
+          "head": "ad8dd2cf776f7013e6c4bc9eb5e1c6cfbac0a576",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/10"
+        },
+        {
+          "number": 11,
+          "title": "Project Zero People's Choice: live recognition leaderboards",
+          "createdAt": "2026-12-03T06:00:24Z",
+          "merged": true,
+          "mergedAt": "2026-12-03T06:01:42Z",
+          "head": "16c25d4758992137941afb7065a1bd2dd3798759",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/11"
+        },
+        {
+          "number": 12,
+          "title": "P0: Protect Project Zero nominations against deployment resets",
+          "createdAt": "2026-12-03T16:04:03Z",
+          "merged": true,
+          "mergedAt": "2026-12-03T16:18:55Z",
+          "head": "df719578192795fc3705b6251a7519449ec0e3e2",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/12"
+        },
+        {
+          "number": 13,
+          "title": "P0: Move Project Zero production data to hosted MySQL",
+          "createdAt": "2026-12-03T16:21:40Z",
+          "merged": true,
+          "mergedAt": "2026-12-03T16:35:43Z",
+          "head": "3368195bfb500368e67998d714a77e6469d08b18",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/13"
+        },
+        {
+          "number": 14,
+          "title": "Remove public nomination permission requirement",
+          "createdAt": "2026-12-04T00:30:09Z",
+          "merged": true,
+          "mergedAt": "2026-12-04T02:13:30Z",
+          "head": "c23c62fd16af51bc289e9e76e2368a7716fa9f43",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/14"
+        },
+        {
+          "number": 15,
+          "title": "Project Zero 2.2.5 — native global business bulk import",
+          "createdAt": "2026-12-04T02:29:55Z",
+          "merged": true,
+          "mergedAt": "2026-12-04T02:36:38Z",
+          "head": "7eaf020670bf17987f8f6fdf1415851f9f245652",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/15"
+        },
+        {
+          "number": 16,
+          "title": "Project Zero 2.2.6 — clean business spotlight descriptions",
+          "createdAt": "2026-12-04T02:51:34Z",
+          "merged": true,
+          "mergedAt": "2026-12-04T02:56:44Z",
+          "head": "1ce887930289168599f0f224827ce6c407232a05",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/16"
+        },
+        {
+          "number": 17,
+          "title": "Project Zero: adopt SBC parent-brand positioning",
+          "createdAt": "2026-12-07T02:15:50Z",
+          "merged": true,
+          "mergedAt": "2026-12-07T14:44:51Z",
+          "head": "d4fc3bb3c33d96fedc94b9b0e41d6cd93118aa82",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/17"
+        },
+        {
+          "number": 18,
+          "title": "Project Zero: add UK press release to media coverage",
+          "createdAt": "2026-12-07T14:27:33Z",
+          "merged": true,
+          "mergedAt": "2026-12-07T14:47:24Z",
+          "head": "428716a9c096f5bba5516413d2a7ca25eb7dc568",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/18"
+        },
+        {
+          "number": 19,
+          "title": "Press: add Smart SME founder guest perspective",
+          "createdAt": "2026-12-07T20:03:59Z",
+          "merged": true,
+          "mergedAt": "2026-12-07T20:05:42Z",
+          "head": "1dbde262d27198adc8b46281ca02347f71cdf419",
+          "base": "main",
+          "url": "https://github.com/romeo013us/Project-Zero/pull/19"
+        }
+      ]
+    }
+  ],
+  "superseded": [
+    {
+      "old": 612,
+      "successor": 613
+    },
+    {
+      "old": 633,
+      "successor": 635
+    },
+    {
+      "old": 639,
+      "successor": 640
+    },
+    {
+      "old": 651,
+      "successor": 656
+    }
+  ],
+  "recovery": {
+    "priorObservedProspects": 927,
+    "restoredObservedProspects": 865,
+    "netDifference": 62,
+    "liveEmployeeRecords": "unverified",
+    "academyProgress": "unverified",
+    "missingTableEvidence": [
+      "sbc_v56200_cost_ledger"
+    ],
+    "notes": "Do not treat a blank ledger as proof of zero costs, or invent customer, payroll or training records. No live mutations authorized by this manifest."
+  }
+}
