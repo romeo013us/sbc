@@ -171,6 +171,15 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   if(!existed)TRAINING.recordEvent(ctx.s,{type:'am_recovery_checkpoint_assigned',userId:u.id,actorId:ctx.user.id,key:row.key,reference:row.reference,reportedMinutes:row.reportedMinutes,certificationCredit:false,payrollCredit:false});
   return {recoveryCheckpoint:RECOVERY.publicRecord(row)};
  });
+ post('/owner/training-history/:userId',(ctx,req)=>{
+  owner(ctx);const u=target(ctx,req.params.userId);if(u.active===false)fail('RECOVERY_EMPLOYEE_INACTIVE',409);
+  if(!RECOVERY.get(ctx.s,ctx.tenant,u.id))fail('RECOVERY_CHECKPOINT_REQUIRED',409);
+  const prior=budget(ctx,u.id).historicalTraining;
+  const b=req.body||{};if(b.confirmNonOverlap!==true)fail('ACADEMY_HISTORY_CONFIRMATION_REQUIRED',422);
+  const record=BUDGET.recordHistorical(ctx.s,ctx.db,u.id,{ownerId:ctx.user.id,minutes:b.minutes,closedShifts:b.closedShifts,cutoff:b.cutoff,reference:b.reference});
+  if(!prior)TRAINING.recordEvent(ctx.s,{type:'am_historical_training_evidence_recorded',userId:u.id,actorId:ctx.user.id,minutes:record.minutes,closedShifts:record.closedShifts,cutoff:record.cutoff,reference:record.reference,payrollCredit:false,certificationCredit:false});
+  return {budget:budget(ctx,u.id)};
+ });
  post('/owner/override/:userId',(ctx,req)=>{
   owner(ctx);const u=target(ctx,req.params.userId);
   BUDGET.extend(ctx.s,ctx.db,u.id,{ownerId:ctx.user.id,reason:req.body?.reason,minutes:req.body?.minutes,shifts:req.body?.shifts});
