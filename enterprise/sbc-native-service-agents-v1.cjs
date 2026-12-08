@@ -17,7 +17,7 @@ const FAQs=new Map([
 function supportPlan(m,c,tenant,now=Date.now()){
  if(!Number.isSafeInteger(tenant)||tenant<1||!c||!tenantOk(c,tenant)||!m||!m.id||!same(m.customerId,c.id)||m.senderType!=='customer')return null;
  const at=Date.parse(m.createdAt||'');if(!Number.isFinite(at)||at>now||now-at>86400000)return null;
- const suppressed=contactSuppressed(c);
+ const suppressed=contactSuppressed(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||TRUTH.isQaCustomer(c)||['deleted','duplicate','archived'].includes(norm(c.status));
  const body=FAQs.get(norm(m.body));return !suppressed&&body?{state:'ANSWER',body}:{state:'REVIEW'};
 }
 function financeReport(rows,tenant){
@@ -30,7 +30,7 @@ function financeReport(rows,tenant){
  const mark=(o,reason)=>{if(exceptions.length<100)exceptions.push({orderId:String(o.id),reason});};
  for(const o of captures){const p=E.proofFields(o);if(ids.get(p.id)>1||sqOrders.get(p.order)>1){duplicateEvidenceCount++;mark(o,'DUPLICATE_PROVIDER_EVIDENCE');continue;}
   const amount=String(o.price??'');if(!/^\d{1,10}(\.\d{1,2})?$/.test(amount)||Number(amount)<=0){invalidAmountCount++;mark(o,'INVALID_ORDER_VALUE');continue;}
-  recordedCaptureCount++;recordedOrderValueCents+=Math.round(Number(amount)*100);}
+  recordedCaptureCount++;recordedOrderValueCents+=Math.round(Number(amount)*100);if(!Number.isSafeInteger(recordedOrderValueCents))throw Error('FINANCE_SOURCE_UNAVAILABLE');}
  const statusOnly=orders.filter(o=>!E.providerCapturedSquare(o)&&!['REFUNDED','CANCELED','CANCELLED','CHARGEBACK','FAILED'].includes(E.proofFields(o).state)&&(E.statusOnlyPayment(o)||/^(paid|completed|fulfilled|delivered)$/i.test(String(o.status||''))));
  for(const o of statusOnly)mark(o,'STATUS_WITHOUT_CAPTURE');
  const manual=orders.filter(o=>E.manualEvidence(o)&&!E.providerCapturedSquare(o));for(const o of manual)mark(o,'MANUAL_EVIDENCE_REVIEW');
@@ -70,7 +70,7 @@ async function supportCycle({service,pool,tenant,canWrite,clock=Date.now,limit=2
    const thread=(db.customerMessages||[]).filter(x=>same(x.customerId,c.id));const last=thread.reduce((a,x)=>!a||Date.parse(x.createdAt)>=Date.parse(a.createdAt)?x:a,null);
    if(!account||!last||!same(last.id,m.id)||last.body!==m.body||last.createdAt!==m.createdAt)return {state:'HELD'};
    const action=supportPlan(last,current[0],tenant,clock());if(!action)return {state:'HELD'};
-   const ordered=thread.slice().sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt));const lastStaff=ordered.findLastIndex(x=>x.senderType==='staff');const outstanding=ordered.slice(lastStaff+1).filter(x=>x.senderType==='customer');
+   const ordered=thread.slice().sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt));const lastStaff=ordered.findLastIndex(x=>x.senderType==='staff'||x.senderType==='system');const outstanding=ordered.slice(lastStaff+1).filter(x=>x.senderType==='customer');
    if(outstanding.length!==1)action.state='REVIEW';
    if((db.customerMessages||[]).some(x=>same(x.id,replyId))||(db.tasks||[]).some(t=>tenantOk(t,tenant)&&t.journeyTaskKey===taskKey))return {state:'EXISTING'};
    if(action.state==='ANSWER'&&(db.customerMessages||[]).length<5000){
