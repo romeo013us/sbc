@@ -2,7 +2,14 @@
 const {createStore}=require('../enterprise/sbc-autonomy-ledger-v1.cjs');
 const EVENTS=require('../enterprise/sbc-autonomy-business-events-v1.cjs');
 const {businessDate,validDay}=require('../enterprise/sbc-marketing-readback.cjs');
-function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,clock=Date.now}){
+const {createRuntime}=require('../enterprise/sbc-autonomy-runtime-v1.cjs');
+function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,clock=Date.now,backgroundRuntime=process.env.NODE_ENV==='production'&&process.env.SBC_RUNTIME_ROLE==='writer'&&process.env.SBC_AUTONOMY_RUNTIME_ENABLED!=='false'}){
+ const runtime=createRuntime({tenant:corporateTenant,getPool,canWrite,clock});
+ if(backgroundRuntime===true)runtime.start();
+ app.get('/api/owner/autonomy360/runtime',auth,ownerOnly,(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{if(tenantOf(req)!==corporateTenant)return res.status(403).json({ok:false,error:'SBC_BUSINESS_ACCOUNT_REQUIRED'});res.json({ok:true,...runtime.status()});}catch{return res.status(503).json({ok:false,error:'AUTONOMY_RUNTIME_UNAVAILABLE'});}
+ });
  function mount(method,path,handler){app[method](path,auth,ownerOnly,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   try{const tenant=tenantOf(req);if(tenant!==corporateTenant)return res.status(403).json({ok:false,error:'SBC_BUSINESS_ACCOUNT_REQUIRED'});
@@ -12,9 +19,10 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
    const store=createStore(pool,{canWrite});res.json({ok:true,day,...await handler(store,tenant,day)});
   }catch(e){res.status(503).json({ok:false,error:'AUTONOMY_LEDGER_UNAVAILABLE'});}
  });}
- mount('get','/api/owner/autonomy360/status',async(store,tenant,day)=>({jobs:await store.summary(tenant,day),coverageComplete:false,score:null,externalCalls:0,publicationPerformed:false}));
+ mount('get','/api/owner/autonomy360/status',async(store,tenant,day)=>({jobs:await store.summary(tenant,day),coverageComplete:false,score:null,externalCalls:0,publicationPerformed:false,runtime:runtime.status()}));
  mount('post','/api/owner/autonomy360/reconcile',async(store,tenant,day)=>store.cycle(tenant,day));
  mount('get','/api/owner/autonomy360/business-events',async(_store,tenant)=>({events:await EVENTS.summary(getPool(),tenant),coverageComplete:false,score:null,externalCalls:0}));
  mount('post','/api/owner/autonomy360/business-events/reconcile',async(_store,tenant)=>EVENTS.reconcileAssignments(getPool(),tenant,{canWrite}));
+ return {stop:()=>runtime.stop()};
 }
 module.exports={register};
