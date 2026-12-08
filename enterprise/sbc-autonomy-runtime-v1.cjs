@@ -8,11 +8,11 @@ const {daySlots}=require('./creative-intelligence/marketing-cadence.cjs');
 const INTERVAL=60000;
 const OUTCOMES=new Set(['VERIFIED','RETRY','RECONCILE','DEAD_LETTER','LEASE_LOST','SUPERSEDED']);
 const count=n=>Number.isSafeInteger(n)&&n>=0?n:null;
-const safeCode=e=>e?.code==='ER_NO_SUCH_TABLE'?'SCHEMA_MISSING':['AUTONOMY_WRITER_CLOSED','WRITER_UNAVAILABLE'].includes(e?.message)?'WRITER_CLOSED':e?.message==='INQUIRY_READBACK_UNAVAILABLE'?'INQUIRY_READBACK_UNAVAILABLE':e?.message==='JOURNEY_NOT_COMMITTED'?'JOURNEY_NOT_COMMITTED':'LEDGER_UNAVAILABLE';
+const safeCode=e=>e?.code==='ER_NO_SUCH_TABLE'?'SCHEMA_MISSING':['AUTONOMY_WRITER_CLOSED','WRITER_UNAVAILABLE'].includes(e?.message)?'WRITER_CLOSED':e?.message==='INQUIRY_READBACK_UNAVAILABLE'?'INQUIRY_READBACK_UNAVAILABLE':e?.message==='JOURNEY_NOT_COMMITTED'?'JOURNEY_NOT_COMMITTED':e?.message==='ACADEMY_GUIDANCE_READBACK_FAILED'?'ACADEMY_GUIDANCE_READBACK_FAILED':'LEDGER_UNAVAILABLE';
 function tally(values){const out={};for(const v of Array.isArray(values)?values:[])if(OUTCOMES.has(v))out[v]=(out[v]||0)+1;return out;}
-function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=createStore,assignments=reconcileAssignments,inquiries,delivery,schedule=setTimeout,cancel=clearTimeout,log=()=>{}}){
+function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=createStore,assignments=reconcileAssignments,inquiries,delivery,academy,schedule=setTimeout,cancel=clearTimeout,log=()=>{}}){
  if(!Number.isSafeInteger(tenant)||tenant<1)throw Error('INVALID_TENANT');
- const laneNames=['receipts','assignments',...(typeof inquiries==='function'?['inquiries']:[]),...(typeof delivery==='function'?['delivery']:[])];
+ const laneNames=['receipts','assignments',...(typeof inquiries==='function'?['inquiries']:[]),...(typeof delivery==='function'?['delivery']:[]),...(typeof academy==='function'?['academy']:[])];
  const laneState=(status,reason)=>Object.fromEntries(laneNames.map(k=>[k,{status,...(reason?{reason}:{})}]));
  let enabled=false,running=false,timer=null,lastStartedAt=null,lastCompletedAt=null,lastOutcome='not_run',nextRunAt=null,lanes=laneState('not_run');
  let lastLoggedAt=null,lastSignature=null;
@@ -22,7 +22,7 @@ function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=crea
   if(lastOutcome==='blocked')return 'blocked';
   if(lastOutcome==='partial')return 'review_required';
   const exceptions=x=>Object.entries(x||{}).some(([k,n])=>['RETRY','RECONCILE','DEAD_LETTER','LEASE_LOST'].includes(k)&&n>0);
-  if(lanes.receipts.days?.some(d=>exceptions(d.outcomes)||d.observedSlots===null||d.expectedDueSlots>d.observedSlots)||exceptions(lanes.assignments.outcomes)||['inquiries','delivery'].some(k=>lanes[k]&&(lanes[k].held>0||lanes[k].remaining>0)))return 'review_required';
+  if(lanes.receipts.days?.some(d=>exceptions(d.outcomes)||d.observedSlots===null||d.expectedDueSlots>d.observedSlots)||exceptions(lanes.assignments.outcomes)||['inquiries','delivery','academy'].some(k=>lanes[k]&&(lanes[k].held>0||lanes[k].remaining>0)))return 'review_required';
   return 'local_cycle_only';
  }
  function heartbeat(){
@@ -56,7 +56,7 @@ function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=crea
    if(!gate())lanes.assignments={status:'blocked',reason:'WRITER_CLOSED'};
    else try{const v=await assignments(pool,tenant,{canWrite:gate,requestedJobs:20});lanes.assignments={status:'completed',processed:count(v.processed),outcomes:Object.fromEntries(Object.entries(v.outcomes||{}).filter(([k,n])=>OUTCOMES.has(k)&&count(n)!==null))};}
    catch(e){lanes.assignments={status:'blocked',reason:safeCode(e)};}
-   for(const [name,work] of [['inquiries',inquiries],['delivery',delivery]]){
+   for(const [name,work] of [['inquiries',inquiries],['delivery',delivery],['academy',academy]]){
     if(typeof work!=='function')continue;
     if(!gate())lanes[name]={status:'blocked',reason:'WRITER_CLOSED'};
     else try{const v=await work(tenant,{limit:20});lanes[name]={status:'completed',created:count(v.created),eligible:count(v.eligible),held:count(v.held),remaining:count(v.remaining)};}
