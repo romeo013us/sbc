@@ -248,3 +248,29 @@ test('Filipino static-label pilot is mirrored on all five workstations and Acade
  const dom=new JSDOM('<body><header></header><button data-sbc-en="Sign out" data-sbc-fil="Mag-sign out">Sign out</button><input value="Sign out"><div id="record">Sign out</div></body>',{url:'https://academy.test',runScripts:'outside-only'});const d=dom.window.document;
  try{dom.window.eval(src);d.dispatchEvent(new dom.window.Event('DOMContentLoaded'));const s=d.querySelector('#sbcFilLabels select'),b=d.querySelector('button');s.value='fil';s.dispatchEvent(new dom.window.Event('change'));assert.equal(b.textContent,'Mag-sign out');assert.equal(d.querySelector('input').value,'Sign out');assert.equal(d.querySelector('#record').textContent,'Sign out');s.value='original';s.dispatchEvent(new dom.window.Event('change'));assert.equal(b.textContent,'Sign out');}finally{dom.window.close()}
 });
+
+test('completed recovery offers a chapter picker rather than restarting missing historical work',async()=>{
+ const f=fixture(),state=T.ensureState(f.db);
+ const row=require('../enterprise/sbc-am-recovery-checkpoint-v1.cjs').assign(state,{tenant:1,userId:'am',ownerId:'owner',key:'day3-restaurant',reference:'Documented previous restaurant practice checkpoint.'});
+ row.result={score:100,passed:true,certificationCredit:false};
+ const {dom,d}=await ui('sbc-am-academy',f);
+ try{
+  await wait(()=>d.getElementById('notice').textContent.includes('Choose the training section'),'recovery chooser');
+  assert(d.getElementById('academyLessonMap').open);assert(d.getElementById('panelLesson').hidden);assert(d.getElementById('proofPanel').hidden);
+  assert.equal(d.getElementById('classroomProgress').value,0);
+  d.querySelector('#stageNav button:nth-child(2)').click();
+  await wait(()=>d.querySelector('input[name="quiz-am-02-q5"]'),'selected connected systems');
+  assert.equal(d.getElementById('panelLesson').hidden,false);assert.equal(state.attempts.length,0);
+ }finally{dom.window.close();}
+});
+test('saved written conversation is visibly preserved and cannot be accidentally resubmitted',async()=>{
+ const f=fixture(),state=T.ensureState(f.db),id='am-01';
+ state.attempts.push({id:'saved-roleplay',userId:'am',courseId:A.COURSE_ID,moduleId:id,type:'sbc_am_roleplay_for_owner_review',response:note});
+ const {dom,d}=await ui('sbc-am-academy',f);
+ try{
+  await wait(()=>d.querySelector('input[name="quiz-am-01-q5"]'),'saved lesson');
+  assert.equal(d.getElementById('practiceResponse').value,note);assert(d.getElementById('practiceResponse').readOnly);assert(d.getElementById('submitPractice').disabled);
+  assert.match(d.getElementById('practiceStatus').textContent,/Already saved/);assert.match(d.getElementById('proofChapterContext').textContent,/Chapter 1/);
+  assert.equal(state.attempts.filter(a=>a.id==='saved-roleplay').length,1);
+ }finally{dom.window.close();}
+});
