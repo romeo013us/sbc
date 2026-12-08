@@ -1,0 +1,46 @@
+'use strict';
+// Native SBC reconciliation supervisor. Existing MySQL ledgers remain authoritative.
+// No DDL, outreach, publication, assignment mutation, provider call or spend.
+const {createStore}=require('./sbc-autonomy-ledger-v1.cjs');
+const {reconcileAssignments}=require('./sbc-autonomy-business-events-v1.cjs');
+const {businessDate}=require('./sbc-marketing-readback.cjs');
+const INTERVAL=60000;
+const OUTCOMES=new Set(['VERIFIED','RETRY','RECONCILE','DEAD_LETTER','LEASE_LOST','SUPERSEDED']);
+const count=n=>Number.isSafeInteger(n)&&n>=0?n:null;
+const safeCode=e=>e?.code==='ER_NO_SUCH_TABLE'?'SCHEMA_MISSING':e?.message==='AUTONOMY_WRITER_CLOSED'?'WRITER_CLOSED':'LEDGER_UNAVAILABLE';
+function tally(values){const out={};for(const v of Array.isArray(values)?values:[])if(OUTCOMES.has(v))out[v]=(out[v]||0)+1;return out;}
+function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=createStore,assignments=reconcileAssignments,schedule=setTimeout,cancel=clearTimeout}){
+ if(!Number.isSafeInteger(tenant)||tenant<1)throw Error('INVALID_TENANT');
+ let enabled=false,running=false,timer=null,lastStartedAt=null,lastCompletedAt=null,lastOutcome='not_run',nextRunAt=null,lanes={receipts:{status:'not_run'},assignments:{status:'not_run'}};
+ const iso=()=>new Date(clock()).toISOString();
+ const permitted=()=>canWrite()===true;
+ function status(){return {mode:enabled?'enabled':'disabled',running,lastStartedAt,lastCompletedAt,lastOutcome,nextRunAt,lanes:JSON.parse(JSON.stringify(lanes)),coverageComplete:false,externalCalls:0,costCents:0,publicationPerformed:false};}
+ async function tick(){
+  if(running)return status();
+  running=true;lastStartedAt=iso();lanes={receipts:{status:'not_run'},assignments:{status:'not_run'}};
+  try{
+   const pool=getPool();
+   if(!pool||!permitted()){
+    lanes={receipts:{status:'blocked',reason:'WRITER_OR_DB_UNAVAILABLE'},assignments:{status:'blocked',reason:'WRITER_OR_DB_UNAVAILABLE'}};
+    lastOutcome='blocked';return;
+   }
+   const gate=()=>permitted()&&getPool()===pool;
+   const today=businessDate(clock()),yesterday=new Date(Date.parse(today+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+   const days=[];
+   for(const day of [today,yesterday]){
+    if(!gate()){days.push({day,status:'blocked',reason:'WRITER_CLOSED'});continue;}
+    try{const v=await receiptStore(pool,{canWrite:gate}).cycle(tenant,day);days.push({day,status:'completed',observedSlots:count(v.observedSlots),outcomes:tally(v.outcomes)});}
+    catch(e){days.push({day,status:'blocked',reason:safeCode(e)});}
+   }
+   lanes.receipts={status:days.every(d=>d.status==='completed')?'completed':days.some(d=>d.status==='completed')?'partial':'blocked',days};
+   if(!gate())lanes.assignments={status:'blocked',reason:'WRITER_CLOSED'};
+   else try{const v=await assignments(pool,tenant,{canWrite:gate,requestedJobs:20});lanes.assignments={status:'completed',processed:count(v.processed),outcomes:Object.fromEntries(Object.entries(v.outcomes||{}).filter(([k,n])=>OUTCOMES.has(k)&&count(n)!==null))};}
+   catch(e){lanes.assignments={status:'blocked',reason:safeCode(e)};}
+   lastOutcome=Object.values(lanes).every(l=>l.status==='completed')?'completed':Object.values(lanes).every(l=>l.status==='blocked')?'blocked':'partial';
+  }catch{lastOutcome='blocked';lanes={receipts:{status:'blocked',reason:'RUNTIME_UNAVAILABLE'},assignments:{status:'blocked',reason:'RUNTIME_UNAVAILABLE'}};}
+  finally{running=false;lastCompletedAt=iso();}
+ }
+ function arm(delay){if(!enabled||timer!==null)return;nextRunAt=new Date(clock()+delay).toISOString();timer=schedule(async()=>{timer=null;nextRunAt=null;if(!enabled)return;try{await tick();}finally{arm(INTERVAL);}},delay);timer?.unref?.();}
+ return {tick,status,start(){if(!enabled){enabled=true;arm(0);}},stop(){enabled=false;if(timer!==null)cancel(timer);timer=null;nextRunAt=null;}};
+}
+module.exports={createRuntime,INTERVAL};
