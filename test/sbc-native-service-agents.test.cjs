@@ -37,3 +37,10 @@ test('native supervisor runs service agents independently and surfaces held work
  const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),support:async()=>{throw Error('SUPPORT_READBACK_FAILED');},finance:async()=>{finance++;return {created:1,eligible:1,held:1,remaining:0};}});
  await runtime.tick();assert.equal(finance,1);assert.equal(runtime.status().lanes.support.reason,'SUPPORT_READBACK_FAILED');assert.equal(runtime.status().lanes.finance.created,1);assert.equal(runtime.status().businessOutcome,'review_required');
 });
+
+test('opted out and protected QA customers cannot receive automated answers',()=>{
+ for(const patch of [{optedOut:true},{isTestRecord:true},{status:'Archived'}])assert.equal(supportPlan(msg,{...customer,...patch},1,now).state,'REVIEW');
+});
+test('refunded and charged-back orders are never counted as current recorded captures',()=>{
+ const r=financeReport([order('a',{status:'Refunded'}),order('b',{status:'Chargeback'}),order('c')],1);assert.equal(r.recordedCaptureCount,1);assert.equal(r.recordedOrderValueCents,19900);
+});
