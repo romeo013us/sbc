@@ -13,8 +13,15 @@
   window.applySbcTheme=applyTheme;
   window.toggleSbcTheme=function(){applyTheme(theme()==='dark'?'light':'dark')};
 
+  let masterRefreshFlight=null,masterNextRead=0;
+  function noteBackoff(response){
+    if(response.status!==429)return;
+    const value=response.headers?.get('Retry-After'),seconds=Number(value);
+    const delay=value&&Number.isFinite(seconds)&&seconds>0?seconds*1000:60000;
+    masterNextRead=Math.max(masterNextRead,Date.now()+Math.max(1000,delay));
+  }
   async function getSettings(){
-    const r=await fetch('/api/settings',{credentials:'same-origin',cache:'no-store'});
+    const r=await fetch('/api/settings',{credentials:'same-origin',cache:'no-store'});noteBackoff(r);
     const text=await r.text();
     let j; try{j=JSON.parse(text)}catch(e){throw new Error('Settings endpoint returned non-JSON (HTTP '+r.status+')')}
     if(!r.ok)throw new Error(j.error||('Settings request failed (HTTP '+r.status+')'));
@@ -46,13 +53,20 @@
     if(lastMasterState)setMasterUI(lastMasterState.on,lastMasterState.recovery,lastMasterState.message);
   }
   async function authoritativeRecoveryRequired(){
-    const r=await fetch('/api/owner/recovery/status',{credentials:'same-origin',cache:'no-store'});
+    const r=await fetch('/api/owner/recovery/status',{credentials:'same-origin',cache:'no-store'});noteBackoff(r);
     const t=await r.text();let j;try{j=JSON.parse(t)}catch{throw new Error('Recovery status returned non-JSON. Automation stays OFF.')}
     if(!r.ok||j.ok===false)throw new Error(j.message||j.error||'Recovery status unavailable. Automation stays OFF.');
     return Boolean(j.recoveryRequired);
   }
-  window.sbcRefreshMasterControl=async function(){
-    try{const [s,recovery]=await Promise.all([getSettings(),authoritativeRecoveryRequired()]);const effective=!recovery && s.automationEnabled!==false;setMasterUI(effective,recovery);return effective}catch(e){setMasterUI(false,true,'Recovery status unavailable; routine automation stays OFF until status can be verified.');return false}
+  window.sbcRefreshMasterControl=function(){
+    if(masterRefreshFlight)return masterRefreshFlight;
+    if(Date.now()<masterNextRead)return Promise.resolve(lastMasterState?.on===true&&!lastMasterState.recovery);
+    masterRefreshFlight=(async()=>{
+      try{const [s,recovery]=await Promise.all([getSettings(),authoritativeRecoveryRequired()]);const effective=!recovery && s.automationEnabled!==false;setMasterUI(effective,recovery);return effective}
+      catch(e){setMasterUI(false,true,'Recovery status unavailable; routine automation stays OFF until status can be verified.');return false}
+      finally{masterNextRead=Math.max(masterNextRead,Date.now()+30000);masterRefreshFlight=null;}
+    })();
+    return masterRefreshFlight;
   };
   window.sbcToggleAutomationMaster=async function(){
     try{if(await authoritativeRecoveryRequired()){setMasterUI(false,true);if(window.toast)window.toast('Recovery lock active: routine automation cannot start until the authoritative MySQL restore is verified. Use Notifications to review the blocker.');return;}}catch(e){setMasterUI(false,true);if(window.toast)window.toast(e.message||'Recovery status unavailable. Automation stays OFF.');return;}
