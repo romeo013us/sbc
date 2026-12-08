@@ -23,7 +23,8 @@ function supportPlan(m,c,tenant,now=Date.now()){
 function financeReport(rows,tenant){
  if(!Number.isSafeInteger(tenant)||tenant<1||!Array.isArray(rows))throw Error('FINANCE_SOURCE_UNAVAILABLE');
  const orders=rows.filter(o=>tenantOk(o,tenant)&&!testRecord(o)&&norm(o.status)!=='deleted');
- const captures=orders.filter(E.providerCapturedSquare),ids=new Map(),sqOrders=new Map();
+ const reversed=o=>/^(refunded|chargeback|charged.back|void|voided|cancelled|canceled)$/i.test(String(o.status||''));
+ const captures=orders.filter(o=>!reversed(o)&&E.providerCapturedSquare(o)),ids=new Map(),sqOrders=new Map();
  for(const o of orders){const p=E.proofFields(o);if(p.id)ids.set(p.id,(ids.get(p.id)||0)+1);if(p.order)sqOrders.set(p.order,(sqOrders.get(p.order)||0)+1);}
  let recordedCaptureCount=0,recordedOrderValueCents=0,duplicateEvidenceCount=0,invalidAmountCount=0;
  const exceptions=[];
