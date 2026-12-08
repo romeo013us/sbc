@@ -7,3 +7,13 @@ test('receipt must match exact tenant, slot and provider with persisted proof',(
 test('retry delay increases and is capped',()=>{assert.equal(retryDelay(1),60);assert.equal(retryDelay(99),3600);});
 test('worker records only matched evidence and requires current lease',async()=>{let finished;const store={readReceipt:async()=>null,finish:async(j,d)=>{finished=d;return false;}};const r=await runReadback({...job,attempt:1,lease:'fixture'},store);assert.equal(finished.status,'RECONCILE');assert.equal(r.status,'LEASE_LOST');});
 test('unavailable readback retries then dead letters without external mutation',async()=>{const store={readReceipt:async()=>{throw Error('network');},finish:async(j,d)=>true};assert.equal((await runReadback({...job,attempt:1,lease:'fixture'},store)).status,'RETRY');assert.equal((await runReadback({...job,attempt:8,lease:'fixture'},store)).status,'DEAD_LETTER');});
+
+test('late canonical proof can resolve a terminal receipt without republishing',async()=>{
+ const {recoverLateProof}=require('../enterprise/sbc-autonomy-ledger-v1.cjs');
+ const row={tenant_id:7,day_et:job.day,platform:job.platform,slot:job.slot,provider_id:job.providerId,verified_at:'2026-12-07T15:00:00Z',published_at:'2026-12-07T14:39:00Z',permalink:'https://www.facebook.com/example'};
+ let finished=0;const store={readReceipt:async()=>row,finishTerminal:async(j,d)=>{finished++;assert.equal(d.status,'VERIFIED');return true;}};
+ assert.equal(await recoverLateProof(job,store),true);assert.equal(finished,1);
+ store.readReceipt=async()=>({...row,provider_id:'different'});
+ assert.equal(await recoverLateProof(job,store),false);assert.equal(finished,1);
+ store.readReceipt=async()=>({...row,verified_at:null});assert.equal(await recoverLateProof(job,store),false);assert.equal(finished,1);
+});
