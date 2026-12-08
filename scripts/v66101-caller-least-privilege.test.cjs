@@ -12,8 +12,9 @@ assert.equal(patch.patchServer(staged),staged);
 assert(staged.includes(patch.MARK)&&staged.includes('CALLER_WORKSPACE_ONLY')&&staged.includes('CALLER_ASSIGNED_LEAD_REQUIRED'));
 assert(staged.includes("if(u?.role==='caller')return res.redirect(302,'/sales-caller.html')"));
 const a=staged.indexOf('const SBC_V66101_CALLER_POLICY=require('),b=staged.indexOf('function ownerOnly(req,res,next)',a);assert(a>0&&b>a);
-const context={require:()=>policy,sessionUser:async req=>req.cookieUser||null,ADMIN_PASSWORD:'configured',tenantIdForUser:u=>u.tenantId,strictTenantGuard:(_req,_res,next)=>next(),runWithTenantContext:(_ctx,fn)=>fn(),isWorkforceRole:r=>['caller','lead_researcher','fulfillment'].includes(r),console};vm.createContext(context);vm.runInContext(staged.slice(a,b)+'\nthis.checkAuth=auth;',context);
-async function request(user,method,url){let status=200,accepted=false;const req={cookieUser:user,method,path:url},res={setHeader(){return this},status(n){status=n;return this},json(){return this}};await context.checkAuth(req,res,()=>{accepted=true});return {status,accepted};}
+const apiPressure=require('../enterprise/sbc-api-read-pressure-v1.cjs').create({publicLimit:(_q,_s,n)=>n(),precheckLimit:(_q,_s,n)=>n(),sessionUser:async req=>req.cookieUser||null,hasCredential:req=>Boolean(req.cookieUser)});
+const context={require:()=>policy,apiPressure,sessionUser:async req=>req.cookieUser||null,ADMIN_PASSWORD:'configured',tenantIdForUser:u=>u.tenantId,strictTenantGuard:(_req,_res,next)=>next(),runWithTenantContext:(_ctx,fn)=>fn(),isWorkforceRole:r=>['caller','lead_researcher','fulfillment'].includes(r),console};vm.createContext(context);vm.runInContext(staged.slice(a,b)+'\nthis.checkAuth=auth;',context);
+async function request(user,method,url){let status=200,accepted=false;const req={cookieUser:user,method,path:url,originalUrl:url},res={setHeader(){return this},status(n){status=n;return this},json(){return this}};await new Promise((resolve,reject)=>apiPressure.middleware(req,res,e=>e?reject(e):Promise.resolve(context.checkAuth(req,res,()=>{accepted=true})).then(resolve,reject)));return {status,accepted};}
 (async()=>{
  const test1={id:'test1',role:'caller',tenantId:1,active:true};
  for(const [method,url] of forbidden){const r=await request(test1,method,url);assert.equal(r.status,403,'test1 '+method+' '+url);assert(!r.accepted);}
