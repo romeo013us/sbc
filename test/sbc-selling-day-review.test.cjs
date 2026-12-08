@@ -12,3 +12,18 @@ test('exact retention minimum and refund adjustment',()=>{assert.equal(review().
 test('sales outside ten-day window excluded and duplicate days rejected',()=>{assert.equal(review(rows,[credit('2026-12-09',100000)]).collectedCents,0);assert.throws(()=>review([...rows,rows[0]]),/DUPLICATE_SELLING_DATE/);});
 test('coaching bands use exact cent boundaries',()=>{for(const [n,b] of [[49999,'BELOW_MINIMUM'],[50000,'MINIMUM'],[75000,'DEVELOPING'],[100000,'ESTABLISHED'],[150000,'HIGH_PERFORMING'],[200000,'ELITE']])assert.equal(performanceBand(n),b);});
 test('never authorizes personnel action or changes earned pay',()=>{const r=review();assert.equal(r.automaticPersonnelAction,false);assert.equal(r.earnedPayUnaffected,true);});
+
+test('new-standard trial coaching waits for verified selling days instead of old calendar checkpoints',()=>{
+ const {coaching,unverifiedSellingDayAssessment}=require('../enterprise/sbc-workforce-performance-v2.cjs');
+ const assessment=unverifiedSellingDayAssessment('standard','2026-12-07');
+ assert.equal(assessment.status,'EVIDENCE_REQUIRED');assert.equal(assessment.fullSellingDays,null);assert.equal(assessment.collectedCents,null);assert.equal(assessment.targetCents,100000);
+ const result=coaching({academy:{certified:false,ownerReviewRequired:false},trial:{tier:'standard',startDate:'2026-12-07',stage:'IN_PROGRESS',sellingDayAssessment:assessment,review:{ramp:{},revenueCents:0,targetCents:50000,day10Review:{ownerReviewRequired:true,band:'COACHING_REVIEW'}}},ledgerReviewed:true});
+ assert.equal(result.actions.includes('VERIFY_FULL_SELLING_DAY_EVIDENCE'),true);
+ assert.equal(result.actions.includes('COMPLETE_ACADEMY_AND_PRACTICE'),true);
+ assert.equal(result.actions.includes('OWNER_WEEK2_COACHING_REVIEW'),false);
+ assert.equal(result.actions.includes('OWNER_DAY10_RETENTION_REVIEW'),false);
+ assert.equal(result.actions.includes('REVIEW_LEAD_AND_TOOL_ACCESS'),false);
+ assert.equal(result.automaticPersonnelAction,false);assert.equal(result.earnedPayUnaffected,true);
+ assert.equal(unverifiedSellingDayAssessment('standard','2026-12-01'),null);
+ assert.equal(unverifiedSellingDayAssessment('senior','2026-12-07'),null);
+});
