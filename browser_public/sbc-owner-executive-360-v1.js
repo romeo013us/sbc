@@ -15,16 +15,30 @@
   if(me?.role!=='owner'||!Number.isSafeInteger(tenant)||tenant<1||!Array.isArray(rows))return [];
   return rows.filter(u=>u&&u.role==='account_manager'&&u.active!==false&&Number(u.tenantId??u.tenant_id)===tenant&&typeof u.id==='string'&&u.id.length>0&&u.id.length<=120).map(u=>({id:u.id,name:String(u.name||u.username||'Account manager').slice(0,130)})).slice(0,6);
  }
+ function runtimeEvidence(value,now=Date.now()){
+  const v=ok(value),states=new Set(['completed','partial','blocked','not_run']);
+  if(!v)return {status:'Unavailable',coverageComplete:false,receipt:'Unavailable',assignment:'Unavailable',inquiries:'Unavailable',delivery:'Unavailable',inquiryRecovered:null,deliveryRecovered:null,held:null,slotEvidence:null,lastCompletedAt:null};
+  const at=Date.parse(v.lastCompletedAt),fresh=Number.isFinite(at)&&at<=now+5000&&now-at<=180000;
+  const status=v.mode==='disabled'?'Disabled':v.mode!=='enabled'?'Unavailable':!Number.isFinite(at)?'Not yet verified':!fresh?'Stale':v.lastOutcome==='completed'?'Cycle completed':v.lastOutcome==='partial'?'Partial':v.lastOutcome==='blocked'?'Blocked':'Not yet verified';
+  const lane=x=>fresh&&states.has(x?.status)?x.status:'Unavailable';
+  const current=v.lanes?.receipts?.days?.[0], observed=fresh?n(current?.observedSlots):null,due=fresh?n(current?.expectedDueSlots):null;
+  const ih=fresh?n(v.lanes?.inquiries?.held):null,dh=fresh?n(v.lanes?.delivery?.held):null;
+  return {status,coverageComplete:false,receipt:lane(v.lanes?.receipts),assignment:lane(v.lanes?.assignments),inquiries:lane(v.lanes?.inquiries),delivery:lane(v.lanes?.delivery),inquiryRecovered:fresh?n(v.lanes?.inquiries?.created):null,deliveryRecovered:fresh?n(v.lanes?.delivery?.created):null,held:ih!==null&&dh!==null?ih+dh:null,slotEvidence:observed!==null&&due!==null?observed+' / '+due:null,slotGap:observed!==null&&due!==null?Math.max(0,due-observed):null,lastCompletedAt:Number.isFinite(at)?v.lastCompletedAt:null};
+
+ }
  function model(input={}){
   const h=ok(input.health),c=ok(input.commercial)?.result||null,w=ok(input.workforce),s=ok(input.sales),o=ok(input.overview),a=ok(input.automation),e=ok(input.events);
   const health=!h?'Unavailable':h.productionReady===true&&h.writerLeaseReady===true&&h.recoveryEvaluated===true&&h.recoveryRequired===false&&h.database==='connected'?'Ready':'Review required';
   const workforceMissing=missing(w),salesMissing=missing(s);
   const automation={verified:count(a?.jobs,'VERIFIED'),dead:count(a?.jobs,'DEAD_LETTER'),queued:count(a?.jobs,'QUEUED'),retry:count(a?.jobs,'RETRY'),running:count(a?.jobs,'RUNNING'),eventsVerified:count(e?.events,'VERIFIED'),coverageComplete:false};
-  const actions=[];
+  const runtime=runtimeEvidence(input.runtime);const actions=[];
   const add=(key,priority,title,detail,route)=>actions.push({key,priority,title,detail,route});
   if(health!=='Ready')add('runtime',1,'Verify runtime and recovery','Readiness or writer lease is not confirmed. Preserve existing safeguards.','recovery');
   if(w?.schemaReady!==true||w?.writeReady!==true)add('workforce',2,'Resolve workforce readiness',workforceMissing?.length?workforceMissing.length+' required tables missing. Review existing migration and enrollment.':'Schema / writer readiness not confirmed. Review HR and Academy.','team');
   if(s?.schemaReady!==true||s?.writeReady!==true)add('sales',3,'Resolve sales ledger readiness',salesMissing?.length?salesMissing.length+' required tables missing. Do not estimate commissions.':'Sales ledger or writer readiness not confirmed.','sales');
+  if(runtime.status!=='Cycle completed')add('native-worker',4,'Review native automation runtime','Worker status: '+runtime.status+'. Verify current writer and ledger evidence.','automation');
+  if(runtime.held>0)add('handoff-held',4,'Review held business handoffs',runtime.held+' pending handoffs lack proof or a valid responsible owner.','automation');
+  if(runtime.slotGap>0)add('receipt-coverage',4,'Reconcile missing marketing receipt records',runtime.slotGap+' due slots have no matching recorded receipt count. This is not proof that posts failed.','automation');
   if(automation.dead>0||automation.retry>0)add('automation',4,'Review automation exceptions','Retry or dead-letter jobs require reconciliation, not automatic replay.','automation');
   else if(!a||!e)add('automation',4,'Verify automation evidence','One or more ledgers are unavailable. Do not treat unverified work as completed.','automation');
   if(n(c?.leads?.dueFollowUps)>0)add('followups',5,'Review due follow-ups',c.leads.dueFollowUps+' eligible contacts due in the CRM cache.','followups');
@@ -33,7 +47,7 @@
   actions.sort((a,b)=>a.priority-b.priority);
   return {health,workforceMissing,salesMissing,workforceReady:w?.schemaReady===true&&w?.writeReady===true,salesReady:s?.schemaReady===true&&s?.writeReady===true,
    today:n(c?.revenue?.todayCents),target:n(c?.revenue?.dailyTargetCents),gap:n(c?.revenue?.dailyGapCents),credited:n(o?.teamRevenueCents),commission:n(o?.commissionLiabilityCents),profit:o?.profitCoverage?.status==='matched_snapshot'?signed(o.profitCoverage.matchedContributionCents):null,month:o?.month||null,
-   eligible:n(c?.leads?.eligibleTotal),unassigned:n(c?.leads?.unassignedPool),assigned:n(c?.leads?.assignedToActiveManagers),due:n(c?.leads?.dueFollowUps),managers:n(c?.workforce?.activeManagers),researchers:n(c?.workforce?.activeResearchers),delivery:n(c?.fulfillment?.capturedOrdersWithoutRecordedDelivery),asOf:c?.asOf||null,automation,actions};
+   eligible:n(c?.leads?.eligibleTotal),unassigned:n(c?.leads?.unassignedPool),assigned:n(c?.leads?.assignedToActiveManagers),due:n(c?.leads?.dueFollowUps),managers:n(c?.workforce?.activeManagers),researchers:n(c?.workforce?.activeResearchers),delivery:n(c?.fulfillment?.capturedOrdersWithoutRecordedDelivery),asOf:c?.asOf||null,automation,runtime,actions};
  }
  function install(win){
   const d=win.document;let active=null,cache=null,epoch=0,controller=null,queued=false;
@@ -55,7 +69,7 @@
    const staff=card(grid,'People & Academy',[['Active AM accounts',fmt(m.managers)],['Active researcher accounts',fmt(m.researchers)],['Workforce schema / writer',m.workforceReady?'Ready':'Review required'],['Sales schema / writer',m.salesReady?'Ready':'Review required']],'Account counts are not certification. Academy records are read from the existing owner endpoint.');
    for(const row of snapshot?.academy||[]){const a=ok(row.result)?.academy;metric(staff,row.name,a?fmt(n(a.completedModules))+' / '+fmt(n(a.totalModules))+' modules · '+fmt(n(a.trainingMinutes))+' min · '+(a.certified===true?'Certified':'Certification pending'):'Academy evidence unavailable');}
    if(!snapshot?.academy?.length)staff.append(el('p','Individual progress not available in this snapshot.','sbc-x360-note'));
-   card(grid,'Automation & system integrity',[['Runtime readiness',m.health],['Verified ledger jobs today',fmt(m.automation.verified)],['Queued / retry',fmt(m.automation.queued)+' / '+fmt(m.automation.retry)],['Dead-letter jobs',fmt(m.automation.dead)],['Verified assignment events',fmt(m.automation.eventsVerified)]],'Ledger coverage incomplete; no company-wide autonomy score. No additional publisher or provider calls.');
+   card(grid,'Automation & system integrity',[['Runtime readiness',m.health],['Native reconciliation worker',m.runtime.status],['Last native cycle',m.runtime.lastCompletedAt||'Unavailable'],['Receipt reconciliation',m.runtime.receipt],['Assignment reconciliation',m.runtime.assignment],['Website inquiry recovery',m.runtime.inquiries],['Paid-order handoff recovery',m.runtime.delivery],['Inquiry / order tasks restored last cycle',fmt(m.runtime.inquiryRecovered)+' / '+fmt(m.runtime.deliveryRecovered)],['Due-slot receipt records',m.runtime.slotEvidence||'Unavailable'],['Held business handoffs',fmt(m.runtime.held)],['Verified ledger jobs today',fmt(m.automation.verified)],['Queued / retry',fmt(m.automation.queued)+' / '+fmt(m.automation.retry)],['Dead-letter jobs',fmt(m.automation.dead)],['Verified assignment events',fmt(m.automation.eventsVerified)]],'Ledger coverage incomplete; no company-wide autonomy score. No additional publisher or provider calls.');
    body.append(grid);
    const press=el('section',undefined,'sbc-x360-evidence');press.append(el('h3','SBC in the news · December 7, 2026'),el('p','Smart SME (UK) published founder Jonathan Jones’s guest perspective: Seven ways small firms earn visibility without more ads. Editorial confirmation received. Related founder contribution, not direct Project Zero coverage.'));const pressLinks=el('div',undefined,'actions');for(const [label,url] of [['Read Smart SME article','https://smartsme.co.uk/seven-ways-small-firms-earn-visibility-without-more-ads/'],['SBC supplier profile','https://smartsme.co.uk/suppliers/successful-by-choice-llc/'],['SBC news section','https://sbcmia.com/#sbc-media-coverage'],['Project Zero media','https://projectzero.sbcmia.com/#media-coverage']]){const link=el('a',label);link.href=url;link.target='_blank';link.rel='noopener noreferrer';pressLinks.append(link);}press.append(pressLinks,el('p','Facebook and LinkedIn publication receipts received December 7; Google Business Profile submitted, processing at time of receipt. Website links require deployment verification.','sbc-x360-note'));body.append(press);
    const quick=el('section',undefined,'sbc-x360-evidence');quick.append(el('h3','Department command'));const links=el('div',undefined,'actions');for(const [label,route] of [['Sales Command','sales'],['Sales pipeline','pipeline'],['Team & HR','team'],['Academy 360','training'],['Timekeeping','timeclock'],['Marketing Hub','marketing'],['Automation','automation'],['Orders & delivery','orders']])links.append(button(label,()=>go(route)));quick.append(links);body.append(quick);
@@ -68,7 +82,7 @@
    active.busy=true;panel.querySelector('button[data-refresh]').disabled=true;
    const previous=cache?.key===key?cache:null;paint(panel,{...previous,loading:true});
    async function read(path){try{const local=new win.AbortController();const cancel=()=>local.abort();signal.addEventListener('abort',cancel,{once:true});if(signal.aborted)local.abort();const timer=win.setTimeout(cancel,12000);try{const r=await win.fetch(path,{method:'GET',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'},signal:local.signal});if(!r.ok)return null;const v=await r.json();return ok(v);}finally{win.clearTimeout(timer);signal.removeEventListener('abort',cancel);}}catch(_){return null;}}
-   const data={};const entries=[['health','/api/health'],['commercial','/api/owner/sales-command/commercial-execution'],['workforce','/api/owner/sales-command/workforce/readiness'],['sales','/api/owner/sales-command/readiness'],['automation','/api/owner/autonomy360/status'],['events','/api/owner/autonomy360/business-events']];
+   const data={};const entries=[['health','/api/health'],['commercial','/api/owner/sales-command/commercial-execution'],['workforce','/api/owner/sales-command/workforce/readiness'],['sales','/api/owner/sales-command/readiness'],['automation','/api/owner/autonomy360/status'],['events','/api/owner/autonomy360/business-events'],['runtime','/api/owner/autonomy360/runtime']];
    for(let i=0;i<entries.length&&!signal.aborted;i+=3)await Promise.all(entries.slice(i,i+3).map(async([k,p])=>{data[k]=await read(p);}));
    if(data.sales?.schemaReady===true&&!signal.aborted)data.overview=await read('/api/owner/sales-command/overview');
    let people=team(win.state?.data?.users,win.state?.me);if(!people.length&&Array.isArray(data.overview?.managers))people=data.overview.managers.filter(x=>x.active===true&&typeof x.managerId==='string').slice(0,6).map(x=>({id:x.managerId,name:String(x.name||'Account manager').slice(0,130)}));
@@ -92,5 +106,5 @@
   if(typeof win.MutationObserver==='function')new win.MutationObserver(schedule).observe(d.documentElement,{attributes:true,attributeFilter:['data-sbc-owner-routine']});
   win.addEventListener('sbc:authenticated',schedule);win.addEventListener('sbc:view-rendered',schedule);schedule();
  }
- return Object.freeze({model,team,eligible,install});
+ return Object.freeze({model,team,eligible,install,runtimeEvidence});
 });

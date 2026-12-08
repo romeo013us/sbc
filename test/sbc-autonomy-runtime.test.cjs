@@ -1,0 +1,24 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {createRuntime}=require('../enterprise/sbc-autonomy-runtime-v1.cjs');
+const fixture=()=>{let allowed=true,now=Date.parse('2026-12-08T01:00:00Z'),calls=[],pool={};const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>allowed,clock:()=>now,receiptStore:()=>({cycle:async(t,d)=>{calls.push(['receipt',t,d]);return {observedSlots:1,outcomes:['VERIFIED']};}}),assignments:async(p,t)=>{calls.push(['assignment',t]);return {processed:1,outcomes:{VERIFIED:1}};}});return {runtime,calls,close:()=>allowed=false,advance:ms=>now+=ms};};
+test('automatic cycle reconciles current and previous Miami day and assignment events',async()=>{const {runtime,calls}=fixture();await runtime.tick();assert.deepEqual(calls,[['receipt',1,'2026-12-07'],['receipt',1,'2026-12-06'],['assignment',1]]);assert.equal(runtime.status().lastOutcome,'completed');assert.equal(runtime.status().lanes.assignments.processed,1);assert.equal(runtime.status().externalCalls,0);});
+test('writer gate blocks all writes and exposes a blocked outcome',async()=>{const f=fixture();f.close();await f.runtime.tick();assert.deepEqual(f.calls,[]);assert.equal(f.runtime.status().lastOutcome,'blocked');});
+test('one unavailable ledger does not suppress the independent assignment lane',async()=>{let ran=0;const pool={};const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,receiptStore:()=>({cycle:async()=>{throw Object.assign(Error('private db message'),{code:'ER_NO_SUCH_TABLE'});}}),assignments:async()=>{ran++;return {processed:0,outcomes:{}};}});await runtime.tick();assert.equal(ran,1);assert.equal(runtime.status().lastOutcome,'partial');assert.equal(runtime.status().lanes.receipts.status,'blocked');assert.doesNotMatch(JSON.stringify(runtime.status()),/private db message/);});
+test('overlapping cycles do not run twice and a lost writer prevents next lane',async()=>{let allowed=true,release,ran=0;const pool={};const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>allowed,receiptStore:()=>({cycle:async()=>{ran++;await new Promise(r=>release=r);return {observedSlots:0,outcomes:[]};}}),assignments:async()=>{throw Error('must not run');}});const first=runtime.tick();await Promise.resolve();await runtime.tick();assert.equal(ran,1);allowed=false;release();await first;assert.equal(runtime.status().lastOutcome,'partial');assert.equal(runtime.status().lanes.assignments.status,'blocked');});
+test('timer starts once, rearms after completion and stops cleanly',async()=>{const callbacks=new Map();let id=0;const pool={};const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),schedule:(fn)=>{callbacks.set(++id,fn);return id;},cancel:k=>callbacks.delete(k)});runtime.start();runtime.start();assert.equal(callbacks.size,1);const [k,fn]=[...callbacks][0];callbacks.delete(k);await fn();assert.equal(callbacks.size,1);runtime.stop();assert.equal(callbacks.size,0);assert.equal(runtime.status().mode,'disabled');});
+
+test('verified paid-order recovery is an independent bounded lane after receipt and assignment checks',async()=>{
+ let calls=[];const pool={};
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,receiptStore:()=>({cycle:async()=>{throw Error('receipt unavailable');}}),assignments:async()=>({processed:0,outcomes:{}}),delivery:async(t,opts)=>{calls.push([t,opts.limit]);return {created:1,eligible:1,held:0,remaining:0};}});
+ await runtime.tick();assert.deepEqual(calls,[[1,20]]);assert.equal(runtime.status().lastOutcome,'partial');assert.equal(runtime.status().lanes.delivery.created,1);
+});
+test('paid-order lane never runs without writer and returns only bounded aggregate evidence',async()=>{
+ let called=0;const runtime=createRuntime({tenant:1,getPool:()=>({}),canWrite:()=>false,delivery:async()=>{called++;return {created:1};}});
+ await runtime.tick();assert.equal(called,0);assert.equal(runtime.status().lanes.delivery.status,'blocked');assert.equal(runtime.status().externalCalls,0);
+});
+
+test('inquiry recovery runs independently and reports only bounded aggregate work',async()=>{
+ const pool={};let called=0;const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),inquiries:async(t,opts)=>{called++;assert.equal(t,1);assert.equal(opts.limit,20);return {created:1,eligible:2,held:1,remaining:1};},delivery:async()=>({created:0,eligible:0,held:0,remaining:0})});
+ await runtime.tick();assert.equal(called,1);assert.equal(runtime.status().lanes.inquiries.created,1);assert.equal(runtime.status().lanes.inquiries.held,1);assert.equal(runtime.status().externalCalls,0);
+});

@@ -106,7 +106,7 @@ function registerMarketingReceipts(app, {auth,ownerOnly,tenantOf,corporateTenant
     reconcile:async(pool,tenant,report,permitted)=>{
       await reconcileSlots(pool,tenant,report,permitted);
       // Reuse the sole readback scheduler; no extra network calls or publishing.
-      if(process.env.SBC_AUTONOMY_RECEIPT_SHADOW==='true'&&permitted()===true){
+      if(process.env.SBC_AUTONOMY_RECEIPT_SHADOW==='true'&&process.env.SBC_AUTONOMY_RUNTIME_ENABLED==='false'&&permitted()===true){
         try{await require('../enterprise/sbc-autonomy-ledger-v1.cjs').createStore(pool,{canWrite:permitted}).cycle(tenant,report.day);}
         catch{console.warn('[SBC_AUTONOMY360] shadow ledger unavailable; existing receipt verification unaffected');}
       }

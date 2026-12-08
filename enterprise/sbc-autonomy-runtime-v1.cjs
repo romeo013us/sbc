@@ -1,0 +1,55 @@
+'use strict';
+// Native SBC reconciliation supervisor. Existing MySQL ledgers remain authoritative.
+// No DDL, outreach, publication, assignment mutation, provider call or spend.
+const {createStore}=require('./sbc-autonomy-ledger-v1.cjs');
+const {reconcileAssignments}=require('./sbc-autonomy-business-events-v1.cjs');
+const {businessDate}=require('./sbc-marketing-readback.cjs');
+const {daySlots}=require('./creative-intelligence/marketing-cadence.cjs');
+const INTERVAL=60000;
+const OUTCOMES=new Set(['VERIFIED','RETRY','RECONCILE','DEAD_LETTER','LEASE_LOST','SUPERSEDED']);
+const count=n=>Number.isSafeInteger(n)&&n>=0?n:null;
+const safeCode=e=>e?.code==='ER_NO_SUCH_TABLE'?'SCHEMA_MISSING':['AUTONOMY_WRITER_CLOSED','WRITER_UNAVAILABLE'].includes(e?.message)?'WRITER_CLOSED':e?.message==='INQUIRY_READBACK_UNAVAILABLE'?'INQUIRY_READBACK_UNAVAILABLE':e?.message==='JOURNEY_NOT_COMMITTED'?'JOURNEY_NOT_COMMITTED':'LEDGER_UNAVAILABLE';
+function tally(values){const out={};for(const v of Array.isArray(values)?values:[])if(OUTCOMES.has(v))out[v]=(out[v]||0)+1;return out;}
+function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=createStore,assignments=reconcileAssignments,inquiries,delivery,schedule=setTimeout,cancel=clearTimeout}){
+ if(!Number.isSafeInteger(tenant)||tenant<1)throw Error('INVALID_TENANT');
+ const laneNames=['receipts','assignments',...(typeof inquiries==='function'?['inquiries']:[]),...(typeof delivery==='function'?['delivery']:[])];
+ const laneState=(status,reason)=>Object.fromEntries(laneNames.map(k=>[k,{status,...(reason?{reason}:{})}]));
+ let enabled=false,running=false,timer=null,lastStartedAt=null,lastCompletedAt=null,lastOutcome='not_run',nextRunAt=null,lanes=laneState('not_run');
+ const iso=()=>new Date(clock()).toISOString();
+ const permitted=()=>canWrite()===true;
+ function status(){return {mode:enabled?'enabled':'disabled',running,lastStartedAt,lastCompletedAt,lastOutcome,nextRunAt,lanes:JSON.parse(JSON.stringify(lanes)),coverageComplete:false,externalCalls:0,costCents:0,publicationPerformed:false};}
+ async function tick(){
+  if(running)return status();
+  running=true;lastStartedAt=iso();lanes=laneState('not_run');
+  try{
+   const pool=getPool();
+   if(!pool||!permitted()){
+    lanes=laneState('blocked','WRITER_OR_DB_UNAVAILABLE');
+    lastOutcome='blocked';return;
+   }
+   const gate=()=>permitted()&&getPool()===pool;
+   const today=businessDate(clock()),yesterday=new Date(Date.parse(today+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+   const days=[];
+   for(const day of [today,yesterday]){
+    if(!gate()){days.push({day,status:'blocked',reason:'WRITER_CLOSED'});continue;}
+    try{const v=await receiptStore(pool,{canWrite:gate}).cycle(tenant,day);days.push({day,status:'completed',observedSlots:count(v.observedSlots),expectedDueSlots:daySlots(day).filter(x=>x.at<=clock()).length*4,recovered:count(v.recovered),outcomes:tally(v.outcomes)});}
+    catch(e){days.push({day,status:'blocked',reason:safeCode(e)});}
+   }
+   lanes.receipts={status:days.every(d=>d.status==='completed')?'completed':days.some(d=>d.status==='completed')?'partial':'blocked',days};
+   if(!gate())lanes.assignments={status:'blocked',reason:'WRITER_CLOSED'};
+   else try{const v=await assignments(pool,tenant,{canWrite:gate,requestedJobs:20});lanes.assignments={status:'completed',processed:count(v.processed),outcomes:Object.fromEntries(Object.entries(v.outcomes||{}).filter(([k,n])=>OUTCOMES.has(k)&&count(n)!==null))};}
+   catch(e){lanes.assignments={status:'blocked',reason:safeCode(e)};}
+   for(const [name,work] of [['inquiries',inquiries],['delivery',delivery]]){
+    if(typeof work!=='function')continue;
+    if(!gate())lanes[name]={status:'blocked',reason:'WRITER_CLOSED'};
+    else try{const v=await work(tenant,{limit:20});lanes[name]={status:'completed',created:count(v.created),eligible:count(v.eligible),held:count(v.held),remaining:count(v.remaining)};}
+    catch(e){lanes[name]={status:'blocked',reason:safeCode(e)};}
+   }
+   lastOutcome=Object.values(lanes).every(l=>l.status==='completed')?'completed':Object.values(lanes).every(l=>l.status==='blocked')?'blocked':'partial';
+  }catch{lastOutcome='blocked';lanes=laneState('blocked','RUNTIME_UNAVAILABLE');}
+  finally{running=false;lastCompletedAt=iso();}
+ }
+ function arm(delay){if(!enabled||timer!==null)return;nextRunAt=new Date(clock()+delay).toISOString();timer=schedule(async()=>{timer=null;nextRunAt=null;if(!enabled)return;try{await tick();}finally{arm(INTERVAL);}},delay);timer?.unref?.();}
+ return {tick,status,start(){if(!enabled){enabled=true;arm(0);}},stop(){enabled=false;if(timer!==null)cancel(timer);timer=null;nextRunAt=null;}};
+}
+module.exports={createRuntime,INTERVAL};
