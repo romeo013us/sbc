@@ -37,3 +37,23 @@ test('sandbox step transitions cannot skip simulated payment or imply live charg
 });
 
 test('repeated questions cannot grow a session beyond its turn limit',()=>{const k=K.create();let s=k.start(ctx,K.PERSONAS[0].id);for(let i=0;i<20;i++)s=k.act(ctx,s.id,{kind:'question',choice:0,revision:s.revision});assert.equal(s.discoveryCount,1);assert.throws(()=>k.act(ctx,s.id,{kind:'question',choice:1,revision:s.revision}),/TURN_LIMIT/);});
+
+
+test('guided simulation survives worker restart, retains revision and isolates tenant and employee',()=>{
+ const a={...ctx,s:{}},p=K.PERSONAS.find(p=>p.id==='budget-restaurant');
+ let k=K.create({durable:true,now:()=>1000}),v=k.start(a,p.id);
+ v=k.act(a,v.id,{kind:'question',choice:0,revision:0});
+ const copy={...a,s:JSON.parse(JSON.stringify(a.s))};
+ k=K.create({durable:true,now:()=>2000});
+ assert.throws(()=>k.act({...copy,tenant:2},v.id,{kind:'question',choice:1,revision:1}),/SESSION/);
+ assert.throws(()=>k.act({...copy,user:{...ctx.user,id:'other'}},v.id,{kind:'question',choice:1,revision:1}),/SESSION/);
+ const resumed=k.resumeOrStart(copy,p.id);
+ assert.equal(resumed.id,v.id);assert.equal(resumed.revision,1);assert.equal(resumed.discoveryCount,1);
+ const next=k.act(copy,v.id,{kind:'question',choice:1,revision:1});
+ assert.equal(next.stage,'pitch');assert.equal(next.result,null);
+ assert.throws(()=>k.act(copy,v.id,{kind:'question',choice:1,revision:1}),/REVISION/);
+});
+test('expired durable attempt starts fresh without awarding credit',()=>{
+ let time=1000;const a={...ctx,s:{}},k=K.create({durable:true,now:()=>time}),v=k.start(a,K.PERSONAS[0].id);
+ time+=3600001;const n=k.resumeOrStart(a,v.personaId);assert.notEqual(n.id,v.id);assert.equal(n.revision,0);assert.equal(n.result,null);
+});

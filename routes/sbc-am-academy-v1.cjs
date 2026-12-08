@@ -79,7 +79,7 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   try{res.setHeader('Cache-Control','no-store');return res.json({ok:true,...await run});}catch(e){return error(res,e)}
  });}
  const budget=(ctx,id=ctx.user.id)=>BUDGET.asOf(ctx.s,ctx.db,id);
- const kim=KIM.create(),guidedKim=KIM.create();
+ const kim=KIM.create(),guidedKim=KIM.create({durable:true});
  function guidedState(ctx){const state=GUIDED.status(ctx.s,ctx.user.id);return {...state,activity:state.next?GUIDED.publicActivity(state.next):null};}
  post('/guided-practicum',(ctx,req)=>{
   if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
@@ -90,7 +90,8 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   if(!GATES.MODULES.slice(0,boundary).every(id=>GATES.completed(ctx.s,ctx.user.id,id)&&GATES.objectivePassed(ctx.s,ctx.user.id,id)&&GATES.practiced(ctx.s,ctx.user.id,id)&&GATES.labPassed(ctx.s,ctx.user.id,id)))fail('GUIDED_COMPLETE_CURRENT_LESSONS_FIRST',423);
   let result=null,simulation=null;
   if(GUIDED.PERSONAS[key]){
-   if(input.action==='start')simulation=guidedKim.start(ctx,GUIDED.PERSONAS[key]);
+   if(input.action==='start')simulation=guidedKim.resumeOrStart(ctx,GUIDED.PERSONAS[key]);
+   else if(input.action==='restart')simulation=guidedKim.start(ctx,GUIDED.PERSONAS[key]);
    else if(input.action==='act')simulation=guidedKim.act(ctx,input.sessionId,input);
    else fail('GUIDED_SIMULATION_ACTION_INVALID');
    if(simulation.personaId!==GUIDED.PERSONAS[key])fail('GUIDED_SIMULATION_INVALID');

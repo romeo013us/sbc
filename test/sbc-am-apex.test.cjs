@@ -5,7 +5,7 @@ const js=read('public/sbc-account-manager-v1.js'),html=read('public/sbc-account-
 function helpers(){
  const a=js.indexOf(' function apexNext('),b=js.indexOf(' function renderProfessionalWorkspace()',a);
  assert(a>=0&&b>a,'missing Apex selection and pagination helpers');
- return new Function(js.slice(a,b)+';return {apexNext,apexPage,apexBrief,apexHeadset}')();
+ return new Function(js.slice(a,b)+';return {apexNext,apexPage,apexBrief,apexHeadset,apexNavMatches}')();
 }
 test('guided queue preserves server ordering, excludes unknown accounts, and never opens live records while training',()=>{
  const {apexNext}=helpers(),accounts=[{id:'a'},{id:'b'}],rows=[{customerId:'foreign',type:'INBOUND_REVIEW'},{customerId:'b',type:'DUE_CALLBACK'},{customerId:'a',type:'RESEARCHED_LEAD'}];
@@ -66,3 +66,13 @@ test('placeholder timeline is not authoritative CRM notes; count only the loaded
  assert.equal(apexBrief('verified',a,'2026-12-07',[{},{}]).historyCount,2);
  assert.equal(apexBrief('verified',a,'2026-12-07',[]).historyCount,0);
 });
+
+test('workspace finder matches task aliases without exposing unavailable navigation',()=>{
+ const {apexNavMatches}=helpers(),items=[{view:'accounts',label:'My Accounts',available:true},{view:'academy',label:'My Training',available:true},{view:'profile',label:'My Profile',available:false}];
+ assert.deepEqual(apexNavMatches(items,'customer').map(x=>x.view),['accounts']);
+ assert.deepEqual(apexNavMatches(items,'course').map(x=>x.view),['academy']);
+ assert.deepEqual(apexNavMatches(items,'profile'),[]);
+ assert.deepEqual(apexNavMatches(items,''),[]);
+});
+
+ test('workspace finder occupies a full bounded grid row and wraps labels on mobile',()=>{const css=read('public/sbc-account-manager-v1.css');assert.match(css,/#sbcAmWorkspaceFinder\s*\{[^}]*grid-column:1\/-1[^}]*min-width:0/);assert.match(css,/#sbcAmWorkspaceFinder input\s*\{[^}]*min-width:0[^}]*max-width:100%/);assert.match(css,/#sbcAmWorkspaceResults button\s*\{[^}]*white-space:normal[^}]*overflow-wrap:anywhere/);assert.match(html,/id="sbcAmWorkspaceFinder"/);});

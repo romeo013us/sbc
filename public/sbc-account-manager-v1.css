@@ -114,3 +114,10 @@ body[data-am-portfolio-state="training"] .sidebar{gap:18px}body[data-am-portfoli
 .apex-nav-more summary:focus-visible,.apex-start button:focus-visible,.apex-pager button:focus-visible,.apex-practicum summary:focus-visible{outline:3px solid currentColor;outline-offset:3px}
 @media(min-width:851px){.sidebar{overflow-y:auto;gap:18px}}
 @media(max-width:850px){.sidebar nav[aria-label="Account management"]{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));overflow:visible}.apex-nav-more{grid-column:1/-1}.apex-nav-more[open] .tab{white-space:normal}.top-actions{flex-wrap:wrap}}
+
+/* Full-row finder: no intrinsic search-control width may expand mobile nav. */
+#sbcAmWorkspaceFinder{grid-column:1/-1;min-width:0;max-width:100%;display:grid;gap:6px}
+#sbcAmWorkspaceFinder input{min-width:0;max-width:100%;width:100%;box-sizing:border-box;padding:10px;border:1px solid var(--ob-line,#7890b0);border-radius:8px;background:var(--ob-surface2,#152138);color:var(--ob-text,#f5f8ff)}
+#sbcAmWorkspaceResults{min-width:0;max-width:100%;display:grid;gap:6px;overflow-wrap:anywhere}
+#sbcAmWorkspaceResults button{white-space:normal;overflow-wrap:anywhere;min-width:0;max-width:100%;text-align:left}
+@media(max-width:850px){.sidebar nav[aria-label="Account management"]{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}.sidebar nav[aria-label="Account management"]>.tab{min-width:0;white-space:normal;overflow-wrap:anywhere}}
