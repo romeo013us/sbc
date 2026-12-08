@@ -168,3 +168,13 @@ test('native fulfillment recovery rolls back on failed save and honors writer ga
  assert.equal(JSON.parse(f.db.orders[0].notes).customerJourney,undefined);
  f.readOnly();await assert.rejects(f.service.reconcilePaidOrders(1),/WRITER_UNAVAILABLE/);
 });
+
+test('website intake recovery restores only missing tasks for durable, pending inquiries',async()=>{
+ const db={users:[owner,manager],customers:[],tasks:[],activities:[],orders:[],appointments:[]};
+ let seq=0,saves=0,proof=true;
+ const service=createService({db,id:p=>p+'_'+(++seq),now:()=>stamp,writerReady:()=>true,save:async()=>{saves++;return {persisted:true}},confirmInquiry:async()=>proof});
+ await service.intake(1,lead());db.tasks=[];proof=false;
+ let out=await service.reconcileInquiryTasks(1);assert.equal(out.created,0);assert.equal(out.held,1);assert.equal(saves,1);
+ proof=true;out=await service.reconcileInquiryTasks(1);assert.equal(out.created,1);assert.equal(db.tasks.length,1);assert.equal(db.tasks[0].assignedTo,'boss');assert.equal(saves,2);
+ out=await service.reconcileInquiryTasks(1);assert.equal(out.created,0);assert.equal(saves,2);
+});
