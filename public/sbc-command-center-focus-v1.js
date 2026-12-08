@@ -206,7 +206,7 @@ function install(){
  // Executive briefing is read-only and uses existing owner-authorized routes.
  if(!document.getElementById('sbc-owner-executive-360-loader')){
   var execScript=document.createElement('script');execScript.id='sbc-owner-executive-360-loader';
-  execScript.src='/sbc-owner-executive-360-v1.js?v=20261207-press';execScript.async=true;document.body.appendChild(execScript);
+  execScript.src='/sbc-owner-executive-360-v1.js?v=20261207-press-autonomy1';execScript.async=true;document.body.appendChild(execScript);
  }
  // Additive owner assistant bootstrap: reuse the existing JS/CSS bundle count of
  // index.html. The assistant has its own server-side owner and tenant guards.
