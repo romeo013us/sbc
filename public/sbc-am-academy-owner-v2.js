@@ -34,6 +34,19 @@
     if(!window.confirm('Assign this fictional recovery practice to '+u.name+'? No official lesson grade, payroll or certification changes.'))return;
     mutate(async()=>{await call('recovery-checkpoint/'+encodeURIComponent(u.id),{body:{key,reference,reportedMinutes}});return 'Recovery checkpoint recorded. Employee may resume fictional practice during an official training shift.';});
   };recovery.append(recoveryButton);}
+  {
+  const historicalEvidence=u.budget.historicalTraining;
+  if(historicalEvidence){const detail=document.createElement('p');detail.textContent=historicalEvidence.overlapReview?'Historical training evidence held for overlap review.':u.budget.reconciledTrainingMinutes+' total documented training minutes · '+u.budget.reconciledClosedShifts+' documented completed shifts (includes '+historicalEvidence.minutes+' historical minutes; official payroll unchanged).';recovery.append(detail);}
+  else if(prior){const btn=document.createElement('button');btn.type='button';btn.textContent='Record historical training evidence';btn.disabled=state.busy||state.readOnly||u.active===false;btn.onclick=()=>{
+   if(state.busy||state.readOnly||u.id!==state.selected)return;
+   const minutes=window.prompt('Documented historical minutes before the replacement time clock (not payroll)','');if(minutes===null)return;
+   const shifts=window.prompt('Documented historical completed shifts','');if(shifts===null)return;
+   const cutoff=window.prompt('Latest evidence timestamp in ISO format with timezone, strictly before replacement clock (example: 2026-12-08T12:52:00-05:00)','');if(cutoff===null)return;
+   const reference=window.prompt('Evidence reference (20–500 characters)');if(reference===null)return;
+   if(!window.confirm('Confirm evidence belongs to this employee, predates the replacement clock and does not overlap any current entries. No payroll or assessment credit is created.'))return;
+   mutate(async()=>{await call('training-history/'+encodeURIComponent(u.id),{body:{minutes:Number(minutes),closedShifts:Number(shifts),cutoff,reference,confirmNonOverlap:true}});return 'Historical training evidence recorded separately from official time.';});
+  };recovery.append(btn);}
+  }
   stats.append(recovery);
   $('ownerBlockers').textContent=u.readiness.ready?t('Evidence is ready for your separate certification decision.','La evidencia está lista para su decisión separada.'):t('Still required: ','Pendiente: ')+(u.readiness.missing.length?u.readiness.missing.join(', '):u.readiness.guided?.ready===false?'Guided practicum · '+u.readiness.guided.passed.length+' / 6 passed · next '+u.readiness.guided.next:(standard(u)?t('latest observed English capstone and safe language handoff','última simulación en inglés y transferencia segura'):t('latest observed bilingual capstone','última simulación bilingüe observada')))+(u.budget.ownerReviewRequired?t(' · Training time budget reached.',' · Presupuesto de tiempo agotado.'):'');
   $('moduleTableHead').replaceChildren();for(const text of state.lang==='es'?['Módulo','Conocimientos','Muestra','Práctica','Completo']:['Module','Knowledge','Work sample','Practice','Complete']){const th=document.createElement('th');th.scope='col';th.textContent=text;$('moduleTableHead').append(th);}
