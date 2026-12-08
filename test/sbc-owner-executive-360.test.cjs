@@ -10,3 +10,15 @@ test('recovery and missing workforce tables are prioritized without claiming act
 test('automation counts only explicit ledger proof, retains missing coverage and escalates failed jobs',()=>{const m=M.model({health:good,commercial,workforce:ready,sales:ready,automation:{ok:true,jobs:{VERIFIED:2,DEAD_LETTER:1,QUEUED:3}},events:{ok:true,events:{VERIFIED:1}}});assert.equal(m.automation.verified,2);assert.equal(m.automation.dead,1);assert.equal(m.automation.queued,3);assert.equal(m.automation.coverageComplete,false);assert(m.actions.some(a=>a.key==='automation'));});
 test('team cohort rejects ambiguous tenant and inactive/non-AM records',()=>{const rows=[{id:'a',name:'JM',role:'account_manager',tenantId:1},{id:'b',role:'account_manager',tenantId:2},{id:'c',role:'account_manager'},{id:'d',role:'account_manager',tenantId:1,active:false},{id:'e',role:'lead_researcher',tenantId:1}];assert.deepEqual(M.team(rows,{id:'o',role:'owner',tenantId:1}).map(x=>x.id),['a']);assert.deepEqual(M.team(rows,{role:'account_manager',tenantId:1}),[]);});
 test('owner and recovery guard prevents employee mounting; assets match',()=>{assert.equal(M.eligible({me:{role:'owner'},view:'dashboard',data:{recovery:{required:false}}}),true);assert.equal(M.eligible({me:{role:'account_manager'},view:'dashboard',data:{recovery:{required:false}}}),false);assert.equal(M.eligible({me:{role:'owner'},view:'dashboard',data:{recovery:{required:true}}}),false);assert.equal(fs.readFileSync(path.join(__dirname,'../browser_public/sbc-owner-executive-360-v1.js'),'utf8'),fs.readFileSync(path.join(__dirname,'../public/sbc-owner-executive-360-v1.js'),'utf8'));});
+
+test('native worker evidence distinguishes disabled, never-run, stale, and partial from fresh completion',()=>{
+ const at=Date.parse('2026-12-08T01:00:00Z');
+ const status={ok:true,mode:'enabled',running:false,lastCompletedAt:new Date(at-1000).toISOString(),lastOutcome:'completed',lanes:{receipts:{status:'completed'},assignments:{status:'completed'}}};
+ assert.equal(M.runtimeEvidence(null,at).status,'Unavailable');
+ assert.equal(M.runtimeEvidence({...status,mode:'disabled'},at).status,'Disabled');
+ assert.equal(M.runtimeEvidence({...status,lastCompletedAt:null},at).status,'Not yet verified');
+ assert.equal(M.runtimeEvidence({...status,lastCompletedAt:new Date(at-300000).toISOString()},at).status,'Stale');
+ assert.equal(M.runtimeEvidence({...status,lastOutcome:'partial'},at).status,'Partial');
+ assert.equal(M.runtimeEvidence(status,at).status,'Cycle completed');
+ assert.equal(M.runtimeEvidence(status,at).coverageComplete,false);
+});
