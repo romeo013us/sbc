@@ -30,13 +30,38 @@ function click(d,id){const e=d.getElementById(id);assert(e&&!e.disabled,'enabled
 function submit(dom,id){const form=dom.window.document.getElementById(id);form.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));}
 const plans={
  'am-01':[{truth:1,approval:2,next:0},[1,2,1,1,2]],'am-02':[{systems:0,scope:0,handoff:0},[0,0,1,0,1]],'am-03':[{systems:0,facts:2,next:0},[1,2,1,1,2]],'am-04':[{contact:1,facts:2,next:0},[1,2,0,1,2]],'am-05':[{discover:0,facts:2,next:0},[1,0,1,1,2]],'am-07':[{preview:2,truth:1,next:0},[1,0,2,1,2]],'am-06':[{scope:0,approval:2,renew:1},A.QUESTIONS['am-06'].map(q=>q.correct)],'am-08':[{objection:1,discover:0,approval:2},[0,1,2,1,2]],'am-10':[{payment:1,approval:2,handoff:0},[1,2,0,1,2]],'am-09':[{next:0,contact:1,facts:2},[1,0,2,1,2]],'am-11':[{handoff:0,renew:1,next:0},[2,0,1,0,1]],'am-12':[{discover:0,preview:2,scope:0,payment:1,contact:1,handoff:0,renew:1},[1,0,2,2,1]]};
+test('assigned restaurant checkpoint opens on entry and survives a chapter detour',async()=>{
+ const f=fixture();
+ const s=T.ensureState(f.db);
+ require('../enterprise/sbc-am-recovery-checkpoint-v1.cjs').assign(s,{tenant:1,userId:'am',ownerId:'owner',key:'day3-restaurant',reference:'Documented prior restaurant checkpoint in the training record.'});
+ f.db.settings.v9.timeEntries.push({userId:'am',mode:'training',clockIn:new Date().toISOString()});
+ B.start(s,f.db,'am');
+ const {dom,d}=await ui('sbc-am-academy',f);
+ try{
+  await wait(()=>!d.getElementById('guidedPracticumPanel').hidden,'assigned checkpoint');
+  assert.match(d.getElementById('guidedActivityTitle').textContent,/Restaurant/);
+  d.querySelector('#stageNav button:last-child').click();
+  await wait(()=>d.querySelector('input[name="quiz-am-12-q5"]'),'selected chapter');
+  assert(d.getElementById('guidedPracticumPanel').hidden);
+  click(d,'resumeSectionPractice');
+  assert.equal(d.getElementById('guidedPracticumPanel').hidden,false);
+  assert.match(d.getElementById('guidedActivityTitle').textContent,/Restaurant/);
+  assert.equal(d.getElementById('classroomProgress').value,0);
+ }finally{dom.window.close();}
+});
 test('authenticated product mastery studio exposes catalog, recall, scenarios and safe quote rehearsal',async()=>{
  const f=fixture(),{dom,d,errors}=await ui('sbc-am-academy',f);
  try{
   await wait(()=>d.querySelectorAll('#quizQuestions input').length===15,'initial Academy');
   click(d,'productMasteryLoad');await wait(()=>!d.getElementById('productMasteryContent').hidden,'optional study available off clock');assert(d.getElementById('labSubmit').disabled);assert.equal(f.db.settings.v9.timeEntries.length,0);
-  const chapterSearch=d.getElementById('academyChapterSearch');chapterSearch.value='definitely-no-such-chapter';chapterSearch.dispatchEvent(new dom.window.Event('input',{bubbles:true}));assert.equal(d.querySelectorAll('#stageNav button').length,0);chapterSearch.value='';chapterSearch.dispatchEvent(new dom.window.Event('input',{bubbles:true}));assert.equal(d.querySelectorAll('#stageNav button').length,12);assert.equal(d.querySelectorAll('#stageNav button:disabled').length,11);
+  const chapterSearch=d.getElementById('academyChapterSearch');chapterSearch.value='definitely-no-such-chapter';chapterSearch.dispatchEvent(new dom.window.Event('input',{bubbles:true}));assert.equal(d.querySelectorAll('#stageNav button').length,0);chapterSearch.value='';chapterSearch.dispatchEvent(new dom.window.Event('input',{bubbles:true}));assert.equal(d.querySelectorAll('#stageNav button').length,12);assert.equal(d.querySelectorAll('#stageNav button:disabled').length,0);
   assert.equal(d.querySelectorAll('#academySampleSelect option').length,3);d.getElementById('academySampleSelect').value='1';d.getElementById('academySampleSelect').dispatchEvent(new dom.window.Event('change',{bubbles:true}));assert.match(d.getElementById('academySampleTranscript').textContent,/entry-level solution/);assert.equal(G.hasClearance(T.ensureState(f.db),f.db,'am'),false);
+  assert(d.getElementById('studio').contains(d.getElementById('academyLessonMap')));
+  d.querySelector('#stageNav button:last-child').click();
+  await wait(()=>d.querySelector('input[name="quiz-am-12-q5"]'),'select final chapter first');
+  assert.equal(d.getElementById('classroomProgress').value,0);
+  d.querySelector('#stageNav button').click();
+  await wait(()=>d.querySelector('input[name="quiz-am-01-q5"]'),'return to first chapter');
   click(d,'clockInAcademy');await wait(()=>!d.getElementById('labSubmit').disabled,'official clock');
   click(d,'productMasteryLoad');await wait(()=>!d.getElementById('productMasteryContent').hidden,'product study');
   assert(d.getElementById('productMasteryPanel').textContent.includes('Start here'));
@@ -112,7 +137,7 @@ test('authenticated product mastery studio exposes catalog, recall, scenarios an
 test('learner interface completes all twelve Spanish labs and owner interface records review, extension, certification and history',async()=>{
  const f=fixture(),learner=await ui('sbc-am-academy',f),{dom,d}=learner;
  try{
-  await wait(()=>d.querySelectorAll('#quizQuestions input').length===15,'initial lesson — five questions');assert.equal(d.querySelectorAll('#moduleNav button').length,3);assert.equal(d.querySelectorAll('#moduleNav button:disabled').length,2);assert.equal(d.querySelectorAll('#stageNav button').length,12);assert.equal(d.querySelectorAll('#stageNav button:disabled').length,11);assert.match(d.querySelector('#stageNav button[aria-current="step"]').textContent,/Chapter 1/);assert.equal(d.querySelectorAll('#academyDeepResults .chapter-reference-card').length,1);assert.equal(d.getElementById('classroomProgress').value,0);assert.equal(d.querySelectorAll('#quizQuestions fieldset:not([hidden])').length,1);assert(d.getElementById('quizNextQuestion').disabled);assert.equal(d.getElementById('labSubmit').disabled,true);
+  await wait(()=>d.querySelectorAll('#quizQuestions input').length===15,'initial lesson — five questions');assert.equal(d.querySelectorAll('#moduleNav button').length,3);assert.equal(d.querySelectorAll('#moduleNav button:disabled').length,0);assert.equal(d.querySelectorAll('#stageNav button').length,12);assert.equal(d.querySelectorAll('#stageNav button:disabled').length,0);assert.match(d.querySelector('#stageNav button[aria-current="step"]').textContent,/Chapter 1/);assert.equal(d.querySelectorAll('#academyDeepResults .chapter-reference-card').length,1);assert.equal(d.getElementById('classroomProgress').value,0);assert.equal(d.querySelectorAll('#quizQuestions fieldset:not([hidden])').length,1);assert(d.getElementById('quizNextQuestion').disabled);assert.equal(d.getElementById('labSubmit').disabled,true);
   click(d,'clockInAcademy');await wait(()=>!d.getElementById('labSubmit').disabled,'official clock');click(d,'filStudyLoad');await wait(()=>d.querySelectorAll('#filStudyLessons details').length===12,'Filipino guide');assert.equal(d.querySelectorAll('#filCase option').length,8);assert.equal(d.getElementById('aiPracticeBox').hidden,true);assert(d.getElementById('filPrompt').textContent.includes('Instagram'));d.querySelector('#filChoices button').click();assert(d.getElementById('filFeedback').textContent.includes('Tamang desisyon'));d.querySelector('#filChoices button').click();assert(d.getElementById('filPrompt').textContent.includes('Tapos ang pagsasanay'));assert.equal(G.hasClearance(T.ensureState(f.db),f.db,'am'),false);
   click(d,'expertLoad');await wait(()=>d.querySelectorAll('#expertList a').length===67,'authenticated expert catalog');
   d.getElementById('expertLanguage').value='fil';d.getElementById('expertLanguage').dispatchEvent(new dom.window.Event('change',{bubbles:true}));

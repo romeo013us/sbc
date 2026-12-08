@@ -107,7 +107,7 @@ test('server assessment never trusts client-provided scores; 4/5 is below 85%',(
 test('stage gate cannot be defeated by a perfect late-stage quiz',()=>{
  const db=getDb(),s=T.ensureState(db);
  assert(G.canEnter(s,'am1','am-01'));
- assert(!G.canEnter(s,'am1','am-07'));
+ assert(G.canEnter(s,'am1','am-07'));
  for(const id of G.STAGES[0]){
   T.upsertProgress(s,{userId:'am1',courseId:A.COURSE_ID,moduleId:id,status:'completed'});
   s.attempts.push({userId:'am1',courseId:A.COURSE_ID,moduleId:id,type:'sbc_am_objective',score:100,passed:true});
@@ -115,7 +115,7 @@ test('stage gate cannot be defeated by a perfect late-stage quiz',()=>{
   s.attempts.push({userId:'am1',courseId:A.COURSE_ID,moduleId:id,type:'sbc_am_work_sample',passed:true,score:100,workSample:{version:'2026.11.22.2',critical:[]}});
  }
  assert(G.canEnter(s,'am1','am-04'));
- assert(!G.canEnter(s,'am1','am-07'));
+ assert(G.canEnter(s,'am1','am-07'));
  assert(!G.hasClearance(s,db,'am1'),'no automatic manager account clearance');
 });
 test('account manager may use Academy and time clock, not financial, payment or owner endpoints',()=>{
@@ -158,8 +158,8 @@ test('owner-only time budget API, worker clock-in, and server-scored attempt per
  const qs=await h.fetch('GET','/api/sbc/academy-am/v1/quiz/:moduleId',{moduleId:'am-01'});
  assert.equal(qs.code,200);
  assert(!JSON.stringify(qs.content).includes('correct'));
- const bad=await h.fetch('POST','/api/sbc/academy-am/v1/quiz/:moduleId',{moduleId:'am-08'},{answers:[0,0,0]});
- assert.equal(bad.code,423,'no late stage while prerequisites incomplete');
+ const later=await h.fetch('GET','/api/sbc/academy-am/v1/quiz/:moduleId',{moduleId:'am-08'});
+ assert.equal(later.code,200,'a learner may select a later chapter first');
  const scored=await h.fetch('POST','/api/sbc/academy-am/v1/quiz/:moduleId',{moduleId:'am-01'},{score:10000,passed:true,answers:A.QUESTIONS['am-01'].map(q=>q.correct)});
  assert.equal(scored.code,200,JSON.stringify(scored.content));
  assert.equal(scored.content.score,100);

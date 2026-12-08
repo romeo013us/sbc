@@ -74,3 +74,9 @@ body[data-classroom-role="learner"] .main{max-width:1120px}body[data-classroom-r
 /* Chapter learning: explicit progress, one reference note at a time. */
 #stageNav{margin-top:8px}#stageNav button{margin:2px 0;padding:8px 6px;align-items:center}#stageNav .chapter-complete .step-num{color:#08251c;background:var(--mint);font-size:16px;font-weight:800}#stageNav button.active{border-color:var(--gold)}#stageNav button:disabled{opacity:.65}#stageNav .step-copy b{font-size:12px;line-height:1.45}#stageNav .step-copy small{font-size:11px;margin-top:3px}.chapter-reference-card{padding:14px 0 0}.chapter-reference-card>p:not(.eyebrow){font-size:16px;max-width:68ch;color:var(--text);white-space:pre-wrap;line-height:1.7}.chapter-reference-controls{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin-top:14px}.chapter-reference-controls button{font-size:13px;padding:7px 12px}.chapter-reference-card .eyebrow{margin-bottom:8px}
 @media(max-width:900px){#stageNav{max-height: min(45dvh,360px);overflow:auto}#stageNav button{min-height:44px}}
+
+#studio > #academyLessonMap { margin: 12px 0; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+#studio > #academyLessonMap > summary { padding: 12px 0; color: var(--gold); }
+#studio #stageNav { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 6px; padding-bottom: 12px; }
+#studio #stageNav button { display: flex; gap: 8px; text-align: left; }
+#studio #stageNav .step-copy { display: grid; }

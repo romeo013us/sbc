@@ -35,10 +35,8 @@ function labPassed(s,userId,id){
  const a=latestAttempt(s,userId,id,'sbc_am_work_sample');
  return Boolean(a?.passed===true&&Number(a.score)>=85&&a.workSample?.version===PRACTICE.VERSION&&a.workSample?.critical?.length===0);
 }
-function canEnter(s,userId,moduleId){
- const index=stageIndex(moduleId);
- if(index<0)return false;
- return GUIDED.canEnter(s,userId,MODULES.indexOf(String(moduleId)))&&MODULES.slice(0,MODULES.indexOf(String(moduleId))).every(id=>completed(s,userId,id)&&objectivePassed(s,userId,id)&&practiced(s,userId,id)&&labPassed(s,userId,id));
+function canEnter(_state,_userId,moduleId){
+ return MODULES.includes(moduleId);
 }
 // Tier evidence must come from the current server-side workstation profile.
 function profileBinding(profile,user){

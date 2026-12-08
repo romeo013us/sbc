@@ -31,9 +31,8 @@
  const sampled=id=>latest(id,'sbc_am_work_sample')?.passed===true;
  const complete=id=>['completed','passed'].includes(state.summary?.modules.find(m=>m.id===id)?.status)&&knowledge(id)&&practiced(id)&&sampled(id);
  const stage=id=>STAGES.findIndex(s=>s[1].includes(id));
- const unlocked=i=>owner()||STAGES.slice(0,i).every(s=>s[1].every(complete));
  const order=STAGES.flatMap(s=>s[1]);
- const moduleUnlocked=id=>owner()||(order.includes(id)&&order.slice(0,order.indexOf(id)).every(complete)&&!guidedBlocks(order.indexOf(id)));
+ const moduleUnlocked=id=>order.includes(id);
  const dayPlan=[{end:5,title:['Technology foundations','Fundamentos tecnológicos']},{end:7,title:['Product and demonstration mastery','Productos y demostración']},{end:10,title:['Professional account management','Gestión profesional de cuentas']},{end:12,title:['Field readiness and capstone','Preparación y evaluación final']}];
  const writable=()=>!owner()&&!state.readOnly&&!state.busy&&state.budget?.active===true;
 
@@ -58,11 +57,11 @@
  const GUIDED_ORDER=['day1-match','day2-quotes','day3-barber','day3-auto','day3-restaurant','day4-exam'],GUIDED_BOUNDARY=[5,7,10,10,10,12];
  let guidedView=null,guidedSending=false,sampleEpoch=0;
  function guidedStatus(){return state.budget?.guidedPracticum;}
- function guidedBlocks(index){const g=guidedStatus();return g?.required===true&&GUIDED_ORDER.some((k,i)=>index>=GUIDED_BOUNDARY[i]&&!g.passed.includes(k));}
  function guidedDue(){const g=guidedStatus(),i=GUIDED_ORDER.indexOf(g?.next);return !owner()&&g?.required===true&&i>=0&&order.slice(0,GUIDED_BOUNDARY[i]).every(complete);}
  function gt(tag,value){const n=document.createElement(tag);n.textContent=value;return n;}
  function openGuided(){
   const a=guidedStatus()?.activity;if(!a||!guidedDue())return;
+  $('resumeSectionPractice').hidden=true;
   stopVoice();try{$('academyRecording').pause();$('academyAudioRecording').pause();}catch(_){}
   guidedView={activity:a,index:0,answers:[],verification:[],selected:null,simulation:null,result:null,error:''};guidedSending=false;
   $('panelLesson').hidden=true;$('proofPanel').hidden=true;$('academyStepGuide').hidden=true;
@@ -71,6 +70,7 @@
  function openRecoveryPractice(){
   const r=state.budget?.recoveryCheckpoint;if(!r||r.result?.passed||state.readOnly||owner()||!state.budget?.active||guidedView||guidedSending)return;
   const titles={'day3-barber':'Barbershop','day3-auto':'Auto repair','day3-restaurant':'Restaurant'};if(!titles[r.key])return;
+  $('resumeSectionPractice').hidden=true;
   stopVoice();try{$('academyRecording').pause();$('academyAudioRecording').pause();}catch(_){}
   guidedView={recovery:true,activity:{key:r.key,day:3,title:'Recovery practice · '+titles[r.key],intro:'Resume a fictional call while earlier assessment evidence is reconciled. This does not grant certification or live access.',personaId:true},index:0,answers:[],verification:[],selected:null,simulation:null,result:null,error:''};
   $('panelLesson').hidden=true;$('proofPanel').hidden=true;$('academyStepGuide').hidden=true;$('guidedPracticumPanel').hidden=false;renderGuided();renderNav();$('guidedPracticumPanel').scrollIntoView?.({block:'start'});
@@ -186,8 +186,8 @@
   const F=window.SBC_ACADEMY_FEEDBACK;const rows=F.chapters(state.course,order,new Set(order.filter(complete)),new Set(order.filter(moduleUnlocked)),state.moduleId);
   done=rows.filter(row=>row.status==='complete').length;
   const query=$('academyChapterSearch').value,visibleRows=F.findChapters(state.course,rows,query,state.lang);$('academyChapterSearchStatus').textContent=query?(visibleRows.length+' matching available chapters'):'';
-  for(const row of visibleRows){const m=state.course.modules.find(m=>m.id===row.id),b=document.createElement('button'),badge=document.createElement('span'),copy=document.createElement('span'),name=document.createElement('b'),status=document.createElement('small');b.type='button';b.disabled=!row.available||state.busy||Boolean(guidedView);b.className=(row.id===state.moduleId?'active ':'')+(row.status==='complete'?'chapter-complete':'');b.setAttribute('aria-current',row.id===state.moduleId?'step':'false');badge.className='step-num';badge.textContent=row.status==='complete'?'✓':String(row.number).padStart(2,'0');copy.className='step-copy';name.textContent=t('Chapter ','Capítulo ')+row.number+' · '+title(m);status.textContent=row.status==='complete'?t('Completed · revisit','Completado · repasar'):row.id===state.moduleId?t('Current chapter','Capítulo actual'):row.available?t('Available','Disponible'):t('Locked · previous work required','Bloqueado · trabajo previo requerido');copy.append(name,status);b.append(badge,copy);b.onclick=async()=>{if(state.busy||guidedView||!moduleUnlocked(row.id))return;await select(row.id);if(state.moduleId===row.id){showTab('Lesson');$('lessonTitle').scrollIntoView?.({block:'start'});}};nav.append(b);}
-  $('academyLessonMap').querySelector('summary').textContent=t('Chapters','Capítulos')+' · '+done+' / '+order.length+' '+t('complete','completados');
+  for(const row of visibleRows){const m=state.course.modules.find(m=>m.id===row.id),b=document.createElement('button'),badge=document.createElement('span'),copy=document.createElement('span'),name=document.createElement('b'),status=document.createElement('small');b.type='button';b.disabled=!row.available||state.busy||guidedSending;b.className=(row.id===state.moduleId?'active ':'')+(row.status==='complete'?'chapter-complete':'');b.setAttribute('aria-current',row.id===state.moduleId?'step':'false');badge.className='step-num';badge.textContent=row.status==='complete'?'✓':String(row.number).padStart(2,'0');copy.className='step-copy';name.textContent=t('Chapter ','Capítulo ')+row.number+' · '+title(m);status.textContent=row.status==='complete'?t('Completed · revisit','Completado · repasar'):row.id===state.moduleId?t('Current chapter','Capítulo actual'):row.available?t('Available','Disponible'):t('Locked · previous work required','Bloqueado · trabajo previo requerido');copy.append(name,status);b.append(badge,copy);b.onclick=async()=>{if(state.busy||guidedSending||!moduleUnlocked(row.id))return;await select(row.id);if(state.moduleId===row.id){showTab('Lesson');$('lessonTitle').scrollIntoView?.({block:'start'});}};nav.append(b);}
+  $('academyLessonMap').querySelector('summary').textContent=t('Choose a training section','Elegir una sección de capacitación')+' · '+done+' / '+order.length+' '+t('complete','completados');
   $('classroomProgress').value=done;$('classroomProgressLabel').textContent=done+' / 12 · '+Math.round(done/12*100)+'%';
   const pct=Math.round(done/12*100);$('percent').textContent=pct+'%';$('ring').style.background='conic-gradient(#f4ca75 '+pct*3.6+'deg,#26475b 0)';$('completionSummary').textContent=done+t(' of 12 lessons completed',' de 12 lecciones completadas');
   const cert=state.certs.filter(c=>c.courseId===COURSE).at(-1);
@@ -319,7 +319,27 @@
  function renderLab(){if(!state.lab)return;$('labTitle').textContent=state.lab.title;$('artifactPrompt').textContent=state.lab.artifactPrompt;const host=$('labFields');host.replaceChildren();state.lab.fields.forEach((f,i)=>host.append(fieldset(f,i,'lab')));$('dialogueArena').hidden=!['am-08','am-12'].includes(state.moduleId);renderDialogue();controls();}
  function renderDialogue(){if(!state.nodes)return;const node=state.nodes[state.node],host=$('dialogueChoices');host.replaceChildren();$('dialoguePrompt').textContent=node?.prompt||t('Conversation finished. Submit your work sample for server feedback.','Conversación terminada. Presente el trabajo para recibir comentarios.');if(node)node.choices.forEach((c,i)=>{const b=document.createElement('button');b.type='button';b.textContent=c.label;b.onclick=()=>{state.path.push(i);state.node=c.next;renderDialogue();};host.append(b);});}
  async function select(id){
-  if(state.busy)return;if(!moduleUnlocked(id)){notice(t('Finish the previous stage first.','Complete primero la etapa anterior.'),true);return;}
+  if(state.busy||guidedSending||!moduleUnlocked(id))return;
+  if(guidedView){
+   const suspended=guidedView;
+   guidedView=null;
+   $('guidedPracticumPanel').hidden=true;
+   $('academyStepGuide').hidden=false;
+   const resume=$('resumeSectionPractice');
+   resume.hidden=false;
+   resume.onclick=()=>{
+    if(state.busy||guidedSending)return;
+    resume.hidden=true;
+    guidedView=suspended;
+    $('panelLesson').hidden=true;
+    $('proofPanel').hidden=true;
+    $('academyStepGuide').hidden=true;
+    $('guidedPracticumPanel').hidden=false;
+    renderGuided();renderNav();
+    $('guidedPracticumPanel').scrollIntoView?.({block:'start'});
+   };
+   showTab('Lesson');
+  }
   voiceClear();stopVoice();state.moduleId=id;state.scene=0;state.quizPage=0;state.proofReview=null;state.questions=[];state.lab=null;state.path=[];state.node='start';
   $('quizFeedback').textContent='';$('labFeedback').textContent='';$('practiceStatus').textContent='';$('practiceResponse').value=latest(id,'sbc_am_roleplay_for_owner_review')?.response||'';$('caseArtifact').value=latest(id,'sbc_am_work_sample')?.response||'';
   renderNav();renderLesson();$('quizQuestions').replaceChildren();$('labFields').replaceChildren();controls();
@@ -334,7 +354,7 @@
  $('submitPractice').onclick=()=>{const id=state.moduleId;if($('practiceResponse').value.trim().length<20){$('practiceStatus').textContent=t('Write at least 20 characters explaining your own fictional conversation or approach before submitting.','Escriba al menos 20 caracteres sobre su conversación o enfoque ficticio antes de enviar.');return;}submit(async()=>{await call(PREFIX+'/roleplay/'+id,{method:'POST',body:{response:$('practiceResponse').value}});$('practiceStatus').textContent=t('Conversation response saved for owner review.','Respuesta guardada para la revisión del dueño.');await loadData();await finishIfReady(id);state.proofReview='proofRoleplay';openNextProof();});};
   for(const tab of ['Lesson','Knowledge']){$('tab'+tab).onclick=()=>showTab(tab);$('tab'+tab).onkeydown=e=>{const names=['Lesson','Knowledge'];if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const i=names.indexOf(state.tab),n=e.key==='Home'?0:e.key==='End'?1:(i+1)%2;showTab(names[n]);$('tab'+names[n]).focus();}};}
   $('goProve').onclick=()=>{showTab('Knowledge');$('proofPanel').scrollIntoView?.({block:'start',behavior:'smooth'});};$('dialogueReset').onclick=()=>{state.path=[];state.node='start';renderDialogue();};
- function nextLesson(){if(!owner()&&guidedDue()){openGuided();return;}const order=STAGES.flatMap(s=>s[1]),i=order.indexOf(state.moduleId),id=order[i+1];if(!owner()&&!complete(state.moduleId)){const next=nextMissingStep();showTab(next.tab);notice(next.message,true);return;}if(id&&unlocked(stage(id))){select(id).then(()=>{showTab('Lesson');$('lessonTitle').scrollIntoView?.({block:'start',behavior:'smooth'});});}else notice(t('Finish this stage or arrange owner capstone review.','Complete esta etapa o coordine la revisión del dueño.'));}
+ function nextLesson(){if(!owner()&&guidedDue()){openGuided();return;}const order=STAGES.flatMap(s=>s[1]),i=order.indexOf(state.moduleId),id=order[i+1];if(!owner()&&!complete(state.moduleId)){const next=nextMissingStep();showTab(next.tab);notice(next.message,true);return;}if(id){select(id).then(()=>{showTab('Lesson');$('lessonTitle').scrollIntoView?.({block:'start',behavior:'smooth'});});}else notice(t('Finish this stage or arrange owner capstone review.','Complete esta etapa o coordine la revisión del dueño.'));}
  $('nextLesson').onclick=nextLesson;$('previewNext').onclick=nextLesson;
  $('proofNext').onclick=()=>{if(owner()){nextLesson();return;}if(complete(state.moduleId))nextLesson();else followNext();};
  for(const id of ['caseArtifact','practiceResponse'])$(id).addEventListener('input',updateCounts);
@@ -416,5 +436,5 @@
  $('clockOutAcademy').onclick=()=>{if(state.busy||state.readOnly||owner())return;state.busy=true;controls();(async()=>{try{await call('/api/v9/time/clock',{method:'POST',body:{action:'out'}});notice(t('Official clock-out recorded.','Salida registrada en el reloj oficial.'));}catch(e){notice(e.message,true);}finally{state.busy=false;await refreshBudget().catch(()=>{});controls();}})();};
  window.addEventListener('pagehide',stopVoice);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopVoice();});
  let poll;window.addEventListener('pagehide',()=>clearInterval(poll));
- (async()=>{try{await loadData();await refreshBudget();const due=guidedDue(),boundary=GUIDED_BOUNDARY[GUIDED_ORDER.indexOf(guidedStatus()?.next)];state.moduleId=due?order[boundary-1]:order.find(id=>!complete(id))||order.at(-1);await select(state.moduleId);if(due)openGuided();else if(!owner()&&order.every(complete))showTab('Knowledge');poll=setInterval(()=>{if(!document.hidden&&!state.busy)refreshBudget().catch(()=>{});},30000);}catch(e){notice(e.message,true);controls();}})();
+ (async()=>{try{await loadData();await refreshBudget();const due=guidedDue(),boundary=GUIDED_BOUNDARY[GUIDED_ORDER.indexOf(guidedStatus()?.next)];state.moduleId=due?order[boundary-1]:order.find(id=>!complete(id))||order.at(-1);await select(state.moduleId);if(state.budget?.active&&state.budget.recoveryCheckpoint&&!state.budget.recoveryCheckpoint.result?.passed&&!state.readOnly&&!owner())openRecoveryPractice();else if(due)openGuided();else if(!owner()&&order.every(complete))showTab('Knowledge');poll=setInterval(()=>{if(!document.hidden&&!state.busy)refreshBudget().catch(()=>{});},30000);}catch(e){notice(e.message,true);controls();}})();
 })();

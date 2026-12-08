@@ -37,19 +37,11 @@ test('a failed durable save rolls back the attempted training grant and returns 
  const h=harness({saveFail:true}),before=JSON.stringify(h.db.settings.trainingCenterV2);
  const r=await h.request('POST','/window/start');assert.equal(r.status,503);assert.equal(r.data.error,'ACADEMY_SAVE_NOT_CONFIRMED');assert.equal(JSON.stringify(h.db.settings.trainingCenterV2),before);
 });
-test('stage progress requires a passed structured sample, and a later critical failure replaces the earlier pass',()=>{
+test('learners may enter every published section with no completed work',()=>{
  const h=harness(),s=T.ensureState(h.db);
- for(const id of ['am-01','am-02','am-03']){
-  T.upsertProgress(s,{userId:'am',courseId:A.COURSE_ID,moduleId:id,status:'completed'});
-  s.attempts.push({userId:'am',courseId:A.COURSE_ID,moduleId:id,type:'sbc_am_objective',passed:true,score:100});
-  s.attempts.push({userId:'am',courseId:A.COURSE_ID,moduleId:id,type:'sbc_am_roleplay_for_owner_review',response:note});
- }
- assert.equal(G.canEnter(s,'am','am-02'),false);assert.equal(G.canEnter(s,'am','am-03'),false);
- assert.equal(G.canEnter(s,'am','am-04'),false);
- for(const id of ['am-01','am-02','am-03'])s.attempts.push({userId:'am',courseId:A.COURSE_ID,moduleId:id,type:'sbc_am_work_sample',passed:true,score:100,workSample:{version:'2026.11.22.2',critical:[]}});
- assert.equal(G.canEnter(s,'am','am-04'),true);
- s.attempts.push({userId:'am',courseId:A.COURSE_ID,moduleId:'am-01',type:'sbc_am_work_sample',passed:false,score:67,workSample:{version:'2026.11.22.2',critical:['truth']}});
- assert.equal(G.canEnter(s,'am','am-04'),false);
+ for(const id of G.MODULES)assert.equal(G.canEnter(s,'am',id),true);
+ assert.equal(G.canEnter(s,'am','unknown'),false);
+ assert.equal(G.readiness(s,h.db,'am').ready,false);
 });
 function readyFixture(h){const s=T.ensureState(h.db);for(const id of G.MODULES){T.upsertProgress(s,{userId:'am',courseId:A.COURSE_ID,moduleId:id,status:'completed'});s.attempts.push({id:'quiz-'+id,userId:'am',courseId:A.COURSE_ID,moduleId:id,type:'sbc_am_objective',passed:true,score:100},{id:'sample-'+id,userId:'am',courseId:A.COURSE_ID,moduleId:id,type:'sbc_am_work_sample',passed:true,score:100,workSample:{version:'2026.11.22.2',critical:[]}},{id:'practice-'+id,userId:'am',courseId:A.COURSE_ID,moduleId:id,type:'sbc_am_roleplay_for_owner_review',response:note});}return s;}
 const review={ratings:{discovery:4,accuracy:4,demo:4,objections:4,controls:4,handoff:4,bilingual:4},critical:{truthfulness:false,contactPermission:false,paymentAuthority:false,privacy:false},languages:['en','es'],method:'live_observed',notes:'Observed fictional discovery, demo, handoff and safe payment handling in both languages.',evidence:'Observed training session with Jonathan, fictional case A.'};
