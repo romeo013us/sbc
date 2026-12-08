@@ -1,0 +1,10 @@
+'use strict';
+const {test}=require('node:test');const assert=require('node:assert/strict');
+const {plan}=require('./recovery-delta.cjs');
+const row=(id,extra={})=>({id,tenant_id:1,business_name:id,status:'Lead',...extra});
+const snap=(rows)=>({tenantId:1,capturedAt:'2026-12-08T15:05:00Z',counts:{customers:rows.length},tables:{sbc_customers:rows}});
+const current=(rows)=>({tenantId:1,capturedAt:'2026-12-08T16:20:00Z',includesDeleted:true,rows});
+test('only missing IDs are candidates; existing records and tombstones are preserved',()=>{const out=plan(snap([row('a'),row('b'),row('c'),row('d',{status:'Deleted'})]),current([row('a',{business_name:'new value'}),row('b',{status:'Deleted'})]),'2026-12-08T15:08:13Z');assert.deepEqual(out.candidates.map(x=>x.id),['c']);assert.equal(out.existing,2);assert.equal(out.sourceDeleted,1);assert.equal(out.writes,0);assert.equal(out.ownerReviewRequired,true)});
+test('rejects a current export lacking deleted records',()=>{assert.throws(()=>plan(snap([row('a')]),{...current([]),includesDeleted:false},'2026-12-08T15:08:13Z'),/CURRENT_EXPORT_INCOMPLETE/)});
+test('rejects duplicate IDs, incorrect tenant, or post-incident snapshot',()=>{for(const rows of [[row('a'),row('a')],[row('a',{tenant_id:2})]])assert.throws(()=>plan(snap(rows),current([]),'2026-12-08T15:08:13Z'),/INVALID_SOURCE_ROWS/);assert.throws(()=>plan({...snap([row('a')]),capturedAt:'2026-12-08T16:00:00Z'},current([]),'2026-12-08T15:08:13Z'),/INVALID_SOURCE_TIME/)});
+test('holds candidate with duplicate identity signal instead of risking duplicate outreach',()=>{const out=plan(snap([row('a',{email:'x@example.test'})]),current([row('b',{email:'X@example.test'})]),'2026-12-08T15:08:13Z');assert.equal(out.candidates.length,0);assert.equal(out.conflicts.length,1);assert.equal(out.conflicts[0].id,'a')});
