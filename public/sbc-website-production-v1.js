@@ -624,6 +624,28 @@
     finally{busy=false;if(submit)submit.disabled=false;}
   }
 
+  async function customerContentDesk(demo,customer){
+    if(currentRole()!=='owner')return;
+    const host=document.getElementById('sbcCustomerContentDesk');if(!host)return;
+    const base='/api/website-production/work-orders';
+    try{
+      const response=await serviceApi(base);if(!Array.isArray(response?.workOrders))throw Error('Work orders unavailable');
+      const w=response.workOrders.find(x=>String(x.websiteId)===String(demo.id)&&String(x.customerId)===String(customer.id));
+      if(!host.isConnected)return;
+      if(!w){host.textContent='No verified paid work order is linked to this website. Record and reconcile the existing payment before creating a work order.';return;}
+      const h=w.contentHold,held=h?.active===true;
+      host.innerHTML='<p><strong>'+esc(held?'Awaiting customer content':w.status)+'</strong> · Order '+esc(w.orderId)+'</p>'+(held?'<p>Outstanding: '+esc(h.items)+' · Follow up: '+esc(h.followUpDate)+'</p>':'')+
+       (held?'<label>Release reason <input id="sbcContentReason" maxlength="500" placeholder="Photos received and verified"></label><button class="btn" type="button" id="sbcContentSave">Resume production</button>':(['IN_PRODUCTION'].includes(w.status)&&w.tasks?.some(t=>t.key==='content'&&t.status!=='COMPLETED')?'<label>Outstanding content <input id="sbcContentItems" maxlength="500" placeholder="Customer photos, logo, business details"></label><label>Follow-up date <input type="date" id="sbcContentDate"></label><button class="btn" type="button" id="sbcContentSave">Await customer content</button>':''));
+      const btn=host.querySelector('#sbcContentSave');if(!btn)return;
+      btn.onclick=async()=>{if(btn.disabled)return;btn.disabled=true;
+        try{const body=held?{reason:host.querySelector('#sbcContentReason').value}:{items:host.querySelector('#sbcContentItems').value,followUpDate:host.querySelector('#sbcContentDate').value};
+          const result=await serviceApi(base+'/'+encodeURIComponent(w.id)+'/'+(held?'release-content':'hold-content'),{method:'POST',body:JSON.stringify(body)});
+          if(!result?.ok||!result.workOrder)throw Error(result?.code||'Hold change not confirmed');
+          await customerContentDesk(demo,customer);
+        }catch(e){notify(e.message);btn.disabled=false;}
+      };
+    }catch(e){host.textContent='Unable to confirm production hold: '+String(e.message||e);}
+  }
   function showSite(demo,customer,message='') {
     active={demo,customer};busy=false;
     const pages=demo.offerTier==='starter'?['home']:['home','services','about','contact'];
@@ -664,6 +686,10 @@
       '<p style="font-size:12px;color:#67757e">This is a fully navigable sales website. The customer’s final verified photos, branding, services and contact integration are completed during paid fulfillment. No live inquiry data is collected from this pre-sale site.</p></div></details></div>';
     if (typeof openModal !== 'function')throw Error('Command Center modal is unavailable.');
     openModal('SBC Website Production',html);
+    if(currentRole()==='owner'){
+      const banner=document.getElementById('sbcFactoryReviewBanner');
+      if(banner){const drawer=document.createElement('details');drawer.className='sbc-factory-light-panel';drawer.innerHTML='<summary>Paid project · customer content and follow-up</summary><div id="sbcCustomerContentDesk" role="status">Open to load saved work order.</div>';banner.after(drawer);drawer.addEventListener('toggle',()=>{if(drawer.open)customerContentDesk(demo,customer);});}
+    }
     const creativeFrame=document.querySelector('iframe[data-creative-src]');
     if(creativeFrame){const drawer=creativeFrame.closest('details');drawer?.addEventListener('toggle',()=>{if(drawer.open){if(!creativeFrame.hasAttribute('src'))creativeFrame.src=creativeFrame.dataset.creativeSrc;}else creativeFrame.removeAttribute('src');});}
 
