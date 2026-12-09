@@ -220,6 +220,6 @@ test('1440-minute policy is authoritative for existing windows and preserves the
  assert.equal(B.asOf(s,db,'am1',Date.parse('2026-11-25T20:00:00Z')).ownerReviewRequired,false);
  assert.equal(B.asOf(s,db,'am1',Date.parse('2026-11-26T20:00:00Z')).ownerReviewRequired,true);
  assert.equal(JSON.stringify(db.settings.v9.timeEntries),before);
- assert.equal(A.COURSE.certification.knowledgeThreshold,85);
+ assert.equal(A.COURSE.certification.knowledgeThreshold,95);
  assert.equal(A.COURSE.coreMinutes+A.COURSE.reviewAndFlexMinutes,1440);
 });
