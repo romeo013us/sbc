@@ -75,7 +75,7 @@ test('booking ten-minute walkthrough uses current CRM after startup and writes t
 test('post-payment website fulfillment sees current verified order and workers, without weakening payment proof',async()=>{
  const h=await harness((app,o)=>PRODUCTION.register(app,o));
  try{
-  h.replace({customers:[lead('lead-1')],orders:[{id:'order-1',tenantId:1,customerId:'lead-1',providerCaptured:true,price:349}],users:[owner,worker],appointments:[]});
+  h.replace({customers:[lead('lead-1')],orders:[{id:'order-1',tenantId:1,customerId:'lead-1',providerCaptured:true,price:349,product:'Business Basic'}],users:[owner,worker],appointments:[]});
   const made=await h.call('POST','/api/website-production/work-orders','owner',{orderId:'order-1',websiteId:'site-1'});
   assert.equal(made.status,201,JSON.stringify(made.body));
   const assigned=await h.call('POST','/api/website-production/work-orders/'+made.body.workOrder.id+'/assign','owner',{task:'content',userId:'worker'});
