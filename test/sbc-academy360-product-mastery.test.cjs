@@ -35,3 +35,5 @@ test('product study studio is embedded in both Academy asset roots',()=>{
   assert(fs.existsSync(path.join(root,base,'sbc-am-product-mastery-v1.js')));
  }
 });
+
+ test('95 percent knowledge policy accepts 26 of 27 product answers and preserves earlier server evidence',()=>{const G=require('../enterprise/sbc-am-academy-gates-v1.cjs'),P=require('../enterprise/sbc-am-product-mastery-v1.cjs');const key=A.QUESTIONS['am-06'];const answers=key.map(q=>q.correct);answers[0]=(answers[0]+1)%3;const result=A.grade('am-06',answers);assert.equal(result.score,96);assert.equal(result.passed,true);const a={userId:'am',courseId:A.COURSE_ID,moduleId:'am-06',type:'sbc_am_objective',score:96,passed:false,answers:[...answers],productMasteryVersion:P.VERSION,productMasteryTotal:27};const s={attempts:[a]};assert.equal(G.objectivePassed(s,'am','am-06'),true);assert.equal(a.passed,false);answers[1]=(answers[1]+1)%3;assert.equal(A.grade('am-06',answers).passed,false);a.answers=answers;assert.equal(G.objectivePassed(s,'am','am-06'),false);});
