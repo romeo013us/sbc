@@ -24,6 +24,7 @@ assert.doesNotMatch(guard,/localStorage\.(?:clear|removeItem)|sessionStorage\.(?
 assert.match(index,/\/app\.js\?v=66\.164-owner-csv-1000/);
 assert.match(index,/\/sbc-browser-view-repair-v6601\.js\?v=66\.0\.13-profile-stability/);
 assert.match(index,/SBC_V6613_PROFILE_STABILITY/);
+assert.match(index,/\/sbc-master-control-theme-v56-25-3\.js\?v=66\.0\.13-profile-stability-writer-readiness-66\.172/, 'automation readiness controller keeps the profile cache namespace and fresh version');
 const bundler=require('./v66-safe-js-bundles.cjs');
 const bundles=Object.keys(bundler.GROUPS).map(group=>bundler.compile(path.resolve(__dirname,'..'),group));
 const tags=[...index.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*><\/script>/g)].map(m=>m[1]);
