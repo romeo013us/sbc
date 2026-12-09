@@ -26,7 +26,12 @@ function completed(s,userId,id){
  return Boolean((s?.progress||[]).some(p=>String(p.userId)===String(userId)&&p.courseId===COURSE_ID&&p.moduleId===id&&['completed','passed'].includes(String(p.status))));
 }
 function objectivePassed(s,userId,id){
- const a=latestAttempt(s,userId,id,'sbc_am_objective');return a?.passed===true&&Number(a.score)>=85;
+ const a=latestAttempt(s,userId,id,'sbc_am_objective');
+ if(a?.passed===true&&Number(a.score)>=85)return true; // Preserve existing verified passes.
+ if(id!=='am-06'||a?.passed!==false||a.productMasteryTotal!==27)return false;
+ const A=require('./sbc-am-academy-v1.cjs'),P=require('./sbc-am-product-mastery-v1.cjs');
+ if(a.productMasteryVersion!==P.VERSION)return false;
+ try{const result=A.grade(id,a.answers,a.lang);return result.passed&&result.score===Number(a.score);}catch(_){return false;}
 }
 function practiced(s,userId,id){
  const a=latestAttempt(s,userId,id,'sbc_am_roleplay_for_owner_review');return Boolean(a&&String(a.response||'').trim().length>=20&&a.passed!==false);
