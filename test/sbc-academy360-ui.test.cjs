@@ -274,3 +274,26 @@ test('saved written conversation is visibly preserved and cannot be accidentally
   assert.equal(state.attempts.filter(a=>a.id==='saved-roleplay').length,1);
  }finally{dom.window.close();}
 });
+
+test('quiz detour retains selected answers and exact question without earning credit',async()=>{
+ const f=fixture(),{dom,d}=await ui('sbc-am-academy',f);
+ try{
+  await wait(()=>d.querySelector('input[name="quiz-am-01-q5"]'),'first quiz');
+  d.querySelector('#quizQuestions fieldset input').click();
+  click(d,'quizNextQuestion');
+  d.querySelectorAll('#quizQuestions fieldset')[1].querySelectorAll('input')[1].click();
+  click(d,'quizNextQuestion');
+  click(d,'quizChooseChapter');
+  assert(d.getElementById('academyLessonMap').open);
+  d.querySelector('#stageNav button:last-child').click();
+  await wait(()=>d.querySelector('input[name="quiz-am-12-q5"]'),'detour');
+  d.querySelector('#stageNav button').click();
+  await wait(()=>d.querySelector('input[name="quiz-am-01-q5"]'),'return');
+  assert.match(d.getElementById('quizQuestionProgress').textContent,/Question 3 /);
+  assert(d.querySelectorAll('#quizQuestions fieldset')[0].querySelectorAll('input')[0].checked);
+  assert(d.querySelectorAll('#quizQuestions fieldset')[1].querySelectorAll('input')[1].checked);
+  assert.equal(d.getElementById('classroomProgress').value,0);
+  assert.equal(T.ensureState(f.db).attempts.length,0);
+  assert.equal(f.db.settings.v9.timeEntries.length,0);
+ }finally{dom.window.close();}
+});
