@@ -67,7 +67,7 @@ test('authenticated product mastery studio exposes catalog, recall, scenarios an
   assert(d.getElementById('productMasteryPanel').textContent.includes('Start here'));
   assert(d.getElementById('productMasteryPanel').textContent.includes('18 hours'));
   assert.equal(d.querySelectorAll('#productMasteryPanel [data-launch-day]').length,4);
-  assert(d.getElementById('productMasteryPanel').textContent.includes('100% product exam'));
+  assert(d.getElementById('productMasteryPanel').textContent.includes('95% on all official knowledge exams'));
   d.querySelector('[data-pm-tab="catalog"]').click();
   assert.equal(d.querySelectorAll('#productMasteryPanel .pm-card').length,26);
   d.querySelector('[data-pm-tab="cards"]').click();assert(d.getElementById('productMasteryPanel').textContent.includes('Active recall'));
