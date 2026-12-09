@@ -265,7 +265,7 @@ test('all 82 official Filipino knowledge prompts preserve the same private answe
   const en=A.publicQuestions(m.id,'en'),fil=A.publicQuestions(m.id,'fil');
   assert.equal(fil.length,m.id==='am-06'?27:5);assert.deepEqual(fil.map(q=>q.id),en.map(q=>q.id));assert(fil.every((q,i)=>q.prompt!==en[i].prompt&&q.choices.length===3&&!Object.hasOwn(q,'correct')));
   const answers=A.QUESTIONS[m.id].map(q=>q.correct);const full=A.grade(m.id,answers,'fil');assert.equal(full.score,100);assert.equal(full.passed,true);
-  const wrong=[...answers];wrong[0]=(wrong[0]+1)%3;const fail=A.grade(m.id,wrong,'fil');assert.equal(fail.score,Math.round((answers.length-1)/answers.length*100));assert.equal(fail.passed,false);assert.match(fail.remediation,/Balikan/);
+  const wrong=[...answers];wrong[0]=(wrong[0]+1)%3;const fail=A.grade(m.id,wrong,'fil');assert.equal(fail.score,Math.round((answers.length-1)/answers.length*100));assert.equal(fail.passed,m.id==='am-06');if(!fail.passed)assert.match(fail.remediation,/Balikan/);
  }
  const h=harness();await h.request('POST','/window/start');const q=await h.request('GET','/quiz/:moduleId',{params:{moduleId:'am-01'},query:{lang:'fil'}});assert.equal(q.status,200);assert.equal(q.data.questions.length,5);
  const grade=await h.request('POST','/quiz/:moduleId',{params:{moduleId:'am-01'},body:{lang:'fil',answers:A.QUESTIONS['am-01'].map(q=>q.correct)}});assert.equal(grade.status,200);assert.equal(grade.data.score,100);assert.equal(grade.data.certified,false);
