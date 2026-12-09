@@ -39,6 +39,21 @@
   for(const [type,en,es] of [['sbc_am_objective','Knowledge','Conocimientos'],['sbc_am_work_sample','Work samples','Muestras']]){
    const scores=[...grades.values()].filter(a=>a.type===type).map(a=>Number(a.score));if(scores.length)line('p',t(en,es)+': '+(scores.reduce((sum,n)=>sum+n,0)/scores.length).toFixed(1)+'% · '+scores.length+' / 12 '+t('latest available results','últimos resultados disponibles'));
   }
+  for(const item of g.overrides||[])line('p',t('Owner completion recorded: ','Finalización registrada por dueño: ')+item.moduleId+' · '+item.at+' · '+item.reason);
+  const form=document.createElement('form');form.className='owner-form';
+  const label=document.createElement('label');label.textContent=t('Owner lesson completion override','Finalización manual del dueño');
+  const select=document.createElement('select');select.id='ownerOverrideLesson';select.required=true;
+  const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent=t('Choose chapter / module','Elija capítulo / módulo');select.append(placeholder);
+  const chapterIds=['am-01','am-02','am-03','am-04','am-05','am-07','am-06','am-08','am-10','am-09','am-11','am-12'];
+  for(const [i,id] of chapterIds.entries()){const m=g.modules.find(x=>x.id===id);if(!m||m.completed)continue;const option=document.createElement('option');option.value=id;option.textContent=t('Chapter ','Capítulo ')+(i+1)+' · '+id;select.append(option);}
+  label.append(select);form.append(label);
+  const note=document.createElement('p');note.textContent=t('Records documented lesson completion only. Existing scores and assignments are preserved. Missing assessment evidence still blocks certification.','Registra solo la finalización documentada. Conserva resultados y tareas. La evidencia pendiente bloquea certificación.');form.append(note);
+  const reason=document.createElement('textarea');reason.id='ownerOverrideReason';reason.required=true;reason.minLength=20;reason.maxLength=500;reason.placeholder=t('Document how completion was verified','Documente cómo se verificó la finalización');reason.setAttribute('aria-label',reason.placeholder);form.append(reason);
+  const save=document.createElement('button');save.id='ownerOverrideSubmit';save.type='submit';save.textContent=t('Mark lesson complete','Marcar lección completa');save.disabled=state.busy||state.readOnly||u.active===false||select.options.length===1;form.append(save);
+  form.onsubmit=e=>{e.preventDefault();if(state.busy||state.readOnly||u.id!==state.selected||!select.value||reason.value.trim().length<20)return;
+   if(!window.confirm(t('Record verified lesson completion? This will not create grades, certification or paid time.','¿Registrar finalización verificada? No crea notas, certificación ni tiempo pagado.')))return;
+   mutate(async()=>{const r=await call('lesson-completion/'+encodeURIComponent(u.id)+'/'+encodeURIComponent(select.value),{body:{reason:reason.value.trim(),confirm:true}});return r.evidenceComplete?t('Lesson completion reconciled with saved assessments.','Finalización conciliada con evaluaciones guardadas.'):t('Owner completion recorded. Assessment evidence still outstanding.','Finalización registrada. Falta evidencia de evaluaciones.');});
+  };panel.append(form);
   const button=line('button',t('Review assessment evidence and coaching','Revisar evidencia y orientación'));button.type='button';button.onclick=()=>$('capstoneEvidence').scrollIntoView?.({block:'center'});
  }
  function render(){
