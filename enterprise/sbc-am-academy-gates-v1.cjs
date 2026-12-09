@@ -26,7 +26,12 @@ function completed(s,userId,id){
  return Boolean((s?.progress||[]).some(p=>String(p.userId)===String(userId)&&p.courseId===COURSE_ID&&p.moduleId===id&&['completed','passed'].includes(String(p.status))));
 }
 function objectivePassed(s,userId,id){
- const a=latestAttempt(s,userId,id,'sbc_am_objective');return a?.passed===true&&Number(a.score)>=85;
+ const a=latestAttempt(s,userId,id,'sbc_am_objective');
+ if(a?.passed===true&&Number(a.score)>=85)return true; // Preserve existing verified passes.
+ if(id!=='am-06'||a?.passed!==false||a.productMasteryTotal!==27)return false;
+ const A=require('./sbc-am-academy-v1.cjs'),P=require('./sbc-am-product-mastery-v1.cjs');
+ if(a.productMasteryVersion!==P.VERSION)return false;
+ try{const result=A.grade(id,a.answers,a.lang);return result.passed&&result.score===Number(a.score);}catch(_){return false;}
 }
 function practiced(s,userId,id){
  const a=latestAttempt(s,userId,id,'sbc_am_roleplay_for_owner_review');return Boolean(a&&String(a.response||'').trim().length>=20&&a.passed!==false);
@@ -115,7 +120,7 @@ function isTrainingSafeRoute(method,url){
  /^\/api\/training\/courses\/sbc-account-manager-mastery-20261122$/.test(path)||
  /^\/api\/sbc\/academy-am\/v1\/(?:quiz|lab)\/am-[0-9]{2}$/.test(path);
  if(verb==='PUT')return /^\/api\/v9\/onboarding\/[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(path);
- if(verb==='POST')return ['/api/logout','/api/v9/time/clock','/api/training/progress','/api/sbc/academy-am/v1/window/start','/api/sbc/academy-am/v1/practice-ai','/api/sbc/academy-am/v1/field-readiness','/api/sbc/academy-am/v1/kim-simulator','/api/sbc/academy-am/v1/skill-profile','/api/sbc/academy-am/v1/guided-practicum'].includes(path)||
+ if(verb==='POST')return ['/api/logout','/api/v9/time/clock','/api/training/progress','/api/sbc/academy-am/v1/window/start','/api/sbc/academy-am/v1/practice-ai','/api/sbc/academy-am/v1/field-readiness','/api/sbc/academy-am/v1/kim-simulator','/api/sbc/academy-am/v1/skill-profile','/api/sbc/academy-am/v1/guided-practicum','/api/sbc/academy-am/v1/graduation/request'].includes(path)||
  /^\/api\/sbc\/academy-am\/v1\/(?:quiz|roleplay|lab)\/am-[0-9]{2}$/.test(path);
  return false;
 }

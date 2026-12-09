@@ -87,7 +87,7 @@ test('role study exposes only the assigned path except for owner overview; every
 test('AM onboarding matches the training-first launch and offers direct official course access',()=>{
  const html=read('public/sbc-account-manager-v1.html'),pane=html.slice(html.indexOf('id="view-academy"'),html.indexOf('id="view-controls"'));
  assert.doesNotMatch(pane,/12 hours; 85% passing threshold/);
- assert.match(pane,/18-hour target/);assert.match(pane,/24-hour planned budget/);assert.match(pane,/100% product exam/);assert.match(pane,/85%/);assert.match(pane,/optional study/i);
+ assert.match(pane,/18-hour target/);assert.match(pane,/24-hour planned budget/);assert.match(pane,/including the product exam, at 95% or higher/);assert.match(pane,/optional study/i);
  assert.match(pane,/<a[^>]*href="\/sbc-am-academy\.html"[^>]*>Open Academy 360/);
 });
 

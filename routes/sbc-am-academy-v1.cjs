@@ -136,13 +136,48 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   return {practice,profile:SKILLS.profile(ctx.s,ctx.tenant,ctx.user.id)};
  });
  get('/product-study',async ctx=>{const access=await practiceAccess(ctx);return {study:PRODUCT.study(),certificationCredit:false,practiceAccess:access,acceleratedPath:{targetMinutes:1080,maximumPlannedMinutes:1440,targetDays:3,maximumPlannedDays:4,ownerCertificationRequired:true,skipOfficialChecks:false,earlyLaunchGuaranteed:false}};});
+ function graduation(ctx,u,profile){
+  const r=GATES.readiness(ctx.s,ctx.db,u.id,profile);
+  const receipt=(ctx.s.events||[]).findLast(e=>e.type==='am_graduation_requested'&&String(e.userId)===String(u.id)&&Number(e.tenantId)===ctx.tenant&&e.courseId===ACADEMY.COURSE_ID);
+  const lessonsComplete=r.done===r.total&&r.total===12;
+  const practicalComplete=r.guided?.ready===true;
+  const certified=GATES.hasClearance(ctx.db.settings?.trainingCenterV2,ctx.db,u.id,profile)===true;
+  const status=certified?'CERTIFIED':!lessonsComplete?'LESSONS_INCOMPLETE':!practicalComplete?'PRACTICUM_INCOMPLETE':receipt?'PENDING_OWNER_REVIEW':'TRAINING_COMPLETED';
+  const overrides=(ctx.s.events||[]).filter(e=>e.type==='am_owner_lesson_completion'&&String(e.userId)===String(u.id)&&Number(e.tenantId)===ctx.tenant&&e.courseId===ACADEMY.COURSE_ID).map(e=>({moduleId:e.moduleId,at:e.at,reason:e.reason,actorId:e.actorId}));
+  return {status,done:r.done,total:r.total,missing:r.missing,modules:r.modules||[],overrides,practicalComplete,capstoneOwnerPassed:r.capstoneOwnerPassed===true,readyForCertification:r.ready===true,certified,receipt:receipt?{id:receipt.id,at:receipt.at}:null};
+ }
+ post('/owner/lesson-completion/:userId/:moduleId',async(ctx,req)=>{
+  owner(ctx);
+  const u=target(ctx,req.params.userId),id=req.params.moduleId;
+  if(u.active===false)fail('ACADEMY_EMPLOYEE_INACTIVE',409);
+  if(!GATES.MODULES.includes(id)||!TRAINING.findModule(ctx.s,ACADEMY.COURSE_ID,id))fail('ACADEMY_LESSON_UNKNOWN',404);
+  const reason=typeof req.body?.reason==='string'?req.body.reason.trim():'';
+  if(req.body?.confirm!==true||reason.length<20||reason.length>500)fail('ACADEMY_OVERRIDE_REASON_REQUIRED',400);
+  const prior=TRAINING.progressFor(ctx.s,u.id,ACADEMY.COURSE_ID,id);
+  const evidenceComplete=GATES.objectivePassed(ctx.s,u.id,id)&&GATES.practiced(ctx.s,u.id,id)&&GATES.labPassed(ctx.s,u.id,id);
+  if(!GATES.completed(ctx.s,u.id,id)){
+   const at=new Date().toISOString();
+   TRAINING.upsertProgress(ctx.s,{userId:u.id,courseId:ACADEMY.COURSE_ID,moduleId:id,status:'completed',startedAt:prior?.startedAt||at,completedAt:prior?.completedAt||at});
+   TRAINING.recordEvent(ctx.s,{type:'am_owner_lesson_completion',tenantId:ctx.tenant,userId:u.id,actorId:ctx.user.id,courseId:ACADEMY.COURSE_ID,moduleId:id,reason,evidenceComplete,payrollCredit:false,certificationCredit:false});
+  }
+  return {moduleId:id,completionRecorded:true,evidenceComplete,graduation:graduation(ctx,u,await readProfile(ctx,u))};
+ });
+ post('/graduation/request',async(ctx)=>{
+  if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
+  const u=target(ctx,ctx.user.id),profile=await readProfile(ctx,u);
+  const g=graduation(ctx,u,profile);
+  if(g.certified) return {graduation:g};
+  if(g.done!==12||g.total!==12||!g.practicalComplete)fail('ACADEMY_GRADUATION_EVIDENCE_INCOMPLETE',409);
+  if(!g.receipt)TRAINING.recordEvent(ctx.s,{type:'am_graduation_requested',userId:u.id,actorId:ctx.user.id,tenantId:ctx.tenant,courseId:ACADEMY.COURSE_ID,certificationCredit:false,payrollCredit:false});
+  return {graduation:graduation(ctx,u,profile)};
+ });
  get('/window',async (ctx,req)=>{
   const base={...budget(ctx),guidedPracticum:ctx.user.role==='account_manager'?guidedState(ctx):null,recoveryCheckpoint:ctx.user.role==='account_manager'?RECOVERY.publicRecord(RECOVERY.get(ctx.s,ctx.tenant,ctx.user.id)):null,readOnly:isReadOnly(),payrollAuthority:'SBC official employee time clock',wagesNotCapped:true};
   if(req.query?.filStudy==='1'){const access=await practiceAccess(ctx);return {...base,filipinoStudy:FILIPINO_STUDY,aiPracticeAvailable:ctx.user.role==='account_manager'&&access==='INITIAL_TRAINING'&&!isReadOnly()&&aiPractice.available()};}
   if(req.query?.expert==='1'){await practiceAccess(ctx);return {...base,expertStudy:EXPERT_STUDY};}
-  if(ctx.user.role!=='account_manager'||typeof getProfile!=='function')return base;
+  if(ctx.user.role!=='account_manager')return base;
   const u=target(ctx,ctx.user.id),profile=await readProfile(ctx,u);
-  return {...base,academyProfile:profile,clearance:GATES.hasClearance(ctx.db.settings?.trainingCenterV2,ctx.db,u.id,profile)===true};
+  return {...base,...(profile!==undefined?{academyProfile:profile,clearance:GATES.hasClearance(ctx.db.settings?.trainingCenterV2,ctx.db,u.id,profile)===true}:{}),graduation:graduation(ctx,u,profile)};
  });
  post('/window/start',ctx=>{if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);const r=BUDGET.start(ctx.s,ctx.db,ctx.user.id);GUIDED.enroll(ctx.s,ctx.user.id,ctx.tenant);if(r.created)TRAINING.recordEvent(ctx.s,{type:'am_training_shift_started',userId:ctx.user.id,courseId:ACADEMY.COURSE_ID,actorId:ctx.user.id});return {...budget(ctx),created:r.created};});
  get('/owner/readiness/:userId',async(ctx,req)=>{owner(ctx);const u=target(ctx,req.params.userId),profile=await readProfile(ctx,u);return {userId:String(u.id),readiness:GATES.readiness(ctx.s,ctx.db,u.id,profile),budget:budget(ctx,u.id),...(profile!==undefined?{profile}: {})};});
@@ -153,7 +188,7 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   for(const u of users){
    const profile=await readProfile(ctx,u);
    learners.push({id:String(u.id),name:u.name||u.username||String(u.id),active:u.active!==false,
-   recoveryCheckpoint:RECOVERY.publicRecord(RECOVERY.get(ctx.s,ctx.tenant,u.id)),readiness:GATES.readiness(ctx.s,ctx.db,u.id,profile),clearance:GATES.hasClearance(ctx.db.settings?.trainingCenterV2,ctx.db,u.id,profile),budget:budget(ctx,u.id),
+   graduation:graduation(ctx,u,profile),recoveryCheckpoint:RECOVERY.publicRecord(RECOVERY.get(ctx.s,ctx.tenant,u.id)),readiness:GATES.readiness(ctx.s,ctx.db,u.id,profile),clearance:GATES.hasClearance(ctx.db.settings?.trainingCenterV2,ctx.db,u.id,profile),budget:budget(ctx,u.id),
    ...(profile!==undefined?{profile,rubric:profile?PRACTICE.rubric(req.query?.lang,profile.tier):[]}:{}),
    attempts:ctx.s.attempts.filter(a=>String(a.userId)===String(u.id)&&a.courseId===ACADEMY.COURSE_ID).slice(-150).reverse(),
    skillProfile:SKILLS.profile(ctx.s,ctx.tenant,u.id),
@@ -190,7 +225,7 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   const id=req.params.moduleId,questions=ACADEMY.publicQuestions(id,req.query?.lang);
   if(!questions)fail('ACADEMY_LESSON_UNKNOWN',404);
   if(ctx.user.role!=='owner'&&!GATES.canEnter(ctx.s,ctx.user.id,id))fail('ACADEMY_PREVIOUS_STAGE_REQUIRED',423);
-  return {courseId:ACADEMY.COURSE_ID,moduleId:id,passScore:id==='am-06'?100:85,questions,serverGraded:true,certificationOwnerOnly:true};
+  return {courseId:ACADEMY.COURSE_ID,moduleId:id,passScore:ACADEMY.KNOWLEDGE_PASS_SCORE,questions,serverGraded:true,certificationOwnerOnly:true};
  });
  post('/quiz/:moduleId',(ctx,req)=>{
   const id=req.params.moduleId;learner(ctx,id);const result=ACADEMY.grade(id,req.body?.answers,req.body?.lang);
