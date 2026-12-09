@@ -36,3 +36,25 @@ for(const file of files)test(file+' keeps stable recovery status without DOM chu
  assert.match(source,/content\.prepend\(panel\);replayMasterUI\(\);window\.sbcRefreshMasterControl\(\)/);
  assert.match(source,/replayMasterUI\(\);window\.sbcRefreshMasterControl\(\);\n  \}\n  function injectDashboardPanel/);
 });
+
+
+test('master control requires explicit runtime health and writer evidence, not recovery census',async()=>{
+ const source=read(files[0]);
+ const start=source.indexOf('  async function authoritativeRecoveryRequired');
+ const end=source.indexOf('  window.sbcRefreshMasterControl=',start);
+ assert.ok(start>=0&&end>start);
+ let response={ok:true,recoveryRequired:false,recoveryEvaluated:true,writerLeaseReady:true,productionReady:true,database:'connected'};
+ let status=200,requested=[];
+ const ctx={fetch:async(url,options)=>{requested.push(url);assert.equal(options.cache,'no-store');return {ok:status===200,status,text:async()=>JSON.stringify(response)}},noteBackoff(){}};
+ vm.createContext(ctx);vm.runInContext(source.slice(start,end),ctx);
+ assert.equal(await ctx.authoritativeRecoveryRequired(),false);
+ assert.deepEqual(requested,['/api/health']);
+ const healthy={...response};
+ for(const [key,value] of [['recoveryRequired',true],['recoveryEvaluated',false],['writerLeaseReady',false],['productionReady',false],['database','fallback']]){
+  response={...healthy,[key]:value};await assert.rejects(ctx.authoritativeRecoveryRequired());
+ }
+ response={recoveryRequired:false};await assert.rejects(ctx.authoritativeRecoveryRequired());
+ response=healthy;status=503;await assert.rejects(ctx.authoritativeRecoveryRequired());
+ assert.match(source,/setInterval\(\(\)=>window\.sbcRefreshMasterControl\(\),30000\)/);
+ assert.match(source,/title\(sw,recovery\?message:/);
+});
