@@ -4545,7 +4545,7 @@ app.get('/api/ops/observability/health',auth,ownerOnly,async(req,res)=>{
   const mysql=mysqlPool?{configured:true}: {configured:false};
   let persisted={available:false,count:0};
   if(mysqlPool){try{const [rows]=await mysqlPool.query('SELECT COUNT(*) AS count FROM sbc_observability_events WHERE timestamp_utc >= UTC_TIMESTAMP() - INTERVAL 15 MINUTE');persisted={available:true,count:Number(rows?.[0]?.count||0)};}catch(e){persisted={available:false,count:0,error:e.message};}}
-  res.json({ok:probe.healthy,version:BUILD_VERSION,generatedAt:new Date().toISOString(),runtime:probe,persisted,scope:'runtime evidence only; this endpoint does not certify external provider health'});
+  res.json({ok:probe.healthy,version:BUILD_VERSION,generatedAt:new Date().toISOString(),runtime:probe,persisted,monthlyOfficeBox:require('./enterprise/sbc-monthly-entitlement.cjs').workerHealth(req.user?.tenantId),scope:'runtime evidence only; this endpoint does not certify external provider health'});
 });
 app.get('/api/ops/observability',auth,ownerOnly,async(req,res)=>{
   if(!mysqlPool)return res.json({ok:true,storage:'file',events:[],note:'MySQL observability storage is not configured.'});

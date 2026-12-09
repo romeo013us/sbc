@@ -7,6 +7,9 @@ on:
       - 'routes/account-portfolios-v1.cjs'
       - 'enterprise/sbc-account-manager-role-gate-v2.cjs'
       - 'test/sbc-call-command-voice-preflight-v2.test.cjs'
+      - 'package.json'
+      - 'test/sbc-account-portfolios.test.cjs'
+      - 'scripts/account-manager-role-gate.test.cjs'
       - '.github/workflows/sbc-call-command-v2.yml'
   workflow_dispatch:
 permissions:
@@ -29,4 +32,4 @@ jobs:
       - name: Existing role authorization and CRM regression
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          node --test scripts/account-manager-role-gate.test.cjs test/sbc-account-portfolios.test.cjs
+          npm run test:call-command-access

@@ -35,3 +35,15 @@ test('signed recurring evidence survives a lost acknowledgement and produces one
  await syncOrder(durable(),deps);await syncOrder(durable(),deps);
  assert.equal(seen.size,1);assert.equal(JSON.parse(state.notes).monthlyEntitlement.status,'ACTIVE');
 });
+
+test('owner diagnostics distinguish observed pending work, empty queues, and a failed database read',async()=>{
+ const {createSweep,workerHealth}=require('../enterprise/sbc-monthly-entitlement.cjs');
+ let rows=[{id:'fixture1',notes:'{}'}],offline=false;
+ const deps={tenantId:24,pool:{query:async()=>{if(offline)throw Error('database unavailable');return [rows];}}};
+ const sweep=createSweep(()=>deps);
+ await sweep();let health=workerHealth(24);assert.equal(health.pending,1);assert.equal(health.acknowledged,0);
+ assert.deepEqual(workerHealth(25),{status:'NO_RUN_OBSERVED'});
+ rows=[];await sweep();health=workerHealth(24);assert.equal(health.scanned,0);
+ assert.equal(workerHealth(24,Date.parse(health.finishedAt)+20*60*1000).stale,true);
+ offline=true;await assert.rejects(sweep(),/database unavailable/);assert.equal(workerHealth(24).status,'FAILED');
+});

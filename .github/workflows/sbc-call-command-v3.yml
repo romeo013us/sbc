@@ -8,6 +8,9 @@ on:
       - 'enterprise/sbc-call-command-live-v3.cjs'
       - 'enterprise/sbc-account-manager-role-gate-v2.cjs'
       - 'test/sbc-call-command-live-v3*.test.cjs'
+      - 'package.json'
+      - 'test/sbc-account-portfolios.test.cjs'
+      - 'scripts/account-manager-role-gate.test.cjs'
       - '.github/workflows/sbc-call-command-v3.yml'
   pull_request:
     branches: [a-sbc-master]
@@ -18,6 +21,9 @@ on:
       - 'public/sbc-call-command-live-v3.js'
       - 'browser_public/sbc-call-command-live-v3.js'
       - 'test/sbc-call-command-live-v3*.test.cjs'
+      - 'package.json'
+      - 'test/sbc-account-portfolios.test.cjs'
+      - 'scripts/account-manager-role-gate.test.cjs'
       - '.github/workflows/sbc-call-command-v3.yml'
   workflow_dispatch:
 permissions:
@@ -36,4 +42,4 @@ jobs:
       - run: node --test test/sbc-call-command-live-v3-wiring.test.cjs
       - run: node --test test/sbc-call-command-live-v3-routes.test.cjs
       - run: node --check public/sbc-call-command-live-v3.js && cmp public/sbc-call-command-live-v3.js browser_public/sbc-call-command-live-v3.js
-      - run: node --test test/sbc-call-command-voice-preflight-v2.test.cjs test/sbc-call-command-v1.test.cjs test/sbc-account-portfolios.test.cjs scripts/account-manager-role-gate.test.cjs
+      - run: npm run test:call-command-access && node --test test/sbc-call-command-voice-preflight-v2.test.cjs test/sbc-call-command-v1.test.cjs

@@ -93,17 +93,17 @@ async function signedPost(dep,path,payload,header){
 }
 async function syncOrder(row,dep){
  const notes=parseNotes(row.notes),intent=notes.monthlyCheckout;
- if(!intent||intent.environment!==dep.environment||intent.location!==dep.locationId||!identifier(notes.officeBoxV2CorrelationId))return;
+ if(!intent||intent.environment!==dep.environment||intent.location!==dep.locationId||!identifier(notes.officeBoxV2CorrelationId))return 'pending';
  const lookup={schema:'sbc.office-box.activation-lookup.v1',correlationId:notes.officeBoxV2CorrelationId,customerId:row.customer_id,orderId:row.id,plan:intent.plan};
  const {ok,data}=await signedPost(dep,'/api/sbc/activation-status',lookup,'x-sbc-signature-v2');
  requireProof(ok&&data?.schema==='sbc.office-box.activation-status.v1'&&['correlationId','customerId','orderId','plan'].every(k=>data[k]===lookup[k]),'ACTIVATION_BINDING_UNCONFIRMED');
- if(data.status!=='ACTIVATED')return;
+ if(data.status!=='ACTIVATED')return 'pending';
  requireProof(/^tenant_[0-9a-f]{16}$/.test(data.tenantId),'ACTIVATION_BINDING_UNCONFIRMED');
  const proof=await readEvidence({notes,customerId:row.customer_id,orderId:row.id},dep.api,Date.now());
- if(!proof)return;
+ if(!proof)return 'pending';
  const payload={schema:'sbc.office-box.entitlement.v1',tenantId:data.tenantId,customerId:row.customer_id,...proof};
  const snapshot=digest(payload);
- if(notes.monthlyEntitlement?.snapshot===snapshot)return;
+ if(notes.monthlyEntitlement?.snapshot===snapshot)return 'unchanged';
  const update=async fn=>dep.service.transaction(()=>{
   const order=dep.service.db.orders.find(o=>o.id===row.id&&o.customerId===row.customer_id&&Number(o.tenantId)===Number(row.tenant_id));
   requireProof(order,'LOCAL_ORDER_MISSING');const local=parseNotes(order.notes);
@@ -123,21 +123,30 @@ async function syncOrder(row,dep){
   local.monthlyEntitlement={snapshot,subscriptionId:event.subscriptionId,status:event.status,verifiedAt:event.verifiedAt,eventId:event.eventId};
   delete local.monthlyEntitlementPending;
  });
+ return 'acknowledged';
+}
+let latestSweep=null;
+function workerHealth(tenantId,now=Date.now()){
+ if(!latestSweep||latestSweep.tenantId!==Number(tenantId))return {status:'NO_RUN_OBSERVED'};
+ const {tenantId:scope,...run}=latestSweep;
+ return {...run,stale:now-Date.parse(run.finishedAt)>15*60*1000};
 }
 function createSweep(getDeps){
  let running=false,cursor='';
  return async function sweep(){
   if(running)return;
   const dep=getDeps();if(!dep)return;running=true;
+  const run={tenantId:Number(dep.tenantId),startedAt:new Date().toISOString(),status:'COMPLETED',scanned:0,acknowledged:0,unchanged:0,pending:0,held:0};
   try{
    const [rows]=await dep.pool.query("SELECT id,tenant_id,customer_id,notes FROM sbc_orders WHERE tenant_id=? AND id>? AND JSON_EXTRACT(IF(JSON_VALID(notes),notes,'{}'),'$.monthlyCheckout') IS NOT NULL ORDER BY id LIMIT 10",[dep.tenantId,cursor]);
    for(const row of rows){
-    if(!getDeps())break;
-    try{await syncOrder(row,dep);}catch(e){dep.report(row.id,e.code||'PROVIDER_UNCONFIRMED');}
+    if(!getDeps()){run.status='INTERRUPTED';break;}
+    run.scanned++;
+    try{const result=await syncOrder(row,dep);run[result]++;}catch(e){run.held++;dep.report(row.id,e.code||'PROVIDER_UNCONFIRMED');}
     cursor=row.id;
    }
-   if(rows.length<10)cursor='';
-  }finally{running=false;}
+   if(rows.length<10&&run.status==='COMPLETED')cursor='';
+  }catch(e){run.status='FAILED';throw e;}finally{latestSweep={...run,finishedAt:new Date().toISOString()};running=false;}
  };
 }
-module.exports={startOfDay,readEvidence,syncOrder,createSweep};
+module.exports={startOfDay,readEvidence,syncOrder,createSweep,workerHealth};

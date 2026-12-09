@@ -124,17 +124,19 @@
    $('academyAudioStatus').textContent=tr(es,'Automatically generated lesson narration ready. Listen, pause and change the speed.','Narración generada automáticamente. Escuche, pause y cambie la velocidad.');
   }else $('academyAudioStatus').textContent=tr(es,'Recorded audio not published yet. Use ▶ Narrate below for spoken instruction in your language.','El audio grabado aún no está publicado. Use ▶ Narrar abajo para escuchar la guía en su idioma.');
   const gallery=$('academyPhotoGallery');
-  for(let index=1;index<=4;index++){
-   let url=null;
+  const images=await Promise.all([1,2,3,4].map(async index=>{
    const number=String(index).padStart(2,'0');
    for(const [ext,mime] of [['webp','image/webp'],['png','image/png'],['jpg','image/jpeg']]){
-    const candidate=root+id+'-'+lang+'-'+number+'.'+ext;
-    try{if(await exists(candidate,[mime])){url=candidate;break;}}catch(_){}
-    if(ticket!==generation)return;
+    if(ticket!==generation)return null;
+    const url=root+id+'-'+lang+'-'+number+'.'+ext;
+    try{if(await exists(url,[mime]))return {url,index};}catch(_){}
    }
-   if(url){gallery.append(makePhoto(url,index,id,es));available.photos++;}
-  }
+   return null;
+  }));
   if(ticket!==generation)return;
+  for(const image of images.filter(Boolean)){
+   gallery.append(makePhoto(image.url,image.index,id,es));available.photos++;
+  }
   $('academyPhotosStatus').textContent=available.photos?
    tr(es,available.photos+' simulated training images with fictional records; not authenticated employee screenshots. Tap to enlarge.',available.photos+' imágenes simuladas de capacitación con datos ficticios; no son capturas auténticas de empleados. Toque para ampliar.'):
    tr(es,'Actual workstation screenshots are not yet published. The four illustrated step-by-step scenes remain available below.','Aún no hay capturas reales publicadas. Las cuatro escenas ilustradas paso a paso siguen disponibles abajo.');
