@@ -24,7 +24,13 @@ function invalidFields(record,{includeNotes=true}={}){
 function inspectBatch(rows,{maxResults=50}={}){
  if(!Array.isArray(rows))throw Error('ROWS_REQUIRED');
  const invalid=[];
- rows.forEach((row,index)=>{const fields=invalidFields(row);if(fields.length&&invalid.length<maxResults)invalid.push({row:index+1,fields});});
- return {ok:invalid.length===0,invalid,inspected:rows.length,readOnly:true};
+ let invalidCount=0;
+ rows.forEach((row,index)=>{
+  const fields=invalidFields(row);
+  if(!fields.length)return;
+  invalidCount++;
+  if(invalid.length<maxResults)invalid.push({row:index+1,fields});
+ });
+ return {ok:invalidCount===0,invalidCount,invalid,inspected:rows.length,readOnly:true};
 }
 module.exports={invalidText,invalidFields,inspectBatch};

@@ -17,6 +17,9 @@ function prepareHandoff({order,customer,squareReadback,commitReceipt,expectedLoc
  if(!validId(order.id)||!validId(customer.id)||String(order.customerId)!==String(customer.id))fail('OFFICEBOX_CUSTOMER_ORDER_MISMATCH');
  if(!validId(payment.id)||!validId(payment.order_id)||!validId(expectedLocationId)||payment.location_id!==expectedLocationId)fail('OFFICEBOX_SQUARE_IDENTITY_MISMATCH');
  if(String(payment.status).toUpperCase()!=='COMPLETED'||String(payment.amount_money?.currency).toUpperCase()!=='USD')fail('OFFICEBOX_SQUARE_NOT_SETTLED');
+ if((payment.refund_ids?.length||0)>0||(payment.refunded_money&&
+    (payment.refunded_money.currency!=='USD'||payment.refunded_money.amount!==0)))
+  fail('OFFICEBOX_PAYMENT_REFUND_REVIEW_REQUIRED');
  if(squareReadback.squareOrderId!==payment.order_id||String(order.squareOrderId||'')!==payment.order_id)fail('OFFICEBOX_SQUARE_ORDER_MISMATCH');
  const amount=Number(order.price);
  if(!Number.isFinite(amount)||amount<=0||Math.round(amount*100)!==Number(payment.amount_money?.amount))fail('OFFICEBOX_SQUARE_AMOUNT_MISMATCH');

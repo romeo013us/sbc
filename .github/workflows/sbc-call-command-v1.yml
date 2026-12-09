@@ -12,6 +12,9 @@ on:
       - 'public/sbc-account-manager-v1.html'
       - 'browser_public/sbc-account-manager-v1.html'
       - 'test/sbc-call-command-v1.test.cjs'
+      - 'package.json'
+      - 'test/sbc-account-portfolios.test.cjs'
+      - 'scripts/account-manager-role-gate.test.cjs'
       - '.github/workflows/sbc-call-command-v1.yml'
   workflow_dispatch:
 permissions:
@@ -35,4 +38,4 @@ jobs:
       - name: Existing manager workflow regressions
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          node --test test/sbc-account-portfolios.test.cjs scripts/account-manager-ui.test.cjs scripts/account-manager-role-gate.test.cjs
+          npm run test:call-command-access && node --test scripts/account-manager-ui.test.cjs

@@ -19,3 +19,14 @@ test('batch returns stable row positions and no changes',()=>{
 test('rejects non-object rows safely',()=>{
  assert.deepEqual(g.invalidFields(null),['record']);
 });
+
+test('diagnostic limits never change the validation result or total',()=>{
+ const rows=[null,{businessName:'Café'},{email:'bad\naddress'}];
+ for(const limit of [0,1,2]){
+  const result=g.inspectBatch(rows,{maxResults:limit});
+  assert.equal(result.ok,false);
+  assert.equal(result.invalidCount,2);
+  assert.equal(result.invalid.length,limit);
+ }
+ assert.equal(g.inspectBatch([],{maxResults:0}).ok,true);
+});

@@ -178,3 +178,47 @@ test('website intake recovery restores only missing tasks for durable, pending i
  proof=true;out=await service.reconcileInquiryTasks(1);assert.equal(out.created,1);assert.equal(db.tasks.length,1);assert.equal(db.tasks[0].assignedTo,'boss');assert.equal(saves,2);
  out=await service.reconcileInquiryTasks(1);assert.equal(out.created,0);assert.equal(saves,2);
 });
+
+test('submitted design stays with the tenant inquiry across retries without creating a subscription',async()=>{
+ const {db,service}=fixture();
+ const request={...lead(),privacyAcknowledged:true,designConcept:'auto'};
+ const first=await service.intake(1,request);
+ assert.deepEqual(await service.intake(1,request),first);
+ const detail=service.detail(db.customers[0].id,owner,1);
+ assert.equal(detail.inquiries.length,1);
+ assert.equal(detail.inquiries[0].designConcept,'auto');
+ assert.equal(db.tasks.length,1);
+ assert.equal(db.orders.length,0);
+ for(const changes of [{designConcept:'unknown'},{privacyAcknowledged:false},{serviceSlug:'office-box'}]){
+  await assert.rejects(service.intake(1,{...request,...changes}),/INVALID_DESIGN_CONCEPT/);
+ }
+});
+
+test('case handoff routes once to the active department inside the account tenant',async()=>{
+ const {db,service}=fixture();
+ await service.intake(1,lead());const cid=db.customers[0].id;
+ db.users.push({id:'other',tenantId:2,role:'lead_researcher'}, {id:'research1',tenantId:1,role:'lead_researcher'});
+ const input={requestId:'fictional_handoff_0123456789',department:'research',priority:'High',followUpDate:'2026-12-10',
+  problem:'Phone needs verification',evidence:'Shop requested a callback',recommendation:'Verify the main desk',
+  action:'Check the public directory',nextStep:'Return verified contact to the account manager',context:'Fictional example'};
+ const first=await service.handoff(cid,owner,1,input);
+ assert.deepEqual(await service.handoff(cid,owner,1,input),first);
+ const task=db.tasks.find(t=>t.id===first.id);assert.equal(task.assignedTo,'research1');assert.equal(task.caseHandoff.context,input.context);
+ await assert.rejects(service.handoff(cid,owner,1,{...input,action:'Another action'}),/HANDOFF_KEY_CONFLICT/);
+ assert.throws(()=>service.detail(cid,{...owner,tenantId:2},2),/ACCOUNT_NOT_FOUND/);
+ await assert.rejects(service.handoff(cid,owner,1,{...input,followUpDate:'2026-02-31'}),/HANDOFF_DATE_REQUIRED/);
+});
+
+test('assigned CRM prospects have a private concept before their first inquiry',()=>{
+ const {db,service}=fixture();
+ const contact={id:'prospect',tenantId:1,assignedTo:'am',businessName:'Café José',industry:'Restaurant',email:'person@example.invalid',status:'Lead'};
+ db.customers.push(contact);
+ const current=()=>service.detail(contact.id,manager,1).prospectConcept;
+ assert.deepEqual(current(),{businessName:'Café José',designConcept:'food'});
+ contact.industry='Plumbing';assert.equal(current().designConcept,'service');
+ assert.throws(()=>service.detail(contact.id,{...manager,id:'other'},1),/ACCOUNT_NOT_FOUND/);
+ contact.doNotContact=true;assert.equal(current(),null);contact.doNotContact=false;
+ contact.intakeDisposition='QUARANTINE';assert.equal(current(),null);delete contact.intakeDisposition;
+ contact.businessName='Broken\uFFFD';assert.equal(current(),null);
+ assert.equal(db.tasks.length,0);assert.equal(db.activities.length,0);
+});
