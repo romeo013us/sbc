@@ -505,6 +505,21 @@
  $('academyLunch').onclick=async()=>{if($('academyLunch').disabled)return;state.busy=true;controls();try{const current=await call('/api/v9/time/status');if(!current.open)throw Error('Clock in first.');const br=current.open.activeBreak;if(br&&br.kind!=='paid_lunch')throw Error('Another break is active.');await call('/api/v9/time/clock',{method:'POST',body:{action:br?'lunch_end':'lunch_start'}});if(!br)voiceClear();notice(br?'Paid lunch ended. Welcome back.':'Paid lunch started. Your payroll clock remains running.');}catch(e){notice(e.message,true);}finally{state.busy=false;await refreshBudget().catch(()=>{});controls();}};
  function saveLocal(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);}
  $('downloadMasterPlaybook').onclick=async()=>{if(!state.user||!state.course)return;const button=$('downloadMasterPlaybook');button.disabled=true;let study=null;try{study=(await call(PREFIX+'/product-study')).study;}catch(_){}finally{button.disabled=false;}const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());const text=window.SBC_ACADEMY_FEEDBACK.playbook(state.course,state.user,date,order,study);saveLocal(new Blob([text],{type:'text/plain;charset=utf-8'}),'SBC-Master-Playbook.txt');notice(study?'Master Playbook downloaded with product family references.':'Master Playbook downloaded; product references were unavailable.');};
+ const printPlaybook=$('printMasterPlaybook');
+ if(printPlaybook)printPlaybook.onclick=async()=>{
+  if(!state.user||!state.course){notice('Load your saved course first.',true);return;}
+  const win=window.open('','_blank');if(!win){notice('Allow the print window and try again.',true);return;}
+  win.opener=null;printPlaybook.disabled=true;
+  try{
+   const doc=win.document;doc.title='SBC Master Playbook';const pre=doc.createElement('pre');pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:12pt/1.5 Arial,sans-serif;margin:24px';pre.textContent='Preparing your private training reference…';doc.body.replaceChildren(pre);
+   let study=null;try{study=(await call(PREFIX+'/product-study')).study;}catch(_){}
+   const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+   pre.textContent=window.SBC_ACADEMY_FEEDBACK.playbook(state.course,state.user,date,order,study);
+   if(!study)pre.append(doc.createTextNode('\nProduct family references unavailable. Verify current approved catalog before quoting.'));
+   const style=doc.createElement('style');style.textContent='@page {margin:16mm} @media print {pre{margin:0!important}}';doc.head.append(style);
+   win.focus();win.print();notice('Choose Save as PDF in the print dialog. Keep the private playbook within SBC.');
+  }catch(e){notice('Unable to prepare PDF: '+String(e.message||e),true);win.close();}finally{printPlaybook.disabled=false;}
+ };
  const sampleSelect=$('academySampleSelect'),sampleCalls=window.SBC_ACADEMY_FEEDBACK.calls;
  for(const [i,c] of sampleCalls.entries()){const o=gt('option',c.title);o.value=String(i);sampleSelect.append(o);}
  function renderSample(){stopVoice();const c=sampleCalls[Number(sampleSelect.value)]||sampleCalls[0],host=$('academySampleTranscript');host.replaceChildren(...c.turns.map(([speaker,words])=>gt('p',speaker+': '+words)),gt('p','Coaching: '+c.coach));$('academySampleStatus').textContent='Ready · fictional demonstration';}
