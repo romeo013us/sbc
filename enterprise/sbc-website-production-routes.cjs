@@ -1,5 +1,6 @@
 'use strict';
 const P=require('./sbc-website-workorders.cjs');
+const {looksLikeWebsite}=require('./sbc-website-sales-board.cjs');
 const Editor=require('./sbc-instant-site-editor.cjs');
 const StudioOwner=require('./website-studio/studio-owner-routes.cjs');
 const AISiteHandoff=require('./sbc-ai-site-handoff.cjs');
@@ -115,6 +116,7 @@ function register(app,{auth,ownerOnly,requireTenant,db,getStore,saveStore,writer
    let tid;try{tid=tenant(req)}catch(e){return respond(res,e)}
    const order=db.orders?.find(x=>String(x.id)===String(req.body?.orderId||'')&&P.sameTenant(x,{tenantId:tid}));
    if(!order)return res.status(404).json({ok:false,code:'ORDER_NOT_FOUND'});
+   if(!looksLikeWebsite(order))return res.status(409).json({ok:false,code:'WEBSITE_PRODUCT_REQUIRED'});
    const site=getStore().websiteDemos?.find(x=>String(x.id)===String(req.body?.websiteId||'')&&P.sameTenant(x,{tenantId:tid}));
    if(!site)return res.status(404).json({ok:false,code:'WEBSITE_NOT_FOUND'});
    if(String(site.customerId)!==String(order.customerId))return res.status(409).json({ok:false,code:'CUSTOMER_MISMATCH'});
@@ -132,7 +134,7 @@ function register(app,{auth,ownerOnly,requireTenant,db,getStore,saveStore,writer
    try{
     const site=readSite(req),tid=tenant(req);if(!site||site.archived||site.status!=='Approved')return res.status(404).json({ok:false,code:'WEBSITE_NOT_APPROVED'});
     const linked=orders().filter(x=>Number(x.tenantId)===tid&&String(x.websiteId)===String(site.id)&&String(x.customerId)===String(site.customerId));
-    const eligible=(db.orders||[]).filter(o=>P.sameTenant(o,{tenantId:tid})&&String(o.customerId)===String(site.customerId)&&!orders().some(w=>Number(w.tenantId)===tid&&String(w.orderId)===String(o.id))).filter(o=>{try{paidGuard(o,tid);return true;}catch(_){return false;}}).slice(0,100).map(o=>({id:String(o.id),product:String(o.product||'Website order'),orderNumber:String(o.orderNumber||o.id),price:Number(o.price||0)}));
+    const eligible=(db.orders||[]).filter(o=>looksLikeWebsite(o)&&P.sameTenant(o,{tenantId:tid})&&String(o.customerId)===String(site.customerId)&&!orders().some(w=>Number(w.tenantId)===tid&&String(w.orderId)===String(o.id))).filter(o=>{try{paidGuard(o,tid);return true;}catch(_){return false;}}).slice(0,100).map(o=>({id:String(o.id),product:String(o.product||'Website order'),orderNumber:String(o.orderNumber||o.id),price:Number(o.price||0)}));
     res.setHeader('Cache-Control','no-store');return res.json({ok:true,workOrders:linked,eligible});
    }catch(e){return respond(res,e)}
  });
