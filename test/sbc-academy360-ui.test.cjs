@@ -188,11 +188,20 @@ test('learner interface completes all twelve Spanish labs and owner interface re
    }
   }
   assert.equal(require('../enterprise/sbc-am-guided-practicum-v1.cjs').status(T.ensureState(f.db),'am').ready,true);
-  assert.equal(d.getElementById('percent').textContent,'100%');assert.equal(G.hasClearance(T.ensureState(f.db),f.db,'am'),false);assert.deepEqual(learner.errors,[]);
+  assert.equal(d.getElementById('percent').textContent,'100%');assert.equal(G.hasClearance(T.ensureState(f.db),f.db,'am'),false);
+  await wait(()=>d.getElementById('academyGraduation')&&!d.getElementById('academyGraduation').hidden&&!d.getElementById('graduationSubmit').disabled,'graduation available');
+  assert.match(d.getElementById('academyGraduation').textContent,/12 \/ 12/);
+  const before=JSON.stringify(f.db.settings.v9.timeEntries);
+  click(d,'graduationSubmit');await wait(()=>d.getElementById('graduationStatus').textContent.includes('Pendiente de revisión'),'review receipt');
+  const retry=await f.fetch(P+'/graduation/request',{method:'POST',body:'{}'});assert.equal(retry.ok,true);
+  assert.equal(T.ensureState(f.durable()).events.filter(e=>e.type==='am_graduation_requested').length,1);
+  assert.equal(JSON.stringify(f.db.settings.v9.timeEntries),before);assert.equal(G.hasClearance(T.ensureState(f.db),f.db,'am'),false);
+  assert.deepEqual(learner.errors,[]);
  }finally{dom.window.close();}
  f.owner();const owner=await ui('sbc-am-academy-owner',f),od=owner.d;
  try{
   await wait(()=>od.querySelectorAll('#rubricFields select').length===7,'owner roster');assert.equal(od.getElementById('certifySubmit').disabled,true);
+  assert.match(od.getElementById('ownerGraduation').textContent,/Pending owner review/);
   for(const select of od.querySelectorAll('#rubricFields select'))select.value='4';od.getElementById('observationMethod').value='live_observed';od.getElementById('observedEnglish').checked=true;od.getElementById('observedSpanish').checked=true;od.getElementById('observationEvidence').value='Fictional observed session A with Jonathan';od.getElementById('reviewNotes').value='Observed discovery, demonstration, payment boundaries and account handoff in professional English and Spanish.';submit(owner.dom,'rubricForm');await wait(()=>!od.getElementById('certifySubmit').disabled,'rubric pass');
   assert(od.getElementById('reviewHistory').textContent.includes('100%'));assert(od.getElementById('assessmentHistory').textContent.includes('am-01'));
   od.getElementById('extensionMinutes').value='60';od.getElementById('extensionShifts').value='1';od.getElementById('extensionReason').value='One targeted supervised practice extension approved.';submit(owner.dom,'extensionForm');await wait(()=>od.getElementById('ownerStats').textContent.includes('/1500'),'actual extension');
@@ -297,3 +306,5 @@ test('quiz detour retains selected answers and exact question without earning cr
   assert.equal(f.db.settings.v9.timeEntries.length,0);
  }finally{dom.window.close();}
 });
+
+ test('graduation request cannot invent missing training or bypass owner authorization',async()=>{const f=fixture();let r=await f.fetch(P+'/graduation/request',{method:'POST',body:'{}'});assert.equal(r.status,409);f.owner();r=await f.fetch(P+'/graduation/request',{method:'POST',body:'{}'});assert.equal(r.status,403);assert.equal(G.isTrainingSafeRoute('POST',P+'/graduation/request'),true);assert.equal(G.isTrainingSafeRoute('POST',P+'/graduation/other'),false);});
