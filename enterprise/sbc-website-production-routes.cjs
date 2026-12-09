@@ -10,7 +10,7 @@ const ProspectAccountLinksV4=require('./sbc-prospect-account-links-v4.cjs');
 const AccountRevenueV5=require('./sbc-account-revenue-v5.cjs');
 const {createController}=require('./website-studio/hybrid-ai.cjs');
 function register(app,{auth,ownerOnly,requireTenant,db,getStore,saveStore,writerReady,paidGuard,hybridAIController,recordGlobalSpend}){
- const respond=(res,e)=>{const code=String(e?.message||e);const status=/TENANT_CONTEXT|NOT_ASSIGNED|OWNER_REQUIRED|ASSIGNEE_INVALID/.test(code)?403:/PAYMENT_EVIDENCE|PREREQUISITES|WEBSITE_NOT_APPROVED|CUSTOMER_MISMATCH|ALREADY_COMPLETED/.test(code)?409:/UNKNOWN_TASK|INVALID|REQUIRED/.test(code)?400:503;return res.status(status).json({ok:false,code})};
+ const respond=(res,e)=>{const code=String(e?.message||e);const status=/TENANT_CONTEXT|NOT_ASSIGNED|OWNER_REQUIRED|ASSIGNEE_INVALID/.test(code)?403:/PAYMENT_EVIDENCE|PREREQUISITES|WEBSITE_NOT_APPROVED|CUSTOMER_MISMATCH|ALREADY_COMPLETED|CONTENT_HOLD_ACTIVE|CONTENT_HOLD_NOT_AVAILABLE|CONTENT_HOLD_NOT_ACTIVE/.test(code)?409:/UNKNOWN_TASK|INVALID|REQUIRED/.test(code)?400:503;return res.status(status).json({ok:false,code})};
  const tenant=req=>{const n=Number(requireTenant(req));if(!Number.isSafeInteger(n)||n<1)throw Error('TENANT_CONTEXT_REQUIRED');return n};
  const available=(res)=>{if(!writerReady()){res.status(423).json({ok:false,code:'WEBSITE_PRODUCTION_WRITER_UNAVAILABLE'});return false}return true};
  const orders=()=>{const m=getStore();return Array.isArray(m.websiteProductionOrders)?m.websiteProductionOrders:[]};
@@ -149,11 +149,23 @@ function register(app,{auth,ownerOnly,requireTenant,db,getStore,saveStore,writer
  });
  app.post('/api/website-production/work-orders/:id/complete',auth,async(req,res)=>{
    if(!available(res))return;
-   let w;try{w=project(req)}catch(e){return respond(res,e)}
-   if(!w||!visible(w,req.user))return res.status(403).json({ok:false,code:'NOT_ASSIGNED'});
-   try{return res.json({ok:true,workOrder:await persist(P.complete(w,req.body?.task,req.user,{url:req.body?.publicUrl}))})}
-   catch(e){return respond(res,e)}
+   try{return await serializeSiteMutation(async()=>{
+    if(!available(res))return;
+    const w=project(req);
+    if(!w||!visible(w,req.user))return res.status(403).json({ok:false,code:'NOT_ASSIGNED'});
+    return res.json({ok:true,workOrder:await persist(P.complete(w,req.body?.task,req.user,{url:req.body?.publicUrl}))});
+   });}catch(e){return respond(res,e)}
  });
+ for(const [action,change] of [['hold-content',P.holdContent],['release-content',P.releaseContent]]){
+  app.post('/api/website-production/work-orders/:id/'+action,auth,ownerOnly,async(req,res)=>{
+   if(!available(res))return;
+   try{return await serializeSiteMutation(async()=>{
+    if(!available(res))return;
+    const w=project(req);if(!w)return res.status(404).json({ok:false,code:'WORK_ORDER_NOT_FOUND'});
+    return res.json({ok:true,workOrder:await persist(change(w,req.body,req.user))});
+   });}catch(e){return respond(res,e)}
+  });
+ }
  app.post('/api/website-production/work-orders/:id/vendor',auth,ownerOnly,async(req,res)=>{
    if(!available(res))return;
    let w;try{w=project(req)}catch(e){return respond(res,e)}
