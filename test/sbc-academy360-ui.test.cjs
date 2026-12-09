@@ -308,3 +308,15 @@ test('quiz detour retains selected answers and exact question without earning cr
 });
 
  test('graduation request cannot invent missing training or bypass owner authorization',async()=>{const f=fixture();let r=await f.fetch(P+'/graduation/request',{method:'POST',body:'{}'});assert.equal(r.status,409);f.owner();r=await f.fetch(P+'/graduation/request',{method:'POST',body:'{}'});assert.equal(r.status,403);assert.equal(G.isTrainingSafeRoute('POST',P+'/graduation/request'),true);assert.equal(G.isTrainingSafeRoute('POST',P+'/graduation/other'),false);});
+
+ test('owner lesson override records completion without creating scores, certification, or time',async()=>{
+ const f=fixture(),url=P+'/owner/lesson-completion/am/am-07',body=JSON.stringify({reason:'Owner verified the employee completed this lesson; completion record was missing.',confirm:true});
+ let r=await f.fetch(url,{method:'POST',body});assert.equal(r.status,403);
+ f.owner();r=await f.fetch(url,{method:'POST',body:'{}'});assert.equal(r.status,400);
+ r=await f.fetch(url,{method:'POST',body});assert.equal(r.ok,true);const receipt=await r.json();assert.equal(receipt.evidenceComplete,false);
+ r=await f.fetch(url,{method:'POST',body});assert.equal(r.ok,true);
+ const s=T.ensureState(f.durable());assert.equal(T.progressFor(s,'am',A.COURSE_ID,'am-07').status,'completed');
+ assert.equal(s.attempts.length,0);assert.equal(s.certifications.length,0);assert.equal(f.db.settings.v9.timeEntries.length,0);
+ assert.equal(G.readiness(s,f.db,'am').done,0);assert.equal(G.hasClearance(s,f.db,'am'),false);
+ assert.equal(s.events.filter(e=>e.type==='am_owner_lesson_completion').length,1);
+ });
