@@ -1,5 +1,6 @@
 'use strict';
 const P=require('./sbc-website-workorders.cjs');
+const {looksLikeWebsite}=require('./sbc-website-sales-board.cjs');
 const Editor=require('./sbc-instant-site-editor.cjs');
 const StudioOwner=require('./website-studio/studio-owner-routes.cjs');
 const AISiteHandoff=require('./sbc-ai-site-handoff.cjs');
@@ -10,7 +11,7 @@ const ProspectAccountLinksV4=require('./sbc-prospect-account-links-v4.cjs');
 const AccountRevenueV5=require('./sbc-account-revenue-v5.cjs');
 const {createController}=require('./website-studio/hybrid-ai.cjs');
 function register(app,{auth,ownerOnly,requireTenant,db,getStore,saveStore,writerReady,paidGuard,hybridAIController,recordGlobalSpend}){
- const respond=(res,e)=>{const code=String(e?.message||e);const status=/TENANT_CONTEXT|NOT_ASSIGNED|OWNER_REQUIRED|ASSIGNEE_INVALID/.test(code)?403:/PAYMENT_EVIDENCE|PREREQUISITES|WEBSITE_NOT_APPROVED|CUSTOMER_MISMATCH|ALREADY_COMPLETED/.test(code)?409:/UNKNOWN_TASK|INVALID|REQUIRED/.test(code)?400:503;return res.status(status).json({ok:false,code})};
+ const respond=(res,e)=>{const code=String(e?.message||e);const status=/TENANT_CONTEXT|NOT_ASSIGNED|OWNER_REQUIRED|ASSIGNEE_INVALID/.test(code)?403:/PAYMENT_EVIDENCE|PREREQUISITES|WEBSITE_NOT_APPROVED|CUSTOMER_MISMATCH|ALREADY_COMPLETED|CONTENT_HOLD_ACTIVE|CONTENT_HOLD_NOT_AVAILABLE|CONTENT_HOLD_NOT_ACTIVE/.test(code)?409:/UNKNOWN_TASK|INVALID|REQUIRED/.test(code)?400:503;return res.status(status).json({ok:false,code})};
  const tenant=req=>{const n=Number(requireTenant(req));if(!Number.isSafeInteger(n)||n<1)throw Error('TENANT_CONTEXT_REQUIRED');return n};
  const available=(res)=>{if(!writerReady()){res.status(423).json({ok:false,code:'WEBSITE_PRODUCTION_WRITER_UNAVAILABLE'});return false}return true};
  const orders=()=>{const m=getStore();return Array.isArray(m.websiteProductionOrders)?m.websiteProductionOrders:[]};
@@ -115,6 +116,7 @@ function register(app,{auth,ownerOnly,requireTenant,db,getStore,saveStore,writer
    let tid;try{tid=tenant(req)}catch(e){return respond(res,e)}
    const order=db.orders?.find(x=>String(x.id)===String(req.body?.orderId||'')&&P.sameTenant(x,{tenantId:tid}));
    if(!order)return res.status(404).json({ok:false,code:'ORDER_NOT_FOUND'});
+   if(!looksLikeWebsite(order))return res.status(409).json({ok:false,code:'WEBSITE_PRODUCT_REQUIRED'});
    const site=getStore().websiteDemos?.find(x=>String(x.id)===String(req.body?.websiteId||'')&&P.sameTenant(x,{tenantId:tid}));
    if(!site)return res.status(404).json({ok:false,code:'WEBSITE_NOT_FOUND'});
    if(String(site.customerId)!==String(order.customerId))return res.status(409).json({ok:false,code:'CUSTOMER_MISMATCH'});
@@ -126,6 +128,14 @@ function register(app,{auth,ownerOnly,requireTenant,db,getStore,saveStore,writer
      const workOrder=P.start({order,site,actor:req.user});
      await persist(workOrder);
      return res.status(201).json({ok:true,workOrder});
+   }catch(e){return respond(res,e)}
+ });
+ app.get('/api/website-production/sites/:id/paid-work-order-options',auth,ownerOnly,(req,res)=>{
+   try{
+    const site=readSite(req),tid=tenant(req);if(!site||site.archived||site.status!=='Approved')return res.status(404).json({ok:false,code:'WEBSITE_NOT_APPROVED'});
+    const linked=orders().filter(x=>Number(x.tenantId)===tid&&String(x.websiteId)===String(site.id)&&String(x.customerId)===String(site.customerId));
+    const eligible=(db.orders||[]).filter(o=>looksLikeWebsite(o)&&P.sameTenant(o,{tenantId:tid})&&String(o.customerId)===String(site.customerId)&&!orders().some(w=>Number(w.tenantId)===tid&&String(w.orderId)===String(o.id))).filter(o=>{try{paidGuard(o,tid);return true;}catch(_){return false;}}).slice(0,100).map(o=>({id:String(o.id),product:String(o.product||'Website order'),orderNumber:String(o.orderNumber||o.id),price:Number(o.price||0)}));
+    res.setHeader('Cache-Control','no-store');return res.json({ok:true,workOrders:linked,eligible});
    }catch(e){return respond(res,e)}
  });
  app.get('/api/website-production/work-orders',auth,(req,res)=>{
@@ -149,11 +159,23 @@ function register(app,{auth,ownerOnly,requireTenant,db,getStore,saveStore,writer
  });
  app.post('/api/website-production/work-orders/:id/complete',auth,async(req,res)=>{
    if(!available(res))return;
-   let w;try{w=project(req)}catch(e){return respond(res,e)}
-   if(!w||!visible(w,req.user))return res.status(403).json({ok:false,code:'NOT_ASSIGNED'});
-   try{return res.json({ok:true,workOrder:await persist(P.complete(w,req.body?.task,req.user,{url:req.body?.publicUrl}))})}
-   catch(e){return respond(res,e)}
+   try{return await serializeSiteMutation(async()=>{
+    if(!available(res))return;
+    const w=project(req);
+    if(!w||!visible(w,req.user))return res.status(403).json({ok:false,code:'NOT_ASSIGNED'});
+    return res.json({ok:true,workOrder:await persist(P.complete(w,req.body?.task,req.user,{url:req.body?.publicUrl}))});
+   });}catch(e){return respond(res,e)}
  });
+ for(const [action,change] of [['hold-content',P.holdContent],['release-content',P.releaseContent]]){
+  app.post('/api/website-production/work-orders/:id/'+action,auth,ownerOnly,async(req,res)=>{
+   if(!available(res))return;
+   try{return await serializeSiteMutation(async()=>{
+    if(!available(res))return;
+    const w=project(req);if(!w)return res.status(404).json({ok:false,code:'WORK_ORDER_NOT_FOUND'});
+    return res.json({ok:true,workOrder:await persist(change(w,req.body,req.user))});
+   });}catch(e){return respond(res,e)}
+  });
+ }
  app.post('/api/website-production/work-orders/:id/vendor',auth,ownerOnly,async(req,res)=>{
    if(!available(res))return;
    let w;try{w=project(req)}catch(e){return respond(res,e)}

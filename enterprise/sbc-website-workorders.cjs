@@ -36,9 +36,31 @@ function assign(work,key,worker,actor){
  if(key==='publish'&&worker.role!=='owner')throw Error('LAUNCH_OWNER_REQUIRED');
  const x=copy(work);x.tasks[i].assignedTo=String(worker.id);x.updatedAt=new Date().toISOString();return x;
 }
+function holdContent(work,input,actor){
+ needOwner(actor,work);
+ if(work.tasks.find(t=>t.key==='content')?.status==='COMPLETED'||!['IN_PRODUCTION','AWAITING_CUSTOMER_CONTENT'].includes(work.status))throw Error('CONTENT_HOLD_NOT_AVAILABLE');
+ const items=typeof input?.items==='string'?input.items.trim():'',followUpDate=String(input?.followUpDate||'');
+ if(items.length<3||items.length>500||!/^\d{4}-\d{2}-\d{2}$/.test(followUpDate)||!Number.isFinite(Date.parse(followUpDate))||new Date(followUpDate).toISOString().slice(0,10)!==followUpDate)throw Error('CONTENT_HOLD_INPUT_INVALID');
+ if(work.contentHold?.active&&work.contentHold.items===items&&work.contentHold.followUpDate===followUpDate)return copy(work);
+ const x=copy(work),at=new Date().toISOString();
+ x.contentHold={active:true,items,followUpDate,heldAt:at,heldBy:String(actor.id)};
+ x.contentHoldHistory=[...(x.contentHoldHistory||[]),{action:'HELD',...x.contentHold}];
+ x.status='AWAITING_CUSTOMER_CONTENT';x.updatedAt=at;return x;
+}
+function releaseContent(work,input,actor){
+ needOwner(actor,work);
+ if(!work.contentHold?.active||work.status!=='AWAITING_CUSTOMER_CONTENT')throw Error('CONTENT_HOLD_NOT_ACTIVE');
+ const reason=typeof input?.reason==='string'?input.reason.trim():'';
+ if(reason.length<10||reason.length>500)throw Error('CONTENT_HOLD_REASON_REQUIRED');
+ const x=copy(work),at=new Date().toISOString();
+ x.contentHold={...x.contentHold,active:false,releasedAt:at,releasedBy:String(actor.id),reason};
+ x.contentHoldHistory=[...(x.contentHoldHistory||[]),{action:'RELEASED',at,actorId:String(actor.id),reason}];
+ x.status='IN_PRODUCTION';x.updatedAt=at;return x;
+}
 function complete(work,key,actor,details={}){
  const i=findTask(work,key);
  if(!sameTenant(actor,work)||actor?.active===false)throw Error('TENANT_CONTEXT_REQUIRED');
+ if(work.contentHold?.active&&key!=='intake')throw Error('CONTENT_HOLD_ACTIVE');
  const step=work.tasks[i];
  if(i>0&&work.tasks.slice(0,i).some(t=>t.status!=='COMPLETED'))throw Error('PREREQUISITES_NOT_COMPLETE');
  if(step.status==='COMPLETED')throw Error('TASK_ALREADY_COMPLETED');
@@ -66,4 +88,4 @@ function proposeContractor(work,request,actor){
  if(!TASKS.some(x=>x.key===task)||task==='publish')throw Error('CONTRACTOR_TASK_INVALID');
  const x=copy(work);x.contractorRequests.push({id:randomUUID(),source,task,profileUrl:href,estimatedCents:cents,status:'OWNER_REVIEW_REQUIRED',paid:false,createdAt:new Date().toISOString()});x.updatedAt=new Date().toISOString();return x;
 }
-module.exports={TASKS,start,assign,complete,proposeContractor,sameTenant};
+module.exports={TASKS,start,assign,complete,holdContent,releaseContent,proposeContractor,sameTenant};

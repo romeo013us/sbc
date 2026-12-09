@@ -29,3 +29,5 @@ test('guided session recovery explains what to do without claiming a score or pr
  assert.match(F.guidedError('KIM_REVISION_CONFLICT'),/resume/i);
  assert.equal(F.guidedError('ACADEMY_SAVE_NOT_CONFIRMED').includes('confirmed'),true);
 });
+
+test('customer-first reference and private PDF print action are wired in mirrored Academy assets',()=>{const fs=require('node:fs'),path=require('node:path');for(const root of ['public','browser_public']){const html=fs.readFileSync(path.join(__dirname,'..',root,'sbc-am-academy.html'),'utf8'),js=fs.readFileSync(path.join(__dirname,'..',root,'sbc-am-academy-v1.js'),'utf8');assert.match(html,/id="printMasterPlaybook"/);assert.match(html,/Well, the thing is, I actually built you one/);assert.match(html,/Never imply a concept exists/);assert.match(js,/win\.opener=null/);assert.match(js,/SBC_ACADEMY_FEEDBACK\.playbook/);assert.match(js,/win\.print\(\)/);}});

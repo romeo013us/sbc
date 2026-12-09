@@ -100,4 +100,4 @@ function register(app,{auth,ownerOnly,requireTenant,db,getStore,paidGuard}){
   catch{return res.status(503).json({ok:false,code:'SALES_BOARD_UNAVAILABLE'})}
  });
 }
-module.exports={project,register};
+module.exports={project,register,looksLikeWebsite};

@@ -52,3 +52,18 @@ test('Contra contractor reference is a budget request, never an automatic hire o
  assert.equal(y.contractorRequests[0].estimatedCents,4500);
  assert.equal(y.contractorRequests[0].paid,false);
 });
+
+test('customer-content hold preserves completed work and blocks delivery until owner releases it',()=>{
+ let w=POLICY.complete(fresh(),'intake',owner);
+ assert.throws(()=>POLICY.holdContent(w,{items:'Customer photos',followUpDate:'2026-12-10'},designer),/OWNER_REQUIRED/);
+ w=POLICY.holdContent(w,{items:'Customer photos',followUpDate:'2026-12-10'},owner);
+ assert.equal(w.status,'AWAITING_CUSTOMER_CONTENT');
+ assert.equal(w.tasks[0].status,'COMPLETED');
+ assert.throws(()=>POLICY.complete(w,'content',owner),/CONTENT_HOLD_ACTIVE/);
+ assert.throws(()=>POLICY.releaseContent(w,{reason:''},owner),/REASON_REQUIRED/);
+ w=POLICY.releaseContent(w,{reason:'Photos received and verified'},owner);
+ assert.equal(w.status,'IN_PRODUCTION');
+ assert.equal(w.contentHold.active,false);
+ assert.equal(w.contentHoldHistory.length,2);
+ assert.equal(POLICY.complete(w,'content',owner).tasks[2].status,'READY');
+});
