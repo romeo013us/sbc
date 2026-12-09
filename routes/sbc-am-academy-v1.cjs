@@ -225,7 +225,7 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   const id=req.params.moduleId,questions=ACADEMY.publicQuestions(id,req.query?.lang);
   if(!questions)fail('ACADEMY_LESSON_UNKNOWN',404);
   if(ctx.user.role!=='owner'&&!GATES.canEnter(ctx.s,ctx.user.id,id))fail('ACADEMY_PREVIOUS_STAGE_REQUIRED',423);
-  return {courseId:ACADEMY.COURSE_ID,moduleId:id,passScore:id==='am-06'?100:85,questions,serverGraded:true,certificationOwnerOnly:true};
+  return {courseId:ACADEMY.COURSE_ID,moduleId:id,passScore:ACADEMY.KNOWLEDGE_PASS_SCORE,questions,serverGraded:true,certificationOwnerOnly:true};
  });
  post('/quiz/:moduleId',(ctx,req)=>{
   const id=req.params.moduleId;learner(ctx,id);const result=ACADEMY.grade(id,req.body?.answers,req.body?.lang);
