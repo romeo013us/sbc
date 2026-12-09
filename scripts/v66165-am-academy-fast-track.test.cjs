@@ -27,7 +27,7 @@ test('experienced hire gets 12 substantial original AM lessons in eight skill st
   assert(m.lesson.learn.length>=5);
   assert(m.academyMedia.spanish.length>=4);
   assert(m.academyMedia.script.length>=70);
-  assert(m.assessment.passingScore===(m.id==='am-06'?100:85));
+  assert(m.assessment.passingScore===95);
   const publicQ=A.publicQuestions(m.id);
   assert.equal(publicQ.length,m.id==='am-06'?27:5);
   assert(publicQ.every(q=>!Object.hasOwn(q,'correct')&&!Object.hasOwn(q,'rationale')));
@@ -97,7 +97,7 @@ test('an owner may explicitly approve one bounded additional paid-training shift
  assert.equal(next.trainingMinutes,1500);
  assert.equal(next.minutesRemaining,60);
 });
-test('server assessment never trusts client-provided scores; 4/5 is below 85%',()=>{
+test('server assessment never trusts client-provided scores; 4/5 is below 95%',()=>{
  const questions=A.QUESTIONS['am-05'],right=questions.map(q=>q.correct);
  const pass=A.grade('am-05',right);assert.equal(pass.score,100);assert.equal(pass.passed,true);
  const wrong=[...right];wrong[1]=(wrong[1]+1)%3;const notYet=A.grade('am-05',wrong);
