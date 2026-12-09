@@ -54,3 +54,15 @@ test('only assigned staff may see and complete tasks; owner controls external co
   assert.equal(req.status,200);assert.equal(req.body.workOrder.contractorRequests[0].status,'OWNER_REVIEW_REQUIRED');
  });
 });
+
+test('owner content hold endpoints are role gated and preserve payment-independent task state',async()=>{await runCase(async call=>{
+ const made=await call('POST','/api/website-production/work-orders',{orderId:'ord-1',websiteId:'site-1'}),p='/api/website-production/work-orders/'+made.body.workOrder.id;
+ await call('POST',p+'/complete',{task:'intake'});
+ assert.equal((await call('POST',p+'/hold-content',{items:'Client photos',followUpDate:'2026-12-10'},'worker')).status,403);
+ const held=await call('POST',p+'/hold-content',{items:'Client photos',followUpDate:'2026-12-10'});
+ assert.equal(held.status,200);assert.equal(held.body.workOrder.status,'AWAITING_CUSTOMER_CONTENT');
+ assert.equal((await call('POST',p+'/complete',{task:'content'})).status,409);
+ const released=await call('POST',p+'/release-content',{reason:'Photos received and checked'});
+ assert.equal(released.status,200);assert.equal(released.body.workOrder.status,'IN_PRODUCTION');
+ assert.equal((await call('POST',p+'/complete',{task:'content'})).status,200);
+});});
