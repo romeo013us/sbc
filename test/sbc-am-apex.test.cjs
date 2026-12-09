@@ -24,7 +24,7 @@ test('Apex retains official training and every existing workspace while adding g
  for(const view of ['today','accounts','pipeline','followups','calls','sales','handoffs','social','playbook','resources','website-value','controls','profile','academy'])assert(html.includes('data-view="'+view+'"'));
  assert(html.includes('id="sbcApexStartDay"'));assert(html.includes('id="sbcApexAccountPager"'));
  assert(html.includes('id="sbcApexPracticum"'));assert(html.includes('No extra certification credit'));
- assert(html.includes('18-hour target')&&html.includes('100% product exam')&&html.includes('85%'));
+ assert(html.includes('18-hour target')&&html.includes('including the product exam, at 95% or higher'));
  assert(html.includes('src="/sbc-am-academy.html"'));
  assert(html.includes('id="sbcApexMoreTools"'));
  for(const f of ['sbc-account-manager-v1.html','sbc-account-manager-v1.js','sbc-account-manager-v1.css'])assert.equal(read('public/'+f),read('browser_public/'+f));
