@@ -88,7 +88,7 @@
  function renderGuided(){
   if(!guidedView)return;const v=guidedView,a=v.activity,body=$('guidedActivityBody'),button=$('guidedContinue'),status=$('guidedActivityStatus');body.replaceChildren();
   $('guidedActivityStep').textContent=v.recovery?'RECOVERY PRACTICE · NOT CERTIFICATION':'DAY '+a.day+' · PRACTICAL CHECKPOINT · '+(GUIDED_ORDER.indexOf(a.key)+1)+' / 6';
-  $('guidedActivityTitle').textContent=a.title;$('guidedActivityIntro').textContent=a.intro;button.disabled=guidedSending;status.textContent=v.error||'';const restart=$('guidedRestart');restart.hidden=!a.personaId||!v.simulation||Boolean(v.result);restart.disabled=guidedSending;
+  $('guidedActivityTitle').textContent=a.title;$('guidedActivityIntro').textContent=a.intro+(a.key==='day4-exam'?' · Final review intentionally revisits product exam questions; this is a separate required checkpoint.':'');button.disabled=guidedSending;status.textContent=v.error||'';const restart=$('guidedRestart');restart.hidden=!a.personaId||!v.simulation||Boolean(v.result);restart.disabled=guidedSending;
   if(v.result){status.textContent=(v.result.passed?'Passed':'Review and retry')+' · '+v.result.score+'%';for(const d of v.result.details||[])body.append(gt('p',(d.correct?'✓ ':'Review: ')+d.feedback));button.textContent=v.result.passed?(v.recovery?'Return to Academy →':'Complete & continue →'):'Try again';return;}
   if(a.personaId&&!v.simulation){body.append(gt('p','Select two discovery questions before making an offer.'));button.textContent=v.recover?'Resume simulated call':'Start simulated call';return;}
   const q=a.questions?.[v.index],bundle=a.bundles?.[v.index],sim=v.simulation;
@@ -115,13 +115,53 @@
   if(v.result){if(!v.result.passed){guidedView={recovery:v.recovery,activity:a,index:0,answers:[],verification:[],selected:null,simulation:null,result:null,error:''};renderGuided();return;}
    guidedView=null;renderNav();$('guidedPracticumPanel').hidden=true;$('academyStepGuide').hidden=false;
    if(v.recovery){refreshBudget().catch(()=>{});showRecoveryChoice();return;}
-   if(guidedDue()){openGuided();return;}if(order.every(complete)){showTab('Knowledge');renderGuidance();$('requestOwnerCertification').scrollIntoView?.({block:'center'});return;}
+   if(guidedDue()){openGuided();return;}if(order.every(complete)){showTab('Knowledge');renderGuidance();refreshBudget().then(()=>{$('academyGraduation').scrollIntoView?.({block:'start'});}).catch(e=>notice(e.message,true));return;}
    const next=order.find(id=>!complete(id));select(next).then(()=>{showTab('Lesson');$('lessonTitle').scrollIntoView?.({block:'start'});});return;
   }
   if(a.personaId){if(!v.simulation){void guidedSubmit({action:'start'});return;}if(v.selected===null){$('guidedActivityStatus').textContent='Select your response first.';return;}const sim=v.simulation;void guidedSubmit({action:'act',sessionId:sim.id,revision:sim.revision,kind:sim.stage==='discovery'?'question':sim.stage,choice:v.selected});return;}
   if(a.bundles){const amount=$('guidedQuoteAmount').value,verify=$('guidedQuoteVerify').value,n=Number(amount);if(amount===''||verify===''||!Number.isFinite(n)||n<0||n>1000000){$('guidedActivityStatus').textContent='Enter a valid subtotal and choose the next step.';return;}v.answers[v.index]=Math.round(n*100);v.verification[v.index]=Number(verify);if(v.index<a.bundles.length-1){v.index++;renderGuided();return;}void guidedSubmit({answers:v.answers,verification:v.verification});return;}
   if(v.selected===null){$('guidedActivityStatus').textContent='Choose an answer first.';return;}v.answers[v.index]=v.selected;v.selected=null;if(v.index<a.questions.length-1){v.index++;renderGuided();return;}void guidedSubmit({answers:v.answers});
  };
+ let graduationSending=false;
+ function renderGraduation(){
+  let panel=$('academyGraduation');
+  if(!panel){
+   panel=gt('section','');panel.id='academyGraduation';panel.className='academy-guide';panel.setAttribute('aria-labelledby','graduationHeading');panel.hidden=true;
+   const heading=gt('h2','');heading.id='graduationHeading';
+   const status=gt('p','');status.id='graduationStatus';status.setAttribute('role','status');
+   const detail=gt('p','');detail.id='graduationDetail';
+   const list=gt('ul','');list.id='graduationMissing';
+   const actions=gt('div','');actions.className='section-actions';
+   for(const id of ['graduationSubmit','graduationRefresh','graduationResume','graduationPlaybook','graduationWorkspace']){
+    const button=gt('button','');button.id=id;button.type='button';actions.append(button);
+   }
+   panel.append(heading,status,detail,list,actions);$('academyStepGuide').before(panel);
+   $('graduationSubmit').onclick=async()=>{
+    if(graduationSending||state.readOnly||state.busy)return;
+    graduationSending=true;renderGraduation();
+    try{const r=await call(PREFIX+'/graduation/request',{method:'POST',body:{}});state.budget.graduation=r.graduation;notice(t('Final review request saved.','Solicitud de revisión final guardada.'));await refreshBudget();}
+    catch(e){notice(e.message,true);}finally{graduationSending=false;renderGraduation();}
+   };
+   $('graduationRefresh').onclick=async()=>{if(graduationSending||state.busy)return;graduationSending=true;renderGraduation();try{await loadData();await refreshBudget();}catch(e){notice(e.message,true);}finally{graduationSending=false;renderGraduation();}};
+   $('graduationResume').onclick=async()=>{if(state.busy||graduationSending)return;const g=state.budget?.graduation;if(g?.missing?.length){await select(g.missing[0],true);showTab('Knowledge');if(knowledge(state.moduleId)&&practiced(state.moduleId)&&sampled(state.moduleId)&&!complete(state.moduleId)&&writable())await submit(()=>finishIfReady(state.moduleId));}else if(guidedDue())openGuided();};
+   $('graduationPlaybook').onclick=()=>$('downloadMasterPlaybook').click();
+   $('graduationWorkspace').onclick=()=>{window.location.href='/sbc-account-manager-v1.html';};
+  }
+  const g=state.budget?.graduation;
+  panel.hidden=owner()||!state.user||Boolean(guidedView)||!(state.moduleId==='am-12'||g?.done===12);
+  if(panel.hidden)return;
+  const done=g?.done??order.filter(complete).length;
+  const completeCourse=g?.status==='TRAINING_COMPLETED'||g?.status==='PENDING_OWNER_REVIEW'||g?.status==='CERTIFIED';
+  $('graduationHeading').textContent=g?.certified?t('Congratulations! You are certified.','¡Felicidades! Está certificado.'):completeCourse?t('Congratulations! Training completed.','¡Felicidades! Capacitación completada.'):t('Academy 360 · Finish your training','Academy 360 · Termine su capacitación');
+  $('graduationStatus').textContent=!g?t('Checking saved training evidence. Refresh to confirm.','Verificando evidencia guardada. Actualice para confirmar.'):g.certified?t('Owner certified · Workstation clearance current','Certificado por el dueño · Acceso vigente'):g.status==='PENDING_OWNER_REVIEW'?t('Pending owner review · Request saved','Pendiente de revisión del dueño · Solicitud guardada'):g.status==='TRAINING_COMPLETED'?t('Training completed · Submit for final review','Capacitación completada · Enviar a revisión final'):g.status==='PRACTICUM_INCOMPLETE'?t('Chapters complete · Practical checkpoint still required','Capítulos completos · Falta práctica'):t('Training evidence incomplete · Review outstanding work','Evidencia incompleta · Revise el trabajo pendiente');
+  $('graduationDetail').textContent=done+' / 12 '+t('chapters with verified proof.','capítulos con evidencia verificada.')+' '+(g?.practicalComplete?t('Guided practice complete.','Práctica guiada completa.'):t('Guided practice not yet confirmed.','Práctica guiada sin confirmar.'))+' '+t('Owner-observed capstone and certification remain separate from course completion.','La observación y certificación del dueño son independientes.');
+  const list=$('graduationMissing');list.replaceChildren();for(const id of g?.missing||[]){const m=g.modules.find(x=>x.id===id);const missing=m?[!m.knowledge&&t('knowledge','conocimiento'),!m.workSample&&t('work sample','muestra'),!m.practice&&t('written response','respuesta escrita'),!m.completed&&t('completion receipt','registro de finalización')].filter(Boolean).join(', '):'';list.append(gt('li',id+' · '+(state.course?.modules.find(x=>x.id===id)?title(state.course.modules.find(x=>x.id===id)):id)+' — '+missing));}
+  const submitButton=$('graduationSubmit');submitButton.textContent=t('Submit for final review','Enviar a revisión final');submitButton.hidden=g?.status!=='TRAINING_COMPLETED';submitButton.disabled=state.readOnly||state.busy||graduationSending||g?.status!=='TRAINING_COMPLETED';
+  const refresh=$('graduationRefresh');refresh.textContent=t('Refresh saved results','Actualizar resultados');refresh.disabled=graduationSending||state.busy;
+  const resume=$('graduationResume');resume.hidden=!g||completeCourse||(!g.missing?.length&&!guidedDue());resume.disabled=state.busy||graduationSending;resume.textContent=t('Resume outstanding work','Continuar trabajo pendiente');
+  $('graduationPlaybook').textContent=t('Review playbook','Revisar guía');
+  $('graduationWorkspace').textContent=t('Open Account Manager workstation','Abrir puesto de gerente');$('graduationWorkspace').hidden=g?.certified!==true;
+ }
  function renderGuidance(){
   const host=$('academyStepList');if(!host)return;
   const id=state.moduleId,blocker=gradingBlocker(),next=nextMissingStep();
@@ -143,8 +183,9 @@
   const index=Math.max(0,order.indexOf(id)),day=dayPlan.findIndex(d=>index<d.end),start=day===0?0:dayPlan[day-1].end;
   $('classroomDay').textContent=t('Day ','Día ')+(day+1)+' / 4 · '+dayPlan[day].title[state.lang==='es'?1:0]+' · '+t('Module ','Módulo ')+(index-start+1)+' / '+(dayPlan[day].end-start);
   document.body.dataset.classroomRole=owner()?'owner':'learner';
-  $('proofNext').hidden=!owner()&&(!complete(id)||id==='am-12');
-  $('nextLesson').hidden=!owner()&&(!complete(id)||(id==='am-12'&&!guidedDue()));
+  $('proofNext').hidden=!owner()&&!complete(id)&&id!=='am-12';
+  $('nextLesson').hidden=!owner()&&!complete(id)&&id!=='am-12';
+  $('nextLesson').textContent=id==='am-12'&&!owner()?t('View training results →','Ver resultados →'):t('Next lesson →','Siguiente lección →');
   $('labContinue').hidden=state.proofReview!=='proofSample'||!sampled(id);$('practiceContinue').hidden=state.proofReview!=='proofRoleplay'||!practiced(id);
   $('labContinue').disabled=state.busy;$('practiceContinue').disabled=state.busy;
   $('labContinue').textContent=t('Continue to conversation practice →','Continuar a la práctica de conversación →');$('practiceContinue').textContent=t('Continue to knowledge check →','Continuar a la evaluación →');$('reviewLesson').textContent=t('Review the lesson','Repasar la lección');
@@ -157,10 +198,11 @@
   $('previewNext').hidden=!owner();$('previewNext').textContent=t('Next lesson (owner preview) →','Siguiente lección (vista del dueño) →');
   $('previewNext').disabled=state.busy||!state.course;
   $('proofNext').textContent=owner()?t('Next lesson (preview only) →','Siguiente lección (vista previa) →'):complete(id)?t('Next lesson →','Siguiente lección →'):t('Show next required step →','Mostrar el siguiente paso →');
+  if(!owner()&&id==='am-12')$('proofNext').textContent=t('View training results →','Ver resultados →');
   $('proofNext').disabled=state.busy||!state.course;
   $('proofStatus').textContent=owner()?t('Preview only — no employee result will be saved.','Solo vista previa — no se guardan resultados.'):blocker||next.message;
   $('lessonKicker').textContent=t('LESSON ','LECCIÓN ')+(STAGES.flatMap(s=>s[1]).indexOf(id)+1)+' / 12';
-  updateCounts();
+  updateCounts();renderGraduation();
  }
 
  function updateCounts(){
@@ -393,14 +435,14 @@
   function showTab(tab){const mode=tab==='Lesson'?'Lesson':'Knowledge';state.tab=mode;$('panelLesson').hidden=mode!=='Lesson';$('proofPanel').hidden=mode!=='Knowledge';for(const name of ['Lesson','Knowledge']){const selected=name===mode;$('tab'+name).setAttribute('aria-selected',String(selected));$('tab'+name).tabIndex=selected?0:-1;}if(mode==='Knowledge'){window.SBC_AM_EXPERT_CLASSROOM?.stop($('academyExpertClassroom'));stopVoice();try{$('academyRecording').pause();$('academyAudioRecording').pause();}catch(_){}openNextProof();}renderGuidance();}
  async function finishIfReady(id){if(!knowledge(id)||!practiced(id)||!sampled(id))return;await call('/api/training/progress',{method:'POST',body:{courseId:COURSE,moduleId:id,status:'completed',evidence:'Academy 360: server-scored knowledge and structured fictional work sample passed, and an original practice case note was submitted. Owner observation and certification remain separate.'}});await loadData();renderNav();notice(t('Lesson evidence saved. Continue to the next lesson.','Evidencia guardada. Continúe con la siguiente lección.'));}
  async function submit(action){if(!writable())return;state.busy=true;controls();try{await action();}catch(e){notice(e.message,true);}finally{state.busy=false;renderNav();await refreshBudget().catch(()=>{});controls();}}
- $('quiz').onsubmit=e=>{e.preventDefault();const id=state.moduleId;submit(async()=>{const answers=state.questions.map(q=>Number(document.querySelector('input[name="quiz-'+q.id+'"]:checked')?.value??NaN));if(answers.some(n=>!Number.isInteger(n)))throw Error(t('Answer every question.','Responda todas las preguntas.'));const r=await call(PREFIX+'/quiz/'+id,{method:'POST',body:{answers,lang:quizLanguage()}});$('quizFeedback').className='feedback '+(r.passed?'good':'bad');$('quizFeedback').textContent=(r.passed?t('PASS','APROBADO'):t('RETRY','REPETIR'))+' · '+r.score+'%\n'+r.details.map((d,i)=>(i+1)+'. '+(d.correct?t('Correct','Correcta'):t('Review this answer','Revise esta respuesta'))+' — '+d.rationale).join('\n');if(!r.passed){const missed=r.details.findIndex(d=>!d.correct);if(missed>=0){state.quizPage=missed;renderQuizPage();saveQuizDraft();}}await loadData();await finishIfReady(id);});};
- $('labForm').onsubmit=e=>{e.preventDefault();const id=state.moduleId;submit(async()=>{const decisions=Object.fromEntries(state.lab.fields.map(f=>[f.id,Number(document.querySelector('input[name="lab-'+f.id+'"]:checked')?.value??NaN)]));if(Object.values(decisions).some(n=>!Number.isInteger(n)))throw Error(t('Make every work-sample decision.','Responda cada decisión.'));const r=await call(PREFIX+'/lab/'+id,{method:'POST',body:{decisions,artifact:$('caseArtifact').value,lang:quizLanguage(),dialogue:state.path}});renderLabFeedback(r);await loadData();await finishIfReady(id);state.proofReview=r.passed?'proofSample':null;openNextProof();});};
+ $('quiz').onsubmit=e=>{e.preventDefault();const id=state.moduleId;if(!owner()&&complete(id)){notice(t('This assessment is already complete. Review the saved results instead.','Esta evaluación ya está completa. Revise los resultados guardados.'));return;}submit(async()=>{const answers=state.questions.map(q=>Number(document.querySelector('input[name="quiz-'+q.id+'"]:checked')?.value??NaN));if(answers.some(n=>!Number.isInteger(n)))throw Error(t('Answer every question.','Responda todas las preguntas.'));const r=await call(PREFIX+'/quiz/'+id,{method:'POST',body:{answers,lang:quizLanguage()}});$('quizFeedback').className='feedback '+(r.passed?'good':'bad');$('quizFeedback').textContent=(r.passed?t('PASS','APROBADO'):t('RETRY','REPETIR'))+' · '+r.score+'%\n'+r.details.map((d,i)=>(i+1)+'. '+(d.correct?t('Correct','Correcta'):t('Review this answer','Revise esta respuesta'))+' — '+d.rationale).join('\n');if(!r.passed){const missed=r.details.findIndex(d=>!d.correct);if(missed>=0){state.quizPage=missed;renderQuizPage();saveQuizDraft();}}await loadData();await finishIfReady(id);});};
+ $('labForm').onsubmit=e=>{e.preventDefault();const id=state.moduleId;if(!owner()&&complete(id)){notice(t('This work sample is already complete. Review the saved results instead.','Esta muestra ya está completa. Revise los resultados guardados.'));return;}submit(async()=>{const decisions=Object.fromEntries(state.lab.fields.map(f=>[f.id,Number(document.querySelector('input[name="lab-'+f.id+'"]:checked')?.value??NaN)]));if(Object.values(decisions).some(n=>!Number.isInteger(n)))throw Error(t('Make every work-sample decision.','Responda cada decisión.'));const r=await call(PREFIX+'/lab/'+id,{method:'POST',body:{decisions,artifact:$('caseArtifact').value,lang:quizLanguage(),dialogue:state.path}});renderLabFeedback(r);await loadData();await finishIfReady(id);state.proofReview=r.passed?'proofSample':null;openNextProof();});};
  $('submitPractice').onclick=()=>{const id=state.moduleId;if(practiced(id))return;if($('practiceResponse').value.trim().length<20){$('practiceStatus').textContent=t('Write at least 20 characters explaining your own fictional conversation or approach before submitting.','Escriba al menos 20 caracteres sobre su conversación o enfoque ficticio antes de enviar.');return;}submit(async()=>{await call(PREFIX+'/roleplay/'+id,{method:'POST',body:{response:$('practiceResponse').value}});await loadData();if(!practiced(id))throw Error('ACADEMY_SAVE_NOT_CONFIRMED');$('practiceStatus').textContent=t('Conversation response saved for owner review.','Respuesta guardada para la revisión del dueño.');await finishIfReady(id);state.proofReview='proofRoleplay';openNextProof();});};
   for(const tab of ['Lesson','Knowledge']){$('tab'+tab).onclick=()=>showTab(tab);$('tab'+tab).onkeydown=e=>{const names=['Lesson','Knowledge'];if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const i=names.indexOf(state.tab),n=e.key==='Home'?0:e.key==='End'?1:(i+1)%2;showTab(names[n]);$('tab'+names[n]).focus();}};}
   $('goProve').onclick=()=>{showTab('Knowledge');$('proofPanel').scrollIntoView?.({block:'start',behavior:'smooth'});};$('dialogueReset').onclick=()=>{state.path=[];state.node='start';renderDialogue();};
- function nextLesson(){if(!owner()&&guidedDue()){openGuided();return;}const order=STAGES.flatMap(s=>s[1]),i=order.indexOf(state.moduleId),id=order[i+1];if(!owner()&&!complete(state.moduleId)){const next=nextMissingStep();showTab(next.tab);notice(next.message,true);return;}if(id){select(id,true).then(()=>{showTab('Lesson');$('lessonTitle').scrollIntoView?.({block:'start',behavior:'smooth'});});}else notice(t('Finish this stage or arrange owner capstone review.','Complete esta etapa o coordine la revisión del dueño.'));}
+ function nextLesson(){if(!owner()&&guidedDue()){openGuided();return;}if(!owner()&&state.moduleId==='am-12'){renderGraduation();$('academyGraduation').scrollIntoView?.({block:'start'});return;}const order=STAGES.flatMap(s=>s[1]),i=order.indexOf(state.moduleId),id=order[i+1];if(!owner()&&!complete(state.moduleId)){const next=nextMissingStep();showTab(next.tab);notice(next.message,true);return;}if(id){select(id,true).then(()=>{showTab('Lesson');$('lessonTitle').scrollIntoView?.({block:'start',behavior:'smooth'});});}else notice(t('Finish this stage or arrange owner capstone review.','Complete esta etapa o coordine la revisión del dueño.'));}
  $('nextLesson').onclick=nextLesson;$('previewNext').onclick=nextLesson;
- $('proofNext').onclick=()=>{if(owner()){nextLesson();return;}if(complete(state.moduleId))nextLesson();else followNext();};
+ $('proofNext').onclick=()=>{if(owner()){nextLesson();return;}if(complete(state.moduleId)||state.moduleId==='am-12')nextLesson();else followNext();};
  for(const id of ['caseArtifact','practiceResponse'])$(id).addEventListener('input',updateCounts);
  for(const id of ['proofSample','proofRoleplay','proofQuiz'])$(id).addEventListener('toggle',()=>{if($(id).open)for(const other of ['proofSample','proofRoleplay','proofQuiz'])if(other!==id)$(other).open=false;});
  function followNext(){if(owner()){nextLesson();return;}if(guidedDue()&&complete(state.moduleId)){openGuided();return;}if(state.tab==='Lesson'){showTab('Knowledge');$('proofPanel').scrollIntoView?.({block:'start',behavior:'smooth'});return;}const blocker=gradingBlocker();if(blocker){notice(blocker,true);$('clockInAcademy').focus();return;}const step=nextMissingStep();if(complete(state.moduleId)){nextLesson();return;}showTab(step.tab);$('proofPanel').scrollIntoView?.({block:'start',behavior:'smooth'});notice(step.message);}
