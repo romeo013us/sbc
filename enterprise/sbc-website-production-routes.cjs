@@ -128,6 +128,14 @@ function register(app,{auth,ownerOnly,requireTenant,db,getStore,saveStore,writer
      return res.status(201).json({ok:true,workOrder});
    }catch(e){return respond(res,e)}
  });
+ app.get('/api/website-production/sites/:id/paid-work-order-options',auth,ownerOnly,(req,res)=>{
+   try{
+    const site=readSite(req),tid=tenant(req);if(!site||site.archived||site.status!=='Approved')return res.status(404).json({ok:false,code:'WEBSITE_NOT_APPROVED'});
+    const linked=orders().filter(x=>Number(x.tenantId)===tid&&String(x.websiteId)===String(site.id)&&String(x.customerId)===String(site.customerId));
+    const eligible=(db.orders||[]).filter(o=>P.sameTenant(o,{tenantId:tid})&&String(o.customerId)===String(site.customerId)&&!orders().some(w=>Number(w.tenantId)===tid&&String(w.orderId)===String(o.id))).filter(o=>{try{paidGuard(o,tid);return true;}catch(_){return false;}}).slice(0,100).map(o=>({id:String(o.id),product:String(o.product||'Website order'),orderNumber:String(o.orderNumber||o.id),price:Number(o.price||0)}));
+    res.setHeader('Cache-Control','no-store');return res.json({ok:true,workOrders:linked,eligible});
+   }catch(e){return respond(res,e)}
+ });
  app.get('/api/website-production/work-orders',auth,(req,res)=>{
    let tid;try{tid=tenant(req)}catch(e){return respond(res,e)}
    res.setHeader('Cache-Control','no-store');
