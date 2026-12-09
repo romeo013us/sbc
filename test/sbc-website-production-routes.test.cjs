@@ -56,9 +56,12 @@ test('only assigned staff may see and complete tasks; owner controls external co
 });
 
 test('owner content hold endpoints are role gated and preserve payment-independent task state',async()=>{await runCase(async call=>{
+ const opts=await call('GET','/api/website-production/sites/site-1/paid-work-order-options');assert.equal(opts.status,200);assert.deepEqual(opts.body.eligible.map(o=>o.id),['ord-1']);assert.deepEqual(opts.body.workOrders,[]);
+ assert.equal((await call('GET','/api/website-production/sites/site-1/paid-work-order-options',undefined,'worker')).status,403);
  const made=await call('POST','/api/website-production/work-orders',{orderId:'ord-1',websiteId:'site-1'}),p='/api/website-production/work-orders/'+made.body.workOrder.id;
  await call('POST',p+'/complete',{task:'intake'});
  assert.equal((await call('POST',p+'/hold-content',{items:'Client photos',followUpDate:'2026-12-10'},'worker')).status,403);
+ const linked=await call('GET','/api/website-production/sites/site-1/paid-work-order-options');assert.equal(linked.body.eligible.length,0);assert.equal(linked.body.workOrders[0].id,made.body.workOrder.id);
  const held=await call('POST',p+'/hold-content',{items:'Client photos',followUpDate:'2026-12-10'});
  assert.equal(held.status,200);assert.equal(held.body.workOrder.status,'AWAITING_CUSTOMER_CONTENT');
  assert.equal((await call('POST',p+'/complete',{task:'content'})).status,409);
