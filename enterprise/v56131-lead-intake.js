@@ -1,5 +1,6 @@
 'use strict';
 const crypto = require('crypto');
+const {invalidFields}=require('./crm-text-integrity-v66140.cjs');
 
 const VERSION = '56.13.1';
 const MAX_ROWS = 250000;
@@ -70,19 +71,27 @@ function scoreLead(c){
 }
 function temperature(score){return score>=80?'hot':score>=55?'warm':'cold';}
 function dedupeKey(c){
-  const email=normalizeEmail(c.email); const phone=digits(c.phone); const business=clean(c.businessName).toLowerCase().replace(/[^a-z0-9]+/g,' ');
+  const email=normalizeEmail(c.email); const phone=digits(c.phone); const business=clean(c.businessName).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu,' ').trim();
   return crypto.createHash('sha256').update(`${business}|${phone}|${email}`).digest('hex');
 }
 function enrichRows(rows,{batchId,source='Lorna Spreadsheet'}={}){
   const mapped=rowsFromArrays(rows), seen=new Set(), leads=[], counts={received:mapped.length,accepted:0,duplicates:0,invalid:0,hot:0,warm:0,cold:0,quarantine:0};
-  for(const raw of mapped){
+  for(const [index,raw] of mapped.entries()){
     const c={
-      businessName:clean(raw.businessName||raw.company_name||raw.company), contactName:clean(raw.contactName),
+      businessName:clean(raw.businessName||raw.business_name||raw.company_name||raw.company).normalize('NFC'), contactName:clean(raw.contactName),
       phone:normalizePhone(raw.phone), email:normalizeEmail(raw.email), website:normalizeWebsite(raw.website),
       industry:clean(raw.industry,120), address:clean(raw.address,300), city:clean(raw.city,100), region:clean(raw.region,100), zip:clean(raw.zip,30),
       source:clean(raw.source||source,120)
     };
-    if(!c.businessName || (!c.phone && !c.email)){counts.invalid++;continue;}
+    const fields=invalidFields({...raw,businessName:raw.businessName||raw.business_name||raw.company_name||raw.company});
+    if(fields.length||!c.businessName||(!c.phone&&!c.email)){
+      counts.invalid++;counts.quarantine++;
+      leads.push({...c,intakeBatchId:clean(batchId,100),sourceRow:index+1,intakeDisposition:'QUARANTINE',
+        quarantineReason:fields.length?'INVALID_TEXT_'+fields.join('_').slice(0,80):'MISSING_IDENTITY_OR_CONTACT',
+        submittedFields:raw,leadScore:0,leadTemperature:'cold',ingestTimestamp:new Date().toISOString()});
+      continue;
+    }
+    c.sourceRow=index+1;
     c.dedupeKey=dedupeKey(c); if(seen.has(c.dedupeKey)){counts.duplicates++;continue;} seen.add(c.dedupeKey);
     c.leadScore=scoreLead(c); c.leadTemperature=temperature(c.leadScore); c.intakeDisposition=c.leadTemperature==='cold'?'QUARANTINE':'CRM'; c.quarantineReason=c.leadTemperature==='cold'?'LOW_QUALITY_SCORE_BELOW_55':''; c.status='Lead'; c.verificationStatus='Needs Verification';
     c.pipelineStage='Qualifying'; c.intakeBatchId=clean(batchId,100); c.intakeSource=clean(source,120); c.ingestTimestamp=new Date().toISOString();
@@ -96,6 +105,7 @@ function mergeIntoCustomers(customers, leads){
   for(const c of arr){if(c.email)byEmail.set(normalizeEmail(c.email),c);const p=digits(c.phone);if(p)byPhone.set(p,c);const b=clean(c.businessName).toLowerCase();if(b)byBusiness.set(b,c);}
   let added=0,updated=0,duplicates=0;
   for(const lead of leads){
+    if(lead.intakeDisposition==='QUARANTINE')continue;
     const existing=byEmail.get(normalizeEmail(lead.email))||byPhone.get(digits(lead.phone))||byBusiness.get(clean(lead.businessName).toLowerCase());
     if(existing){
       duplicates++;

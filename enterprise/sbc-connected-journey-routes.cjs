@@ -5,6 +5,7 @@ function register(app,{service,recovery,auth,portalAuth,requireTenant}={}){
  const tid=req=>requireTenant(req);
  app.get('/api/sbc/journey/queue',auth,handle(req=>service.queue(req.user,tid(req))));
  app.get('/api/sbc/journey/accounts/:id',auth,handle(req=>service.detail(req.params.id,req.user,tid(req))));
+ app.post('/api/sbc/journey/accounts/:id/handoffs',auth,handle(req=>service.handoff(req.params.id,req.user,tid(req),req.body||{})));
  app.post('/api/sbc/journey/accounts/:id/review',auth,handle(req=>service.review(req.params.id,req.user,tid(req),req.body||{})));
  app.post('/api/sbc/journey/accounts/:id/consent',auth,handle(req=>recovery.recordConsent(req.params.id,req.user,tid(req),req.body||{})));
  app.post('/api/sbc/journey/orders/:id/progress',auth,handle(req=>service.progress(req.params.id,req.user,tid(req),req.body||{})));

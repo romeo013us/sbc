@@ -1,6 +1,6 @@
 import csv, os, json, hashlib, zipfile, re
 from pathlib import Path
-root=Path('/mnt/data/sbc_v6503_work')
+root=Path(__file__).resolve().parent
 rows=[
 ('Gio’s Style Barber Shop','goisstylebarbershop@gmail.com','Valentin Reinoso','1 484-350-9869','','No website','https://search.sunbiz.org/Inquiry/CorporationSearch/SearchResultDetail?aggregateId=flal-l21000068364-000dbf63-1527-426c-91d6-91f7942d6fde&directionType=CurrentList&inquirytype=OfficerRegisteredAgentName&listNameOrder=HIDALGOACCOUNTINGSERVICESCORP+L190002722220&searchNameOrder=HIDALGOACCOUNTINGSERVICESCORP+L210000683640&searchTerm=Hidalgo+Accounting+Services%2C+Corp&utm_source=chatgpt.com','Uses Booksy for online booking instead of a dedicated business website.'),
 ('Barbershop’s Finest','','Felix Gonzalez','1 305-280-7308','','No website','https://search.sunbiz.org/Inquiry/CorporationSearch/SearchResultDetail?inquirytype=EntityName&directionType=PreviousList&searchNameOrder=BARBERSHOPSFINEST%20L150002072210&aggregateId=flal-l15000207221-eb77b4e8-5daf-44d5-88cc-a21eea9526fd&searchTerm=THE%20BARBER%20SHOW%20LLC&listNameOrder=BARBERSHOPSALONSUPPLYII%20P230000743030','No verified website found.'),

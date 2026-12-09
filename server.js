@@ -257,6 +257,21 @@ process.on('unhandledRejection', (reason) => {
 });
 
 const app = express();
+// Also cover early responses from the signed website bridge and static routes.
+app.use((req,res,next)=>{
+ res.setHeader('Content-Security-Policy',"object-src 'none'; base-uri 'self'; frame-ancestors 'self'");
+ res.setHeader('X-Content-Type-Options','nosniff');
+ res.setHeader('X-Frame-Options','SAMEORIGIN');
+ res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
+ res.setHeader('Permissions-Policy','camera=(),microphone=(self),geolocation=()');
+ res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+ res.setHeader('Cross-Origin-Opener-Policy','same-origin-allow-popups');
+ res.setHeader('X-DNS-Prefetch-Control','off');
+ if(req.secure)res.setHeader('Strict-Transport-Security','max-age=31536000; includeSubDomains');
+ if(String(process.env.SBC_CSP_REPORT_ONLY||'true').toLowerCase()==='true')res.setHeader('Content-Security-Policy-Report-Only',"default-src 'self'; base-uri 'self'; frame-ancestors 'self'; object-src 'none'; img-src 'self' data: blob: https:; font-src 'self' data: https:; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; connect-src 'self' https: wss:;");
+ if(req.path.startsWith('/api/'))res.setHeader('Cache-Control','no-store');
+ next();
+});
 // SBC_V6569_GROWTH_503_SENTRY: observe only the Growth Status 5xx path; never log cookies, tokens, request bodies, or SQL.
 app.use((req,res,next)=>{
   const isGrowthStatus=String(req.path||req.url||"").split("?")[0]==="/api/v56240/growth/status";
@@ -2249,19 +2264,38 @@ async function mergeAsyncIngestResultUnlocked(job,result){
   const originalCustomers=Array.isArray(db.customers)?db.customers:[];
   const customers=originalCustomers.map(c=>({...c}));
   const byEmail=new Map(),byPhone=new Map(),byBusiness=new Map();
-  for(const c of customers){if(Number(c?.tenantId)!==tenantId)continue;const e=LEAD_INTAKE_ENGINE.normalizeEmail(c.email);if(e)byEmail.set(e,c);const ph=LEAD_INTAKE_ENGINE.normalizePhone(c.phone);if(ph)byPhone.set(ph.replace(/\D/g,''),c);const b=String(c.businessName||'').trim().toLowerCase();if(b)byBusiness.set(b,c);}
+  const nameKey=value=>String(value||'').normalize('NFC').trim().toLowerCase();
+  function addKey(map,key,row){if(key)map.set(key,!map.has(key)||map.get(key)===row?row:null);}
+  function indexRow(row){
+    addKey(byEmail,LEAD_INTAKE_ENGINE.normalizeEmail(row.email),row);
+    addKey(byPhone,LEAD_INTAKE_ENGINE.normalizePhone(row.phone).replace(/\D/g,''),row);
+    addKey(byBusiness,nameKey(row.businessName),row);
+  }
+  for(const c of customers){if(Number(c?.tenantId)!==tenantId)continue;indexRow(c);}
   let added=0,updated=0,duplicates=0,count=0,quarantined=0,enrichmentQueue=[];
   let initialSaveCommitted=false;
   try{
     for await(const line of rl){if(!line.trim())continue;let lead;try{lead=JSON.parse(line)}catch{continue}count++;
+      const email=LEAD_INTAKE_ENGINE.normalizeEmail(lead.email),phone=LEAD_INTAKE_ENGINE.normalizePhone(lead.phone).replace(/\D/g,'');
+      const hits=[byEmail.get(email),byPhone.get(phone)].filter(x=>x!==undefined);
+      const existing=hits.find(Boolean);
+      if(lead.intakeDisposition!=='QUARANTINE'&&(hits.includes(null)||new Set(hits).size>1||
+          (existing&&(nameKey(existing.businessName)!==nameKey(lead.businessName)||
+            (email&&existing.email&&LEAD_INTAKE_ENGINE.normalizeEmail(existing.email)!==email)||
+            (phone&&existing.phone&&LEAD_INTAKE_ENGINE.normalizePhone(existing.phone).replace(/\D/g,'')!==phone)))||
+          (!existing&&byBusiness.has(nameKey(lead.businessName))))){
+        lead.intakeDisposition='QUARANTINE';lead.quarantineReason='AMBIGUOUS_ACCOUNT_MATCH';
+      }
       if(String(lead.intakeDisposition||'')==='QUARANTINE'){
         quarantined++;
-        if(mysqlPool){await mysqlPool.query('INSERT INTO sbc_lead_quarantine(id,tenant_id,batch_id,row_number,business_name,contact_name,email,phone,website,industry,lead_score,lead_temperature,reason,status,payload_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[id('qlead'),Number(job.tenantId),String(job.batchId||lead.intakeBatchId||''),count,String(lead.businessName||''),String(lead.contactName||''),String(lead.email||''),String(lead.phone||''),String(lead.website||''),String(lead.industry||''),Number(lead.leadScore||0),String(lead.leadTemperature||'cold'),String(lead.quarantineReason||'LOW_QUALITY_SCORE_BELOW_55'),'QUARANTINED',JSON.stringify(lead),sqlDateTime(lead.ingestTimestamp||now()),sqlDateTime(now())]).catch(e=>{throw e;});}
+        if(!mysqlPool)throw Error('INGEST_QUARANTINE_DATABASE_REQUIRED');
+        const rowNumber=lead.sourceRow||count;
+        const quarantineId='qlead_'+crypto.createHash('sha256').update(JSON.stringify([tenantId,job.batchId,rowNumber,lead.submittedFields||[lead.businessName,lead.email,lead.phone,lead.website,lead.contactName,lead.industry,lead.address,lead.city,lead.zip,lead.source]])).digest('hex');
+        if(mysqlPool){await mysqlPool.query('INSERT INTO sbc_lead_quarantine(id,tenant_id,batch_id,`row_number`,business_name,contact_name,email,phone,website,industry,lead_score,lead_temperature,reason,status,payload_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id',[quarantineId,Number(job.tenantId),String(job.batchId||lead.intakeBatchId||''),rowNumber,String(lead.businessName||''),String(lead.contactName||''),String(lead.email||''),String(lead.phone||''),String(lead.website||''),String(lead.industry||''),Number(lead.leadScore||0),String(lead.leadTemperature||'cold'),String(lead.quarantineReason||'LOW_QUALITY_SCORE_BELOW_55'),'QUARANTINED',JSON.stringify(lead),sqlDateTime(lead.ingestTimestamp||now()),sqlDateTime(now())]).catch(e=>{throw e;});}
         continue;
       }
-      const existing=byEmail.get(LEAD_INTAKE_ENGINE.normalizeEmail(lead.email))||byPhone.get(LEAD_INTAKE_ENGINE.normalizePhone(lead.phone).replace(/\D/g,''))||byBusiness.get(String(lead.businessName||'').trim().toLowerCase());
-      if(existing){duplicates++;if(!existing.contactName&&lead.contactName)existing.contactName=lead.contactName;if(!existing.email&&lead.email)existing.email=lead.email;if(!existing.phone&&lead.phone)existing.phone=lead.phone;if(!existing.website&&lead.website)existing.website=lead.website;if(!existing.industry&&lead.industry)existing.industry=lead.industry;existing.leadScore=Math.max(Number(existing.leadScore||0),Number(lead.leadScore||0));existing.leadTemperature=Number(existing.leadScore||0)>=80?'hot':Number(existing.leadScore||0)>=55?'warm':String(existing.leadTemperature||'cold');existing.updatedAt=now();}
-      else {const customer={id:'lead_'+crypto.randomBytes(8).toString('hex'),...lead,tenantId,createdAt:now(),updatedAt:now()};customers.push(customer);added++;if(customer.email)byEmail.set(LEAD_INTAKE_ENGINE.normalizeEmail(customer.email),customer);if(customer.phone)byPhone.set(LEAD_INTAKE_ENGINE.normalizePhone(customer.phone).replace(/\D/g,''),customer);if(customer.businessName)byBusiness.set(String(customer.businessName).trim().toLowerCase(),customer);if(customer.website&&enrichmentQueue.length<10)enrichmentQueue.push(customer);}
+      if(existing){duplicates++;if(!existing.contactName&&lead.contactName)existing.contactName=lead.contactName;if(!existing.email&&lead.email)existing.email=lead.email;if(!existing.phone&&lead.phone)existing.phone=lead.phone;if(!existing.website&&lead.website)existing.website=lead.website;if(!existing.industry&&lead.industry)existing.industry=lead.industry;existing.leadScore=Math.max(Number(existing.leadScore||0),Number(lead.leadScore||0));existing.leadTemperature=Number(existing.leadScore||0)>=80?'hot':Number(existing.leadScore||0)>=55?'warm':String(existing.leadTemperature||'cold');existing.updatedAt=now();indexRow(existing);}
+      else {const customer={id:'lead_'+crypto.randomBytes(8).toString('hex'),...lead,tenantId,createdAt:now(),updatedAt:now()};customers.push(customer);added++;indexRow(customer);if(customer.website&&enrichmentQueue.length<10)enrichmentQueue.push(customer);}
       if(count%250===0)await new Promise(r=>setImmediate(r));
     }
     db.customers=customers;
@@ -3484,7 +3518,7 @@ app.disable('x-powered-by');const sbcProxyHopsRaw=String(process.env.SBC_TRUST_P
   const origin=req.headers.origin;
   if(origin && PORTAL_ORIGINS.has(origin)){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Headers','Content-Type, Authorization');res.setHeader('Access-Control-Allow-Methods','GET,POST,PATCH,OPTIONS');}
   if(req.method==='OPTIONS' && origin && PORTAL_ORIGINS.has(origin)) return res.status(204).end();
-res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','SAMEORIGIN');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('Permissions-Policy','camera=(),microphone=(self),geolocation=()');res.setHeader('Cross-Origin-Resource-Policy','same-origin');res.setHeader('Cross-Origin-Opener-Policy','same-origin-allow-popups');res.setHeader('X-DNS-Prefetch-Control','off');if(req.secure)res.setHeader('Strict-Transport-Security','max-age=31536000; includeSubDomains');if(String(process.env.SBC_CSP_REPORT_ONLY||'true').toLowerCase()==='true')res.setHeader('Content-Security-Policy-Report-Only',"default-src 'self'; base-uri 'self'; frame-ancestors 'self'; object-src 'none'; img-src 'self' data: blob: https:; font-src 'self' data: https:; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; connect-src 'self' https: wss:;");if(req.path.startsWith('/api/'))res.setHeader('Cache-Control','no-store');next()});app.use(express.urlencoded({extended:false}));app.use(express.json({limit:'10mb',verify:(req,res,buf)=>{req.rawBody=Buffer.from(buf)}}));
+next()});app.use(express.urlencoded({extended:false}));app.use(express.json({limit:'10mb',verify:(req,res,buf)=>{req.rawBody=Buffer.from(buf)}}));
 app.use(RUNTIME_HARDENING.runtimeMiddleware({slowMs:Number(process.env.SBC_SLOW_REQUEST_MS||2500),timeoutMs:Number(process.env.SBC_REQUEST_TIMEOUT_MS||120000),onEvent:(e)=>{try{jsonLog(e.type==='slow_request'?'warn':'info',e.type,e)}catch(_){}}}));
 function kimGreatnessGate(req,res,next){
   if(!req.user)return res.status(401).json({error:'Authentication required.'});
@@ -5263,7 +5297,7 @@ app.post('/api/public/checkout',async(req,res)=>{
     catch(_){return res.status(503).json({ok:false,code:'SQUARE_PREFLIGHT_UNAVAILABLE',error:'Secure checkout temporarily unavailable. No customer or order was created.'});}
     if(!squareLocationProbe?.reachable)return res.status(503).json({ok:false,code:'SQUARE_PREFLIGHT_UNAVAILABLE',error:'Square location could not be verified. No customer or order was created.'});
     const c=siteSigned?await SBC_CUSTOMER_JOURNEY.checkoutCustomer(tenantId,{
-      requestId:'checkout_'+websiteRequestId,businessName:name,contactName:String(b.contactName||'').trim(),phone,email,
+      designConcept:b.designConcept,requestId:'checkout_'+websiteRequestId,businessName:name,contactName:String(b.contactName||'').trim(),phone,email,
       serviceSlug:pkg.serviceSlug,serviceInterest:pkg.name,packageId:pkg.journeyPackage,intent:'checkout',
       message:'Customer requested the published '+pkg.name+' checkout. Payment has not been confirmed.',sourcePage:b.sourcePage,privacyAcknowledged:b.privacyAcknowledged===true
     }):{id:id('cust'),tenantId,businessName:name,contactName:String(b.contactName||'').trim(),phone,email,status:'Proposal',source:'Public Checkout',createdAt:now(),updatedAt:now()};
@@ -8240,6 +8274,12 @@ app.post('/api/portal/activate',rateLimit(),async(req,res)=>{
  try{return res.json(await SBC_CUSTOMER_ACCESS.activate(tenantId,req.body||{}))}catch(e){return res.status(e.status||503).json({ok:false,code:e.status?e.message:'ACTIVATION_UNCONFIRMED'})}
 });
 require('./enterprise/sbc-connected-journey-routes.cjs').register(app,{service:SBC_CUSTOMER_JOURNEY,recovery:SBC_APPOINTMENT_RECOVERY,auth,portalAuth,requireTenant:requireRequestTenant});
+require('./enterprise/sbc-office-box-subscription.cjs').register(app,{
+ portalAuth,service:SBC_CUSTOMER_JOURNEY,squareApi,environment:squareEnvironment,siteTenant:sbcMarketSiteTenant,
+ ready:()=>!SBC_RUNTIME_READ_ONLY&&!sbcShutdownStarted&&!!mysqlPool&&MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&sbcWriterLeaseReady&&
+  squareConfigured()&&squareWebhookConfigured()&&!!process.env.SBC_OFFICE_BOX_URL&&
+  String(process.env.SBC_WEBHOOK_SECRET||'').length>=32&&!RUNTIME_GATE.blocked('NEW_CHECKOUTS')
+});
 // Dispatch remains opt-in, writer-gated and silent unless explicitly configured.
 if(process.env.SBC_APPOINTMENT_MESSAGES_ENABLED==='true'){
  let recoveryRunning=false;
@@ -10690,6 +10730,16 @@ const startOperationalRuntime=async()=>{if(SBC_RUNTIME_READ_ONLY){console.log('[
     tenantRevenueSupervisor();
     sbcBackgroundTimers.push(setInterval(tenantRevenueSupervisor,Math.max(300000,Number(process.env.SBC_TENANT_SUPERVISOR_INTERVAL_MS||300000))));
     sbcBackgroundTimers.push(setInterval(V569_PRODUCTION_EXPANSION.capabilitySweep,300000));
+    const syncMonthlyEntitlements=require('./enterprise/sbc-monthly-entitlement.cjs').createSweep(()=>{
+      if(!mysqlPool||SBC_RUNTIME_READ_ONLY||sbcShutdownStarted||!sbcWriterLeaseReady||!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||
+         RUNTIME_GATE.blocked('AGENT_WORKERS')||!squareConfigured()||!process.env.SBC_OFFICE_BOX_URL||String(process.env.SBC_WEBHOOK_SECRET||'').length<32)return null;
+      const site=V569_PRODUCTION_EXPANSION.tenantFromHost(new URL(SBC_SEARCH_CONSOLE.PROPERTY).hostname);
+      if(!site.ok)return null;
+      return {tenantId:site.tenantId,service:SBC_CUSTOMER_JOURNEY,pool:mysqlPool,api:squareApi,environment:squareEnvironment(),
+       locationId:process.env.SQUARE_LOCATION_ID,baseUrl:process.env.SBC_OFFICE_BOX_URL,secret:process.env.SBC_WEBHOOK_SECRET,fetch:globalThis.fetch,
+       report:(orderId,code)=>console.warn('[OFFICE BOX] Monthly reconciliation held',orderId,code)};
+    });
+    sbcBackgroundTimers.push(setInterval(()=>syncMonthlyEntitlements().catch(()=>console.warn('[OFFICE BOX] Monthly reconciliation unavailable')),300000));
     sbcBackgroundTimers.push(setInterval(()=>processPendingSquareWebhooks().catch(e=>console.warn('Square webhook retry worker:',e.message)),60000)); sbcBackgroundTimers.push(setInterval(()=>cleanupExpiredDemoArtifacts().catch(e=>console.warn('Demo retention:',e.message)),60*60*1000)); cleanupExpiredDemoArtifacts().catch(e=>console.warn('Demo retention startup:',e.message)); processPendingSquareWebhooks().catch(e=>console.warn('Square webhook startup recovery:',e.message)); startKimControlPlane();enterpriseWorkerCycle().catch(e=>console.warn('Enterprise worker startup:',e.message)); SBC_GROWTH_OS_V650.configure({mysqlPool,sqlDateTime,recoveryRequired:()=>Boolean(MYSQL_RECOVERY_REQUIRED)}); SBC_GROWTH_OS_V650.start(); GODKIM_FABRIC.spool.start(); console.log('[GODKIM FABRIC] continuous event pulse active.');
     AUTONOMOUS.ensure(db.fantastic4); AUTONOMOUS.sweep(db.fantastic4,db,{limit:50}); sbcBackgroundTimers.push(setInterval(()=>{ try { const r=AUTONOMOUS.sweep(db.fantastic4,db,{limit:50}); const changed=Number(r?.emitted||0)>0 || Number(r?.result?.processed||0)>0; if(changed) saveData().catch(e=>console.warn('[SBC AUTONOMOUS] persistence:',e.message)); } catch(e){ console.warn('[SBC AUTONOMOUS] sweep:',e.message); } }, Math.max(60000,Number(process.env.SBC_AUTONOMOUS_SWEEP_MS||120000)))); V56_AUTONOMY.scan(db); sbcBackgroundTimers.push(setInterval(()=>{try{const r=V56_AUTONOMY.scan(db);if(r.friction?.length)jsonLog('info','v56_autonomy_radar',{health:r.health,friction:r.friction.slice(0,10),capacity:r.capacity,money:r.money});}catch(e){jsonLog('error','v56_autonomy_radar_error',{error:e.message});}},Math.max(60000,Number(process.env.SBC_V56_AUTONOMY_RADAR_MS||300000))));
     if(String(process.env.SBC_KIM_AUTONOMOUS_MODE||'guarded').toLowerCase()!=='off'){ const runKim400=async()=>{try{if(RUNTIME_GATE.blocked('FULFILLMENT_AUTOMATION')||RUNTIME_GATE.blocked('AGENT_WORKERS')||RUNTIME_GATE.blocked('ROUTINE_AUTOMATION'))return;const r=V400.kimSweep(v400Orders(),{name:'Kim'});console.log(`[KIM V40] fulfillment sweep actions=${(r.actions||[]).length}`);}catch(e){console.warn('[KIM V40] fulfillment sweep:',e.message);}};runKim400();sbcBackgroundTimers.push(setInterval(runKim400,Math.max(60000,Number(process.env.SBC_KIM_FULFILLMENT_SWEEP_MS||300000)))); const runKim370=async()=>{try{if(RUNTIME_GATE.blocked('AGENT_WORKERS')||RUNTIME_GATE.blocked('ROUTINE_AUTOMATION'))return;await kim370LoadMissions();const r=V370.tick(kim370Context());for(const m of r.created||[])await kim370PersistMission(m);console.log(`[KIM V37] sweep health=${r.health.score} missions=${(r.created||[]).length}`);}catch(e){console.warn('[KIM V37] sweep:',e.message);}}; runKim370(); sbcBackgroundTimers.push(setInterval(runKim370,Math.max(60000,Number(process.env.SBC_KIM_SWEEP_MS||300000)))); }}else console.log('[SBC CLUSTER] web worker online; background jobs owned by cluster leader.');}; if(httpServer.listening){ await startOperationalRuntime(); } else { httpServer.listen(process.env.PORT || 3000,startOperationalRuntime); }

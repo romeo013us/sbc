@@ -36,7 +36,8 @@ module.exports=function registerLeadIntake(app,{auth,ownerOnly,getContext}){
   });
   app.get('/api/v56131/lead-intake/status',auth,(req,res)=>{
     try{
-      const ctx=getContext(); const customers=Array.isArray(ctx.db.customers)?ctx.db.customers:[];
+      const ctx=getContext(); const tenantId=Number(global.__SBC_REQUIRE_TENANT(req));
+      const customers=(Array.isArray(ctx.db.customers)?ctx.db.customers:[]).filter(c=>Number(c.tenantId)===tenantId);
       const scored=customers.filter(c=>Number.isFinite(Number(c.leadScore))).length;
       res.json({ok:true,version:INTAKE.VERSION,totalLeads:customers.length,scored,hot:customers.filter(c=>String(c.leadTemperature).toLowerCase()==='hot').length,warm:customers.filter(c=>String(c.leadTemperature).toLowerCase()==='warm').length,cold:customers.filter(c=>String(c.leadTemperature).toLowerCase()==='cold').length});
     }catch(e){res.status(500).json({ok:false,error:'Lead intake status unavailable.'});}
