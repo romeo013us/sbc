@@ -208,3 +208,17 @@ test('case handoff routes once to the active department inside the account tenan
  assert.throws(()=>service.detail(cid,{...owner,tenantId:2},2),/ACCOUNT_NOT_FOUND/);
  await assert.rejects(service.handoff(cid,owner,1,{...input,followUpDate:'2026-02-31'}),/HANDOFF_DATE_REQUIRED/);
 });
+
+test('assigned CRM prospects have a private concept before their first inquiry',()=>{
+ const {db,service}=fixture();
+ const contact={id:'prospect',tenantId:1,assignedTo:'am',businessName:'Café José',industry:'Restaurant',email:'person@example.invalid',status:'Lead'};
+ db.customers.push(contact);
+ const current=()=>service.detail(contact.id,manager,1).prospectConcept;
+ assert.deepEqual(current(),{businessName:'Café José',designConcept:'food'});
+ contact.industry='Plumbing';assert.equal(current().designConcept,'service');
+ assert.throws(()=>service.detail(contact.id,{...manager,id:'other'},1),/ACCOUNT_NOT_FOUND/);
+ contact.doNotContact=true;assert.equal(current(),null);contact.doNotContact=false;
+ contact.intakeDisposition='QUARANTINE';assert.equal(current(),null);delete contact.intakeDisposition;
+ contact.businessName='Broken\uFFFD';assert.equal(current(),null);
+ assert.equal(db.tasks.length,0);assert.equal(db.activities.length,0);
+});

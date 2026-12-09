@@ -3,6 +3,8 @@
 // Public inquiries are requests, never proof of identity, consent, booking or payment.
 const {createHash}=require('node:crypto');
 const {accessible,sameTenant,suppressed}=require('./sbc-sales-p0p1.cjs');
+const {invalidFields}=require('./crm-text-integrity-v66140.cjs');
+const CONCEPTS=new Set(['barber','auto','food','service']);
 const REVENUE_TRUTH=require('./sbc-revenue-reporting-truth-v66142.cjs');
 const REVENUE_GATE=require('./v56134-god-tier-revenue.js');
 const SERVICES=new Set(['website-design','domains-hosting','business-email','google-business-visibility','social-media-setup','business-cards','flyers-marketing','led-neon-signs','ongoing-business-support','office-box','individual-web-products','florida-notary','business-launch']);
@@ -29,6 +31,19 @@ function sourcePage(value){
  for(const key of ['utm_source','utm_medium','utm_campaign','utm_content','first_utm_source']){const v=u.searchParams.get(key)||'';if(/^[a-z0-9][a-z0-9_-]{0,63}$/.test(v))out.searchParams.set(key,v)}return out.href;
  }catch{return 'https://sbcmia.com/contact.php'}
 }
+function prospectConcept(customer){
+ const name=text(customer.businessName,160);
+ if(!name||suppressed(customer)||customer._recoveryProjection||customer.intakeDisposition==='QUARANTINE'||
+    /^(?:archived|deleted|duplicate|quarantined)$/i.test(customer.status||'')||invalidFields(customer,{includeNotes:false}).length)return null;
+ const industry=text(customer.industry,120).normalize('NFKC').toLowerCase();
+ const templates=[
+  ['auto',/\b(auto(?:motive|mobile|body)?|tires?|mechanics?|collision)\b/u],
+  ['barber',/\b(barber(?:shop)?s?|salons?|hairdressers?)\b/u],
+  ['food',/\b(restaurants?|caf[eé]s?|catering|baker(?:y|ies)|dining|food)\b/u]
+ ];
+ const template=templates.find(([,pattern])=>pattern.test(industry));
+ return {businessName:name,designConcept:template?template[0]:'service'};
+}
 function normalize(b){
  const serviceSlug=SERVICES.has(b.serviceSlug)?b.serviceSlug:'';
  const packageId=Object.hasOwn(PACKAGES,b.packageId)?b.packageId:Object.keys(PACKAGES).find(k=>PACKAGES[k]===b.packageName)||'';
@@ -40,7 +55,7 @@ function normalize(b){
  serviceSlug,serviceInterest:text(b.serviceInterest||b.service,160),packageId,intent,
  preferredWindow:text(b.preferredWindow,160),timeZone,sourcePage:sourcePage(b.sourcePage),privacyAcknowledged:b.privacyAcknowledged===true};
  if(b.designConcept!==undefined){
-  if(serviceSlug!=='website-design'||!['barber','auto','food'].includes(b.designConcept)||
+  if(serviceSlug!=='website-design'||!CONCEPTS.has(b.designConcept)||
      !out.businessName||!out.privacyAcknowledged)fail('INVALID_DESIGN_CONCEPT');
   out.designConcept=b.designConcept;
  }
@@ -144,7 +159,7 @@ function createService({db,id,now=()=>new Date().toISOString(),save,writerReady=
   status:qa?'Protected QA — not customer fulfillment':paid.has(o)?p?.status||'Paid — checklist pending':'Payment verification required',revision:p?.revision||0,
   steps:qa?[]:p?.steps||[],previewUrl:qa||!paid.has(o)?'':safeUrl(p?.previewUrl),deliveryUrl:!qa&&paid.has(o)&&p?.status==='Delivered'?safeUrl(p?.deliveryUrl):'',customerMessage:qa?'Internal QA payment; excluded from customer revenue and delivery.':!paid.has(o)?'Payment evidence requires reconciliation. Customer delivery is on hold.':p?.customerMessage||'',
   canApprove:!qa&&paid.has(o)&&!!safeUrl(p?.previewUrl)&&p?.steps?.some(s=>s.key==='qa'&&s.completed)&&!p?.steps?.some(s=>s.key==='approval'&&s.completed)};}
- function detail(cid,actor,tid){const c=account(cid,actor,tid),s=getState(c),paid=paidForTenant(tid);return {ok:true,readOnly:!writerReady(),account:row(c,paid),inquiries:s.inquiries||[],events:s.events||[],
+ function detail(cid,actor,tid){const c=account(cid,actor,tid),s=getState(c),paid=paidForTenant(tid);return {ok:true,readOnly:!writerReady(),account:row(c,paid),prospectConcept:prospectConcept(c),inquiries:s.inquiries||[],events:s.events||[],
   handoffs:(db.tasks||[]).filter(t=>sameTenant(t,tid)&&t.customerId===c.id&&t.caseHandoff).map(t=>({action:t.title,status:t.status,assignedTo:t.assignedToName,ownerReview:t.ownerRoutingReview,followUp:t.caseHandoff.followUpDate})),orders:ordersFor(c).map(o=>orderView(o,paid)),appointments:(db.appointments||[]).filter(a=>sameTenant(a,tid)&&String(a.customerId)===String(c.id)),consents:s.consents||{},reminders:s.reminders||[]}}
  function handoff(cid,actor,tid,body){return transaction(()=>{
   const c=account(cid,actor,tid);
