@@ -3,6 +3,7 @@ const {randomUUID}=require('node:crypto');
 const {parsed}=require('./sbc-connected-journey.cjs');
 const PRICES=Object.freeze({starter:49,business:99,professional:149,team:199});
 const TERMS='office-box-monthly-v1';
+function pending(row,notes){return row?.status==='Pending'&&notes.paymentStatus==='Pending'&&(row.paymentStatus==null||row.paymentStatus==='Pending');}
 function fail(code,status){throw Object.assign(new Error(code),{status,code});}
 function offer(plan,env){
  if(!Object.hasOwn(PRICES,plan))return null;
@@ -64,7 +65,7 @@ function register(app,{portalAuth,service,squareApi,environment,ready,siteTenant
     const row=previous[0],notes=parsed(row),r=notes.monthlyCheckout;
     if(previous.length!==1||!r||r.plan!==o.plan||r.amount!==o.amount||r.location!==location||
        r.environment!==rail||r.variation!==o.variation||r.termsVersion!==TERMS||
-       row.status!=='Pending'||row.paymentStatus!=='Pending')
+       !pending(row,notes))
      fail('OFFICE_BOX_EXISTING_BILLING_REVIEW_REQUIRED',409);
     return {...r,id:row.id,url:notes.squarePaymentLinkUrl||''};
    }
@@ -91,7 +92,7 @@ function register(app,{portalAuth,service,squareApi,environment,ready,siteTenant
   return service.transaction(()=>{
    const c=context(req),row=service.db.orders.find(x=>x.id===reservation.id&&x.customerId===c.id&&Number(x.tenantId)===Number(c.tenantId));
    const notes=parsed(row);
-   if(!row||notes.monthlyCheckout?.requestKey!==reservation.requestKey||row.paymentStatus!=='Pending'||
+   if(!row||notes.monthlyCheckout?.requestKey!==reservation.requestKey||!pending(row,notes)||
       (notes.squareOrderId&&notes.squareOrderId!==link.order_id))fail('OFFICE_BOX_BILLING_REVIEW_REQUIRED',409);
    Object.assign(notes,{squareOrderId:link.order_id,squarePaymentLinkId:link.id,squarePaymentLinkUrl:url});
    row.notes=JSON.stringify(notes);row.updatedAt=service.now();
