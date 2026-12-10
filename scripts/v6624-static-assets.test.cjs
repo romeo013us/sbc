@@ -67,9 +67,9 @@ async function run(){
     url+' must not receive SPA index instead of asset');
    if(url==='/manifest.webmanifest')assert.ok(JSON.parse(response.body).name);
   }
-  const denied=await request('/starter-leads/prospects.csv');
-  assert.equal(denied.status,404,'prospect CSV remains inaccessible');
-  assert.equal(denied.body,'','CSV guard must terminate before SPA fallback');
+  for(const url of ['/starter-leads/prospects.csv','/prospects%2Ecsv','/%73tarter-leads/prospects.txt','/starter-leads%2Fdata.txt']){
+   const denied=await request(url);assert.equal(denied.status,404,url+' remains inaccessible');assert.equal(denied.body,'','CSV guard must terminate before SPA fallback');
+  }
   console.log('[SBC V6624 STATIC ASSETS] PASS: actual Express HTTP CSS/JS/manifest/logo, CSV blocked, no HTML fallback, generator newline protected');
  }finally{await new Promise((resolve,reject)=>listener.close(e=>e?reject(e):resolve()));}
 }
