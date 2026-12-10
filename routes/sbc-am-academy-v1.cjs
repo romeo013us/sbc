@@ -118,7 +118,10 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   res.setHeader('Cache-Control','no-store');
   try{const ctx=context(req,true);if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
    const headers=req.headers||{};if(headers['x-sbc-academy-practice']!=='1'||!/^application\/json(?:;|$)/i.test(headers['content-type']||'')||headers['sec-fetch-site']!=='same-origin')fail('ACADEMY_AI_ORIGIN_DENIED',403);
-   BUDGET.permit(ctx.s,ctx.db,ctx.user.id);
+   if(req.body?.arena===true){
+    const access=await practiceAccess(ctx);
+    if(!['INITIAL_TRAINING','IN_SHIFT_REINFORCEMENT'].includes(access))fail('ACADEMY_AI_CLOCK_REQUIRED',409);
+   }else BUDGET.permit(ctx.s,ctx.db,ctx.user.id);
    return res.json({ok:true,...await aiPractice.run({tenant:ctx.tenant,user:ctx.user,active:true},req.body,FILIPINO_STUDY.scenarios)});
   }catch(e){return error(res,e);}
  });
@@ -189,6 +192,10 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
  get('/window',async (ctx,req)=>{
   const base={...budget(ctx),guidedPracticum:ctx.user.role==='account_manager'?guidedState(ctx):null,recoveryCheckpoint:ctx.user.role==='account_manager'?RECOVERY.publicRecord(RECOVERY.get(ctx.s,ctx.tenant,ctx.user.id)):null,readOnly:isReadOnly(),payrollAuthority:'SBC official employee time clock',wagesNotCapped:true};
   if(req.query?.filStudy==='1'){const access=await practiceAccess(ctx);return {...base,filipinoStudy:FILIPINO_STUDY,aiPracticeAvailable:ctx.user.role==='account_manager'&&access==='INITIAL_TRAINING'&&!isReadOnly()&&aiPractice.available()};}
+  if(req.query?.salesArena==='1'){
+   const access=await practiceAccess(ctx);
+   return {arenaScenarios:AI_PRACTICE.arenaScenarios.map(({id,title})=>({id,title})),arenaAvailable:ctx.user.role==='account_manager'&&['INITIAL_TRAINING','IN_SHIFT_REINFORCEMENT'].includes(access)&&!isReadOnly()&&aiPractice.available(),arenaAccess:access,certificationCredit:false};
+  }
   if(req.query?.expert==='1'){await practiceAccess(ctx);return {...base,expertStudy:EXPERT_STUDY};}
   if(ctx.user.role!=='account_manager')return base;
   const u=target(ctx,ctx.user.id),profile=await readProfile(ctx,u);
