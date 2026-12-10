@@ -301,3 +301,25 @@ test('owner portfolio selectors recognize active Account Managers before trainin
  assert.match(crm,/staff\.visible\.map/);
  assert.doesNotMatch(crm,/No Sales Callers yet|role==='caller'/);
 });
+
+
+test('Supervisor 360 projects only tenant-scoped provider-identified call attempts and never claims audio access',async()=>{
+ const {snapshot}=require('../enterprise/sbc-call-supervisor-v1.cjs');
+ const sid='CA'+'a'.repeat(32),other='CA'+'b'.repeat(32);
+ const make=(id,tenant,status,providerStatus,callSid)=>({id,tenant_id:tenant,meta_json:JSON.stringify({tenantId:tenant,actorId:'am1',customerId:'lead1',status,providerStatus,childCallSid:callSid,parentCallSid:other,startedAt:'2026-12-10T14:00:00Z'})});
+ const rows=[make('a',5,'DIALING','in-progress',sid),make('b',9,'DIALING','in-progress',other),make('c',5,'COMPLETED','completed',other),make('d',5,'DIALING','ringing',''),make('e',5,'DIALING','in-progress',other)];
+ const requested=[];
+ const people=[{id:'am1',tenantId:5,role:'account_manager',active:true,name:'JM'}];
+ const out=await snapshot({rows,tenant:5,people,providerReady:true,readStatus:async id=>{requested.push(id);if(id===other)throw Error('provider unavailable');return 'in-progress'}});
+ assert.deepEqual(requested.sort(),[sid,other].sort());
+ assert.equal(out.calls.length,3);
+ assert.equal(out.calls.find(c=>c.attemptId==='a').state,'CONNECTED');
+ assert.equal(out.calls.find(c=>c.attemptId==='d').state,'UNVERIFIED');
+ assert.equal(out.calls.find(c=>c.attemptId==='e').state,'UNVERIFIED');
+ assert.equal(out.coverageComplete,false);assert.equal(out.audioAvailable,false);
+ assert(!JSON.stringify(out).includes(sid));assert(!JSON.stringify(out).includes(other));
+ const offline=await snapshot({rows,tenant:5,people,providerReady:false,readStatus:()=>{throw Error('must not read')}});
+ assert.equal(offline.coverageComplete,false);assert(offline.calls.every(c=>c.state==='UNVERIFIED'));
+ const empty=await snapshot({rows:[],tenant:5,people,providerReady:true,readStatus:()=>{throw Error('must not read')}});
+ assert.equal(empty.calls.length,0);assert.equal(empty.audioAvailable,false);
+});
