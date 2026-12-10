@@ -427,3 +427,23 @@ test('owner graduation controls recover after mutations and preserve clearance r
   learner.active=false;update();assert.equal(nodes.ownerProductionRevoke.disabled,true);
  }
 });
+
+
+test('trainer checkpoint visibly explains the pause, resumes after correct answer and never repeats during the page session',async()=>{
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+ for(const root of ['public','browser_public']){
+  const source=fs.readFileSync(path.join(__dirname,'..',root,'sbc-am-academy-media-v1.js'),'utf8');
+  const start=source.indexOf(' let checkpointShown='),end=source.indexOf(' function clearMedia',start);
+  const panel={children:[],hidden:false,replaceChildren(){this.children=[]},append(...nodes){this.children.push(...nodes)},scrollIntoView(){this.scrolled=true}};
+  const node={duration:56,currentTime:28,hidden:false,paused:false,pauseCount:0,pause(){this.paused=true;this.pauseCount++},play(){this.paused=false;return Promise.resolve()}};
+  const document={createElement:()=>({setAttribute(){},dataset:{}})};
+  const api=vm.runInNewContext(source.slice(start,end)+';({coachReset,pauseForCoach})',{$:()=>panel,document,checkpoints:[['Title','Question','Correct','Wrong','Título','Pregunta','Correcto','Mal']],mediaNow:()=>node,Promise});
+  api.coachReset('am-01',false);assert.equal(panel.hidden,true);
+  api.pauseForCoach(node);assert.equal(node.paused,true);assert.equal(panel.hidden,false);assert.equal(Boolean(panel.scrolled),false);
+  const wrong=panel.children.find(x=>x.dataset.coachChoice==='1'),correct=panel.children.find(x=>x.dataset.coachChoice==='0');
+  wrong.onclick();assert.equal(node.paused,true);
+  await correct.onclick();assert.equal(node.paused,false);assert.equal(node.currentTime,28);
+  api.pauseForCoach(node);assert.equal(node.pauseCount,1);
+  api.coachReset('am-01',false);api.pauseForCoach(node);assert.equal(node.pauseCount,1);
+ }
+});
