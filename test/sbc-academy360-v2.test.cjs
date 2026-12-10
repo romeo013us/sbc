@@ -447,3 +447,34 @@ test('trainer checkpoint visibly explains the pause, resumes after correct answe
   api.coachReset('am-01',false);api.pauseForCoach(node);assert.equal(node.pauseCount,1);
  }
 });
+
+test('AI Sales Arena uses fictional English scenarios and transcript-based coaching only',async()=>{
+ const {createPractice,arenaScenarios}=require('../enterprise/sbc-am-ai-practice-v1.cjs');
+ assert(arenaScenarios.length>=5);assert.equal(new Set(arenaScenarios.map(s=>s.id)).size,arenaScenarios.length);
+ const ctx={tenant:1,user:{id:'am',role:'account_manager'},active:true};
+ let request;const p=createPractice({reserve:async()=>({ok:true}),generate:async x=>{request=x;return {customer:'What would that do for my shop?',coach:'Ask about their current booking process before recommending a service.'}}});
+ const input={arena:true,scenarioId:arenaScenarios[0].id,language:'en',turns:[{role:'learner',text:'Hello, is now a good time?'}]};
+ const r=await p.run(ctx,input,[]);
+ assert.equal(r.mode,'generative');assert.equal(r.certification,false);assert.equal(r.liveCallsAuthorized,false);
+ assert.match(request.system,/transcript/i);assert.match(request.system,/do not infer.*tone/i);assert.match(request.system,/no employment/i);assert.match(request.system,/discovery/i);assert.match(request.system,/next step/i);
+ assert.equal(request.maxOutputTokens,600);assert(!request.system.includes('Hello, is now a good time?'));
+ await assert.rejects(p.run(ctx,{...input,scenarioId:'invented'},[]),/FICTIONAL_INPUT/);
+ await assert.rejects(p.run({...ctx,active:false},input,[]),/CLOCK_REQUIRED/);
+ await assert.rejects(p.run(ctx,{...input,turns:[{role:'learner',text:'my email is real@example.com'}]},[]),/FICTIONAL_INPUT/);
+});
+
+test('Sales Arena access is paid, authenticated, isolated and never mutates official training',async()=>{
+ const {createPractice}=require('../enterprise/sbc-am-ai-practice-v1.cjs');
+ const aiPractice=createPractice({reserve:async()=>({ok:true}),generate:async()=>({customer:'What would this help with?',coach:'Ask one question about the current process.'})});
+ const h=harness({aiPractice}),query={salesArena:'1'},headers={'content-type':'application/json','x-sbc-academy-practice':'1','sec-fetch-site':'same-origin'};
+ const initial=await h.request('GET','/window',{query});assert.equal(initial.data.arenaAvailable,false);
+ await h.request('POST','/window/start');const before=JSON.stringify(h.db);
+ const avail=await h.request('GET','/window',{query});assert.equal(avail.status,200);assert.equal(avail.data.arenaAvailable,true);assert.equal(avail.data.arenaScenarios.length,6);assert(avail.data.arenaScenarios.every(x=>Object.keys(x).sort().join(',')==='id,title'));
+ const body={arena:true,scenarioId:'arena-barbershop',language:'en',turns:[{role:'learner',text:'May I ask about your appointment process?'}]};
+ const r=await h.request('POST','/practice-ai',{body,headers});assert.equal(r.status,200);assert.equal(r.data.certification,false);assert.equal(JSON.stringify(h.db),before);
+ assert.equal((await h.request('POST','/practice-ai',{body})).status,403);
+ h.db.settings.v9.timeEntries[0].activeBreak={kind:'paid_lunch',paid:true,start:new Date().toISOString()};
+ assert.equal((await h.request('GET','/window',{query})).data.arenaAvailable,false);
+ assert.equal((await h.request('POST','/practice-ai',{body,headers})).status,409);
+ assert.equal((await harness({role:'owner',aiPractice}).request('GET','/window',{query})).data.arenaAvailable,false);
+});
