@@ -86,6 +86,19 @@ function hasClearance(s,db,userId,profile){
  return latest?.status==='Certified'&&latest.academyVersion===PRACTICE.VERSION&&latest.capstoneAttemptId===latestAttempt(s,userId,'am-12','sbc_am_roleplay_for_owner_review')?.id&&latest.capstoneReviewId===latestAttempt(s,userId,'am-12','sbc_am_roleplay_for_owner_review')?.academyRubric?.reviewId&&String(latest.certifiedBy||'')!==''&&(!latest.expiresAt||(Number.isFinite(expires)&&expires>Date.now()))&&
  (db?.users||[]).some(u=>String(u.id)===String(latest.certifiedBy)&&u.role==='owner'&&u.active!==false&&Number(u.tenantId)===Number((db.users||[]).find(x=>String(x.id)===String(userId))?.tenantId));
 }
+const PRODUCTION_CLEARANCE_MS=7*86400000;
+function productionClearance(s,db,userId,profile,now=Date.now()){
+ const inactive={active:false};
+ if(pendingWrites.get(db)?.has(String(userId)))return inactive;
+ const u=(db?.users||[]).find(x=>String(x.id)===String(userId)&&x.role==='account_manager'&&x.active!==false);
+ const binding=profileBinding(profile,u);if(!binding||binding.tier!=='standard')return inactive;
+ const record=(Array.isArray(s?.amProductionClearances)?s.amProductionClearances:[]).findLast(x=>x.userId===String(userId)&&x.tenantId===binding.tenantId);
+ if(record?.status!=='granted'||!sameBinding(record.binding,binding)||!Number.isFinite(Date.parse(record.expiresAt))||Date.parse(record.expiresAt)<=now||Date.parse(record.grantedAt)>now||Date.parse(record.expiresAt)-Date.parse(record.grantedAt)!==PRODUCTION_CLEARANCE_MS)return inactive;
+ const capstone=latestAttempt(s,userId,'am-12','sbc_am_roleplay_for_owner_review');
+ const facts=readiness(s,db,userId,profile);
+ if(facts.done!==MODULES.length||!facts.capstoneOwnerPassed||record.reviewId!==capstone?.academyRubric?.reviewId||!sameBinding(binding,capstone?.academyRubric?.tierBinding)||!(db.users||[]).some(x=>String(x.id)===record.actorId&&x.role==='owner'&&x.active!==false&&Number(x.tenantId)===binding.tenantId))return inactive;
+ return {active:true,expiresAt:record.expiresAt,grantedAt:record.grantedAt};
+}
 // Read the authoritative workstation row on every tier-bound clearance check.
 async function loadProfile(pool,tenantId,managerId){
  if(!Number.isSafeInteger(tenantId)||tenantId<1||typeof managerId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/.test(managerId)||typeof pool?.query!=='function')throw Error('ACADEMY_PROFILE_LOOKUP_UNAVAILABLE');
@@ -103,12 +116,11 @@ async function hasCurrentClearance(db,userId,pool){
   if(!u)return false;
   const rubric=latestAttempt(s,userId,'am-12','sbc_am_roleplay_for_owner_review')?.academyRubric;
   const cert=(s?.certifications||[]).filter(c=>String(c.userId)===String(userId)&&c.courseId===COURSE_ID).at(-1);
-  if(!rubric||!cert)return false;
-  // Existing bilingual certifications do not depend on a new profile row.
-  if(!Object.hasOwn(rubric,'tierBinding')&&!Object.hasOwn(cert,'tierBinding'))return hasClearance(s,db,userId)===true;
+  if(rubric&&cert&&!Object.hasOwn(rubric,'tierBinding')&&!Object.hasOwn(cert,'tierBinding')&&hasClearance(s,db,userId))return true;
+  if(!rubric||(!cert&&!Array.isArray(s?.amProductionClearances)))return false;
   const profile=await loadProfile(pool,Number(u.tenantId),String(u.id));
   // Re-read live state following SQL I/O; revocation/re-review during I/O cannot use stale evidence.
-  return hasClearance(db?.settings?.trainingCenterV2,db,userId,profile)===true;
+  return hasClearance(db?.settings?.trainingCenterV2,db,userId,profile)===true||productionClearance(db?.settings?.trainingCenterV2,db,userId,profile).active===true;
  }catch(_){return false;}
 }
 function isTrainingSafeRoute(method,url){
@@ -124,4 +136,4 @@ function isTrainingSafeRoute(method,url){
  /^\/api\/sbc\/academy-am\/v1\/(?:quiz|roleplay|lab)\/am-[0-9]{2}$/.test(path);
  return false;
 }
-module.exports=Object.freeze({COURSE_ID,STAGES,MODULES,stageIndex,completed,objectivePassed,practiced,labPassed,latestAttempt,canEnter,profileBinding,sameBinding,readiness,hasClearance,loadProfile,hasCurrentClearance,isTrainingSafeRoute,beginPendingWrite,endPendingWrite});
+module.exports=Object.freeze({COURSE_ID,STAGES,MODULES,stageIndex,completed,objectivePassed,practiced,labPassed,latestAttempt,canEnter,profileBinding,sameBinding,readiness,hasClearance,loadProfile,hasCurrentClearance,productionClearance,PRODUCTION_CLEARANCE_MS,isTrainingSafeRoute,beginPendingWrite,endPendingWrite});

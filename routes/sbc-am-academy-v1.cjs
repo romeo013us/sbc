@@ -144,7 +144,7 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   const certified=GATES.hasClearance(ctx.db.settings?.trainingCenterV2,ctx.db,u.id,profile)===true;
   const status=certified?'CERTIFIED':!lessonsComplete?'LESSONS_INCOMPLETE':!practicalComplete?'PRACTICUM_INCOMPLETE':receipt?'PENDING_OWNER_REVIEW':'TRAINING_COMPLETED';
   const overrides=(ctx.s.events||[]).filter(e=>e.type==='am_owner_lesson_completion'&&String(e.userId)===String(u.id)&&Number(e.tenantId)===ctx.tenant&&e.courseId===ACADEMY.COURSE_ID).map(e=>({moduleId:e.moduleId,at:e.at,reason:e.reason,actorId:e.actorId}));
-  return {status,done:r.done,total:r.total,missing:r.missing,modules:r.modules||[],overrides,practicalComplete,capstoneOwnerPassed:r.capstoneOwnerPassed===true,readyForCertification:r.ready===true,certified,receipt:receipt?{id:receipt.id,at:receipt.at}:null};
+  return {status,productionClearance:GATES.productionClearance(ctx.s,ctx.db,u.id,profile),done:r.done,total:r.total,missing:r.missing,modules:r.modules||[],overrides,practicalComplete,capstoneOwnerPassed:r.capstoneOwnerPassed===true,readyForCertification:r.ready===true,certified,receipt:receipt?{id:receipt.id,at:receipt.at}:null};
  }
  post('/owner/lesson-completion/:userId/:moduleId',async(ctx,req)=>{
   owner(ctx);
@@ -277,6 +277,18 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   TRAINING.recordEvent(ctx.s,{type:'am_capstone_rubric_review',userId:a.userId,actorId:ctx.user.id,attemptId:a.id,score:result.score,passed:result.passed});
   return {review:result,readiness:GATES.readiness(ctx.s,ctx.db,a.userId,profile)};
  });
+ post('/owner/production-clearance/:userId',async(ctx,req)=>{
+  owner(ctx);const u=target(ctx,req.params.userId),action=req.body?.action;
+  if(!['grant','revoke'].includes(action)||req.body?.confirm!==true)fail('ACADEMY_PRODUCTION_CONFIRMATION_REQUIRED',400);
+  const reason=PRACTICE.validateText(req.body?.reason,20,500);
+  const profile=action==='grant'?await verifiedProfile(ctx,u,req.body?.expectedRevision):await readProfile(ctx,u);
+  const facts=GATES.readiness(ctx.s,ctx.db,u.id,profile),cap=GATES.latestAttempt(ctx.s,u.id,'am-12','sbc_am_roleplay_for_owner_review');
+  if(action==='grant'&&(u.active===false||profile?.tier!=='standard'||facts.done!==12||!facts.capstoneOwnerPassed||!GATES.sameBinding(profile,cap?.academyRubric?.tierBinding)))fail('ACADEMY_PRODUCTION_EVIDENCE_REQUIRED',409);
+  const at=new Date().toISOString(),record={userId:String(u.id),tenantId:ctx.tenant,actorId:String(ctx.user.id),status:action==='grant'?'granted':'revoked',reason,grantedAt:at,...(action==='grant'?{binding:profile,reviewId:cap.academyRubric.reviewId,expiresAt:new Date(Date.parse(at)+GATES.PRODUCTION_CLEARANCE_MS).toISOString()}:{})};
+  ctx.s.amProductionClearances=(Array.isArray(ctx.s.amProductionClearances)?ctx.s.amProductionClearances:[]).filter(x=>x.userId!==record.userId||x.tenantId!==record.tenantId).concat(record);
+  TRAINING.recordEvent(ctx.s,{type:'am_owner_production_clearance',...record,courseId:ACADEMY.COURSE_ID,payrollCredit:false,certificationCredit:false});
+  return {productionClearance:GATES.productionClearance(ctx.s,ctx.db,u.id,profile),graduation:graduation(ctx,u,profile)};
+ });
  post('/owner/certification/:userId',async(ctx,req)=>{
   owner(ctx);const u=target(ctx,req.params.userId),status=req.body?.status;
   if(!['Certified','Revoked'].includes(status))fail('ACADEMY_CERTIFICATION_STATUS_INVALID');
@@ -286,6 +298,7 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   if(status==='Certified'&&(!GATES.readiness(ctx.s,ctx.db,u.id,profile).ready||(profile&&!GATES.sameBinding(profile,capstone?.academyRubric?.tierBinding))))fail('ACADEMY_READINESS_INCOMPLETE',409);
   const cert=TRAINING.certify(ctx.work,()=>{},ctx.user,u.id,{status,reason,courseId:ACADEMY.COURSE_ID});cert.academyVersion=PRACTICE.VERSION;cert.capstoneAttemptId=capstone?.id||null;cert.capstoneReviewId=capstone?.academyRubric?.reviewId||null;
   if(profile)cert.tierBinding=profile;
+  if(status==='Revoked'&&Array.isArray(ctx.s.amProductionClearances))ctx.s.amProductionClearances=ctx.s.amProductionClearances.filter(x=>x.userId!==String(u.id)||x.tenantId!==ctx.tenant);
   return {certification:cert,clearance:GATES.hasClearance(ctx.s,ctx.db,u.id,profile)};
  });
  return {courseId:ACADEMY.COURSE_ID,role:'account_manager',externals:false,ownerCertificationRequired:true};

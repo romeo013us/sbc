@@ -55,7 +55,7 @@
   if(!academyNode)return;const seq=++academyRead;
   try{const r=await fetch('/api/sbc/sales/workforce/academy/me',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
    const d=await r.json();if(!r.ok||d.ok!==true)throw Error('UNAVAILABLE');if(seq!==academyRead)return;
-   const a=d.academy;academyNode.textContent='Academy 360 · '+a.completedModules+'/'+a.totalModules+' modules · '+(a.certified?'Certified':'Certification pending')+' · '+a.trainingMinutes+' / '+a.approvedMinutes+' training minutes'+(a.ownerReviewRequired?' · Owner review required':'')+'. Training budget does not cap earned pay.';
+   const a=d.academy;academyNode.textContent='Academy 360 · '+a.completedModules+'/'+a.totalModules+' modules · '+(a.certified?'Certified':a.productionClearance?.active?'Owner-authorized sales · certification pending':'Certification pending')+' · '+a.trainingMinutes+' / '+a.approvedMinutes+' training minutes'+(a.ownerReviewRequired?' · Owner review required':'')+'. Training budget does not cap earned pay.';
   }catch{if(seq===academyRead)academyNode.textContent='Academy readiness unavailable.';}
  }
  function renderProfile(){
