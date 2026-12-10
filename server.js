@@ -9987,7 +9987,7 @@ app.use(async(req,res,next)=>{
  if(u?.role==='fulfillment')return res.redirect(302,'/sbc-production-workstation.html');
  return next();
 });
-app.use((req,res,next)=>{const name=String(req.path||req.url||'').split('?')[0];if(/\.csv$/i.test(name)||/(?:^|\/)starter-leads(?:\/|$)/i.test(name))return res.status(404).end();next()}); // SBC_V6608_PROSPECT_CSV_PRIVACY_GATE
+app.use((req,res,next)=>{const name=(()=>{try{return decodeURIComponent(String(req.path||req.url||'').split('?')[0]).replace(/\\/g,'/')}catch{return null}})();if(name===null||/\.csv(?:\/|$)/i.test(name)||/(?:^|\/)starter-leads(?:\/|$)/i.test(name)||name.includes('\0'))return res.status(404).end();next()}); // SBC_V6608_PROSPECT_CSV_PRIVACY_GATE
 app.use(express.static(path.join(__dirname,'public'),{dotfiles:'ignore',setHeaders:(res,file)=>{if(/\.[a-f0-9]{12,64}\.(?:js|css|png|jpg|jpeg|webp|svg|woff2?)$/i.test(file))res.setHeader('Cache-Control','public,max-age=31536000,immutable');else{res.setHeader('Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate');res.setHeader('Pragma','no-cache');res.setHeader('Expires','0');}}}));
 // V65.1.3: SPA fallback is registered after every API/HTML route so it cannot shadow later route registrations.
 
