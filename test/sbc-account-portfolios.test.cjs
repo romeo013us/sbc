@@ -323,3 +323,17 @@ test('Supervisor 360 projects only tenant-scoped provider-identified call attemp
  const empty=await snapshot({rows:[],tenant:5,people,providerReady:true,readStatus:()=>{throw Error('must not read')}});
  assert.equal(empty.calls.length,0);assert.equal(empty.audioAvailable,false);
 });
+
+
+test('Supervisor status endpoint rejects nonowners before SQL and isolates owner query',async()=>{
+ const {register:mount}=require('../routes/sbc-call-command-live-v3.cjs');
+ const handlers=new Map();const app={get:(p,...h)=>handlers.set('GET '+p,h.at(-1)),post:()=>{}};
+ let queries=0;const pool={getConnection:async()=>({query:async(sql,args)=>{queries++;assert.match(sql,/WHERE tenant_id=\?/);assert.deepEqual(args,[5,'sbc_call_command_v3']);return [[]]},release(){}})};
+ mount(app,{auth:()=>{},getContext:()=>({mysqlPool:pool,db:{users:[]}})});
+ const handler=handlers.get('GET /api/v6606/crm/call-command/supervisor');
+ assert.equal(typeof handler,'function');
+ const res=()=>({code:200,body:null,headers:{},status(n){this.code=n;return this},json(o){this.body=o;return this},setHeader(k,v){this.headers[k]=v}});
+ const blocked=res();await handler({user:{role:'account_manager',active:true,tenantId:5}},blocked);assert.equal(blocked.code,403);assert.equal(queries,0);
+ const owner=res();await runWithTenantContext({tenantId:5},()=>handler({user:{role:'owner',active:true,tenantId:5}},owner));
+ assert.equal(owner.code,200);assert.equal(owner.body.audioAvailable,false);assert.equal(owner.body.supervisionMode,'STATUS_ONLY');assert.equal(owner.headers['Cache-Control'],'no-store');assert.equal(queries,1);
+});
