@@ -158,8 +158,8 @@ test('trainer checkpoint pauses playback, offers corrective feedback and never g
  await video.play();before=pauses;video.dispatchEvent(new w.Event('timeupdate'));
  assert(pauses>before);assert.equal(video.paused,true);assert.equal(panel.hidden,false);assert.match(panel.textContent,/optional practice.*no certification credit/i);
  const choices=panel.querySelectorAll('[data-coach-choice]');assert.equal(choices.length,2);choices[1].click();assert(panel.textContent.includes('Try again'));assert.equal(video.paused,true);
- rejectPlay=true;choices[0].click();await Promise.resolve();assert.equal(panel.hidden,false);assert.match(panel.textContent,/could not resume/);
- rejectPlay=false;const resume=[...panel.querySelectorAll('button')].find(b=>b.textContent==='Resume lesson');assert(resume);resume.click();await Promise.resolve();assert.equal(video.paused,false);assert.equal(video.currentTime,55);assert.equal(panel.hidden,true);
+ rejectPlay=true;choices[0].click();await new Promise(resolve=>setImmediate(resolve));assert.equal(panel.hidden,false);assert.match(panel.textContent,/could not resume/);
+ rejectPlay=false;const resume=[...panel.querySelectorAll('button')].find(b=>b.textContent==='Resume lesson');assert(resume);resume.click();await new Promise(resolve=>setImmediate(resolve));assert.equal(video.paused,false);assert.equal(video.currentTime,55);assert.equal(panel.hidden,true);
  before=pauses;video.dispatchEvent(new w.Event('timeupdate'));assert.equal(pauses,before);
  await w.SBC_ACADEMY_VIDEO.render('am-01','en');await video.play();before=pauses;video.dispatchEvent(new w.Event('timeupdate'));assert.equal(pauses,before);assert.equal(panel.hidden,true);
  await w.SBC_ACADEMY_VIDEO.render('am-02','en');assert.equal(panel.hidden,true);assert(panel.textContent.includes('Fantastic 4'));assert(plays>=3);
