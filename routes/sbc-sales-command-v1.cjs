@@ -436,7 +436,7 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
   const state=ctx.db.settings?.trainingCenterV2;
   const readiness=ACADEMY_GATES.readiness(state,ctx.db,m,profile),budget=ACADEMY_BUDGET.asOf(state,ctx.db,m);
   return {completedModules:readiness.done,totalModules:readiness.total,readyForOwnerCertification:readiness.ready,
-   certified:ACADEMY_GATES.hasClearance(state,ctx.db,m,profile),trainingMinutes:budget.trainingMinutes,
+   certified:ACADEMY_GATES.hasClearance(state,ctx.db,m,profile),productionClearance:ACADEMY_GATES.productionClearance(state,ctx.db,m,profile),trainingMinutes:budget.trainingMinutes,
    approvedMinutes:budget.approvedMinutes,shiftsUsed:budget.shiftsUsed,ownerReviewRequired:budget.ownerReviewRequired,
    missingModules:readiness.missing,earnedPayUnaffected:true};
  }

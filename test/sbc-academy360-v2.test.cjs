@@ -389,3 +389,19 @@ test('verified lesson reconciliation rejects nonowners, foreign employees and un
  h.setRole('account_manager');assert.equal((await h.request('POST',path,{params:{userId:'am'},body})).status,403);
  h.setRole('owner');const r=await h.request('POST',path,{params:{userId:'am'},body});assert.equal(r.status,200);assert.deepEqual(r.data.reconciled,[]);assert.equal(r.data.graduation.done,11);assert.equal(r.data.graduation.certified,false);
 });
+
+
+test('owner production clearance is separate, expires, requires fresh profile and can be revoked',async()=>{
+ const profile={managerId:'am',tenantId:1,tier:'standard',revision:3};const h=harness({role:'owner',getProfile:async()=>profile}),s=readyFixture(h);
+ require('../enterprise/sbc-am-guided-practicum-v1.cjs').enroll(s,'am',1);
+ const {bilingual,...common}=review.ratings;const input={...review,ratings:{...common,languageHandoff:4},languages:['en'],expectedRevision:3};
+ const path='/owner/production-clearance/:userId',params={userId:'am'},body={action:'grant',confirm:true,expectedRevision:3,reason:'Owner observed the mock call and approves supervised sales while guided training continues.'};
+ assert.equal((await h.request('POST',path,{params,body})).status,409);
+ assert.equal((await h.request('POST','/owner/review/:attemptId',{params:{attemptId:'practice-am-12'},body:input})).status,200);
+ const before=JSON.stringify(h.db.settings.v9),attempts=JSON.stringify(T.ensureState(h.db).attempts);const r=await h.request('POST',path,{params,body});assert.equal(r.status,200);assert.equal(r.data.productionClearance.active,true);assert.equal(r.data.graduation.certified,false);
+ const pool={query:async()=>[[{tier:'standard',revision:3}]]};assert.equal(await G.hasCurrentClearance(h.db,'am',pool),true);assert.equal(G.hasClearance(T.ensureState(h.db),h.db,'am',profile),false);assert.equal(JSON.stringify(h.db.settings.v9),before);assert.equal(JSON.stringify(T.ensureState(h.db).attempts),attempts);
+ assert.equal(await G.hasCurrentClearance(h.db,'am',{query:async()=>[[{tier:'standard',revision:4}]]}),false);
+ const record=T.ensureState(h.db).amProductionClearances.at(-1);assert.equal(G.productionClearance(T.ensureState(h.db),h.db,'am',profile,Date.parse(record.expiresAt)).active,false);
+ h.setRole('account_manager');assert.equal((await h.request('POST',path,{params,body})).status,403);h.setRole('owner');assert.equal((await h.request('POST',path,{params:{userId:'foreign'},body})).status,404);
+ assert.equal((await h.request('POST',path,{params,body:{...body,action:'revoke'}})).status,200);assert.equal(await G.hasCurrentClearance(h.db,'am',pool),false);
+});
