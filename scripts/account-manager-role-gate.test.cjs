@@ -109,3 +109,16 @@ test('uncertified managers may read their own policy, not owner diagnostics or l
  for(const url of ['/api/owner/sales-command/workforce/readiness','/api/owner/sales-command/readiness','/api/sbc/sales/actions/today','/api/v6606/crm/account-portfolios/mine'])assert(!academy.isTrainingSafeRoute('GET',url),url);
  assert(!academy.isTrainingSafeRoute('POST','/api/v6606/crm/account-portfolios/test/call-start'));
 });
+
+test('a trainee may request their own graduation through both gates, but cannot approve or grant clearance',()=>{
+ const academy=require('../enterprise/sbc-am-academy-gates-v1.cjs'),role=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
+ const user={id:'am',role:'account_manager',active:true};
+ const request='/api/sbc/academy-am/v1/graduation/request';
+ assert(academy.isTrainingSafeRoute('POST',request));
+ assert(role.allowAccountManager(user,'POST',request));
+ for(const path of [request+'/another', '/api/sbc/academy-am/v1/owner/production-clearance/am','/api/sbc/academy-am/v1/owner/certification/am']){
+  assert(!role.allowAccountManager(user,'POST',path),path);
+ }
+ assert(!role.allowAccountManager(user,'GET',request));
+ assert(!role.allowAccountManager({...user,active:false},'POST',request));
+});
