@@ -162,6 +162,21 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   }
   return {moduleId:id,completionRecorded:true,evidenceComplete,graduation:graduation(ctx,u,await readProfile(ctx,u))};
  });
+ post('/owner/reconcile-verified/:userId',async(ctx,req)=>{
+  owner(ctx);const u=target(ctx,req.params.userId);
+  if(u.active===false)fail('ACADEMY_EMPLOYEE_INACTIVE',409);
+  const reason=typeof req.body?.reason==='string'?req.body.reason.trim():'';
+  if(req.body?.confirm!==true||reason.length<20||reason.length>500)fail('ACADEMY_OVERRIDE_REASON_REQUIRED',400);
+  const reconciled=[];
+  for(const id of GATES.MODULES){
+   if(GATES.completed(ctx.s,u.id,id)||!TRAINING.findModule(ctx.s,ACADEMY.COURSE_ID,id)||!GATES.objectivePassed(ctx.s,u.id,id)||!GATES.practiced(ctx.s,u.id,id)||!GATES.labPassed(ctx.s,u.id,id))continue;
+   const prior=TRAINING.progressFor(ctx.s,u.id,ACADEMY.COURSE_ID,id),at=new Date().toISOString();
+   TRAINING.upsertProgress(ctx.s,{userId:u.id,courseId:ACADEMY.COURSE_ID,moduleId:id,status:'completed',startedAt:prior?.startedAt||at,completedAt:prior?.completedAt||at});
+   TRAINING.recordEvent(ctx.s,{type:'am_owner_verified_reconciliation',tenantId:ctx.tenant,userId:u.id,actorId:ctx.user.id,courseId:ACADEMY.COURSE_ID,moduleId:id,reason,objectiveAttemptId:GATES.latestAttempt(ctx.s,u.id,id,'sbc_am_objective')?.id,payrollCredit:false,certificationCredit:false});
+   reconciled.push(id);
+  }
+  return {reconciled,graduation:graduation(ctx,u,await readProfile(ctx,u))};
+ });
  post('/graduation/request',async(ctx)=>{
   if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
   const u=target(ctx,ctx.user.id),profile=await readProfile(ctx,u);

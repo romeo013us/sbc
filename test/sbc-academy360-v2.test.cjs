@@ -367,3 +367,25 @@ test('website preview retry names the exact decision, selected option and critic
   assert.equal(r.artifactReview,'OWNER_REVIEW_REQUIRED');assert(!JSON.stringify(lab).includes('"correct"'));
  }
 });
+
+
+test('owner reconciles a verified historical 96% chapter 7 without rewriting assessment or payroll',async()=>{
+ const h=harness({role:'owner'}),s=readyFixture(h),P=require('../enterprise/sbc-am-product-mastery-v1.cjs');
+ const answers=A.QUESTIONS['am-06'].map(q=>q.correct);answers[0]=(answers[0]+1)%3;
+ const a=s.attempts.find(x=>x.id==='quiz-am-06');Object.assign(a,{passed:false,score:96,answers,productMasteryVersion:P.VERSION,productMasteryTotal:27});
+ T.upsertProgress(s,{userId:'am',courseId:A.COURSE_ID,moduleId:'am-06',status:'in_progress'});
+ const prior=JSON.stringify(s.attempts),clock=JSON.stringify(h.db.settings.v9),body={confirm:true,reason:'Owner reviewed the saved chapter seven evidence and confirmed the technical grading issue.'};
+ const r=await h.request('POST','/owner/reconcile-verified/:userId',{params:{userId:'am'},body});assert.equal(r.status,200);assert.deepEqual(r.data.reconciled,['am-06']);assert.equal(r.data.graduation.done,12);assert.equal(r.data.graduation.certified,false);
+ const current=T.ensureState(h.db);assert.equal(JSON.stringify(current.attempts),prior);assert.equal(JSON.stringify(h.db.settings.v9),clock);assert.equal(current.events.filter(e=>e.type==='am_owner_verified_reconciliation').length,1);
+ const again=await h.request('POST','/owner/reconcile-verified/:userId',{params:{userId:'am'},body});assert.equal(again.status,200);assert.deepEqual(again.data.reconciled,[]);
+ assert.equal(T.ensureState(h.db).events.filter(e=>e.type==='am_owner_verified_reconciliation').length,1);
+});
+test('verified lesson reconciliation rejects nonowners, foreign employees and unverified assessment answers',async()=>{
+ const h=harness({role:'owner'}),s=readyFixture(h),P=require('../enterprise/sbc-am-product-mastery-v1.cjs');
+ const a=s.attempts.find(x=>x.id==='quiz-am-06');Object.assign(a,{passed:false,score:96,answers:Array(27).fill(99),productMasteryVersion:P.VERSION,productMasteryTotal:27});
+ T.upsertProgress(s,{userId:'am',courseId:A.COURSE_ID,moduleId:'am-06',status:'in_progress'});
+ const body={confirm:true,reason:'Review existing evidence without inventing a passing assessment.'},path='/owner/reconcile-verified/:userId';
+ assert.equal((await h.request('POST',path,{params:{userId:'foreign'},body})).status,404);
+ h.setRole('account_manager');assert.equal((await h.request('POST',path,{params:{userId:'am'},body})).status,403);
+ h.setRole('owner');const r=await h.request('POST',path,{params:{userId:'am'},body});assert.equal(r.status,200);assert.deepEqual(r.data.reconciled,[]);assert.equal(r.data.graduation.done,11);assert.equal(r.data.graduation.certified,false);
+});
