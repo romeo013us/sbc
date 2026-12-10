@@ -405,3 +405,25 @@ test('owner production clearance is separate, expires, requires fresh profile an
  h.setRole('account_manager');assert.equal((await h.request('POST',path,{params,body})).status,403);h.setRole('owner');assert.equal((await h.request('POST',path,{params:{userId:'foreign'},body})).status,404);
  assert.equal((await h.request('POST',path,{params,body:{...body,action:'revoke'}})).status,200);assert.equal(await G.hasCurrentClearance(h.db,'am',pool),false);
 });
+
+
+test('owner graduation controls recover after mutations and preserve clearance restrictions in both mirrors',()=>{
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+ for(const root of ['public','browser_public']){
+  const source=fs.readFileSync(path.join(__dirname,'..',root,'sbc-am-academy-owner-v2.js'),'utf8');
+  const controls=source.split('\n').find(line=>line.includes('function controls()'));
+  const state={busy:true,readOnly:false,capstone:true};
+  const learner={active:true,profile:{tier:'standard'},budget:{},readiness:{ready:false},graduation:{done:12,capstoneOwnerPassed:true,productionClearance:{active:false},modules:[{completed:false,knowledge:true,workSample:true,practice:true}]}};
+  const ids=['reviewSubmit','extensionSubmit','certifySubmit','revokeSubmit','ownerProductionGrant','ownerProductionRevoke','ownerReconcileVerified','ownerOverrideSubmit'];
+  const nodes=Object.fromEntries(ids.map(id=>[id,{disabled:true}]));
+  nodes.ownerRoster={querySelectorAll:()=>[]};nodes.ownerOverrideLesson={options:[{},{}]};
+  const update=()=>vm.runInNewContext(controls+';controls();',{state,selected:()=>learner,$:id=>nodes[id],profileReady:()=>true});
+  update();assert.equal(nodes.ownerProductionGrant.disabled,true);
+  state.busy=false;update();assert.equal(nodes.ownerProductionGrant.disabled,false);assert.equal(nodes.ownerProductionRevoke.disabled,true);assert.equal(nodes.ownerReconcileVerified.disabled,false);assert.equal(nodes.ownerOverrideSubmit.disabled,false);
+  learner.graduation.productionClearance.active=true;update();assert.equal(nodes.ownerProductionRevoke.disabled,false);
+  state.readOnly=true;update();assert.equal(nodes.ownerProductionGrant.disabled,true);assert.equal(nodes.ownerProductionRevoke.disabled,true);
+  state.readOnly=false;learner.graduation.capstoneOwnerPassed=false;update();assert.equal(nodes.ownerProductionGrant.disabled,true);
+  learner.graduation.capstoneOwnerPassed=true;learner.profile.tier='senior';update();assert.equal(nodes.ownerProductionGrant.disabled,true);
+  learner.active=false;update();assert.equal(nodes.ownerProductionRevoke.disabled,true);
+ }
+});
