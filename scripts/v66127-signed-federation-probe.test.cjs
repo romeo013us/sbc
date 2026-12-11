@@ -44,6 +44,8 @@ async function goodTransport(url,request){
  assert.equal((await ask(expectedCapability)).briefingCapability,'advertised_v1');
  assert.equal((await ask(expectedCapability)).dailyReviewAction,'unverified');
  assert.equal((await ask({...expectedCapability,dailyReviewAction:'owner_confirmed'})).dailyReviewAction,'advertised_owner_confirmed');
+ assert.equal((await ask({...expectedCapability,dailyReviewAction:'owner_confirmed',dailyReviewSchedule:'opt_in_local_0800'})).dailyReviewSchedule,'advertised_opt_in');
+ assert.equal((await ask({...expectedCapability,dailyReviewSchedule:'opt_in_local_0800'})).dailyReviewSchedule,'unverified');
  assert.equal((await ask({...expectedCapability,nonce:'b'.repeat(24),dailyReviewAction:'owner_confirmed'})).dailyReviewAction,'unverified');
  for(const patch of [{nonce:'b'.repeat(24)},{delivery:'scheduled'},{execution:'autonomous'},{scope:'all_tenants'},{schema:'wrong'}]){
   assert.equal((await ask({...expectedCapability,...patch})).briefingCapability,'unverified');
