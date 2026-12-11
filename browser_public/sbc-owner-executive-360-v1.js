@@ -22,8 +22,8 @@
  function runtimeEvidence(value,now=Date.now()){
   const v=ok(value),states=new Set(['completed','partial','blocked','not_run']);
   if(!v)return {services:serviceEvidence(null,false),status:'Unavailable',coverageComplete:false,receipt:'Unavailable',assignment:'Unavailable',inquiries:'Unavailable',delivery:'Unavailable',inquiryRecovered:null,deliveryRecovered:null,held:null,slotEvidence:null,lastCompletedAt:null};
-  const at=Date.parse(v.lastCompletedAt),fresh=Number.isFinite(at)&&at<=now+5000&&now-at<=180000;
-  const status=v.mode==='disabled'?'Disabled':v.mode!=='enabled'?'Unavailable':!Number.isFinite(at)?'Not yet verified':!fresh?'Stale':v.lastOutcome==='completed'?'Cycle completed':v.lastOutcome==='partial'?'Partial':v.lastOutcome==='blocked'?'Blocked':'Not yet verified';
+  const at=Date.parse(v.lastCompletedAt),fresh=v.mode==='enabled'&&!['STALE','STALLED','DISABLED','NOT_RUN'].includes(v.heartbeatState)&&Number.isFinite(at)&&at<=now+5000&&now-at<=180000;
+  const status=v.mode==='disabled'?'Disabled':v.mode!=='enabled'?'Unavailable':v.heartbeatState==='STALLED'?'Stalled':v.heartbeatState==='STALE'?'Stale':!Number.isFinite(at)?'Not yet verified':!fresh?'Stale':v.lastOutcome==='completed'?(v.businessOutcome==='review_required'?'Review required':'Cycle completed'):v.lastOutcome==='partial'?'Partial':v.lastOutcome==='blocked'?'Blocked':'Not yet verified';
   const lane=x=>fresh&&states.has(x?.status)?x.status:'Unavailable';
   const current=v.lanes?.receipts?.days?.[0], observed=fresh?n(current?.observedSlots):null,due=fresh?n(current?.expectedDueSlots):null;
   const ih=fresh?n(v.lanes?.inquiries?.held):null,dh=fresh?n(v.lanes?.delivery?.held):null;

@@ -92,3 +92,12 @@ test('communications evidence never promotes configured transport or queued mess
  assert.equal(M.model({notifications:{...source,lastResult:{email:{ok:true,at:'invalid'}}}},now).communication.email,'Attempt timestamp unavailable');
  assert.equal(M.model({},now).communication.email,'Unavailable');
 });
+
+test('owner runtime view surfaces stale or stalled evidence and unresolved business outcomes',()=>{
+ const now=Date.parse('2026-12-11T16:00:00Z'),runtime={ok:true,mode:'enabled',lastCompletedAt:new Date(now-1000).toISOString(),lastOutcome:'completed',lanes:{support:{status:'completed',created:0,held:2,remaining:0}}};
+ const held=M.runtimeEvidence({...runtime,heartbeatState:'FRESH',businessOutcome:'review_required'},now);assert.equal(held.status,'Review required');assert.equal(held.services.support.held,2);
+ for(const [heartbeatState,status] of [['STALE','Stale'],['STALLED','Stalled'],['DISABLED','Disabled']]){
+  const v=M.runtimeEvidence({...runtime,mode:heartbeatState==='DISABLED'?'disabled':'enabled',heartbeatState},now);
+  assert.equal(v.status,status);assert.equal(v.services.support.held,null);
+ }
+});

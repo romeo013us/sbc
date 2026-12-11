@@ -51,8 +51,8 @@ test('enabled autonomy distinguishes fresh, stale and stalled runtime evidence w
  await runtime.tick();assert.equal(runtime.status().heartbeatState,'FRESH');assert.equal(runtime.status().businessOutcome,'local_cycle_only');
  now+=300001;assert.equal(runtime.status().heartbeatState,'STALE');assert.equal(runtime.status().businessOutcome,'review_required');
  runtime.stop();assert.equal(runtime.status().heartbeatState,'DISABLED');
- const stalled=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,clock:()=>now,schedule:()=>1,cancel:()=>{},receiptStore:()=>({cycle:async()=>{await new Promise(r=>release=r);return {observedSlots:24,outcomes:[]};}}),assignments:async()=>({processed:0,outcomes:{}})});
- stalled.start();const tick=stalled.tick();await Promise.resolve();now+=300001;assert.equal(stalled.status().heartbeatState,'STALLED');assert.equal(stalled.status().businessOutcome,'review_required');stalled.stop();release();await Promise.resolve();release();await tick;
+ let first=true;const stalled=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,clock:()=>now,schedule:()=>1,cancel:()=>{},receiptStore:()=>({cycle:async()=>{if(first){first=false;await new Promise(r=>release=r);}return {observedSlots:24,outcomes:[]};}}),assignments:async()=>({processed:0,outcomes:{}})});
+ stalled.start();const tick=stalled.tick();await Promise.resolve();now+=300001;assert.equal(stalled.status().heartbeatState,'STALLED');assert.equal(stalled.status().businessOutcome,'review_required');stalled.stop();release();await tick;
 });
 test('missing or invalid aggregate agent evidence cannot become a completed lane',async()=>{
  const pool={};let finance=0;
