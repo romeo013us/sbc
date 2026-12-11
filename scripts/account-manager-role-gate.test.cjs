@@ -122,3 +122,18 @@ test('a trainee may request their own graduation through both gates, but cannot 
  assert(!role.allowAccountManager(user,'GET',request));
  assert(!role.allowAccountManager({...user,active:false},'POST',request));
 });
+
+
+test('authorized account managers can read their own priority queue but trainees and write requests remain blocked',()=>{
+ const role=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
+ const academy=require('../enterprise/sbc-am-academy-gates-v1.cjs');
+ const user={id:'am1',role:'account_manager',active:true};
+ const endpoint='/api/sbc/free-actions/today';
+ assert.equal(role.allowAccountManager(user,'GET',endpoint+'?limit=12'),true);
+ assert.equal(academy.isTrainingSafeRoute('GET',endpoint),false);
+ for(const verb of ['POST','PUT','PATCH','DELETE'])assert.equal(role.allowAccountManager(user,verb,endpoint),false);
+ for(const path of [endpoint+'/extra','/api/sbc/free-actions/owner','/api/sbc/free-actions/%74oday'])assert.equal(role.allowAccountManager(user,'GET',path),false);
+ assert.equal(role.allowAccountManager({...user,active:false},'GET',endpoint),false);
+ assert.equal(role.allowAccountManager({...user,expiresAt:'2020-01-01T00:00:00Z'},'GET',endpoint),false);
+ assert.equal(role.allowAccountManager({...user,role:'caller'},'GET',endpoint),false);
+});
