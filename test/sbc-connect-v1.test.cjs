@@ -4,7 +4,7 @@ const people=P.directory([{id:'a',tenantId:1,role:'account_manager'},{id:'b',ten
 test('directory and recipient validation isolate tenants and active roles',()=>{assert.deepEqual(people.map(x=>x.id),['a','b']);const m={id:'a1234567-1234-4234-8234-123456789abc',to:'b',message:'test',priority:'action'};assert.equal(P.validate(m,people[0],people).to,'b');for(const to of ['a','x','z'])assert.throws(()=>P.validate({...m,to},people[0],people));});
 test('exact route allowlist does not grant general access',()=>{assert(P.allowed('GET','/api/sbc/connect/v1/inbox'));assert(P.allowed('POST','/api/sbc/connect/v1/send'));assert(!P.allowed('GET','/api/sbc/connect/v1/send'));assert(!P.allowed('POST','/api/sbc/connect/v1/admin'));});
 test('automatic alerts stay inside assigned work and tenant',()=>{const tasks=[{id:'a1',tenantId:1,assignedTo:'a',dueAt:'2020-01-01'},{id:'b1',tenantId:1,assignedTo:'b',dueAt:'2020-01-01'},{id:'foreign',tenantId:2,assignedTo:'a',dueAt:'2020-01-01'}];assert.deepEqual(P.taskAlerts(tasks,1,people[0],people).map(x=>x.ref),['a1']);});
-test('all five workstations include mirrored Connect UI',()=>{for(const name of ['index.html','lead-research.html','sbc-account-manager-v1.html','hr-workstation.html','sbc-production-workstation.html','sbc-connect-v1.js','sbc-connect-v1.css']){const a=fs.readFileSync('public/'+name,'utf8'),b=fs.readFileSync('browser_public/'+name,'utf8');assert.equal(a,b);if(name.endsWith('.html')){assert.match(a,/id="sbcConnectEntry"/);if(name==='index.html'){assert.match(a,/id="sbc-lazy-connect-360"/);assert.doesNotMatch(a,/<script\b[^>]*src="\/sbc-connect-v1\.js/);assert.equal([...a.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*><\/script>/g)].length,76);assert.equal([...a.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)].length,5);}else assert.match(a,/src="\/sbc-connect-v1\.js\?v=20261130-r6"/);}}});
+test('all five workstations include mirrored Connect UI',()=>{for(const name of ['index.html','lead-research.html','sbc-account-manager-v1.html','hr-workstation.html','sbc-production-workstation.html','sbc-connect-v1.js','sbc-connect-v1.css']){const a=fs.readFileSync('public/'+name,'utf8'),b=fs.readFileSync('browser_public/'+name,'utf8');assert.equal(a,b);if(name.endsWith('.html')){assert.match(a,/id="sbcConnectEntry"/);if(name==='index.html'){assert.match(a,/id="sbc-lazy-connect-360"/);assert.doesNotMatch(a,/<script\b[^>]*src="\/sbc-connect-v1\.js/);assert.equal([...a.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*><\/script>/g)].length,76);assert.equal([...a.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)].length,5);}else assert.match(a,/src="\/sbc-connect-v1\.js\?v=20261211-connect-recovery"/);}}});
 test('routes mount behind authenticated CRM boundary',()=>{const seen=[],app={get:(...x)=>seen.push(x),post:(...x)=>seen.push(x)},auth=()=>{};require('../routes/sbc-connect-v1.cjs').register(app,{auth,getContext:()=>({}),tenantForRead:()=>1});assert.equal(seen.length,3);assert(seen.every(r=>r[1]===auth));});
 
 test('default CRM route contract unchanged; explicit opt-in mounts precisely three authenticated Connect endpoints',()=>{const register=require('../routes/crm.js'),auth=()=>{},getContext=()=>({}),make=()=>{const seen=[];return {seen,get:(...x)=>seen.push(x),post:(...x)=>seen.push(x)}};const off=make(),on=make();register(off,{auth,getContext,connectEnabled:false});register(on,{auth,getContext,connectEnabled:true});const added=on.seen.filter(x=>x[0].startsWith('/api/sbc/connect/v1/'));assert.equal(off.seen.filter(x=>x[0].startsWith('/api/sbc/connect/v1/')).length,0);assert.deepEqual(added.map(x=>x[0]).sort(),['/api/sbc/connect/v1/inbox','/api/sbc/connect/v1/read','/api/sbc/connect/v1/send']);assert(added.every(x=>x[1]===auth));});
@@ -254,5 +254,28 @@ test('Connect owner recovery permits missing-table repair only with verified wri
   ]){state=data;await vm.runInNewContext(source.slice(start,end)+';migrationState()',sandbox);assert.equal(migrateButton.hidden,hidden);assert.equal(migrateButton.disabled,disabled);assert.match(migrationStatus.textContent,match);}
   state={enabled:true};await vm.runInNewContext(source.slice(start,end)+';migrationState()',sandbox);assert.equal(migrateButton.hidden,true);assert.match(migrationStatus.textContent,/unavailable/i);
   assert.match(source,/CREATE CONNECT TABLE/);assert.match(source,/backupConfirmed:true/);
+ }
+});
+
+test('all five workforce desks reference the same updated messaging release, preserving lazy owner loading',()=>{
+ for(const root of ['public','browser_public']){
+  const read=name=>fs.readFileSync(root+'/'+name,'utf8');
+  for(const name of ['lead-research.html','sbc-account-manager-v1.html','hr-workstation.html','sbc-production-workstation.html']){
+   const html=read(name);assert.match(html,/src="\/sbc-connect-v1\.js\?v=20261211-connect-recovery"/);
+   assert.equal((html.match(/id="sbcConnectEntry"/g)||[]).length,1);
+  }
+  assert.match(read('index.html'),/src="\/sbc-workstation-loader-v1\.js\?v=20261211-connect-recovery"/);
+  assert.match(read('sbc-workstation-loader-v1.js'),/'connect-360':Object\.freeze\(\['\/sbc-connect-v1\.js\?v=20261211-connect-recovery'\]\)/);
+ }
+});
+test('every workforce role can use the internal directory without cross-tenant or inactive recipient exposure',()=>{
+ const roles=['owner','lead_researcher','account_manager','fulfillment','hr_manager'];
+ const users=roles.map((role,i)=>({id:'staff'+i,role,tenantId:1,active:true}));
+ const team=P.directory([...users,{id:'foreign',tenantId:2,role:'owner',active:true},{id:'inactive',tenantId:1,role:'hr_manager',active:false}],1);
+ assert.equal(team.length,5);
+ for(const actor of team){
+  const message={id:'a1234567-1234-4234-8234-123456789abc',priority:'normal',message:'Internal training fixture'};
+  for(const peer of team.filter(x=>x.id!==actor.id))assert.equal(P.validate({...message,to:peer.id},actor,team).to,peer.id);
+  for(const to of [actor.id,'foreign','inactive'])assert.throws(()=>P.validate({...message,to},actor,team),/RECIPIENT_UNAVAILABLE/);
  }
 });
