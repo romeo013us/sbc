@@ -177,7 +177,16 @@
  }
  function apexNavMatches(items,query){const q=String(query||'').trim().toLowerCase();if(!q)return [];const synonyms={today:'daily dashboard priority',accounts:'customer client lead crm',calls:'phone dial call',sales:'revenue commission payment',playbook:'product price package service',pipeline:'deal stage',followups:'task callback appointment',handoffs:'research return',social:'marketing social media',resources:'guide script reference', 'website-value':'website value benefits',controls:'policy safety permission',profile:'employee onboarding',academy:'training lesson course certification'};return items.filter(x=>x.available&&q.split(/\s+/).every(word=>(x.label+' '+x.view+' '+(synonyms[x.view]||'')).toLowerCase().includes(word))).slice(0,8);}
  function renderWorkspaceFinder(){const input=$('sbcAmWorkspaceSearch'),host=$('sbcAmWorkspaceResults');if(!input||!host)return;host.replaceChildren();if(!input.value.trim())return;if(!['owner','account_manager'].includes(state.role)){host.textContent='Sign in to find your workspace tools.';return;}const buttons=[...document.querySelectorAll('.sidebar nav[aria-label="Account management"] .tab[data-view],.top-actions [data-view="academy"]')];const permitted=b=>!b.disabled&&!b.closest('[hidden]');const items=buttons.map(b=>({view:b.dataset.view,label:b.textContent.trim(),available:permitted(b),button:b}));const matches=apexNavMatches(items,input.value);if(!matches.length){host.textContent='No matching available tools.';return;}for(const item of matches){const result=document.createElement('button');result.type='button';result.className='button secondary';result.textContent=item.label;result.onclick=()=>{if(!permitted(item.button))return;item.button.click();input.value='';host.replaceChildren();};host.append(result);}}
+ function verifiedPortfolioAccounts(p){if(!p||!Array.isArray(p.accounts))throw Error('ACCOUNT_PORTFOLIO_RESPONSE_UNVERIFIED');return p.accounts;}
+ function renderCrmConnection(){
+  const label=$('sbcAmCrmConnection'),indicator=$('sbcAmCrmIndicator');
+  if(!label||!indicator)return;
+  const labels=state.lang==='es'?{pending:'Verificando cartera CRM…',training:'CRM en modo de capacitación',unavailable:'Cartera CRM no verificada',verified:'Cartera CRM verificada'}:{pending:'Checking CRM portfolio…',training:'CRM training mode',unavailable:'CRM portfolio unavailable',verified:'CRM portfolio verified'};
+  label.textContent=labels[state.portfolioStatus]||labels.unavailable;
+  indicator.style.visibility=state.portfolioStatus==='verified'?'visible':'hidden';
+ }
  function renderProfessionalWorkspace(){
+  renderCrmConnection();
   renderWorkspaceFinder();
   document.body.dataset.amPortfolioState=state.portfolioStatus;
   // Navigation is available before certification; only live CRM operations are gated.
@@ -566,7 +575,7 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
    await api('/api/v6606/crm/account-portfolios/mine'):
    await api('/api/account-social/v1/portfolio');
   closingCatalog=[];
-  state.accounts=p.accounts||[];state.portfolioStatus='verified';renderApexStart();renderProfessionalWorkspace();$('guidedLessonHost').hidden=false;if(new URLSearchParams(location.search).get('classroomHelp')==='1')setTimeout(()=>window.SBCConnect360?.open(),0);
+  state.accounts=verifiedPortfolioAccounts(p);state.portfolioStatus='verified';renderApexStart();renderProfessionalWorkspace();$('guidedLessonHost').hidden=false;if(new URLSearchParams(location.search).get('classroomHelp')==='1')setTimeout(()=>window.SBCConnect360?.open(),0);
   // Social Studio maintains separate permissions; its queue cannot hide valid CRM accounts.
   state.handoffs=[];state.handoffStatus='pending';
   $('rolePill').textContent=(state.role==='owner'?'OWNER':'ACCOUNT MANAGER')+' · TENANT '+p.tenantId;
@@ -1030,7 +1039,7 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
   await api('/api/account-social/v1/posts',{method:'POST',body:{channelId:f.elements.channelId.value,body:f.elements.body.value,mediaUrl:f.elements.mediaUrl.value,ctaUrl:f.elements.ctaUrl.value}});
   f.elements.body.value='';f.elements.mediaUrl.value='';f.elements.ctaUrl.value='';await socialLoad();message('Draft saved. No public post was sent.');}catch(error){message('Draft not saved: '+error.message,true)}});
  document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(b&&!state.busy)action(b.dataset.action,b.dataset.id)});
- ['en','es'].forEach(lang=>{$('lang-'+lang).addEventListener('click',()=>{state.lang=lang;document.documentElement.lang=lang;document.querySelectorAll('[data-t]').forEach(x=>{x.textContent=dict[lang]?.[x.dataset.t]||x.dataset.en});$('lang-en').setAttribute('aria-pressed',String(lang==='en'));$('lang-es').setAttribute('aria-pressed',String(lang==='es'));page(state.view);renderAccountGrid();if(state.selected){const a=state.accounts.find(x=>x.id===state.selected);if(a)window.SBCCallCommand?.open({account:a,accounts:state.accounts,role:state.role,lang:state.lang,onNext:openAccount});}});});
+ ['en','es'].forEach(lang=>{$('lang-'+lang).addEventListener('click',()=>{state.lang=lang;document.documentElement.lang=lang;renderCrmConnection();document.querySelectorAll('[data-t]').forEach(x=>{x.textContent=dict[lang]?.[x.dataset.t]||x.dataset.en});$('lang-en').setAttribute('aria-pressed',String(lang==='en'));$('lang-es').setAttribute('aria-pressed',String(lang==='es'));page(state.view);renderAccountGrid();if(state.selected){const a=state.accounts.find(x=>x.id===state.selected);if(a)window.SBCCallCommand?.open({account:a,accounts:state.accounts,role:state.role,lang:state.lang,onNext:openAccount});}});});
  $('sbcAmTodayRefresh').addEventListener('click',load);
  $('sbcApexHeadsetTest')?.addEventListener('click',async()=>{
   const button=$('sbcApexHeadsetTest'),output=$('sbcApexHeadsetStatus');if(!button||!output||button.disabled)return;
@@ -1064,4 +1073,22 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
  async function refresh(){if(busy||!ready)return;const version=++requestVersion;try{const d=await request('/api/v9/time/status');if(version!==requestVersion||busy)return;open=d.open||null;paint();}catch(e){if(version!==requestVersion)return;open=null;button.disabled=true;status.textContent=e.message;}}
  button.addEventListener('click',async()=>{if(busy||!open)return;busy=true;++requestVersion;button.disabled=true;try{const action=open.activeBreak?.kind==='paid_lunch'?'lunch_end':'lunch_start';open=await request('/api/v9/time/clock',{action});busy=false;paint();}catch(e){busy=false;button.disabled=true;status.textContent=e.message;await refresh();}});
  request('/api/me').then(d=>{if(d.user?.role!=='account_manager'||d.user?.active===false)return;ready=true;panel.hidden=false;refresh();setInterval(()=>{if(open?.activeBreak?.kind==='paid_lunch'&&!busy)paint();},1000);setInterval(refresh,15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});}).catch(()=>{});
+})();
+
+/* SBC practice-only call review; no transport or persistence. */
+;(()=>{'use strict';
+ const $=id=>document.getElementById(id),review=$('sbcAmCoachReview'),reset=$('sbcAmCoachReset'),result=$('sbcAmCoachResult'),summary=$('sbcAmCoachSummary');
+ const rubric=[['rapport','Rapport',10],['discovery','Discovery',15],['listening','Active listening',15],['fit','Product fit',15],['pricing','Pricing accuracy',15],['objections','Objection handling',10],['closing','Next step / closing',10],['documentation','CRM documentation',10]];
+ const fields=rubric.map(([key])=>$('sbcAmCoach-'+key));
+ if(!review||!reset||!result||!summary||fields.some(f=>!f))return;
+ const clear=()=>{result.textContent='Not scored · review all eight skills, then calculate.';summary.value='';};
+ const calculate=()=>{
+  clear();const values=fields.map(f=>f.value);if(values.some(v=>!['0','1','2'].includes(v)))return;
+  const scores=rubric.map(([,label,weight],i)=>({label,weight,rating:Number(values[i]),points:Number(values[i])*weight/2}));
+  const total=scores.reduce((n,s)=>n+s.points,0),lowest=Math.min(...scores.map(s=>s.rating));
+  const focus=lowest===2?'Repeat the exercise with a new objection.':scores.filter(s=>s.rating===lowest).map(s=>s.label).join(', ');
+  result.textContent=total+'/100 · self/coach assessment only. Focus: '+focus;
+  summary.value=['SBC Call Coaching — Practice coaching only','Score: '+total+'/100',...scores.map(s=>s.label+': '+s.points+'/'+s.weight),'Focus: '+focus,'Next action: repeat a fictional practice call and review the focus skills.','Not an official KPI, certification, or live calling authorization.'].join('\n');
+ };
+ fields.forEach(f=>f.addEventListener('change',clear));review.addEventListener('click',calculate);reset.addEventListener('click',()=>{fields.forEach(f=>{f.value='';});clear();});clear();
 })();

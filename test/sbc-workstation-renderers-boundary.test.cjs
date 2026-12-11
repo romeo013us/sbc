@@ -121,3 +121,91 @@ test('repeated refresh is single-flight and leaves the previous job list until a
  const a=d.nodes.refresh.onclick();const b=d.nodes.refresh.onclick();assert.equal(d.reads(),2);assert.equal(d.nodes.tasks.children.length,1);release({ok:true,total:0,tasks:[]});await Promise.all([a,b]);assert.match(d.nodes.count.textContent,/0 assignments and retained lifecycle records/);
 });
 }
+
+
+test('AM CRM connection distinguishes verified empty portfolio from missing evidence and independent service health',()=>{
+ const vm=require('node:vm');
+ for(const root of ['public','browser_public']){
+  const html=fs.readFileSync(path.resolve(__dirname,'../'+root+'/sbc-account-manager-v1.html'),'utf8');
+  const js=fs.readFileSync(path.resolve(__dirname,'../'+root+'/sbc-account-manager-v1.js'),'utf8');
+  assert.doesNotMatch(html,/>Connected to SBC CRM</);
+  assert.match(html,/id="sbcAmCrmConnection"[^>]*>Checking CRM portfolio/);
+  assert.doesNotMatch(js,/state\.accounts=p\.accounts\|\|\[\]/);
+  const start=js.indexOf(' function verifiedPortfolioAccounts('),end=js.indexOf(' function renderProfessionalWorkspace(){',start);
+  assert.ok(start>=0&&end>start);
+  const state={portfolioStatus:'pending',lang:'en'},nodes={sbcAmCrmConnection:{},sbcAmCrmIndicator:{style:{}}};
+  const sandbox={state,$:id=>nodes[id]};
+  vm.runInNewContext(js.slice(start,end),sandbox);
+  assert.throws(()=>sandbox.verifiedPortfolioAccounts({}),/ACCOUNT_PORTFOLIO_RESPONSE_UNVERIFIED/);
+  assert.throws(()=>sandbox.verifiedPortfolioAccounts({accounts:null}),/ACCOUNT_PORTFOLIO_RESPONSE_UNVERIFIED/);
+  const empty=[];assert.equal(sandbox.verifiedPortfolioAccounts({accounts:empty}),empty);
+  for(const status of ['pending','training','unavailable','verified']){
+   state.portfolioStatus=status;sandbox.renderCrmConnection();
+   assert.equal(nodes.sbcAmCrmIndicator.style.visibility,status==='verified'?'visible':'hidden');
+   assert.equal(nodes.sbcAmCrmConnection.textContent==='CRM portfolio verified',status==='verified');
+  }
+  state.lang='es';sandbox.renderCrmConnection();assert.equal(nodes.sbcAmCrmConnection.textContent,'Cartera CRM verificada');
+  assert.match(js,/state\.accounts=verifiedPortfolioAccounts\(p\);state\.portfolioStatus='verified'/);
+  assert.match(js,/function renderProfessionalWorkspace\(\)\{\s*renderCrmConnection\(\)/);
+ }
+});
+
+test('AM sales resources include a clearly fictional multi-service coaching exercise without live customer audio or clearance',()=>{
+ for(const root of ['public','browser_public']){
+  const source=fs.readFileSync(path.resolve(__dirname,'../'+root+'/sbc-account-manager-v1.html'),'utf8');
+  const start=source.indexOf('<details id="sbcAmCallCoaching"'),end=source.indexOf('</details>',start);
+  assert.ok(start>=0&&end>start);
+  const section=source.slice(start,end);
+  assert.match(section,/Fictional practice scenario — not a real customer recording or transcript/);
+  assert.match(section,/website, two professional email addresses and Google Business Profile setup/);
+  assert.match(section,/appropriate consent and access controls/);
+  assert.match(section,/does not grant live calling clearance/);
+  assert.doesNotMatch(section,/<(?:audio|video|iframe|script)\b|\bsrc\s*=/i);
+  assert.match(section,/one strength, one improvement and one action/);
+ }
+});
+
+
+test('AM practice review refuses incomplete evidence, calculates weighted feedback and clears temporary results',()=>{
+ const vm=require('node:vm');
+ for(const root of ['public','browser_public']){
+  const source=fs.readFileSync(path.resolve(__dirname,'../'+root+'/sbc-account-manager-v1.js'),'utf8');
+  const html=fs.readFileSync(path.resolve(__dirname,'../'+root+'/sbc-account-manager-v1.html'),'utf8');
+  const start=source.indexOf('/* SBC practice-only call review; no transport or persistence. */');
+  assert.ok(start>=0);
+  const code=source.slice(start);
+  assert.doesNotMatch(code,/\b(?:fetch|XMLHttpRequest|localStorage|sessionStorage|sendBeacon)\b/);
+  const nodes={};const fields=['rapport','discovery','listening','fit','pricing','objections','closing','documentation'];
+  for(const id of ['sbcAmCoachReview','sbcAmCoachResult','sbcAmCoachSummary','sbcAmCoachReset',...fields.map(key=>'sbcAmCoach-'+key)]){
+   assert.ok(html.includes('id="'+id+'"'));
+   nodes[id]={textContent:'',value:'',addEventListener(type,fn){this[type]=fn;}};
+  }
+  vm.runInNewContext(code,{document:{getElementById:id=>nodes[id]}});
+  const score=nodes.sbcAmCoachResult,summary=nodes.sbcAmCoachSummary;
+  assert.match(score.textContent,/Not scored/);
+  for(const key of fields)nodes['sbcAmCoach-'+key].value='2';
+  nodes.sbcAmCoachReview.click();assert.match(score.textContent,/100\/100/);assert.match(summary.value,/Practice coaching only/);
+  nodes['sbcAmCoach-discovery'].value='0';nodes.sbcAmCoachReview.click();assert.match(score.textContent,/85\/100/);assert.match(summary.value,/Focus: Discovery/);
+  nodes['sbcAmCoach-fit'].value='';nodes['sbcAmCoach-fit'].change();assert.match(score.textContent,/Not scored/);assert.equal(summary.value,'');
+  nodes['sbcAmCoach-fit'].value='3';nodes.sbcAmCoachReview.click();assert.match(score.textContent,/Not scored/);assert.equal(summary.value,'');
+  nodes.sbcAmCoachReset.click();assert.ok(fields.every(k=>nodes['sbcAmCoach-'+k].value===''));assert.equal(summary.value,'');
+ }
+});
+
+
+test('quote-to-fulfillment reference provides fictional decision checkpoints without live transaction controls',()=>{
+ for(const root of ['public','browser_public']){
+  const html=fs.readFileSync(path.resolve(__dirname,'../'+root+'/sbc-account-manager-v1.html'),'utf8');
+  const start=html.indexOf('<details id="sbcAmQuotePractice"'),end=html.indexOf('<section id="sbcAmSalesFilm"',start);
+  assert.ok(start>=0&&end>start);
+  const section=html.slice(start,end);
+  assert.match(section,/Fictional training only/);
+  assert.match(section,/verified captured payment and required owner clearance/);
+  assert.match(section,/hold fulfillment and escalate/);
+  assert.match(section,/Do not create a duplicate/);
+  assert.match(section,/Receiving department/);
+  assert.equal((section.match(/<summary>/g)||[]).length,5);
+  assert.doesNotMatch(section,/<(?:form|input|button|script|iframe|a)\b|\bhref\s*=|\bsrc\s*=/i);
+  assert.match(section,/No checkout, fulfillment, certification or customer communication is triggered/);
+ }
+});
