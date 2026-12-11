@@ -22,3 +22,22 @@ test('native worker evidence distinguishes disabled, never-run, stale, and parti
  assert.equal(M.runtimeEvidence(status,at).status,'Cycle completed');
  assert.equal(M.runtimeEvidence(status,at).coverageComplete,false);
 });
+
+test('owner briefing reports each native service lane from fresh evidence only',()=>{
+ const now=Date.parse('2026-12-11T16:00:00Z'),runtime={ok:true,mode:'enabled',lastCompletedAt:new Date(now-1000).toISOString(),lastOutcome:'completed',lanes:{academy:{status:'completed',created:2,held:1,remaining:3},support:{status:'completed',created:0,held:0,remaining:0},finance:{status:'blocked'}}};
+ const r=M.runtimeEvidence(runtime,now);
+ assert.deepEqual(r.services,{academy:{status:'completed',created:2,held:1,remaining:3},support:{status:'completed',created:0,held:0,remaining:0},finance:{status:'blocked',created:null,held:null,remaining:null}});
+ const stale=M.runtimeEvidence(runtime,now+300000);
+ assert.equal(stale.services.academy.status,'Unavailable');assert.equal(stale.services.academy.created,null);
+ assert.equal(M.runtimeEvidence(null,now).services.finance.status,'Unavailable');
+});
+test('owner queue elevates service-lane exceptions and revenue gap without claiming payment or outreach',()=>{
+ const now=Date.parse('2026-12-11T16:00:00Z');
+ const runtime={ok:true,mode:'enabled',lastCompletedAt:new Date(now-1000).toISOString(),lastOutcome:'completed',lanes:{academy:{status:'completed',created:1,held:1,remaining:2},support:{status:'completed',created:0,held:0,remaining:0},finance:{status:'blocked'}}};
+ const m=M.model({health:good,commercial,workforce:ready,sales:ready,runtime},now);
+ assert(m.actions.some(a=>a.key==='academy-lane'&&a.route==='training'));
+ assert(m.actions.some(a=>a.key==='finance-lane'&&a.route==='sales'));
+ assert(!m.actions.some(a=>a.key==='support-lane'));
+ assert(m.actions.some(a=>a.key==='revenue-gap'&&a.route==='sales'));
+ const unavailable=M.model({},now);assert(!unavailable.actions.some(a=>a.key==='revenue-gap'));
+});
