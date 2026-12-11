@@ -37,7 +37,7 @@
   const automation={verified:count(a?.jobs,'VERIFIED'),dead:count(a?.jobs,'DEAD_LETTER'),queued:count(a?.jobs,'QUEUED'),retry:count(a?.jobs,'RETRY'),running:count(a?.jobs,'RUNNING'),eventsVerified:count(e?.events,'VERIFIED'),coverageComplete:false};
   const runtime=runtimeEvidence(input.runtime,now);const actions=[];
   const bridge=ok(input.officeBox),signedBridge=bridge?.authenticated===true&&bridge.readOnly===true&&bridge.chargeAmount===0&&bridge.ack==='ACTIVATION_NOT_FOUND';
-  const officeBox=signedBridge?(bridge.briefingCapability==='advertised_v1'?(bridge.dailyReviewAction==='advertised_owner_confirmed'?'Briefing + owner-confirmed task advertised':'Briefing v1 advertised'):'Signed transport only'):'Unavailable';
+  const officeBox=signedBridge?(bridge.briefingCapability==='advertised_v1'?(bridge.dailyReviewAction==='advertised_owner_confirmed'?(bridge.dailyReviewSchedule==='advertised_opt_in'?'Briefing + opt-in daily review advertised':'Briefing + owner-confirmed task advertised'):'Briefing v1 advertised'):'Signed transport only'):'Unavailable';
   const add=(key,priority,title,detail,route)=>actions.push({key,priority,title,detail,route});
   if(health!=='Ready')add('runtime',1,'Verify runtime and recovery','Readiness or writer lease is not confirmed. Preserve existing safeguards.','recovery');
   if(w?.schemaReady!==true||w?.writeReady!==true)add('workforce',2,'Resolve workforce readiness',workforceMissing?.length?workforceMissing.length+' required tables missing. Review existing migration and enrollment.':'Schema / writer readiness not confirmed. Review HR and Academy.','team');
