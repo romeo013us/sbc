@@ -41,7 +41,6 @@ const expected = [
   'POST /api/v6606/crm/call-command/twiml',
   'POST /api/v6606/crm/call-command/status',
   'GET /api/v6606/crm/account-portfolios/:id/call-history',
-  'GET /api/v6606/crm/call-command/supervisor',
   'GET /api/v566/crm/customer-360/:id',
   'GET /api/v566/crm/customer-360-relational/:id',
   'GET /api/v6519/crm/leads',
@@ -80,13 +79,6 @@ async function main() {
   await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>allocationRoute({user:{role:'account_manager',tenantId:1},query:{}},staffDenied));
   assert.equal(staffDenied.statusCode,403,'allocation preview is owner only');
   assert.equal(recoveryConnections,0,'unauthorized preview must never connect to SQL');
-
-  // The new supervisor mount is read-only and rejects staff before SQL.
-  const supervisorRoute=findHandler(bootApp,'GET','/api/v6606/crm/call-command/supervisor');
-  const deniedSupervisor=mockResponse();
-  await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>supervisorRoute({user:{role:'account_manager',active:true,tenantId:1}},deniedSupervisor));
-  assert.equal(deniedSupervisor.statusCode,403,'supervisor status is owner only');
-  assert.equal(recoveryConnections,0,'unauthorized supervisor must never connect to SQL');
 
   const lockedRes = mockResponse();
   await findHandler(bootApp, 'POST', '/api/v65110/crm/leads')({ user: { role: 'owner', username: 'owner' }, tenantId: 1, body: { businessName: 'Locked Test Lead' } }, lockedRes);

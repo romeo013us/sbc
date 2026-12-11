@@ -102,36 +102,6 @@ function signed(req,cfg){
 }
 function appendActivitySql(){return 'INSERT INTO sbc_activities (id,activity_type,message,meta_json,created_at,tenant_id) VALUES (?,?,?,?,?,?)'}
 function register(app,{auth,getContext}){
- // Supervisor 360 phase 1: read-only owner status from existing durable attempts.
- // No new provider calls or audio access. Provider lookup is read-only and bounded.
- app.get(WEB+'/supervisor',auth,async(req,res)=>{
-  if(req.user?.role!=='owner'||req.user.active===false)return fail(res,403,'OWNER_REQUIRED');
-  const x=selectedContext(req,res,getContext);if(!x)return;
-  res.setHeader('Cache-Control','no-store');
-  let conn;
-  try{
-   conn=await x.ctx.mysqlPool.getConnection();
-   const [rows]=await conn.query("SELECT id,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 24 HOUR) ORDER BY created_at DESC LIMIT 251",[x.tenant,TYPE]);
-   if(!Array.isArray(rows))throw Error('ATTEMPT_COVERAGE_UNAVAILABLE');
-   try{conn.release()}finally{conn=null}
-   const cfg=V3.settings();
-   const data=await require('../enterprise/sbc-call-supervisor-v1.cjs').snapshot({rows,tenant:x.tenant,people:x.ctx.db?.users||[],
-    providerReady:cfg.configured,
-    readStatus:async sid=>{
-     const response=await fetch('https://api.twilio.com/2010-04-01/Accounts/'+encodeURIComponent(cfg.accountSid)+'/Calls/'+encodeURIComponent(sid)+'.json',{
-      headers:{Authorization:'Basic '+Buffer.from(cfg.accountSid+':'+cfg.authToken).toString('base64'),Accept:'application/json'},
-      redirect:'error',signal:AbortSignal.timeout(4000)
-     });
-     if(!response.ok)throw Error('PROVIDER_READ_UNAVAILABLE');
-     const info=await response.json();
-     if(info.sid!==sid||info.account_sid!==cfg.accountSid)throw Error('PROVIDER_SCOPE_UNVERIFIED');
-     return info.status;
-    }});
-   return res.json({ok:true,...data,checkedAt:new Date().toISOString(),supervisionMode:'STATUS_ONLY'});
-  }catch{return fail(res,503,'SUPERVISOR_STATUS_UNAVAILABLE')}
-  finally{try{conn?.release()}catch{}}
- });
-
  app.get(ROOT+'/:id/call-readiness',auth,async(req,res)=>{
   const x=selectedContext(req,res,getContext);if(!x)return;
   let conn;
