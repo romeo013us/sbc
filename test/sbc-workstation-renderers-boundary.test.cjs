@@ -121,3 +121,31 @@ test('repeated refresh is single-flight and leaves the previous job list until a
  const a=d.nodes.refresh.onclick();const b=d.nodes.refresh.onclick();assert.equal(d.reads(),2);assert.equal(d.nodes.tasks.children.length,1);release({ok:true,total:0,tasks:[]});await Promise.all([a,b]);assert.match(d.nodes.count.textContent,/0 assignments and retained lifecycle records/);
 });
 }
+
+
+test('AM CRM connection distinguishes verified empty portfolio from missing evidence and independent service health',()=>{
+ const vm=require('node:vm');
+ for(const root of ['public','browser_public']){
+  const html=fs.readFileSync(path.resolve(__dirname,'../'+root+'/sbc-account-manager-v1.html'),'utf8');
+  const js=fs.readFileSync(path.resolve(__dirname,'../'+root+'/sbc-account-manager-v1.js'),'utf8');
+  assert.doesNotMatch(html,/>Connected to SBC CRM</);
+  assert.match(html,/id="sbcAmCrmConnection"[^>]*>Checking CRM portfolio/);
+  assert.doesNotMatch(js,/state\.accounts=p\.accounts\|\|\[\]/);
+  const start=js.indexOf(' function verifiedPortfolioAccounts('),end=js.indexOf(' function renderProfessionalWorkspace(){',start);
+  assert.ok(start>=0&&end>start);
+  const state={portfolioStatus:'pending',lang:'en'},nodes={sbcAmCrmConnection:{},sbcAmCrmIndicator:{style:{}}};
+  const sandbox={state,$:id=>nodes[id]};
+  vm.runInNewContext(js.slice(start,end),sandbox);
+  assert.throws(()=>sandbox.verifiedPortfolioAccounts({}),/ACCOUNT_PORTFOLIO_RESPONSE_UNVERIFIED/);
+  assert.throws(()=>sandbox.verifiedPortfolioAccounts({accounts:null}),/ACCOUNT_PORTFOLIO_RESPONSE_UNVERIFIED/);
+  const empty=[];assert.equal(sandbox.verifiedPortfolioAccounts({accounts:empty}),empty);
+  for(const status of ['pending','training','unavailable','verified']){
+   state.portfolioStatus=status;sandbox.renderCrmConnection();
+   assert.equal(nodes.sbcAmCrmIndicator.style.visibility,status==='verified'?'visible':'hidden');
+   assert.equal(nodes.sbcAmCrmConnection.textContent==='CRM portfolio verified',status==='verified');
+  }
+  state.lang='es';sandbox.renderCrmConnection();assert.equal(nodes.sbcAmCrmConnection.textContent,'Cartera CRM verificada');
+  assert.match(js,/state\.accounts=verifiedPortfolioAccounts\(p\);state\.portfolioStatus='verified'/);
+  assert.match(js,/function renderProfessionalWorkspace\(\)\{\s*renderCrmConnection\(\)/);
+ }
+});
