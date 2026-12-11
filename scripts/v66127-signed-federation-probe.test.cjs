@@ -35,6 +35,17 @@ async function goodTransport(url,request){
  assert.equal(success.activationCreated,false);
  assert.equal(success.entitlementChanged,false);
  assert.equal(attempts,1);
+ assert.equal(success.briefingCapability,'unverified');
+ const expectedCapability={schema:'sbc.office-box.briefing.v1',nonce,delivery:'on_open',scope:'tenant_aggregate',execution:'read_only'};
+ const ask=cap=>probe({origin,secret,nonce,at,transport:async(url,opts)=>{
+  assert.equal(JSON.parse(opts.body).capabilityProbe,'briefing-v1');
+  return {status:404,json:async()=>({ok:false,error:'ACTIVATION_NOT_FOUND',briefingCapability:cap})};
+ }});
+ assert.equal((await ask(expectedCapability)).briefingCapability,'advertised_v1');
+ for(const patch of [{nonce:'b'.repeat(24)},{delivery:'scheduled'},{execution:'autonomous'},{scope:'all_tenants'},{schema:'wrong'}]){
+  assert.equal((await ask({...expectedCapability,...patch})).briefingCapability,'unverified');
+ }
+
  for(const [response,expected] of [
   [{status:401,json:async()=>({ok:false,error:'Invalid timestamp-bound SBC signature'})},'OFFICEBOX_PROBE_SIGNATURE_REJECTED'],
   [{status:404,json:async()=>({ok:false,error:'Not Found'})},'OFFICEBOX_PROBE_SIGNED_ACK_UNVERIFIED'],
