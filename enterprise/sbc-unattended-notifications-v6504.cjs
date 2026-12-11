@@ -100,12 +100,14 @@ class SBCUnattendedNotifications {
       lastResult: this.lastResult,
       policy: { readOnlyReporting: true, autoRefunds: false, moneyMovement: false, credentialChanges: false, destructiveDatabaseOperations: false, automaticRecoveryUnlock: false } };
   }
+  _ownerTenant(raw){
+    const owners=(Array.isArray(raw?.users)?raw.users:[]).filter(u=>u?.role==='owner'&&u.active!==false);
+    const tenants=new Set(owners.map(u=>Number(u.tenantId??u.tenant_id)));
+    return tenants.size===1&&Number.isSafeInteger([...tenants][0])&&[...tenants][0]>0?[...tenants][0]:null;
+  }
   async _metrics() {
     const recoveryRequired = Boolean(this.getRecoveryRequired?.());
-    const raw=this.getDb?.()||{};
-    const owners=(Array.isArray(raw.users)?raw.users:[]).filter(u=>u?.role==='owner'&&u.active!==false);
-    const tenants=new Set(owners.map(u=>Number(u.tenantId??u.tenant_id)));
-    const tenant=tenants.size===1&&Number.isSafeInteger([...tenants][0])&&[...tenants][0]>0?[...tenants][0]:null;
+    const raw=this.getDb?.()||{},tenant=this._ownerTenant(raw);
     const scoped=key=>tenant!==null&&Array.isArray(raw[key])?raw[key].filter(x=>Number(x?.tenantId??x?.tenant_id)===tenant):null;
     const pool=tenant===null?null:this.getPool?.();
     let renewalReview=null;
@@ -270,15 +272,20 @@ class SBCUnattendedNotifications {
        String(this.env.SBC_RUNTIME_ROLE||'').toLowerCase()!=='writer'||
        this.getRecoveryRequired?.())return {ok:false,skipped:true,reason:'SALES_ALERTS_DISABLED_OR_READ_ONLY'};
     const db=this.getDb?.()||{},nowMs=this.clock().getTime();
+    const tenant=this._ownerTenant(db);
+    if(tenant===null)return {ok:false,skipped:true,reason:'OWNER_TENANT_UNVERIFIED'};
+    const scoped=x=>Number(x?.tenantId??x?.tenant_id)===tenant;
     const seen=this.state.salesAppointmentAlertIds||{};
     let accepted=0;
     const reports=(Array.isArray(db.callReports)?db.callReports:[]).filter(r=>{
       const d=Date.parse(r?.createdAt||'');
-      return r?.appointmentRequested===true&&r.id&&Number.isFinite(d)&&
+      return scoped(r)&&r?.appointmentRequested===true&&r.id&&Number.isFinite(d)&&
        d<=nowMs&&nowMs-d<48*60*60*1000&&!seen[String(r.id)];
     }).slice(-5);
     for(const r of reports){
-      const customer=(db.customers||[]).find(c=>String(c.id)===String(r.customerId));
+      const matches=(db.customers||[]).filter(c=>scoped(c)&&String(c.id)===String(r.customerId));
+      if(matches.length!==1)continue;
+      const customer=matches[0];
       const name=String(customer?.businessName||customer?.contactName||'Customer').slice(0,90);
       try{
         const sent=await this.sendEmail('SBC appointment request from sales call · '+name,
