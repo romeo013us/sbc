@@ -17,9 +17,9 @@ function fixture(){
  }}},async query(sql,params){return (await this.getConnection()).query(sql,params)}};
  const app={get(p,...h){this[p]=h.at(-1)},post(p,...h){this[p]=h.at(-1)}};
  register(app,{auth:()=>{},getContext:()=>({db,mysqlPool:pool,recoveryRequired:()=>false}),tenantForRead:req=>req.tenantId});
- async function call(path,{body={},role='owner',tenantId=7}={}){
+ async function call(path,{body={},query={},role='owner',tenantId=7}={}){
   const res={statusCode:200,status(n){this.statusCode=n;return this},setHeader(){},json(x){this.data=x;return this}};
-  await app[path]({body,user:{role},tenantId},res);return res;
+  await app[path]({body,query,user:{role},tenantId},res);return res;
  }
  return {db,rows,calls,call};
 }
@@ -110,4 +110,17 @@ test('policy requires literal approvals and excludes all closed renewals',()=>{
  assert.throws(()=>policy.calcRenewal({...input,ownerApproved:'true'}),/APPROVAL_REQUIRED/);
  const records=['Paid','Canceled','Renewed','Closed','Upcoming'].map((status,i)=>({id:String(i),status,tenantId:7,customerId:'c',expiresOn:'2026-12-01'}));
  assert.deepEqual(policy.previewQueue(records,{today:'2026-11-24',tenantId:7}).map(x=>x.status),['Upcoming']);
+});
+
+test('renewal summary separates recorded expiry, reconciliation and quote uncertainty without disclosing records',async()=>{
+ const {summarizeRenewals}=require('../routes/sbc-renewal-center.cjs');
+ const meta={sbcRenewal:{kind:'SBC_RENEWAL_V1',source:'SBC_OWNER_VERIFIED_ACTIVATION',orderId:'private_order',providerReference:'private_ref',providerAutoRenewState:'UNKNOWN',amountVerifiedForRenewal:false}};
+ const row=(id,date,status='Upcoming',notes=JSON.stringify(meta))=>({id,customer_id:'private_customer',due_date:date,status,notes,amount:79});
+ const rows=[row('a','2026-12-10'),row('b','2026-12-11'),row('c','2026-12-18'),row('d','2027-01-10'),row('e','2027-03-11'),row('f','2026-12-11','Paid'),row('g','2026-12-12','Upcoming','{}'),row('h','2026-02-30')];
+ const summary=summarizeRenewals(rows,'2026-12-11');
+ assert.equal(summary.recordCount,8);assert.equal(summary.openCount,7);assert.equal(summary.overdue,1);assert.equal(summary.dueToday,1);assert.equal(summary.dueNext7,1);assert.equal(summary.dueNext30,1);assert.equal(summary.dueNext90,1);assert.equal(summary.needsReconciliation,2);assert.equal(summary.providerAutoRenewUnknown,5);assert.equal(summary.amountUnverified,5);
+ assert.equal(summary.coverage,'COMPLETE_WINDOW');assert.equal(summarizeRenewals(Array.from({length:1000},(_,i)=>row('x'+i,'2026-12-11')),'2026-12-11').coverage,'LIMIT_REACHED');
+ assert.doesNotMatch(JSON.stringify(summary),/private_|79/);
+ const f=fixture();await f.call('/api/owner/renewals/enroll',{body});const r=await f.call('/api/owner/renewals/overview',{query:{summary:'1'}});
+ assert.equal(r.statusCode,200);assert.equal(r.data.summary.recordCount,1);assert.equal(r.data.renewals,undefined);assert.equal((await f.call('/api/owner/renewals/overview',{query:{summary:'1'},role:'caller'})).statusCode,403);assert.equal((await f.call('/api/owner/renewals/overview',{query:{summary:'1'},tenantId:8})).data.summary.recordCount,0);
 });
