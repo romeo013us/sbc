@@ -41,3 +41,12 @@ test('owner queue elevates service-lane exceptions and revenue gap without claim
  assert(m.actions.some(a=>a.key==='revenue-gap'&&a.route==='sales'));
  const unavailable=M.model({},now);assert(!unavailable.actions.some(a=>a.key==='revenue-gap'));
 });
+
+test('owner briefing distinguishes signed Office Box capability from transport only or no evidence',()=>{
+ const proof={ok:true,authenticated:true,readOnly:true,chargeAmount:0,ack:'ACTIVATION_NOT_FOUND'};
+ assert.equal(M.model({}).officeBox,'Unavailable');
+ assert.equal(M.model({officeBox:proof}).officeBox,'Signed transport only');
+ assert.equal(M.model({officeBox:{...proof,briefingCapability:'advertised_v1'}}).officeBox,'Briefing v1 advertised');
+ assert.equal(M.model({officeBox:{...proof,authenticated:false,briefingCapability:'advertised_v1'}}).officeBox,'Unavailable');
+ assert.equal(M.model({officeBox:{...proof,chargeAmount:100,briefingCapability:'advertised_v1'}}).officeBox,'Unavailable');
+});
