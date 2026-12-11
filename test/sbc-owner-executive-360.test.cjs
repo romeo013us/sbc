@@ -53,3 +53,17 @@ test('owner briefing distinguishes signed Office Box capability from transport o
  assert.equal(M.model({officeBox:{...proof,authenticated:false,briefingCapability:'advertised_v1'}}).officeBox,'Unavailable');
  assert.equal(M.model({officeBox:{...proof,chargeAmount:100,briefingCapability:'advertised_v1'}}).officeBox,'Unavailable');
 });
+
+test('lead readiness distinguishes matched SQL counts, mismatches and missing evidence',()=>{
+ const source={ok:true,readOnly:true,readiness:'REVIEW_ONLY',recoveryRequired:false,sqlEvidence:'SELECT_ONLY',totalTenantRecords:12,sqlVisibleTenantRecords:12,tenantHydrationDelta:0,verifiedHumanCallReady:3,verifiedEmailReviewReady:4,needsRecordVerification:5,invalidOrMissingContact:1};
+ const model=leadReadiness=>M.model({health:good,commercial,workforce:ready,sales:ready,leadReadiness});
+ const matched=model(source);
+ assert.equal(matched.leadReview.status,'Counts matched');
+ assert.equal(matched.leadReview.humanCall,3);
+ assert(matched.actions.some(a=>a.key==='lead-verification'&&a.route==='pipeline'));
+ assert(matched.actions.some(a=>a.key==='verified-lead-review'&&a.route==='sales'));
+ for(const patch of [{tenantHydrationDelta:2},{sqlVisibleTenantRecords:13},{sqlEvidence:'unavailable'},{recoveryRequired:true},{verifiedHumanCallReady:-1}]){
+  const m=model({...source,...patch});assert.equal(m.leadReview.humanCall,null);assert(!m.actions.some(a=>a.key==='verified-lead-review'));assert(m.actions.some(a=>a.key==='lead-evidence'));
+ }
+ assert.equal(model(undefined).leadReview.status,'Unavailable');
+});
