@@ -53,6 +53,12 @@ module.exports = function registerCRM(app, { auth, getContext, connectEnabled = 
       // Writer lease, scoped vault credentials and publishing remain disabled
       // until separately reviewed and connected to the verified production adapter.
     });
+  } else {
+    // Research queue is an authenticated read, independent of optional social publishing.
+    // Missing schema, mismatched ownership or unavailable MySQL never grants write access.
+    require('./sbc-account-social-integration-v1.cjs').registerAccountSocialIntegration(app, {
+      enabled: true, researchQueueOnly: true, auth, getContext
+    });
   }
 
   app.get('/api/v566/crm/customer-360/:id', auth, async (req, res) => {
