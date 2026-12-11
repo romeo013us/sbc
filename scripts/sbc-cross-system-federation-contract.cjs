@@ -29,6 +29,13 @@ async function signedEntitlement(body){const raw=Buffer.from(JSON.stringify(body
 (async()=>{
  const probeResult=await probe({origin,secret,transport});assert.equal(probeResult.authenticated,true);assert.equal(state.activations.size,0);
  if(process.env.SBC_REQUIRE_BRIEFING_V1==='1')assert.equal(probeResult.briefingCapability,'advertised_v1','both coordinated release roots must support briefing v1');
+ if(process.env.SBC_REQUIRE_DAILY_REVIEW_SCHEDULE==='1'){
+  assert.equal(probeResult.briefingCapability,'advertised_v1');
+  assert.equal(probeResult.dailyReviewAction,'advertised_owner_confirmed');
+  assert.equal(probeResult.dailyReviewSchedule,'advertised_opt_in','paired release roots must agree on opt-in schedule capability');
+  assert.equal(state.activations.size,0,'capability check must never create a customer');
+ }
+
  const first=await sender.reconcile({tenantId:7,orderId:order.id},deps);assert.equal(first.status,'INVITATION_PENDING');assert.equal(state.tenants.size,0);assert.equal(persisted.length,2);
  const wire=JSON.parse(captured.body);const again=await sender.reconcile({tenantId:7,orderId:order.id},deps);assert.equal(again.duplicate,true);assert.equal(again.activationUrl,null);assert.equal(persisted.length,2);
  const altered=signHandoffV2({...wire,payload:{...wire.payload,plan:'team'}},secret);const conflict=await call('POST',altered.path,Buffer.from(altered.body),altered.headers);assert.equal(conflict.status,409);
