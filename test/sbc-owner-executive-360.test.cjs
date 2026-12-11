@@ -67,3 +67,13 @@ test('lead readiness distinguishes matched SQL counts, mismatches and missing ev
  }
  assert.equal(model(undefined).leadReview.status,'Unavailable');
 });
+
+test('renewal priorities require bounded aggregate evidence and never treat unverified amounts as revenue',()=>{
+ const summary={recordCount:8,openCount:7,overdue:1,dueToday:1,dueNext7:1,dueNext30:1,dueNext90:1,needsReconciliation:2,providerAutoRenewUnknown:5,amountUnverified:5,coverage:'COMPLETE_WINDOW'};
+ const data={ok:true,readOnly:true,ownerApprovalRequired:true,noAutomaticCharges:true,asOf:'2026-12-11',summary};
+ const m=M.model({renewals:data});assert.equal(m.renewalReview.overdue,1);assert.equal(m.renewalReview.dueNext7,1);assert(m.actions.some(a=>a.key==='renewal-urgent'&&a.route==='renewals'));assert(m.actions.some(a=>a.key==='renewal-evidence'));
+ assert.equal(M.model({renewals:{...data,summary:{...summary,coverage:'LIMIT_REACHED'}}}).renewalReview.status,'Partial window');
+ assert.equal(M.model({renewals:{...data,summary:{...summary,overdue:-1}}}).renewalReview.overdue,null);
+ assert.equal(M.model({renewals:{...data,noAutomaticCharges:false}}).renewalReview.overdue,null);
+ assert.equal(M.model({}).renewalReview.status,'Unavailable');
+});
