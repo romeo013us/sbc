@@ -4,7 +4,7 @@
  * Mount only with signed-in auth, server-derived tenant context and writer lease.
  */
 const BASE='/api/account-social/v1/research';
-function registerHandoffRoutes(app,{enabled=false,service,auth,resolveActor,writeReady=()=>false}={}){
+function registerHandoffRoutes(app,{enabled=false,queueOnly=false,service,auth,resolveActor,writeReady=()=>false}={}){
  if(!enabled)return false;
  if(!app||typeof app.get!=='function'||typeof app.post!=='function')throw Error('EXPRESS_APP_REQUIRED');
  if(typeof auth!=='function'||typeof resolveActor!=='function')throw Error('AUTHENTICATED_HANDOFF_MIDDLEWARE_REQUIRED');
@@ -24,10 +24,11 @@ function registerHandoffRoutes(app,{enabled=false,service,auth,resolveActor,writ
    return res.status(status).json({ok:false,error:code.replace(/[^A-Z0-9_]/g,'').slice(0,90)||'RESEARCH_HANDOFF_UNAVAILABLE'});
   }
  });}
- route('post','/handoffs',(a,r)=>service.submit(a,{customerId:r.body?.customerId,summary:r.body?.summary}));
  route('get','/queue',a=>service.queue(a));
  route('get','/feedback',a=>service.researchQueue(a));
  route('get','/summary',a=>service.summary(a));
+ if(queueOnly===true)return true;
+ route('post','/handoffs',(a,r)=>service.submit(a,{customerId:r.body?.customerId,summary:r.body?.summary}));
  route('post','/handoffs/:handoffId/assign',(a,r)=>service.assign(a,{handoffId:r.params.handoffId,managerId:r.body?.managerId}));
  route('post','/handoffs/:handoffId/return',(a,r)=>service.returnForResearch(a,{handoffId:r.params.handoffId,issue:r.body?.issue,reason:r.body?.reason}));
  route('post','/feedback/:feedbackId/resolve',(a,r)=>service.resolve(a,{feedbackId:r.params.feedbackId,action:r.body?.action,note:r.body?.note,evidenceUrl:r.body?.evidenceUrl}));

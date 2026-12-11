@@ -19,7 +19,7 @@ function projectLeadEvidence(row){
   verificationStatus:String(evidence.verificationStatus||''),doNotContact:evidence.doNotContact===true,salesSuppressed:evidence.salesSuppressed===true};
 }
 function registerAccountSocialIntegration(app,{
- enabled=false,auth,getContext,resolveSessionActor=req=>req.user,
+ enabled=false,researchQueueOnly=false,auth,getContext,resolveSessionActor=req=>req.user,
  requireTenant=requireTenantContext,isWriterReady=()=>false,resolveSecret=null,
  publishingEnabled=false,fetchImpl,clock
 }={}){
@@ -42,18 +42,32 @@ function registerAccountSocialIntegration(app,{
   const worker=users.find(x=>String(x.id)===String(id)&&Number(x.tenantId??x.tenant_id)===Number(t));
   return worker||null;
  };
- const repository=createMysqlRepository({pool,lookupCustomer,lookupWorker});
- const provider=createMetaProvider({fetchImpl,resolveSecret:typeof resolveSecret==='function'?resolveSecret:async()=>{throw Error('SOCIAL_SECRET_BRIDGE_NOT_CONFIGURED')}});
  const writerReady=()=>isWriterReady()===true;
- const service=createService({repository,provider,clock,publishingEnabled:publishingEnabled===true,writerReady});
  const resolveActor=req=>{
   const identity=resolveSessionActor(req),tenant=requireTenant();
   const tid=Number(tenant?.tenantId),uid=String(identity?.id||'');
   if(!Number.isSafeInteger(tid)||tid<1||!uid||!identity?.role||Number(identity?.tenantId??tid)!==tid)throw Object.assign(Error('AUTHENTICATED_CONTEXT_REQUIRED'),{code:'AUTHENTICATED_CONTEXT_REQUIRED'});
   return {tenantId:tid,id:uid,role:String(identity.role)};
  };
- registerAccountSocialRoutes(app,{enabled:true,service,auth,resolveActor,writeReady:writerReady});
  const handoffRepository=createMysqlHandoffRepository({pool,lookupCustomer,lookupWorker});
+ // The legacy ownership table cannot independently authorize access to current CRM accounts.
+ const legacyAssignment=handoffRepository.assignment;
+ handoffRepository.assignment=async(t,id)=>{
+  const assignment=await legacyAssignment(t,id);
+  if(!assignment)return null;
+  const customer=await lookupCustomer(t,id);
+  if(!customer||Number(customer.tenantId)!==Number(t)||String(customer.assignedTo??customer.assigned_to??'')!==String(assignment.managerId)||['deleted','archived'].includes(String(customer.status||'').trim().toLowerCase()))return null;
+  return assignment;
+ };
+ if(researchQueueOnly===true){
+  const handoffService=createHandoffService({repository:handoffRepository,clock});
+  registerHandoffRoutes(app,{enabled:true,queueOnly:true,service:handoffService,auth,resolveActor});
+  return {routesEnabled:true,publishingEnabled:false,researchQueueOnly:true};
+ }
+ const repository=createMysqlRepository({pool,lookupCustomer,lookupWorker});
+ const provider=createMetaProvider({fetchImpl,resolveSecret:typeof resolveSecret==='function'?resolveSecret:async()=>{throw Error('SOCIAL_SECRET_BRIDGE_NOT_CONFIGURED')}});
+ const service=createService({repository,provider,clock,publishingEnabled:publishingEnabled===true,writerReady});
+ registerAccountSocialRoutes(app,{enabled:true,service,auth,resolveActor,writeReady:writerReady});
  const handoffService=createHandoffService({repository:handoffRepository,clock});
  registerHandoffRoutes(app,{enabled:true,service:handoffService,auth,resolveActor,writeReady:writerReady});
  return {routesEnabled:true,publishingEnabled:publishingEnabled===true,service,handoffService};
