@@ -54,7 +54,11 @@ async function financeCycle({pool,tenant,canWrite}){
 async function workspace(pool){const [rows]=await pool.query('SELECT payload FROM sbc_workspace WHERE id=1 LIMIT 1');const p=parse(rows[0]?.payload);if(!p||!Array.isArray(p.customerMessages)||!Array.isArray(p.customerAccounts)||!Array.isArray(p.tasks))throw Error('SUPPORT_SOURCE_UNAVAILABLE');return p;}
 async function supportCycle({service,pool,tenant,canWrite,clock=Date.now,limit=20}){
  requireWriter(canWrite);if(!pool||!service||!Number.isSafeInteger(tenant)||tenant<1)throw Error('SUPPORT_SOURCE_UNAVAILABLE');
- const db=service.db, source=await workspace(pool);let created=0,eligible=0,held=0,remaining=0;
+ const db=service.db, source=await workspace(pool);let created=0,eligible=0,remaining=0;
+ // Unresolved persisted support reviews remain visible even after the message ages out.
+ // Count distinct review keys, never other tenants or completed work.
+ const pendingReviews=new Set(source.tasks.filter(t=>tenantOk(t,tenant)&&typeof t.journeyTaskKey==='string'&&t.journeyTaskKey.startsWith('support:')&&norm(t.status)!=='completed').map(t=>t.journeyTaskKey));
+ let held=pendingReviews.size;
  const latest=new Map();
  for(const m of source.customerMessages){const at=Date.parse(m.createdAt||'');if(!Number.isFinite(at))continue;const prior=latest.get(String(m.customerId));if(!prior||at>=Date.parse(prior.createdAt))latest.set(String(m.customerId),m);}
  for(const m of latest.values()){

@@ -5,10 +5,10 @@ const {createStore}=require('./sbc-autonomy-ledger-v1.cjs');
 const {reconcileAssignments}=require('./sbc-autonomy-business-events-v1.cjs');
 const {businessDate}=require('./sbc-marketing-readback.cjs');
 const {daySlots}=require('./creative-intelligence/marketing-cadence.cjs');
-const INTERVAL=60000;
+const INTERVAL=60000,HEARTBEAT_MAX_AGE=5*INTERVAL;
 const OUTCOMES=new Set(['VERIFIED','RETRY','RECONCILE','DEAD_LETTER','LEASE_LOST','SUPERSEDED']);
 const count=n=>Number.isSafeInteger(n)&&n>=0?n:null;
-const safeCode=e=>e?.code==='ER_NO_SUCH_TABLE'?'SCHEMA_MISSING':['AUTONOMY_WRITER_CLOSED','WRITER_UNAVAILABLE'].includes(e?.message)?'WRITER_CLOSED':e?.message==='INQUIRY_READBACK_UNAVAILABLE'?'INQUIRY_READBACK_UNAVAILABLE':e?.message==='JOURNEY_NOT_COMMITTED'?'JOURNEY_NOT_COMMITTED':['ACADEMY_GUIDANCE_READBACK_FAILED','SUPPORT_READBACK_FAILED','FINANCE_READBACK_FAILED','SUPPORT_SOURCE_UNAVAILABLE','FINANCE_SOURCE_UNAVAILABLE','AGENT_POLICY_HOLD'].includes(e?.message)?e.message:'LEDGER_UNAVAILABLE';
+const safeCode=e=>e?.code==='ER_NO_SUCH_TABLE'?'SCHEMA_MISSING':['AUTONOMY_WRITER_CLOSED','WRITER_UNAVAILABLE'].includes(e?.message)?'WRITER_CLOSED':e?.message==='INQUIRY_READBACK_UNAVAILABLE'?'INQUIRY_READBACK_UNAVAILABLE':e?.message==='JOURNEY_NOT_COMMITTED'?'JOURNEY_NOT_COMMITTED':['ACADEMY_GUIDANCE_READBACK_FAILED','SUPPORT_READBACK_FAILED','FINANCE_READBACK_FAILED','SUPPORT_SOURCE_UNAVAILABLE','FINANCE_SOURCE_UNAVAILABLE','AGENT_POLICY_HOLD','AGENT_EVIDENCE_UNVERIFIED'].includes(e?.message)?e.message:'LEDGER_UNAVAILABLE';
 function tally(values){const out={};for(const v of Array.isArray(values)?values:[])if(OUTCOMES.has(v))out[v]=(out[v]||0)+1;return out;}
 function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=createStore,assignments=reconcileAssignments,inquiries,delivery,academy,support,finance,schedule=setTimeout,cancel=clearTimeout,log=()=>{}}){
  if(!Number.isSafeInteger(tenant)||tenant<1)throw Error('INVALID_TENANT');
@@ -17,7 +17,16 @@ function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=crea
  let enabled=false,running=false,timer=null,lastStartedAt=null,lastCompletedAt=null,lastOutcome='not_run',nextRunAt=null,lanes=laneState('not_run');
  let lastLoggedAt=null,lastSignature=null;
  const iso=()=>new Date(clock()).toISOString();
+ function heartbeatState(){
+  if(!enabled)return 'DISABLED';
+  const stamp=running?lastStartedAt:lastCompletedAt;
+  if(!stamp)return 'NOT_RUN';
+  const age=clock()-Date.parse(stamp);
+  if(!Number.isFinite(age)||age<0||age>HEARTBEAT_MAX_AGE)return running?'STALLED':'STALE';
+  return running?'RUNNING':'FRESH';
+ }
  function businessOutcome(){
+  if(['STALE','STALLED'].includes(heartbeatState()))return 'review_required';
   if(lastOutcome==='not_run')return 'not_verified';
   if(lastOutcome==='blocked')return 'blocked';
   if(lastOutcome==='partial')return 'review_required';
@@ -34,7 +43,7 @@ function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=crea
   try{log({at:lastCompletedAt,outcome:lastOutcome,businessOutcome:outcome,lanes:JSON.parse(JSON.stringify(lanes)),coverageComplete:false,externalCalls:0,costCents:0});}catch{}
  }
  const permitted=()=>canWrite()===true;
- function status(){return {mode:enabled?'enabled':'disabled',running,lastStartedAt,lastCompletedAt,lastOutcome,businessOutcome:businessOutcome(),nextRunAt,lanes:JSON.parse(JSON.stringify(lanes)),coverageComplete:false,externalCalls:0,costCents:0,publicationPerformed:false};}
+ function status(){return {mode:enabled?'enabled':'disabled',running,lastStartedAt,lastCompletedAt,lastOutcome,businessOutcome:businessOutcome(),heartbeatState:heartbeatState(),nextRunAt,lanes:JSON.parse(JSON.stringify(lanes)),coverageComplete:false,externalCalls:0,costCents:0,publicationPerformed:false};}
  async function tick(){
   if(running)return status();
   running=true;lastStartedAt=iso();lanes=laneState('not_run');
@@ -59,7 +68,7 @@ function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=crea
    for(const [name,work] of [['inquiries',inquiries],['delivery',delivery],['academy',academy],['support',support],['finance',finance]]){
     if(typeof work!=='function')continue;
     if(!gate())lanes[name]={status:'blocked',reason:'WRITER_CLOSED'};
-    else try{const v=await work(tenant,{limit:20});lanes[name]={status:'completed',created:count(v.created),eligible:count(v.eligible),held:count(v.held),remaining:count(v.remaining)};}
+    else try{const v=await work(tenant,{limit:20});const totals=Object.fromEntries(['created','eligible','held','remaining'].map(k=>[k,count(v?.[k])]));if(Object.values(totals).some(n=>n===null))throw Error('AGENT_EVIDENCE_UNVERIFIED');lanes[name]={status:'completed',...totals};}
     catch(e){lanes[name]={status:'blocked',reason:safeCode(e)};}
    }
    lastOutcome=Object.values(lanes).every(l=>l.status==='completed')?'completed':Object.values(lanes).every(l=>l.status==='blocked')?'blocked':'partial';
