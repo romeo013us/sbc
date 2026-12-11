@@ -3,6 +3,7 @@ const P=require('../enterprise/sbc-connect-policy-v1.cjs');
 const {requireTenantContext}=require('../enterprise/tenant-context.cjs');
 const BASE='/api/sbc/connect/v1',TABLE='sbc_connect_messages_v1';
 const deny=(status,code)=>Object.assign(Error(code),{status});
+async function messageQuery(pool,sql,args){try{return await pool.query(sql,args);}catch(e){if(['ER_NO_SUCH_TABLE','ER_BAD_FIELD_ERROR'].includes(e?.code))throw deny(503,'CONNECT_SCHEMA_REQUIRED');throw e;}}
 function register(app,{auth,getContext,tenantForRead,requireActivation=false}){
  function context(req,write=false){
   const ctx=getContext(),tenant=tenantForRead(req),identity=requireTenantContext();
@@ -20,9 +21,9 @@ function register(app,{auth,getContext,tenantForRead,requireActivation=false}){
   catch(e){const tenantDenied=['TENANT_CONTEXT_MISSING','VALID_TENANT_CONTEXT_REQUIRED','TENANT_DATABASE_ID_INVALID','TENANT_CONTEXT_MISMATCH'].includes(e?.code);return res.status(e.status||(tenantDenied?403:503)).json({ok:false,error:e.status?e.message:tenantDenied?'CONNECT_ACCESS_DENIED':'CONNECT_UNAVAILABLE'});}
  });}
  endpoint('get','/inbox',false,async({ctx,tenant,actor,people})=>{
-  const [received]=await ctx.mysqlPool.query('SELECT id,sender_id,recipient_id,message,priority,created_at,read_at FROM '+TABLE+' WHERE tenant_id=? AND recipient_id=? ORDER BY created_at DESC,id DESC LIMIT 100',[tenant,actor.id]);
-  const [sent]=await ctx.mysqlPool.query('SELECT id,sender_id,recipient_id,message,priority,created_at,read_at FROM '+TABLE+' WHERE tenant_id=? AND sender_id=? ORDER BY created_at DESC,id DESC LIMIT 100',[tenant,actor.id]);
-  const [counts]=await ctx.mysqlPool.query('SELECT COUNT(*) AS total FROM '+TABLE+' WHERE tenant_id=? AND recipient_id=? AND read_at IS NULL',[tenant,actor.id]);
+  const [received]=await messageQuery(ctx.mysqlPool,'SELECT id,sender_id,recipient_id,message,priority,created_at,read_at FROM '+TABLE+' WHERE tenant_id=? AND recipient_id=? ORDER BY created_at DESC,id DESC LIMIT 100',[tenant,actor.id]);
+  const [sent]=await messageQuery(ctx.mysqlPool,'SELECT id,sender_id,recipient_id,message,priority,created_at,read_at FROM '+TABLE+' WHERE tenant_id=? AND sender_id=? ORDER BY created_at DESC,id DESC LIMIT 100',[tenant,actor.id]);
+  const [counts]=await messageQuery(ctx.mysqlPool,'SELECT COUNT(*) AS total FROM '+TABLE+' WHERE tenant_id=? AND recipient_id=? AND read_at IS NULL',[tenant,actor.id]);
   // Internal communication is available to trainees, but customer workflow alerts are not.
   if(actor.role==='account_manager'&&!(await require('../enterprise/sbc-am-academy-gates-v1.cjs').hasCurrentClearance(ctx.db,actor.id,ctx.mysqlPool)))return {received,sent,unread:Number(counts[0].total),people:people.filter(p=>p.id!==actor.id),alerts:[],sources:{customerWorkflows:'training_required'},readOnly:typeof ctx.connectWriterReady!=='function'||ctx.connectWriterReady()!==true};
   const alerts=P.taskAlerts(ctx.db?.tasks,tenant,actor,people);
