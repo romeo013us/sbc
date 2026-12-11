@@ -227,3 +227,32 @@ test('six website value reasons include complete discovery guidance and mirrored
   assert.match(section,/under owner review/);assert.match(section,/do not quote it as active/);
  }
 });
+
+
+test('activated messaging with missing message table returns actionable safe storage code, never SQL details',async()=>{
+ const map=new Map(),users=[{id:'owner',tenantId:1,role:'owner',active:true}];let queries=0,fail='ER_NO_SUCH_TABLE';
+ const ctx={db:{users},mysqlPool:{query:async()=>{queries++;throw Object.assign(Error('private SQL details'),{code:fail});}},connectWriterReady:()=>true,connectActivation:{read:async()=>true}};
+ require('../routes/sbc-connect-v1.cjs').register({get:(p,...h)=>map.set('GET '+p,h),post:(p,...h)=>map.set('POST '+p,h)},{auth:()=>{},getContext:()=>ctx,tenantForRead:()=>1,requireActivation:true});
+ async function invoke(){const r={code:200,status(n){this.code=n;return this;},json(x){this.body=x;return this;},setHeader(){}};await require('../enterprise/tenant-context.cjs').runWithTenantContext({tenantId:1,actorId:'owner',role:'owner'},()=>map.get('GET /api/sbc/connect/v1/inbox').at(-1)({user:users[0]},r));return r;}
+ let r=await invoke();assert.equal(r.code,503);assert.equal(r.body.error,'CONNECT_SCHEMA_REQUIRED');assert.equal(queries,1);assert.doesNotMatch(JSON.stringify(r.body),/private SQL/);
+ fail='ER_BAD_FIELD_ERROR';r=await invoke();assert.equal(r.body.error,'CONNECT_SCHEMA_REQUIRED');
+ fail='ECONNRESET';r=await invoke();assert.equal(r.body.error,'CONNECT_UNAVAILABLE');
+});
+test('Connect owner recovery permits missing-table repair only with verified writer and blocks incompatible schema',async()=>{
+ const vm=require('node:vm');
+ for(const root of ['public','browser_public']){
+  const source=fs.readFileSync(root+'/sbc-connect-v1.js','utf8'),start=source.indexOf('async function migrationState()'),end=source.indexOf('migrateButton.onclick=',start);
+  assert(start>=0&&end>start);
+  const maintenance={},migrateButton={},migrationStatus={},dialog={open:true};let state;
+  const sandbox={maintenance,migrateButton,migrationStatus,dialog,ownerLauncher:true,ownerAllowed:()=>true,signingOut:false,migrationApi:async()=>state};
+  for(const [data,hidden,disabled,match] of [
+   [{exists:false,schemaVerified:false,enabled:true,writerReady:true},false,false,/backup/i],
+   [{exists:false,schemaVerified:false,enabled:true,writerReady:false},false,true,/writer/i],
+   [{exists:true,schemaVerified:false,enabled:true,writerReady:true},true,true,/schema mismatch/i],
+   [{exists:true,schemaVerified:true,enabled:true,writerReady:true},true,true,/activated/i],
+   [{exists:true,schemaVerified:true,enabled:false,writerReady:true},false,false,/backup/i]
+  ]){state=data;await vm.runInNewContext(source.slice(start,end)+';migrationState()',sandbox);assert.equal(migrateButton.hidden,hidden);assert.equal(migrateButton.disabled,disabled);assert.match(migrationStatus.textContent,match);}
+  state={enabled:true};await vm.runInNewContext(source.slice(start,end)+';migrationState()',sandbox);assert.equal(migrateButton.hidden,true);assert.match(migrationStatus.textContent,/unavailable/i);
+  assert.match(source,/CREATE CONNECT TABLE/);assert.match(source,/backupConfirmed:true/);
+ }
+});
