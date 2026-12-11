@@ -42,6 +42,9 @@ async function goodTransport(url,request){
   return {status:404,json:async()=>({ok:false,error:'ACTIVATION_NOT_FOUND',briefingCapability:cap})};
  }});
  assert.equal((await ask(expectedCapability)).briefingCapability,'advertised_v1');
+ assert.equal((await ask(expectedCapability)).dailyReviewAction,'unverified');
+ assert.equal((await ask({...expectedCapability,dailyReviewAction:'owner_confirmed'})).dailyReviewAction,'advertised_owner_confirmed');
+ assert.equal((await ask({...expectedCapability,nonce:'b'.repeat(24),dailyReviewAction:'owner_confirmed'})).dailyReviewAction,'unverified');
  for(const patch of [{nonce:'b'.repeat(24)},{delivery:'scheduled'},{execution:'autonomous'},{scope:'all_tenants'},{schema:'wrong'}]){
   assert.equal((await ask({...expectedCapability,...patch})).briefingCapability,'unverified');
  }
