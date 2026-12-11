@@ -45,7 +45,8 @@ async function probe({origin,secret,transport=fetch,at=Date.now(),nonce=crypto.r
    'OFFICEBOX_PROBE_SIGNED_ACK_UNVERIFIED',502);
  const cap=reply.briefingCapability;
  const briefingCapability=cap?.schema==='sbc.office-box.briefing.v1'&&cap.nonce===nonce&&cap.delivery==='on_open'&&cap.scope==='tenant_aggregate'&&cap.execution==='read_only'?'advertised_v1':'unverified';
- return Object.freeze({ok:true,authenticated:true,readOnly:true,briefingCapability,
+ const dailyReviewAction=briefingCapability==='advertised_v1'&&cap.dailyReviewAction==='owner_confirmed'?'advertised_owner_confirmed':'unverified';
+ return Object.freeze({ok:true,authenticated:true,readOnly:true,briefingCapability,dailyReviewAction,
   chargeAmount:0,providerRequests:0,activationCreated:false,tenantCreated:false,
   entitlementChanged:false,ack:'ACTIVATION_NOT_FOUND',
   meaning:'Live signed transport works; purchase/activation and recurring provider remain separately unverified'});
