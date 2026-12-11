@@ -55,7 +55,7 @@ function createMysqlHandoffRepository({pool,lookupCustomer,lookupWorker}={}){
   async feedbackForResearcher(t,id){const [rows]=await run('SELECT * FROM sbc_research_feedback_v1 WHERE tenant_id=? AND researcher_id=? ORDER BY created_at DESC LIMIT 1000',[t,id]);return rows.map(feedbackRow);},
   async returnFeedback(h,fb,stamp){
    const saved=await transact(async conn=>{
-    const [result]=await conn.query("UPDATE sbc_lead_handoffs_v1 h INNER JOIN sbc_account_ownership_v1 o ON o.tenant_id=h.tenant_id AND o.customer_id=h.customer_id SET h.status='RESEARCH_RETURNED',h.retry_not_before=?,h.updated_at=?,h.manager_id=? WHERE h.tenant_id=? AND h.id=? AND h.status='ASSIGNED' AND o.manager_id=?",
+    const [result]=await conn.query("UPDATE sbc_lead_handoffs_v1 h INNER JOIN sbc_account_ownership_v1 o ON o.tenant_id=h.tenant_id AND o.customer_id=h.customer_id INNER JOIN sbc_customers c ON c.tenant_id=h.tenant_id AND c.id=h.customer_id AND c.assigned_to=o.manager_id SET h.status='RESEARCH_RETURNED',h.retry_not_before=?,h.updated_at=?,h.manager_id=? WHERE LOWER(TRIM(COALESCE(c.status,''))) NOT IN ('deleted','archived','dnc','do not call','do not contact','opt out','unsubscribed','duplicate','lost','closed','bad number','wrong number','invalid number','suppressed','blocked') AND h.tenant_id=? AND h.id=? AND h.status='ASSIGNED' AND o.manager_id=?",
      [dateSql(fb.retryNotBefore),dateSql(stamp),fb.managerId,h.tenantId,h.id,fb.managerId]);
     if(result.affectedRows!==1)return false;
     await conn.query('INSERT INTO sbc_research_feedback_v1 (tenant_id,id,handoff_id,customer_id,researcher_id,manager_id,issue,reason,status,created_at,resolved_at,retry_not_before,resolution_action,resolution_note,evidence_url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
