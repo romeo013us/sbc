@@ -19,6 +19,20 @@ function show(row,today){
  verification:meta?'OWNER_ATTESTED_AND_SQUARE_EVIDENCE_RECORDED':'LEGACY_NEEDS_RECONCILIATION',
  lastContactedAt:history.at(-1)?.at||'',lastOutcome:history.at(-1)?.outcome||'',contacts:history};
 }
+function summarizeRenewals(rows,today){
+ const list=Array.isArray(rows)?rows:[];
+ const result={recordCount:list.length,openCount:0,overdue:0,dueToday:0,dueNext7:0,dueNext30:0,dueNext90:0,needsReconciliation:0,providerAutoRenewUnknown:0,amountUnverified:0,coverage:list.length>=1000?'LIMIT_REACHED':'COMPLETE_WINDOW'};
+ for(const row of list){
+  const r=show(row,today);if(r.closed)continue;result.openCount++;
+  const d=r.due.daysUntilDue;
+  if(r.verification!=='OWNER_ATTESTED_AND_SQUARE_EVIDENCE_RECORDED'||!Number.isSafeInteger(d)||!r.customerId||!r.sourceOrderId||!r.providerReference){result.needsReconciliation++;continue}
+  if(d>90)continue;
+  if(d<0)result.overdue++;else if(d===0)result.dueToday++;else if(d<=7)result.dueNext7++;else if(d<=30)result.dueNext30++;else result.dueNext90++;
+  if(!['ENABLED','DISABLED'].includes(r.providerAutoRenewState))result.providerAutoRenewUnknown++;
+  if(!r.amountVerifiedForRenewal)result.amountUnverified++;
+ }
+ return result;
+}
 function error(res,e){const code=asText(e?.code||e?.message||'RENEWAL_OPERATION_FAILED',100);const status=Number(e?.status)||(/TENANT|OWNER_REQUIRED/.test(code)?403:/REQUIRED|INVALID|UNKNOWN|NOT_PURCHASED/.test(code)?422:503);return res.status(status).json({ok:false,code,error:code})}
 function register(app,{auth,getContext,tenantForRead}={}){
  if(!app||typeof auth!=='function'||typeof getContext!=='function'||typeof tenantForRead!=='function')throw Error('RENEWAL_ROUTE_DEPENDENCIES_REQUIRED');
@@ -36,6 +50,7 @@ function register(app,{auth,getContext,tenantForRead}={}){
   try{
    const {ctx,tenant}=gate(req);
    const [rows]=await ctx.mysqlPool.query('SELECT id,customer_id,customer_name,service,due_date,amount,status,notes FROM sbc_renewals WHERE tenant_id=? ORDER BY due_date ASC LIMIT 1000',[tenant]);
+   if(req.query?.summary==='1'){res.setHeader('Cache-Control','no-store');return res.json({ok:true,readOnly:true,ownerApprovalRequired:true,noAutomaticCharges:true,asOf:today(),summary:summarizeRenewals(rows,today())});}
    const renewals=(Array.isArray(rows)?rows:[]).map(r=>show(r,today()));
    const due=renewals.filter(r=>r.due.ownerReviewNeeded&&!r.closed);
    res.setHeader('Cache-Control','no-store');
@@ -113,4 +128,4 @@ function register(app,{auth,getContext,tenantForRead}={}){
  });
  return {registered:true};
 }
-module.exports={register,show};
+module.exports={register,show,summarizeRenewals};
