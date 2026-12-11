@@ -191,3 +191,21 @@ test('AM practice review refuses incomplete evidence, calculates weighted feedba
   nodes.sbcAmCoachReset.click();assert.ok(fields.every(k=>nodes['sbcAmCoach-'+k].value===''));assert.equal(summary.value,'');
  }
 });
+
+
+test('quote-to-fulfillment reference provides fictional decision checkpoints without live transaction controls',()=>{
+ for(const root of ['public','browser_public']){
+  const html=fs.readFileSync(path.resolve(__dirname,'../'+root+'/sbc-account-manager-v1.html'),'utf8');
+  const start=html.indexOf('<details id="sbcAmQuotePractice"'),end=html.indexOf('<section id="sbcAmSalesFilm"',start);
+  assert.ok(start>=0&&end>start);
+  const section=html.slice(start,end);
+  assert.match(section,/Fictional training only/);
+  assert.match(section,/verified captured payment and required owner clearance/);
+  assert.match(section,/hold fulfillment and escalate/);
+  assert.match(section,/Do not create a duplicate/);
+  assert.match(section,/Receiving department/);
+  assert.equal((section.match(/<summary>/g)||[]).length,5);
+  assert.doesNotMatch(section,/<(?:form|input|button|script|iframe|a)\b|\bhref\s*=|\bsrc\s*=/i);
+  assert.match(section,/No checkout, fulfillment, certification or customer communication is triggered/);
+ }
+});
