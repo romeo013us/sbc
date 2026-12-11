@@ -42,3 +42,20 @@ test('a failing diagnostic logger cannot prevent subsequent native cycles',async
  const pool={};let runs=0;const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,log:()=>{throw Error('logger unavailable');},receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>{runs++;return {processed:0,outcomes:{}};}});
  await runtime.tick();await runtime.tick();assert.equal(runs,2);
 });
+
+
+test('enabled autonomy distinguishes fresh, stale and stalled runtime evidence without claiming coverage',async()=>{
+ let now=Date.parse('2026-12-08T14:00:00Z'),release;const pool={};
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,clock:()=>now,schedule:()=>1,cancel:()=>{},receiptStore:()=>({cycle:async()=>({observedSlots:24,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}})});
+ runtime.start();assert.equal(runtime.status().heartbeatState,'NOT_RUN');
+ await runtime.tick();assert.equal(runtime.status().heartbeatState,'FRESH');assert.equal(runtime.status().businessOutcome,'local_cycle_only');
+ now+=300001;assert.equal(runtime.status().heartbeatState,'STALE');assert.equal(runtime.status().businessOutcome,'review_required');
+ runtime.stop();assert.equal(runtime.status().heartbeatState,'DISABLED');
+ const stalled=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,clock:()=>now,schedule:()=>1,cancel:()=>{},receiptStore:()=>({cycle:async()=>{await new Promise(r=>release=r);return {observedSlots:24,outcomes:[]};}}),assignments:async()=>({processed:0,outcomes:{}})});
+ stalled.start();const tick=stalled.tick();await Promise.resolve();now+=300001;assert.equal(stalled.status().heartbeatState,'STALLED');assert.equal(stalled.status().businessOutcome,'review_required');stalled.stop();release();await Promise.resolve();release();await tick;
+});
+test('missing or invalid aggregate agent evidence cannot become a completed lane',async()=>{
+ const pool={};let finance=0;
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,receiptStore:()=>({cycle:async()=>({observedSlots:24,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),support:async()=>({created:0,eligible:1,held:null,remaining:0}),finance:async()=>{finance++;return {created:0,eligible:0,held:0,remaining:0}}});
+ await runtime.tick();const r=runtime.status();assert.equal(finance,1);assert.equal(r.lanes.support.status,'blocked');assert.equal(r.lanes.support.reason,'AGENT_EVIDENCE_UNVERIFIED');assert.equal(r.businessOutcome,'review_required');
+});
