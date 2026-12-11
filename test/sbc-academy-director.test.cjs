@@ -20,3 +20,32 @@ test('no role or tenant bypass and no fabricated AM certification',()=>{
  const db=fixture();assert.equal(plan(db,{...employee,active:false},1),null);assert.equal(plan(db,{...employee,role:'owner'},1),null);
  const s=db.settings.trainingCenterV2;s.courses[0].role='account_manager';assert.equal(plan(db,{...employee,role:'account_manager'},1).state,'ACADEMY_GATE_UNAVAILABLE');
 });
+
+
+test('training guidance is restricted to current unambiguous workforce identities',()=>{
+ const db=fixture(),now=Date.parse('2026-12-11T18:00:00Z');
+ for(const patch of [{role:'demo'},{role:'customer'},{active:false},{expiresAt:'2026-12-10'},{expiresAt:'invalid'},{tenant_id:2}]){
+  const user={...employee,...patch};db.users=[user];assert.equal(plan(db,user,1,{now}),null);
+ }
+ const user={...employee,expiresAt:''};db.users=[user,{...user}];assert.equal(plan(db,user,1,{now}),null);
+ db.users=[user];assert.equal(plan(db,user,1,{now}).state,'NEXT_LESSON');
+});
+test('all canonical employee roles report missing or ambiguous role curriculum instead of apparent completion',()=>{
+ const now=Date.parse('2026-12-11T18:00:00Z');
+ for(const role of ['lead_researcher','fulfillment','hr_manager','account_manager']){
+  const user={...employee,role};const db=fixture();db.users=[user];
+  const course=db.settings.trainingCenterV2.courses[0];course.role=role;
+  const amGates={MODULES:['m','m2'],completed:()=>true,objectivePassed:()=>true,practiced:()=>true,labPassed:()=>true,canEnter:()=>true};
+  if(role==='account_manager'){course.id='sbc-account-manager-mastery-20261122';db.settings.trainingCenterV2.assignments[0].courseId=course.id;}
+  if(role!=='account_manager')course.modules=[];
+  assert.equal(plan(db,user,1,{amGates,now}).state,'CURRICULUM_GAP');
+  course.modules=[{id:'m',status:'published'},{id:'m',status:'published'}];
+  assert.equal(plan(db,user,1,{amGates,now}).state,'CURRICULUM_GAP');
+ }
+});
+test('worker holds incomplete curriculum evidence and never persists guidance for duplicate or expired employee records',async()=>{
+ const db=fixture(),now=Date.parse('2026-12-11T18:00:00Z');db.settings.trainingCenterV2.courses[0].modules=[];
+ db.users.push({...employee,id:'expired',expiresAt:'2026-12-10'},{...employee,id:'duplicate'},{...employee,id:'duplicate'});
+ const rows=new Map();const pool={query:async(sql,args)=>{if(sql.startsWith('SELECT'))return [[...(rows.has(args[1])?[{value_json:rows.get(args[1])}]:[])]];rows.set(args[2],args[3]);return [{affectedRows:1}];}};
+ const result=await cycle({db,pool,tenant:1,canWrite:()=>true,clock:()=>now});assert.equal(result.eligible,1);assert.equal(result.held,1);assert.deepEqual([...rows.keys()],['e1']);assert.equal(JSON.parse(rows.get('e1')).state,'CURRICULUM_GAP');
+});
