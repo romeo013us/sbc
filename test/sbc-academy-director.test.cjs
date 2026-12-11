@@ -18,7 +18,7 @@ test('native supervisor schedules the Academy lane and reports remaining work',a
 });
 test('no role or tenant bypass and no fabricated AM certification',()=>{
  const db=fixture();assert.equal(plan(db,{...employee,active:false},1),null);assert.equal(plan(db,{...employee,role:'owner'},1),null);
- const s=db.settings.trainingCenterV2;s.courses[0].role='account_manager';assert.equal(plan(db,{...employee,role:'account_manager'},1).state,'ACADEMY_GATE_UNAVAILABLE');
+ const s=db.settings.trainingCenterV2;s.courses[0].role='account_manager';const am={...employee,role:'account_manager'};db.users[0]=am;assert.equal(plan(db,am,1).state,'ACADEMY_GATE_UNAVAILABLE');
 });
 
 
