@@ -22,3 +22,73 @@ test('native worker evidence distinguishes disabled, never-run, stale, and parti
  assert.equal(M.runtimeEvidence(status,at).status,'Cycle completed');
  assert.equal(M.runtimeEvidence(status,at).coverageComplete,false);
 });
+
+test('owner briefing reports each native service lane from fresh evidence only',()=>{
+ const now=Date.parse('2026-12-11T16:00:00Z'),runtime={ok:true,mode:'enabled',lastCompletedAt:new Date(now-1000).toISOString(),lastOutcome:'completed',lanes:{academy:{status:'completed',created:2,held:1,remaining:3},support:{status:'completed',created:0,held:0,remaining:0},finance:{status:'blocked'}}};
+ const r=M.runtimeEvidence(runtime,now);
+ assert.deepEqual(r.services,{academy:{status:'completed',created:2,held:1,remaining:3},support:{status:'completed',created:0,held:0,remaining:0},finance:{status:'blocked',created:null,held:null,remaining:null}});
+ const stale=M.runtimeEvidence(runtime,now+300000);
+ assert.equal(stale.services.academy.status,'Unavailable');assert.equal(stale.services.academy.created,null);
+ assert.equal(M.runtimeEvidence(null,now).services.finance.status,'Unavailable');
+});
+test('owner queue elevates service-lane exceptions and revenue gap without claiming payment or outreach',()=>{
+ const now=Date.parse('2026-12-11T16:00:00Z');
+ const runtime={ok:true,mode:'enabled',lastCompletedAt:new Date(now-1000).toISOString(),lastOutcome:'completed',lanes:{academy:{status:'completed',created:1,held:1,remaining:2},support:{status:'completed',created:0,held:0,remaining:0},finance:{status:'blocked'}}};
+ const m=M.model({health:good,commercial,workforce:ready,sales:ready,runtime},now);
+ assert(m.actions.some(a=>a.key==='academy-lane'&&a.route==='training'));
+ assert(m.actions.some(a=>a.key==='finance-lane'&&a.route==='sales'));
+ assert(!m.actions.some(a=>a.key==='support-lane'));
+ assert(m.actions.some(a=>a.key==='revenue-gap'&&a.route==='sales'));
+ const unavailable=M.model({},now);assert(!unavailable.actions.some(a=>a.key==='revenue-gap'));
+});
+
+test('owner briefing distinguishes signed Office Box capability from transport only or no evidence',()=>{
+ const proof={ok:true,authenticated:true,readOnly:true,chargeAmount:0,ack:'ACTIVATION_NOT_FOUND'};
+ assert.equal(M.model({}).officeBox,'Unavailable');
+ assert.equal(M.model({officeBox:proof}).officeBox,'Signed transport only');
+ assert.equal(M.model({officeBox:{...proof,briefingCapability:'advertised_v1'}}).officeBox,'Briefing v1 advertised');
+ assert.equal(M.model({officeBox:{...proof,briefingCapability:'advertised_v1',dailyReviewAction:'advertised_owner_confirmed'}}).officeBox,'Briefing + owner-confirmed task advertised');
+ assert.equal(M.model({officeBox:{...proof,briefingCapability:'advertised_v1',dailyReviewAction:'advertised_owner_confirmed',dailyReviewSchedule:'advertised_opt_in'}}).officeBox,'Briefing + opt-in daily review advertised');
+ assert.equal(M.model({officeBox:{...proof,dailyReviewAction:'advertised_owner_confirmed'}}).officeBox,'Signed transport only');
+ assert.equal(M.model({officeBox:{...proof,authenticated:false,briefingCapability:'advertised_v1'}}).officeBox,'Unavailable');
+ assert.equal(M.model({officeBox:{...proof,chargeAmount:100,briefingCapability:'advertised_v1'}}).officeBox,'Unavailable');
+});
+
+test('lead readiness distinguishes matched SQL counts, mismatches and missing evidence',()=>{
+ const source={ok:true,readOnly:true,readiness:'REVIEW_ONLY',recoveryRequired:false,sqlEvidence:'SELECT_ONLY',totalTenantRecords:12,sqlVisibleTenantRecords:12,tenantHydrationDelta:0,verifiedHumanCallReady:3,verifiedEmailReviewReady:4,needsRecordVerification:5,invalidOrMissingContact:1};
+ const model=leadReadiness=>M.model({health:good,commercial,workforce:ready,sales:ready,leadReadiness});
+ const matched=model(source);
+ assert.equal(matched.leadReview.status,'Counts matched');
+ assert.equal(matched.leadReview.humanCall,3);
+ assert(matched.actions.some(a=>a.key==='lead-verification'&&a.route==='pipeline'));
+ assert(matched.actions.some(a=>a.key==='verified-lead-review'&&a.route==='sales'));
+ for(const patch of [{tenantHydrationDelta:2},{sqlVisibleTenantRecords:13},{sqlEvidence:'unavailable'},{recoveryRequired:true},{verifiedHumanCallReady:-1}]){
+  const m=model({...source,...patch});assert.equal(m.leadReview.humanCall,null);assert(!m.actions.some(a=>a.key==='verified-lead-review'));assert(m.actions.some(a=>a.key==='lead-evidence'));
+ }
+ assert.equal(model(undefined).leadReview.status,'Unavailable');
+});
+
+test('renewal priorities require bounded aggregate evidence and never treat unverified amounts as revenue',()=>{
+ const summary={recordCount:8,openCount:7,overdue:1,dueToday:1,dueNext7:1,dueNext30:1,dueNext90:1,needsReconciliation:2,providerAutoRenewUnknown:5,amountUnverified:5,coverage:'COMPLETE_WINDOW'};
+ const data={ok:true,readOnly:true,ownerApprovalRequired:true,noAutomaticCharges:true,asOf:'2026-12-11',summary};
+ const m=M.model({renewals:data});assert.equal(m.renewalReview.overdue,1);assert.equal(m.renewalReview.dueNext7,1);assert(m.actions.some(a=>a.key==='renewal-urgent'&&a.route==='renewals'));assert(m.actions.some(a=>a.key==='renewal-evidence'));
+ assert.equal(M.model({renewals:{...data,summary:{...summary,coverage:'LIMIT_REACHED'}}}).renewalReview.status,'Partial window');
+ assert.equal(M.model({renewals:{...data,summary:{...summary,overdue:-1}}}).renewalReview.overdue,null);
+ assert.equal(M.model({renewals:{...data,noAutomaticCharges:false}}).renewalReview.overdue,null);
+ assert.equal(M.model({}).renewalReview.status,'Unavailable');
+});
+
+test('communications evidence never promotes configured transport or queued messages to delivery',()=>{
+ const now=Date.parse('2026-12-11T18:00:00Z'),at=new Date(now-60000).toISOString();
+ const source={ok:true,channels:{email:{configured:true},sms:{configured:true}},lastResult:{email:{ok:true,at,messageId:'PRIVATE_EMAIL'},sms:{ok:true,at,status:'queued',sid:'PRIVATE_SMS'},briefing:{ok:true,at}}};
+ const m=M.model({notifications:source},now);
+ assert.equal(m.communication.email,'Provider accepted — delivery unverified');
+ assert.equal(m.communication.sms,'Provider queued — delivery unverified');
+ assert.equal(m.communication.briefing,'Submission reported — delivery unverified');
+ assert.doesNotMatch(JSON.stringify(m.communication),/PRIVATE_/);
+ const absent=M.model({notifications:{ok:true,channels:source.channels}},now);
+ assert.equal(absent.communication.email,'Configured — no recorded attempt');
+ assert.equal(M.model({notifications:{...source,lastResult:{email:{ok:false,at},sms:{ok:true,at,status:'delivered'}}}},now).communication.sms,'Provider reported delivered — unverified');
+ assert.equal(M.model({notifications:{...source,lastResult:{email:{ok:true,at:'invalid'}}}},now).communication.email,'Attempt timestamp unavailable');
+ assert.equal(M.model({},now).communication.email,'Unavailable');
+});

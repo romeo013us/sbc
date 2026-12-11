@@ -149,3 +149,18 @@ test('AM CRM connection distinguishes verified empty portfolio from missing evid
   assert.match(js,/function renderProfessionalWorkspace\(\)\{\s*renderCrmConnection\(\)/);
  }
 });
+
+test('AM sales resources include a clearly fictional multi-service coaching exercise without live customer audio or clearance',()=>{
+ for(const root of ['public','browser_public']){
+  const source=fs.readFileSync(path.resolve(__dirname,'../'+root+'/sbc-account-manager-v1.html'),'utf8');
+  const start=source.indexOf('<details id="sbcAmCallCoaching"'),end=source.indexOf('</details>',start);
+  assert.ok(start>=0&&end>start);
+  const section=source.slice(start,end);
+  assert.match(section,/Fictional practice scenario — not a real customer recording or transcript/);
+  assert.match(section,/website, two professional email addresses and Google Business Profile setup/);
+  assert.match(section,/appropriate consent and access controls/);
+  assert.match(section,/does not grant live calling clearance/);
+  assert.doesNotMatch(section,/<(?:audio|video|iframe|script)\b|\bsrc\s*=/i);
+  assert.match(section,/one strength, one improvement and one action/);
+ }
+});

@@ -24,7 +24,7 @@ async function probe({origin,secret,transport=fetch,at=Date.now(),nonce=crypto.r
  if(!/^\d{10}$/.test(timestamp))throw fail('OFFICEBOX_PROBE_CLOCK_INVALID');
  const payload={schema:'sbc.office-box.activation-lookup.v1',
   correlationId:'sbc_probe_'+nonce,customerId:'sbc_probe_customer_'+nonce,
-  orderId:'sbc_probe_order_'+nonce,plan:'business'};
+  orderId:'sbc_probe_order_'+nonce,plan:'business',capabilityProbe:'briefing-v1'};
  const raw=JSON.stringify(payload);
  const signature=crypto.createHmac('sha256',signingSecret)
   .update(timestamp+'.').update(raw).digest('hex');
@@ -43,7 +43,11 @@ async function probe({origin,secret,transport=fetch,at=Date.now(),nonce=crypto.r
  if(response?.status!==404||reply?.ok!==false||reply?.error!=='ACTIVATION_NOT_FOUND')
   throw fail(response?.status===401?'OFFICEBOX_PROBE_SIGNATURE_REJECTED':
    'OFFICEBOX_PROBE_SIGNED_ACK_UNVERIFIED',502);
- return Object.freeze({ok:true,authenticated:true,readOnly:true,
+ const cap=reply.briefingCapability;
+ const briefingCapability=cap?.schema==='sbc.office-box.briefing.v1'&&cap.nonce===nonce&&cap.delivery==='on_open'&&cap.scope==='tenant_aggregate'&&cap.execution==='read_only'?'advertised_v1':'unverified';
+ const dailyReviewAction=briefingCapability==='advertised_v1'&&cap.dailyReviewAction==='owner_confirmed'?'advertised_owner_confirmed':'unverified';
+ const dailyReviewSchedule=dailyReviewAction==='advertised_owner_confirmed'&&cap.dailyReviewSchedule==='opt_in_local_0800'?'advertised_opt_in':'unverified';
+ return Object.freeze({ok:true,authenticated:true,readOnly:true,briefingCapability,dailyReviewAction,dailyReviewSchedule,
   chargeAmount:0,providerRequests:0,activationCreated:false,tenantCreated:false,
   entitlementChanged:false,ack:'ACTIVATION_NOT_FOUND',
   meaning:'Live signed transport works; purchase/activation and recurring provider remain separately unverified'});

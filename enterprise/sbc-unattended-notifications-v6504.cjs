@@ -100,27 +100,36 @@ class SBCUnattendedNotifications {
       lastResult: this.lastResult,
       policy: { readOnlyReporting: true, autoRefunds: false, moneyMovement: false, credentialChanges: false, destructiveDatabaseOperations: false, automaticRecoveryUnlock: false } };
   }
+  _ownerTenant(raw){
+    const owners=(Array.isArray(raw?.users)?raw.users:[]).filter(u=>u?.role==='owner'&&u.active!==false);
+    const tenants=new Set(owners.map(u=>Number(u.tenantId??u.tenant_id)));
+    return tenants.size===1&&Number.isSafeInteger([...tenants][0])&&[...tenants][0]>0?[...tenants][0]:null;
+  }
   async _metrics() {
     const recoveryRequired = Boolean(this.getRecoveryRequired?.());
-    const pool = this.getPool?.();
+    const raw=this.getDb?.()||{},tenant=this._ownerTenant(raw);
+    const scoped=key=>tenant!==null&&Array.isArray(raw[key])?raw[key].filter(x=>Number(x?.tenantId??x?.tenant_id)===tenant):null;
+    const pool=tenant===null?null:this.getPool?.();
+    let renewalReview=null;
     const metrics = { customers: null, quotes: null, orders: null, renewals: null, activitiesLast24Hours: null };
     const available = {};
     const sql = {
-      customers: 'SELECT COUNT(*) AS n FROM sbc_customers',
-      quotes: 'SELECT COUNT(*) AS n FROM sbc_quotes',
-      orders: 'SELECT COUNT(*) AS n FROM sbc_orders',
-      renewals: 'SELECT COUNT(*) AS n FROM sbc_renewals',
-      activitiesLast24Hours: 'SELECT COUNT(*) AS n FROM sbc_activities WHERE created_at >= UTC_TIMESTAMP() - INTERVAL 24 HOUR'
+      customers: 'SELECT COUNT(*) AS n FROM sbc_customers WHERE tenant_id=?',
+      quotes: 'SELECT COUNT(*) AS n FROM sbc_quotes WHERE tenant_id=?',
+      orders: 'SELECT COUNT(*) AS n FROM sbc_orders WHERE tenant_id=?',
+      renewals: 'SELECT COUNT(*) AS n FROM sbc_renewals WHERE tenant_id=?',
+      activitiesLast24Hours: 'SELECT COUNT(*) AS n FROM sbc_activities WHERE tenant_id=? AND created_at >= UTC_TIMESTAMP() - INTERVAL 24 HOUR'
     };
     if (pool && typeof pool.query === 'function') {
       for (const [key, query] of Object.entries(sql)) {
-        try { const [rows] = await pool.query(query); metrics[key] = Number(rows?.[0]?.n ?? 0); available[key] = true; }
+        try { const [rows] = await pool.query(query,[tenant]); const n=Number(rows?.[0]?.n); if(rows?.[0]?.n==null||!Number.isSafeInteger(n)||n<0)throw Error('INVALID_COUNT'); metrics[key]=n; available[key]=true; }
         catch (e) { available[key] = false; this.logger.warn?.(`[SBC NOTIFICATIONS] metric ${key} unavailable:`, e.message); }
       }
     } else for (const key of Object.keys(sql)) available[key] = false;
-    const local = this.getDb?.() || {};
+    if(pool&&typeof pool.query==='function'){try{const [rows]=await pool.query('SELECT id,customer_id,customer_name,service,due_date,amount,status,notes FROM sbc_renewals WHERE tenant_id=? ORDER BY due_date ASC LIMIT 1000',[tenant]);if(Array.isArray(rows))renewalReview=require('../routes/sbc-renewal-center.cjs').summarizeRenewals(rows,this.clock().toISOString().slice(0,10));}catch{}}
+    const local=Object.fromEntries(['customers','quotes','orders','renewals','appointments','tasks'].map(k=>[k,scoped(k)]));
     const ts=this.clock().getTime(),next48h=ts+48*60*60*1000;
-    const active=x=>!['completed','cancelled','canceled'].includes(String(x?.status||'').toLowerCase());
+    const active=x=>!x?.archivedAt&&!['completed','done','cancelled','canceled','deleted','archived'].includes(String(x?.status||'').toLowerCase());
     const salesPriorities=[];
     for(const a of (local.appointments||[])){
       const date=Date.parse(a.startAt||'');
@@ -142,6 +151,7 @@ class SBCUnattendedNotifications {
       localReadModel: { customers: Array.isArray(local.customers) ? local.customers.length : null, quotes: Array.isArray(local.quotes) ? local.quotes.length : null, orders: Array.isArray(local.orders) ? local.orders.length : null, renewals: Array.isArray(local.renewals) ? local.renewals.length : null },
       salesPriorities:{source:'LOCAL_READ_MODEL_NOT_SQL_CERTIFIED',dueOrUpcoming:salesPriorities.length,
         preview:salesPriorities.slice(0,12).map(x=>({...x,dueAt:new Date(x.when).toISOString()}))},
+      renewalReview, tenantScope:tenant===null?'UNAVAILABLE':'SINGLE_OWNER_TENANT',
       approvalsRequired: [], safety: { financialMutationsAllowed: false, ownerVeto: true } };
   }
   _briefText(report) {
@@ -166,6 +176,8 @@ class SBCUnattendedNotifications {
       '', 'SALES PRIORITIES NEXT 48 HOURS (LOCAL READ MODEL — VERIFY IN COMMAND CENTER)',
       `Appointments, follow-ups and reply tasks: ${v(report.salesPriorities?.dueOrUpcoming)}`,
       ...(report.salesPriorities?.preview||[]).map(p=>`${p.dueAt} · ${p.kind} · ${p.business} · ${p.title}`),
+      '', 'RENEWAL REVIEW (RECORDED EVIDENCE; UTC CALENDAR)',
+      ...(report.renewalReview?[`Overdue: ${v(report.renewalReview.overdue)}; due today: ${v(report.renewalReview.dueToday)}; due in 1–7 days: ${v(report.renewalReview.dueNext7)}`,`Due in 8–30 days: ${v(report.renewalReview.dueNext30)}; due in 31–90 days: ${v(report.renewalReview.dueNext90)}`,`Needs reconciliation: ${v(report.renewalReview.needsReconciliation)}; provider auto-renew unknown: ${v(report.renewalReview.providerAutoRenewUnknown)}; amount unverified: ${v(report.renewalReview.amountUnverified)}`,`Coverage: ${report.renewalReview.coverage}. Review in Command Center; no renewal approval or payment inferred.`]:['UNAVAILABLE — no scoped renewal evidence.']),
       '', 'GUARDRAILS',
       'No refunds, money movement, credential changes, destructive database operations, or automatic recovery unlocks are permitted.',
       report.recoveryRequired ? 'ACTION REQUIRED: authoritative recovery remains locked. Keep Revenue PLAY and mutation workers suspended.' : 'Recovery lock is clear; complete the controlled end-to-end acceptance test before unattended operation.',
@@ -260,15 +272,20 @@ class SBCUnattendedNotifications {
        String(this.env.SBC_RUNTIME_ROLE||'').toLowerCase()!=='writer'||
        this.getRecoveryRequired?.())return {ok:false,skipped:true,reason:'SALES_ALERTS_DISABLED_OR_READ_ONLY'};
     const db=this.getDb?.()||{},nowMs=this.clock().getTime();
+    const tenant=this._ownerTenant(db);
+    if(tenant===null)return {ok:false,skipped:true,reason:'OWNER_TENANT_UNVERIFIED'};
+    const scoped=x=>Number(x?.tenantId??x?.tenant_id)===tenant;
     const seen=this.state.salesAppointmentAlertIds||{};
     let accepted=0;
     const reports=(Array.isArray(db.callReports)?db.callReports:[]).filter(r=>{
       const d=Date.parse(r?.createdAt||'');
-      return r?.appointmentRequested===true&&r.id&&Number.isFinite(d)&&
+      return scoped(r)&&r?.appointmentRequested===true&&r.id&&Number.isFinite(d)&&
        d<=nowMs&&nowMs-d<48*60*60*1000&&!seen[String(r.id)];
     }).slice(-5);
     for(const r of reports){
-      const customer=(db.customers||[]).find(c=>String(c.id)===String(r.customerId));
+      const matches=(db.customers||[]).filter(c=>scoped(c)&&String(c.id)===String(r.customerId));
+      if(matches.length!==1)continue;
+      const customer=matches[0];
       const name=String(customer?.businessName||customer?.contactName||'Customer').slice(0,90);
       try{
         const sent=await this.sendEmail('SBC appointment request from sales call · '+name,

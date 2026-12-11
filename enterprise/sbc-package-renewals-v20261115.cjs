@@ -9,7 +9,7 @@ const OFFERS=Object.freeze({
  complete:Object.freeze({name:'SBC Complete Business Launch',priceCents:99900,security:'first_year_included',securityAnnualCents:null,cards:500})
 });
 const REMIND_DAYS=Object.freeze([90,60,30,14,7,1]);
-const isClosed=status=>['PAID','CANCELLED','CANCELED','DECLINED','RENEWED','CLOSED'].includes(String(status||'').trim().toUpperCase());
+const isClosed=status=>['PAID','CANCELLED','CANCELED','DECLINED','RENEWED','CLOSED','DELETED','ARCHIVED'].includes(String(status||'').trim().toUpperCase());
 const ymd=d=>new Date(d).toISOString().slice(0,10);
 function parseDay(date){
  if(typeof date!=='string'||!/^(\d{4})-(\d{2})-(\d{2})$/.test(date))throw Error('VALID_ACTIVATION_DATE_REQUIRED');
