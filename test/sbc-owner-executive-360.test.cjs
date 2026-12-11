@@ -48,6 +48,7 @@ test('owner briefing distinguishes signed Office Box capability from transport o
  assert.equal(M.model({officeBox:proof}).officeBox,'Signed transport only');
  assert.equal(M.model({officeBox:{...proof,briefingCapability:'advertised_v1'}}).officeBox,'Briefing v1 advertised');
  assert.equal(M.model({officeBox:{...proof,briefingCapability:'advertised_v1',dailyReviewAction:'advertised_owner_confirmed'}}).officeBox,'Briefing + owner-confirmed task advertised');
+ assert.equal(M.model({officeBox:{...proof,briefingCapability:'advertised_v1',dailyReviewAction:'advertised_owner_confirmed',dailyReviewSchedule:'advertised_opt_in'}}).officeBox,'Briefing + opt-in daily review advertised');
  assert.equal(M.model({officeBox:{...proof,dailyReviewAction:'advertised_owner_confirmed'}}).officeBox,'Signed transport only');
  assert.equal(M.model({officeBox:{...proof,authenticated:false,briefingCapability:'advertised_v1'}}).officeBox,'Unavailable');
  assert.equal(M.model({officeBox:{...proof,chargeAmount:100,briefingCapability:'advertised_v1'}}).officeBox,'Unavailable');
