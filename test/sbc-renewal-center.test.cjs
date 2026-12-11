@@ -86,7 +86,7 @@ test('contact request IDs cannot be reused with changed notes or outcome',async(
 test('closed renewals cannot be reopened through follow-up and are excluded from due counts',async()=>{
  const f=fixture(),r=await f.call('/api/owner/renewals/enroll',{body}),renewalId=r.data.renewal.id;
  f.rows[0].due_date='2020-01-01';
- for(const status of ['Paid','Cancelled','Canceled','Declined','Renewed','Closed']){
+ for(const status of ['Paid','Cancelled','Canceled','Declined','Renewed','Closed','Deleted','Archived']){
   f.rows[0].status=status;
   const result=await f.call('/api/owner/renewals/contact',{body:{renewalId,channel:'phone',outcome:'CONTACTED',note:'Discussed renewal terms',clientRequestId:'outreach-event-002'}});
   assert.equal(result.statusCode,409);assert.equal(result.data.code,'RENEWAL_CLOSED');
@@ -108,7 +108,7 @@ test('renewal evidence and quote amount remain separate; arbitrary metadata is n
 test('policy requires literal approvals and excludes all closed renewals',()=>{
  const input={tenantId:7,customerId:'cust_001',orderId:'order_001',service:'hosting',packageCode:'basic',activatedOn:'2026-11-01',providerExpiresOn:'2027-11-01',providerReference:'ref-123',paymentProofConfirmed:true,activationProofConfirmed:true,customerAcknowledgedTerms:true,ownerApproved:true};
  assert.throws(()=>policy.calcRenewal({...input,ownerApproved:'true'}),/APPROVAL_REQUIRED/);
- const records=['Paid','Canceled','Renewed','Closed','Upcoming'].map((status,i)=>({id:String(i),status,tenantId:7,customerId:'c',expiresOn:'2026-12-01'}));
+ const records=['Paid','Canceled','Renewed','Closed','Deleted','Archived','Upcoming'].map((status,i)=>({id:String(i),status,tenantId:7,customerId:'c',expiresOn:'2026-12-01'}));
  assert.deepEqual(policy.previewQueue(records,{today:'2026-11-24',tenantId:7}).map(x=>x.status),['Upcoming']);
 });
 
@@ -123,4 +123,11 @@ test('renewal summary separates recorded expiry, reconciliation and quote uncert
  assert.doesNotMatch(JSON.stringify(summary),/private_|79/);
  const f=fixture();await f.call('/api/owner/renewals/enroll',{body});const r=await f.call('/api/owner/renewals/overview',{query:{summary:'1'}});
  assert.equal(r.statusCode,200);assert.equal(r.data.summary.recordCount,1);assert.equal(r.data.renewals,undefined);assert.equal((await f.call('/api/owner/renewals/overview',{query:{summary:'1'},role:'caller'})).statusCode,403);assert.equal((await f.call('/api/owner/renewals/overview',{query:{summary:'1'},tenantId:8})).data.summary.recordCount,0);
+});
+
+test('deleted and archived renewals cannot inflate owner growth priorities',()=>{
+ const {summarizeRenewals}=require('../routes/sbc-renewal-center.cjs');
+ const notes=JSON.stringify({sbcRenewal:{kind:'SBC_RENEWAL_V1',source:'SBC_OWNER_VERIFIED_ACTIVATION',orderId:'order',providerReference:'ref'}});
+ const summary=summarizeRenewals(['Deleted','Archived','Upcoming'].map((status,i)=>({id:String(i),customer_id:'c',due_date:'2026-12-10',status,notes})),'2026-12-11');
+ assert.equal(summary.recordCount,3);assert.equal(summary.openCount,1);assert.equal(summary.overdue,1);assert.equal(summary.needsReconciliation,0);
 });
