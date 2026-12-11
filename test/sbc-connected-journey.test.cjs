@@ -222,3 +222,27 @@ test('assigned CRM prospects have a private concept before their first inquiry',
  contact.businessName='Broken\uFFFD';assert.equal(current(),null);
  assert.equal(db.tasks.length,0);assert.equal(db.activities.length,0);
 });
+
+test('native delivery recovery restores a missing recent post-delivery review without reopening an existing receipt',async()=>{
+ const f=fixture();await f.service.intake(1,lead());const c=f.db.customers[0];c.assignedTo='am';
+ f.db.orders.push(paidOrder(c.id));await f.service.reconcile(owner,1);
+ const act=(step,extra={})=>f.service.progress('order1',owner,1,{step,expectedRevision:f.service.detail(c.id,owner,1).orders[0].revision,...extra});
+ await act('intake');await act('build');await act('preview',{previewUrl:'https://example.invalid/proof'});await act('qa');
+ await f.service.approve({portalCustomer:c,portalAccount:{id:'p',customerId:c.id,tenantId:1,active:true}},'order1',{expectedRevision:f.service.detail(c.id,owner,1).orders[0].revision,decision:'approve'});
+ await act('release');await act('delivery',{deliveryUrl:'https://example.invalid/final'});
+ const original=f.db.tasks.find(t=>t.journeyTaskKey==='handoff:order1');assert(original);
+ original.status='Completed';assert.equal((await f.service.reconcilePaidOrders(1)).created,0);
+ f.db.tasks=f.db.tasks.filter(t=>t!==original);c.doNotContact=true;
+ const r=await f.service.reconcilePaidOrders(1);assert.equal(r.created,1);assert.equal(r.externalCalls,0);
+ const restored=f.db.tasks.find(t=>t.journeyTaskKey==='handoff:order1');assert.equal(restored.assignedTo,'am');assert.equal(restored.dueAt,original.dueAt);assert.equal(restored.contactAuthorized,false);
+ assert.match(restored.title,/restrictions/);assert.equal((await f.service.reconcilePaidOrders(1)).created,0);
+ f.db.tasks=f.db.tasks.filter(t=>t!==restored);f.db.orders[0].paymentStatus='Refunded';assert.equal((await f.service.reconcilePaidOrders(1)).created,0);
+});
+test('incomplete delivery evidence or previous production follow-up prevents duplicate recovery',async()=>{
+ const f=fixture();await f.service.intake(1,lead());const c=f.db.customers[0],steps=['intake','build','qa','approval','release','delivery'].map(key=>({key,completed:true,at:stamp}));
+ const o=paidOrder(c.id);const note=JSON.parse(o.notes);const p={status:'Delivered',playbook:'website',steps,deliveryUrl:'https://example.invalid/final'};o.notes=JSON.stringify({...note,customerJourney:p});f.db.orders.push(o);
+ const set=patch=>{o.notes=JSON.stringify({...note,customerJourney:{...p,...patch}})};
+ set({steps:steps.filter(x=>x.key!=='approval')});assert.equal((await f.service.reconcilePaidOrders(1)).created,0);
+ set({steps:steps.map(x=>({...x,at:'2026-09-01T12:00:00Z'}))});assert.equal((await f.service.reconcilePaidOrders(1)).created,0);
+ set({});f.db.tasks.push({id:'prior',tenantId:1,customerId:c.id,status:'Completed',productionFollowUp:{orderId:'order1'}});assert.equal((await f.service.reconcilePaidOrders(1)).created,0);
+});

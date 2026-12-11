@@ -5,12 +5,12 @@ const {SBCUnattendedNotifications}=require('../enterprise/sbc-unattended-notific
  const now=new Date('2026-11-09T13:00:00.000Z');
  const owner=new SBCUnattendedNotifications({
   env:{SBC_RUNTIME_ROLE:'test'},getPool:()=>null,
-  getDb:()=>({appointments:[
-   {id:'a1',customerName:'SBC Example Repair',title:'Website demonstration',startAt:'2026-11-09T15:00:00.000Z',status:'Scheduled'},
-   {id:'a2',customerName:'Cancelled Business',startAt:'2026-11-09T12:00:00.000Z',status:'Cancelled'}
+  getDb:()=>({users:[{id:'owner',tenantId:1,role:'owner',active:true}],appointments:[
+   {id:'a1',tenantId:1,customerName:'SBC Example Repair',title:'Website demonstration',startAt:'2026-11-09T15:00:00.000Z',status:'Scheduled'},
+   {id:'a2',tenantId:1,customerName:'Cancelled Business',startAt:'2026-11-09T12:00:00.000Z',status:'Cancelled'}
   ],tasks:[
-   {id:'t1',customerName:'SBC Example Restaurant',title:'Review email reply',type:'SBC Inbound Reply Review',dueAt:'2026-11-09T14:00:00.000Z',status:'Open'},
-   {id:'t2',customerName:'Old task',title:'Closed follow-up',type:'Follow Up',dueAt:'2026-11-09T13:00:00.000Z',status:'Completed'}
+   {id:'t1',tenantId:1,customerName:'SBC Example Restaurant',title:'Review email reply',type:'SBC Inbound Reply Review',dueAt:'2026-11-09T14:00:00.000Z',status:'Open'},
+   {id:'t2',tenantId:1,customerName:'Old task',title:'Closed follow-up',type:'Follow Up',dueAt:'2026-11-09T13:00:00.000Z',status:'Completed'}
   ]}),
   getRecoveryRequired:()=>false,clock:()=>now,rootDir:'/nonexistent/sbc-test-state',logger:{warn(){}}
  });
@@ -28,9 +28,9 @@ const {SBCUnattendedNotifications}=require('../enterprise/sbc-unattended-notific
  const alerts=new SBCUnattendedNotifications({
   env:{SBC_RUNTIME_ROLE:'writer',SBC_OWNER_SALES_ALERTS_ENABLED:'true'},
   getPool:()=>null,getRecoveryRequired:()=>false,clock:()=>now,
-  getDb:()=>({customers:[{id:'lead1',businessName:'Example Barber Shop'}],
-   callReports:[{id:'report-1',customerId:'lead1',appointmentRequested:true,
-    notes:'Customer asked for next-day consultation',createdAt:'2026-11-09T12:00:00.000Z'}]}),
+  getDb:()=>({users:[{id:'owner',tenantId:1,role:'owner',active:true}],customers:[{id:'lead1',tenantId:1,businessName:'Example Barber Shop'},{id:'lead2',tenantId:2,businessName:'Other Tenant'}],
+   callReports:[{id:'report-1',tenantId:1,customerId:'lead1',appointmentRequested:true,
+    notes:'Customer asked for next-day consultation',createdAt:'2026-11-09T12:00:00.000Z'},{id:'report-2',tenantId:2,customerId:'lead2',appointmentRequested:true,createdAt:'2026-11-09T12:00:00.000Z'},{id:'report-3',tenantId:1,customerId:'lead2',appointmentRequested:true,createdAt:'2026-11-09T12:00:00.000Z'}]}),
   rootDir:'/nonexistent/sbc-test-state',logger:{warn(){}}
  });
  alerts._saveState=()=>{};

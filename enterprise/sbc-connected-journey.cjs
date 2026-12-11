@@ -242,12 +242,29 @@ function createService({db,id,now=()=>new Date().toISOString(),save,writerReady=
   return transaction(()=>{
    const paid=paidForTenant(tid);let created=0,held=0,eligible=0;
    for(const o of db.orders||[]){
-    if(!sameTenant(o,tid)||!paid.has(o)||parsed(o).sbcLaunchQa||parsed(o).customerJourney)continue;
+    if(!sameTenant(o,tid)||!paid.has(o)||parsed(o).sbcLaunchQa)continue;
+    const p=parsed(o).customerJourney;
+    let deliveredAt=null;
+    if(p){
+     if(p.status!=='Delivered'||!safeUrl(p.deliveryUrl)||!Object.hasOwn(PLAYS,p.playbook)||!Array.isArray(p.steps))continue;
+     if(!PLAYS[p.playbook].every(key=>p.steps.filter(s=>s?.key===key).length===1&&p.steps.some(s=>s?.key===key&&s.completed===true&&Number.isFinite(Date.parse(s.at)))))continue;
+     deliveredAt=Date.parse(p.steps.find(s=>s.key==='delivery').at);
+     const age=Date.parse(now())-deliveredAt;
+     if(!Number.isFinite(age)||age<0||age>30*86400000)continue;
+     if((db.tasks||[]).some(t=>sameTenant(t,tid)&&(t.journeyTaskKey==='handoff:'+o.id||String(t.productionFollowUp?.orderId||'')===String(o.id))))continue;
+    }
     eligible++;
     if(created>=limit)continue;
-    const c=(db.customers||[]).find(c=>sameTenant(c,tid)&&String(c.id)===String(o.customerId));
-    if(!c||!ownerFor(c)){held++;continue;}
-    if(syncPaidOrder(o,paid))created++;
+    const matches=(db.customers||[]).filter(c=>sameTenant(c,tid)&&String(c.id)===String(o.customerId));
+    const c=matches.length===1?matches[0]:null;
+    if(!c||!ownerFor(c)||c._recoveryProjection||/^(?:archived|deleted|duplicate|quarantined)$/i.test(c.status||'')){held++;continue;}
+    if(p){
+     const blocked=suppressed(c)||c.optedOut===true||/\b(?:do not contact|do not call|unsubscribe|opt[ -]?out)\b/i.test([c.notes,c.accountNotes,c.followUp].filter(v=>typeof v==='string').join(' '));
+     const t=task(c,blocked?'Review delivered order and contact restrictions':'Review delivered order and customer satisfaction','handoff:'+o.id,'Recovered internal review from a recorded paid delivery checklist. Check outstanding issues and current contact permissions. No outreach or sale is authorized.');
+     t.dueAt=new Date(deliveredAt+7*86400000).toISOString();
+     t.contactAuthorized=false;t.deliveryRecovery=true;
+     created++;
+    }else if(syncPaidOrder(o,paid))created++;
    }
    return {ok:true,durable:true,created,eligible,held,remaining:Math.max(0,eligible-created),externalCalls:0,costCents:0};
   },['customers','tasks','orders'],undefined,r=>r.created>0);
