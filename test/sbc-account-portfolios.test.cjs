@@ -3,6 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),express=r
 const {runWithTenantContext}=require('../enterprise/tenant-context.cjs');
 const register=require('../routes/account-portfolios-v1.cjs');
 test('owner assigns batches, customer relationship persists, transfers are auditable, manager schedules follow-up',async()=>{
+ const followUpDay=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
  const people=[
   {id:'m1',name:'Account A',role:'account_manager',active:true,tenantId:5},
   {id:'m2',name:'Account B',role:'account_manager',active:true,tenantId:5},
@@ -147,12 +148,12 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(tr.status,200);
   assert.equal(rows.find(x=>x.id==='c').assigned_to,'m2');
   assert(events.some(x=>x.customerId==='c'&&x.fromManagerId==='m1'&&x.toManagerId==='m2'&&x.reason.includes('requests')));
-  assert.equal((await call('POST',pre+'/c/follow-up',{dueDate:'2026-12-10',purpose:'Review annual services'},'m1')).status,403);
-  assert.equal((await call('POST',pre+'/e/follow-up',{dueDate:'2026-12-10',purpose:'Ignore do not call'},'owner')).status,409);
+  assert.equal((await call('POST',pre+'/c/follow-up',{dueDate:followUpDay,purpose:'Review annual services'},'m1')).status,403);
+  assert.equal((await call('POST',pre+'/e/follow-up',{dueDate:followUpDay,purpose:'Ignore do not call'},'owner')).status,409);
   assert.equal((await call('POST',pre+'/c/follow-up',{dueDate:'not-date',purpose:'Talk'},'m2')).status,400);
-  const fu=await call('POST',pre+'/c/follow-up',{dueDate:'2026-12-10',purpose:'Review managed hosting renewal and support needs'},'m2');
+  const fu=await call('POST',pre+'/c/follow-up',{dueDate:followUpDay,purpose:'Review managed hosting renewal and support needs'},'m2');
   assert.equal(fu.status,200);
-  assert.equal(rows.find(x=>x.id==='c').follow_up,'2026-12-10');
+  assert.equal(rows.find(x=>x.id==='c').follow_up,followUpDay);
   assert(events.some(x=>x.customerId==='c'&&String(x.purpose||'').includes('hosting')));
   assert.equal((await call('GET',pre+'/summary')).data.managers.some(x=>x.id==='m2'&&x.customers>=1),true);
   assert.equal((await call('GET',pre+'/summary')).data.managers.some(x=>x.id==='legacy'&&/Legacy/.test(x.name)),true);
@@ -204,7 +205,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   const interaction='/c/interaction';
   const body={requestId:'sbc-action-'+'a'.repeat(32),outcome:'FOLLOW_UP_REQUESTED',
    note:'Owner asked us to check their website launch and hosting renewal.',
-   dueDate:'2026-12-14'};
+   dueDate:followUpDay};
   assert.equal((await call('POST',pre+interaction,body,'guest')).status,401);
   assert.equal((await call('POST',pre+interaction,body,'legacy')).status,403);
   assert.equal((await call('POST',pre+interaction,body,'m1')).status,403,'prior manager has no access after transfer');
@@ -212,12 +213,12 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal((await call('POST',pre+interaction,{...body,outcome:'BOGUS'},'m2')).status,400);
   assert.equal((await call('POST',pre+interaction,{...body,note:'short'},'m2')).status,400);
   assert.equal((await call('POST',pre+interaction,{...body,dueDate:'yesterday'},'m2')).status,400);
-  assert.equal((await call('POST',pre+interaction,{...body,dueDate:'2026-12-14',outcome:'NO_ANSWER'},'m2')).status,400);
+  assert.equal((await call('POST',pre+interaction,{...body,dueDate:followUpDay,outcome:'NO_ANSWER'},'m2')).status,400);
   const done=await call('POST',pre+interaction,body,'m2');
   assert.equal(done.status,200);assert.equal(done.data.durable,true);
   assert.equal(done.data.outcome,'FOLLOW_UP_REQUESTED');assert.equal(done.data.contactSent,false);
   assert.equal(done.data.phoneCallPlaced,false);
-  assert.equal(rows.find(c=>c.id==='c').follow_up,'2026-12-14');
+  assert.equal(rows.find(c=>c.id==='c').follow_up,followUpDay);
   assert.equal(JSON.parse(rows.find(c=>c.id==='c').account_notes_json)[0].outcome,'FOLLOW_UP_REQUESTED');
   const savedWrites=writes;
   const repeated=await call('POST',pre+interaction,body,'m2');
@@ -300,4 +301,44 @@ test('owner portfolio selectors recognize active Account Managers before trainin
  assert.match(crm,/staff\.assignable\.map/);
  assert.match(crm,/staff\.visible\.map/);
  assert.doesNotMatch(crm,/No Sales Callers yet|role==='caller'/);
+});
+
+
+test('Supervisor 360 projects only tenant-scoped provider-identified call attempts and never claims audio access',async()=>{
+ const {snapshot}=require('../enterprise/sbc-call-supervisor-v1.cjs');
+ const sid='CA'+'a'.repeat(32),other='CA'+'b'.repeat(32);
+ const make=(id,tenant,status,providerStatus,callSid)=>({id,tenant_id:tenant,meta_json:JSON.stringify({tenantId:tenant,actorId:'am1',customerId:'lead1',status,providerStatus,childCallSid:callSid,parentCallSid:other,startedAt:'2026-12-10T14:00:00Z'})});
+ const rows=[make('a',5,'DIALING','in-progress',sid),make('b',9,'DIALING','in-progress',other),make('c',5,'COMPLETED','completed',other),make('d',5,'DIALING','ringing',''),make('e',5,'DIALING','in-progress',other)];
+ const requested=[];
+ const people=[{id:'am1',tenantId:5,role:'account_manager',active:true,name:'JM'}];
+ const out=await snapshot({rows,tenant:5,people,providerReady:true,readStatus:async id=>{requested.push(id);if(id===other)throw Error('provider unavailable');return 'in-progress'}});
+ assert.deepEqual(requested.sort(),[sid,other].sort());
+ assert.equal(out.calls.length,3);
+ assert.equal(out.calls.find(c=>c.attemptId==='a').state,'CONNECTED');
+ assert.equal(out.calls.find(c=>c.attemptId==='d').state,'UNVERIFIED');
+ assert.equal(out.calls.find(c=>c.attemptId==='e').state,'UNVERIFIED');
+ assert.equal(out.coverageComplete,false);assert.equal(out.audioAvailable,false);
+ assert(!JSON.stringify(out).includes(sid));assert(!JSON.stringify(out).includes(other));
+ for(const unresolved of [[],[{...people[0],active:false}],[{...people[0],tenantId:9}]]){
+  const missing=await snapshot({rows:[rows[0]],tenant:5,people:unresolved,providerReady:true,readStatus:()=>{throw Error('must not read unresolved actor')}});
+  assert.equal(missing.calls.length,0);assert.equal(missing.coverageComplete,false);
+ }
+ const offline=await snapshot({rows,tenant:5,people,providerReady:false,readStatus:()=>{throw Error('must not read')}});
+ assert.equal(offline.coverageComplete,false);assert(offline.calls.every(c=>c.state==='UNVERIFIED'));
+ const empty=await snapshot({rows:[],tenant:5,people,providerReady:true,readStatus:()=>{throw Error('must not read')}});
+ assert.equal(empty.calls.length,0);assert.equal(empty.audioAvailable,false);
+});
+
+
+test('Supervisor status endpoint rejects nonowners before SQL and isolates owner query',async()=>{
+ const {register:mount}=require('../routes/sbc-call-command-live-v3.cjs');
+ const handlers=new Map();const app={get:(p,...h)=>handlers.set('GET '+p,h.at(-1)),post:()=>{}};
+ let queries=0;const pool={getConnection:async()=>({query:async(sql,args)=>{queries++;assert.match(sql,/WHERE tenant_id=\?/);assert.deepEqual(args,[5,'sbc_call_command_v3']);return [[]]},release(){}})};
+ mount(app,{auth:()=>{},getContext:()=>({mysqlPool:pool,db:{users:[]}})});
+ const handler=handlers.get('GET /api/v6606/crm/call-command/supervisor');
+ assert.equal(typeof handler,'function');
+ const res=()=>({code:200,body:null,headers:{},status(n){this.code=n;return this},json(o){this.body=o;return this},setHeader(k,v){this.headers[k]=v}});
+ const blocked=res();await handler({user:{role:'account_manager',active:true,tenantId:5}},blocked);assert.equal(blocked.code,403);assert.equal(queries,0);
+ const owner=res();await runWithTenantContext({tenantId:5},()=>handler({user:{role:'owner',active:true,tenantId:5}},owner));
+ assert.equal(owner.code,200);assert.equal(owner.body.audioAvailable,false);assert.equal(owner.body.supervisionMode,'STATUS_ONLY');assert.equal(owner.headers['Cache-Control'],'no-store');assert.equal(queries,1);
 });
