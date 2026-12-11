@@ -1074,3 +1074,21 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
  button.addEventListener('click',async()=>{if(busy||!open)return;busy=true;++requestVersion;button.disabled=true;try{const action=open.activeBreak?.kind==='paid_lunch'?'lunch_end':'lunch_start';open=await request('/api/v9/time/clock',{action});busy=false;paint();}catch(e){busy=false;button.disabled=true;status.textContent=e.message;await refresh();}});
  request('/api/me').then(d=>{if(d.user?.role!=='account_manager'||d.user?.active===false)return;ready=true;panel.hidden=false;refresh();setInterval(()=>{if(open?.activeBreak?.kind==='paid_lunch'&&!busy)paint();},1000);setInterval(refresh,15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});}).catch(()=>{});
 })();
+
+/* SBC practice-only call review; no transport or persistence. */
+;(()=>{'use strict';
+ const $=id=>document.getElementById(id),review=$('sbcAmCoachReview'),reset=$('sbcAmCoachReset'),result=$('sbcAmCoachResult'),summary=$('sbcAmCoachSummary');
+ const rubric=[['rapport','Rapport',10],['discovery','Discovery',15],['listening','Active listening',15],['fit','Product fit',15],['pricing','Pricing accuracy',15],['objections','Objection handling',10],['closing','Next step / closing',10],['documentation','CRM documentation',10]];
+ const fields=rubric.map(([key])=>$('sbcAmCoach-'+key));
+ if(!review||!reset||!result||!summary||fields.some(f=>!f))return;
+ const clear=()=>{result.textContent='Not scored · review all eight skills, then calculate.';summary.value='';};
+ const calculate=()=>{
+  clear();const values=fields.map(f=>f.value);if(values.some(v=>!['0','1','2'].includes(v)))return;
+  const scores=rubric.map(([,label,weight],i)=>({label,weight,rating:Number(values[i]),points:Number(values[i])*weight/2}));
+  const total=scores.reduce((n,s)=>n+s.points,0),lowest=Math.min(...scores.map(s=>s.rating));
+  const focus=lowest===2?'Repeat the exercise with a new objection.':scores.filter(s=>s.rating===lowest).map(s=>s.label).join(', ');
+  result.textContent=total+'/100 · self/coach assessment only. Focus: '+focus;
+  summary.value=['SBC Call Coaching — Practice coaching only','Score: '+total+'/100',...scores.map(s=>s.label+': '+s.points+'/'+s.weight),'Focus: '+focus,'Next action: repeat a fictional practice call and review the focus skills.','Not an official KPI, certification, or live calling authorization.'].join('\n');
+ };
+ fields.forEach(f=>f.addEventListener('change',clear));review.addEventListener('click',calculate);reset.addEventListener('click',()=>{fields.forEach(f=>{f.value='';});clear();});clear();
+})();

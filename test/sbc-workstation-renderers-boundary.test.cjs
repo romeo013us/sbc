@@ -164,3 +164,30 @@ test('AM sales resources include a clearly fictional multi-service coaching exer
   assert.match(section,/one strength, one improvement and one action/);
  }
 });
+
+
+test('AM practice review refuses incomplete evidence, calculates weighted feedback and clears temporary results',()=>{
+ const vm=require('node:vm');
+ for(const root of ['public','browser_public']){
+  const source=fs.readFileSync(path.resolve(__dirname,'../'+root+'/sbc-account-manager-v1.js'),'utf8');
+  const html=fs.readFileSync(path.resolve(__dirname,'../'+root+'/sbc-account-manager-v1.html'),'utf8');
+  const start=source.indexOf('/* SBC practice-only call review; no transport or persistence. */');
+  assert.ok(start>=0);
+  const code=source.slice(start);
+  assert.doesNotMatch(code,/\b(?:fetch|XMLHttpRequest|localStorage|sessionStorage|sendBeacon)\b/);
+  const nodes={};const fields=['rapport','discovery','listening','fit','pricing','objections','closing','documentation'];
+  for(const id of ['sbcAmCoachReview','sbcAmCoachResult','sbcAmCoachSummary','sbcAmCoachReset',...fields.map(key=>'sbcAmCoach-'+key)]){
+   assert.ok(html.includes('id="'+id+'"'));
+   nodes[id]={textContent:'',value:'',addEventListener(type,fn){this[type]=fn;}};
+  }
+  vm.runInNewContext(code,{document:{getElementById:id=>nodes[id]}});
+  const score=nodes.sbcAmCoachResult,summary=nodes.sbcAmCoachSummary;
+  assert.match(score.textContent,/Not scored/);
+  for(const key of fields)nodes['sbcAmCoach-'+key].value='2';
+  nodes.sbcAmCoachReview.click();assert.match(score.textContent,/100\/100/);assert.match(summary.value,/Practice coaching only/);
+  nodes['sbcAmCoach-discovery'].value='0';nodes.sbcAmCoachReview.click();assert.match(score.textContent,/85\/100/);assert.match(summary.value,/Focus: Discovery/);
+  nodes['sbcAmCoach-fit'].value='';nodes['sbcAmCoach-fit'].change();assert.match(score.textContent,/Not scored/);assert.equal(summary.value,'');
+  nodes['sbcAmCoach-fit'].value='3';nodes.sbcAmCoachReview.click();assert.match(score.textContent,/Not scored/);assert.equal(summary.value,'');
+  nodes.sbcAmCoachReset.click();assert.ok(fields.every(k=>nodes['sbcAmCoach-'+k].value===''));assert.equal(summary.value,'');
+ }
+});
