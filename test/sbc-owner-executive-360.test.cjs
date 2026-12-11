@@ -77,3 +77,18 @@ test('renewal priorities require bounded aggregate evidence and never treat unve
  assert.equal(M.model({renewals:{...data,noAutomaticCharges:false}}).renewalReview.overdue,null);
  assert.equal(M.model({}).renewalReview.status,'Unavailable');
 });
+
+test('communications evidence never promotes configured transport or queued messages to delivery',()=>{
+ const now=Date.parse('2026-12-11T18:00:00Z'),at=new Date(now-60000).toISOString();
+ const source={ok:true,channels:{email:{configured:true},sms:{configured:true}},lastResult:{email:{ok:true,at,messageId:'PRIVATE_EMAIL'},sms:{ok:true,at,status:'queued',sid:'PRIVATE_SMS'},briefing:{ok:true,at}}};
+ const m=M.model({notifications:source},now);
+ assert.equal(m.communication.email,'Provider accepted — delivery unverified');
+ assert.equal(m.communication.sms,'Provider queued — delivery unverified');
+ assert.equal(m.communication.briefing,'Submission reported — delivery unverified');
+ assert.doesNotMatch(JSON.stringify(m.communication),/PRIVATE_/);
+ const absent=M.model({notifications:{ok:true,channels:source.channels}},now);
+ assert.equal(absent.communication.email,'Configured — no recorded attempt');
+ assert.equal(M.model({notifications:{...source,lastResult:{email:{ok:false,at},sms:{ok:true,at,status:'delivered'}}}},now).communication.sms,'Provider reported delivered — unverified');
+ assert.equal(M.model({notifications:{...source,lastResult:{email:{ok:true,at:'invalid'}}}},now).communication.email,'Attempt timestamp unavailable');
+ assert.equal(M.model({},now).communication.email,'Unavailable');
+});
