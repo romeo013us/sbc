@@ -46,7 +46,7 @@ module.exports = function registerCRM(app, { auth, getContext, connectEnabled = 
   // SBC Call Command V3: private, tenant-scoped manual voice with signed callbacks.
   require('./sbc-call-command-live-v3.cjs').register(app,{auth,getContext});
   // SBC_ACCOUNT_SOCIAL_V1_SAFE_MOUNT: opt-in, fail-closed Account Manager / Lorna / Social integration.
-  // No new routes, migrations or provider calls are mounted unless flag is explicitly enabled.
+  // Social routes and research mutations remain opt-in; research reads mount independently.
   if (process.env.SBC_ACCOUNT_SOCIAL_V1 === '1') {
     require('./sbc-account-social-integration-v1.cjs').registerAccountSocialIntegration(app, {
       enabled: true, auth, getContext
@@ -54,7 +54,7 @@ module.exports = function registerCRM(app, { auth, getContext, connectEnabled = 
       // until separately reviewed and connected to the verified production adapter.
     });
   } else {
-    // Research queue is an authenticated read, independent of optional social publishing.
+    // Research queue, correction inbox and owner summary are authenticated reads, independent of optional social publishing.
     // Missing schema, mismatched ownership or unavailable MySQL never grants write access.
     require('./sbc-account-social-integration-v1.cjs').registerAccountSocialIntegration(app, {
       enabled: true, researchQueueOnly: true, auth, getContext

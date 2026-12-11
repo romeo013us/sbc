@@ -56,17 +56,33 @@ test('independent read-only research queue is mounted without social publishing 
  },getConnection:async()=>{throw Error('Read-only queue may not acquire a writer');}}};
  const out=registerAccountSocialIntegration(a,{enabled:true,researchQueueOnly:true,auth:()=>{},getContext:()=>ctx,resolveSessionActor:()=>({id:'am1',role:'account_manager',tenantId:1}),requireTenant:()=>({tenantId:1})});
  assert.equal(out.publishingEnabled,false);
- assert.deepEqual(a.routes.map(x=>x.slice(0,2)),[['get','/api/account-social/v1/research/queue']]);
+ assert.deepEqual(a.routes.map(x=>x.slice(0,2)),[['get','/api/account-social/v1/research/queue'],['get','/api/account-social/v1/research/feedback'],['get','/api/account-social/v1/research/summary']]);
  let code=200,resp;const res={status(n){code=n;return this},json(x){resp=x;return this},setHeader(){}};
  await a.routes[0][2][1]({},res);
  assert.equal(code,200);assert.equal(resp.ok,true);assert.deepEqual(resp.data.map(x=>x.customerId),['c1']);
  assert(queries.length>0);
 });
-test('default CRM registration mounts exactly one read-only research queue while optional social remains dark',()=>{
+test('default CRM registration mounts exactly three read-only research routes while optional social remains dark',()=>{
  const a=app(),old=process.env.SBC_ACCOUNT_SOCIAL_V1;
  try{delete process.env.SBC_ACCOUNT_SOCIAL_V1;require('../routes/crm.js')(a,{auth:()=>{},getContext:()=>({})});
  const research=a.routes.filter(x=>x[1].startsWith('/api/account-social/v1/research'));
- assert.deepEqual(research.map(x=>x.slice(0,2)),[['get','/api/account-social/v1/research/queue']]);
+ assert.deepEqual(research.map(x=>x.slice(0,2)),[['get','/api/account-social/v1/research/queue'],['get','/api/account-social/v1/research/feedback'],['get','/api/account-social/v1/research/summary']]);
  assert(!a.routes.some(x=>x[1]==='/api/account-social/v1/portfolio'));
  }finally{if(old===undefined)delete process.env.SBC_ACCOUNT_SOCIAL_V1;else process.env.SBC_ACCOUNT_SOCIAL_V1=old;}
+});
+
+test('research read surfaces isolate researcher, manager and owner access even when social is disabled',async()=>{
+ const a=app();let actor={id:'lorna',role:'lead_researcher',tenantId:1};const reads=[];
+ const ctx={db:{users:[{id:'lorna',tenantId:1,role:'lead_researcher',active:true}]},mysqlPool:{query:async(sql,args)=>{reads.push([sql,args]);assert.match(sql,/^SELECT /);assert.equal(args[0],1);
+ if(sql.includes('FROM sbc_research_feedback_v1')){assert.equal(args[1],'lorna');return [[{id:'f1',tenant_id:1,handoff_id:'h1',customer_id:'c1',researcher_id:'lorna',manager_id:'am1',issue:'BAD_NUMBER',reason:'Check source',status:'OPEN'}]];}
+ if(sql.includes('FROM sbc_customers'))return [[{id:'c1',tenant_id:1,businessName:'Fictional business',status:'Lead',lead_intelligence_json:'{}'}]];
+ if(sql.includes('FROM sbc_lead_handoffs_v1'))return [[]];
+ throw Error('Unexpected SQL');},getConnection:async()=>{throw Error('Read-only mode must never acquire writer');}}};
+ registerAccountSocialIntegration(a,{enabled:true,researchQueueOnly:true,auth:()=>{},getContext:()=>ctx,resolveSessionActor:()=>actor,requireTenant:()=>({tenantId:1})});
+ async function get(path){let code=200,data;const res={status(n){code=n;return this},json(x){data=x;return this},setHeader(){}};await a.routes.find(x=>x[1].endsWith('/'+path))[2][1]({},res);return {code,data};}
+ const feedback=await get('feedback');assert.equal(feedback.code,200);assert.equal(feedback.data.data[0].businessName,'Fictional business');
+ const before=reads.length;assert.equal((await get('queue')).code,403);assert.equal((await get('summary')).code,403);assert.equal(reads.length,before);
+ actor={id:'am1',role:'account_manager',tenantId:1};assert.equal((await get('feedback')).code,403);assert.equal((await get('summary')).code,403);assert.equal(reads.length,before);
+ actor={id:'owner',role:'owner',tenantId:1};const summary=await get('summary');assert.equal(summary.code,200);assert.equal(summary.data.data.paidSalesVerified,false);assert.equal(summary.data.data.counts.ready,0);
+ actor={id:'owner',role:'owner',tenantId:2};assert.equal((await get('summary')).code,403);
 });
