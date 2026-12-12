@@ -54,3 +54,69 @@ test('support review backlog remains held until existing task is actually comple
  let r=await supportCycle(opts);assert.equal(r.created,0);assert.equal(r.held,2);
  db.tasks[0].status='Completed';db.tasks[1].status='Completed';r=await supportCycle(opts);assert.equal(r.created,0);assert.equal(r.held,0);
 });
+
+test('finance reports equal elapsed rolling 24h windows and month-to-date recorded order values without claiming cash or MRR',()=>{
+ const at=Date.parse('2026-12-08T14:37:00Z');
+ const captured=(id,iso,patch={})=>order(id,{notes:JSON.stringify({squareOrderId:'sq-'+id,squarePaymentId:'pay-'+id,squarePaymentStatus:'COMPLETED',squarePaymentCompletedAt:iso}),...patch});
+ const rows=[
+  captured('current','2026-12-08T13:59:59Z'),captured('boundary','2026-12-07T14:00:00Z',{price:'50.00'}),
+  captured('prior','2026-12-06T14:00:00Z',{price:'100.00'}),captured('older','2026-12-01T00:00:00Z',{price:'25.00'}),
+  captured('last-month','2026-11-30T23:59:59Z'),captured('future','2026-12-08T15:00:00Z'),
+  captured('refund','2026-12-08T12:00:00Z',{status:'Refunded'}),
+  captured('foreign','2026-12-08T12:00:00Z',{tenant_id:2}),
+  captured('qa','2026-12-08T12:00:00Z',{customer_name:'SBC SYSTEM TEST — DO NOT SERVICE'}),
+  captured('duplicate-a','2026-12-08T11:00:00Z'),order('duplicate-b',{notes:captured('duplicate-a','2026-12-08T11:00:00Z').notes}),
+  captured('invalid','2026-12-08T12:00:00Z',{price:'9.999'})
+ ];
+ const r=financeReport(rows,1,at);
+ const w=r.recordedValueWindows;
+ assert.equal(w.asOf,'2026-12-08T14:00:00.000Z');
+ assert.deepEqual([w.last24h.orderCount,w.last24h.orderValueCents],[2,24900]);
+ assert.deepEqual([w.previous24h.orderCount,w.previous24h.orderValueCents],[1,10000]);
+ assert.equal(w.deltaCents,14900);
+ assert.equal(w.monthToDate.orderValueCents,37400);
+ assert.equal(w.atOrAfterCutoffCount,1);
+ assert.equal(w.mrrCents,null);assert.equal(w.bankCashCollectedCents,null);
+ assert.equal(w.executionAllowed,false);assert.equal(r.ledgerChanged,false);
+ assert.throws(()=>financeReport(rows,1,NaN),/FINANCE_SOURCE_UNAVAILABLE/);
+});
+test('finance rollup is stable within an hour, refreshes at the next cutoff and respects zero previous values',async()=>{
+ let stored=null,writes=0,clock=Date.parse('2026-12-08T14:10:00Z');
+ const pool={query:async(sql,args)=>{if(sql.includes('FROM sbc_orders'))return [[order('a')]];if(sql.startsWith('SELECT'))return [stored?[{value_json:stored}]:[]];writes++;stored=args[3];return [{affectedRows:1}];}};
+ const opts={pool,tenant:1,canWrite:()=>true,clock:()=>clock};
+ assert.equal((await financeCycle(opts)).created,1);
+ assert.equal(JSON.parse(stored).recordedValueWindows.previous24h.orderValueCents,0);
+ assert.equal(JSON.parse(stored).recordedValueWindows.deltaPct,null);
+ clock+=20*60000;assert.equal((await financeCycle(opts)).created,0);
+ clock+=40*60000;assert.equal((await financeCycle(opts)).created,1);
+ assert.equal(writes,2);
+});
+
+test('finance flags shared checkout links and duplicated local order identities before recognizing captured order values',()=>{
+ const withLink=(id,link,patch={})=>order(id,{notes:JSON.stringify({squareOrderId:'sq-'+id,squarePaymentId:'pay-'+id,squarePaymentStatus:'COMPLETED',squarePaymentCompletedAt:'2026-12-08T13:00:00Z',squarePaymentLinkId:link}),...patch});
+ const pending=(id,link)=>order(id,{notes:JSON.stringify({squareOrderId:'sq-'+id,squarePaymentStatus:'PENDING',squarePaymentLinkId:link})});
+ const r=financeReport([withLink('captured','shared-link'),pending('pending','shared-link'),
+  pending('p1','pending-link'),pending('p2','pending-link'),
+  withLink('local-duplicate','link-a'),withLink('local-duplicate','link-b'),
+  withLink('valid','valid-link'),withLink('other','valid-link',{tenant_id:2}),
+  withLink('qa','valid-link',{customer_name:'SBC SYSTEM TEST — DO NOT SERVICE'}),
+  withLink('refund-local','refund-link',{status:'Refunded'})],1,now);
+ assert.equal(r.recordedCaptureCount,1);
+ assert.equal(r.recordedOrderValueCents,19900);
+ assert.equal(r.checkoutIdentityReviewCount,6);
+ assert.equal(r.sharedCheckoutLinkCount,2);
+ assert.equal(r.duplicateLocalOrderIdCount,1);
+ assert.equal(r.exceptions.filter(e=>e.reason==='CHECKOUT_IDENTITY_CONFLICT').length,6);
+ assert.equal(r.exceptions.some(e=>JSON.stringify(e).includes('shared-link')),false);
+ assert.equal(r.recordedValueWindows.last24h.orderValueCents,19900);
+ assert.equal(r.ledgerChanged,false);
+});
+test('finance review lane retains pending checkout identity conflicts without invoking payment or outreach',async()=>{
+ const p=id=>order(id,{notes:JSON.stringify({squareOrderId:'sq-'+id,squarePaymentStatus:'PENDING',squarePaymentLinkId:'same'})});
+ let stored=null;
+ const pool={query:async(sql,args)=>{if(sql.includes('FROM sbc_orders'))return [[p('a'),p('b')]];if(sql.startsWith('SELECT'))return [stored?[{value_json:stored}]:[]];if(!sql.includes('INSERT INTO sbc_agent_memory'))throw Error('Unexpected write');stored=args[3];return [{affectedRows:1}];}};
+ const result=await financeCycle({pool,tenant:1,canWrite:()=>true,clock:()=>now});
+ assert.equal(result.held,2);
+ assert.equal(JSON.parse(stored).checkoutIdentityReviewCount,2);
+ assert.equal(JSON.parse(stored).recordedCaptureCount,0);
+});

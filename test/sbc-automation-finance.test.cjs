@@ -26,3 +26,32 @@ test('a fee can cross the approved margin floor, and a flag cannot authorize a p
   assert.equal(r.payoutAuthorized,false);assert.equal(r.payoutSubmitted,false);
  }
 });
+
+test('refund request validation rejects invalid money, foreign customers and unassigned staff',()=>{
+ const G=require('../enterprise/sbc-refund-review-gate.cjs');
+ const customer={id:'c',tenantId:1,assignedTo:'rep'},actor={id:'rep',tenantId:1,role:'account_manager'};
+ const valid={customerId:'c',amount:'19.99',reason:'Duplicate charge reported'};
+ assert.equal(G.request({body:valid,customer,actor,tenant:1}).amountCents,1999);
+ for(const amount of [0,-1,true,'1e3','0.001',null,[],{},Infinity])assert.throws(()=>G.request({body:{...valid,amount},customer,actor,tenant:1}),/INVALID_REFUND_AMOUNT/);
+ assert.throws(()=>G.request({body:{...valid,reason:' '},customer,actor,tenant:1}),/REFUND_REASON_REQUIRED/);
+ assert.throws(()=>G.request({body:valid,customer:{...customer,tenantId:2},actor,tenant:1}),/REFUND_CUSTOMER_NOT_FOUND/);
+ assert.throws(()=>G.request({body:valid,customer,actor:{...actor,id:'other'},tenant:1}),/REFUND_CUSTOMER_ACCESS_DENIED/);
+});
+test('refund decisions require same-tenant owner, valid original request and explicit decision; terminal decisions cannot be overwritten',()=>{
+ const G=require('../enterprise/sbc-refund-review-gate.cjs');
+ const actor={id:'owner',role:'owner',tenantId:1},record={type:'refund',tenantId:1,status:'Pending Owner Approval',ownerDecision:'',amount:19.99,amountCents:1999,reason:'Duplicate charge reported',customerId:'c'};
+ const base={actor,tenant:1,record,body:{decision:'Approved',notes:'Reviewed provider evidence'}};
+ assert.deepEqual(G.decision(base),{decision:'Approved',status:'Approved — Owner Authorization',notes:'Reviewed provider evidence'});
+ for(const patch of [{actor:{...actor,role:'manager'}},{actor:{...actor,tenantId:2}},{record:{...record,tenantId:2}},{record:{...record,tenantId:undefined}},{record:{...record,status:'Denied',ownerDecision:'Denied'}},{record:{...record,amountCents:1}},{body:{decision:'Approved'}},{body:{decision:'yes'}}])assert.throws(()=>G.decision({...base,...patch}));
+ assert.equal(G.decision({...base,body:{decision:'Denied'}}).status,'Denied');
+});
+test('both refund decision entry points share the same gate and do not execute a provider refund',()=>{
+ const s=require('node:fs').readFileSync('server.js','utf8');
+ assert.match(s,/app\.post\('\/api\/mega\/refunds\/:id\/decision',auth,ownerOnly,refundReviewDecision\)/);
+ assert.match(s,/if\(x\.type==='refund'\)return refundReviewDecision\(req,res\)/);
+ const start=s.indexOf('async function refundReviewDecision('),end=s.indexOf("app.post('/api/mega/refunds/:id/decision'",start);
+ assert.ok(start>=0&&end>start);
+ const handler=s.slice(start,end);
+ assert.match(handler,/SBC_REFUND_REVIEW\.decision/);
+ assert.doesNotMatch(handler,/refundPayment|refundsApi|createRefund|fetch\(/);
+});

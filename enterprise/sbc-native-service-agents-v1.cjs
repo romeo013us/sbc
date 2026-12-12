@@ -21,36 +21,66 @@ function supportPlan(m,c,tenant,now=Date.now()){
  const suppressed=contactSuppressed(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||TRUTH.isQaCustomer(c)||['deleted','duplicate','archived'].includes(norm(c.status));
  const body=FAQs.get(norm(m.body));return !suppressed&&body?{state:'ANSWER',body}:{state:'REVIEW'};
 }
-function financeReport(rows,tenant){
+// Freeze the reporting cutoff to a UTC hour so the minute worker does not
+// rewrite the same report every tick. These are order values, not bank cash.
+function valueWindows(asOf){
+ if(!Number.isSafeInteger(asOf)||asOf<48*3600000||asOf>8640000000000000)throw Error('FINANCE_SOURCE_UNAVAILABLE');
+ const hour=3600000,cutoff=Math.floor(asOf/hour)*hour,d=new Date(cutoff),monthStart=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1);
+ const bucket=(from,to)=>({start:new Date(from).toISOString(),endExclusive:new Date(to).toISOString(),orderCount:0,orderValueCents:0});
+ const last24h=bucket(cutoff-24*hour,cutoff),previous24h=bucket(cutoff-48*hour,cutoff-24*hour),monthToDate=bucket(monthStart,cutoff);
+ const buckets=[[last24h,cutoff-24*hour,cutoff],[previous24h,cutoff-48*hour,cutoff-24*hour],[monthToDate,monthStart,cutoff]];
+ let atOrAfterCutoffCount=0;
+ return {
+  add(at,cents){
+   if(!Number.isFinite(at)||!Number.isSafeInteger(cents)||cents<=0)throw Error('FINANCE_SOURCE_UNAVAILABLE');
+   if(at>=cutoff){atOrAfterCutoffCount++;return;}
+   for(const [b,from,to] of buckets)if(at>=from&&at<to){b.orderCount++;b.orderValueCents+=cents;if(!Number.isSafeInteger(b.orderValueCents))throw Error('FINANCE_SOURCE_UNAVAILABLE');}
+  },
+  report(){
+   const deltaCents=last24h.orderValueCents-previous24h.orderValueCents;
+   return {asOf:new Date(cutoff).toISOString(),timezone:'UTC',cutoffGranularity:'hour',last24h,previous24h,monthToDate,deltaCents,
+    deltaPct:previous24h.orderValueCents>0?Math.round(deltaCents/previous24h.orderValueCents*1000)/10:null,atOrAfterCutoffCount,
+    mrrCents:null,bankCashCollectedCents:null,executionAllowed:false,
+    basis:'Order values associated with reconciled stored Square capture metadata, excluding duplicates and reversals. Not actual provider settlement, cash, profit or recurring revenue.'};
+  }
+ };
+}
+function financeReport(rows,tenant,asOf=Date.now()){
  if(!Number.isSafeInteger(tenant)||tenant<1||!Array.isArray(rows))throw Error('FINANCE_SOURCE_UNAVAILABLE');
+ const windows=valueWindows(asOf);
  const orders=rows.filter(o=>tenantOk(o,tenant)&&!testRecord(o)&&norm(o.status)!=='deleted');
  const reversed=o=>/^(refunded|chargeback|charged.back|void|voided|cancelled|canceled)$/i.test(String(o.status||''));
- const captures=orders.filter(o=>!reversed(o)&&E.providerCapturedSquare(o)),ids=new Map(),sqOrders=new Map();
- for(const o of orders){const p=E.proofFields(o);if(p.id)ids.set(p.id,(ids.get(p.id)||0)+1);if(p.order)sqOrders.set(p.order,(sqOrders.get(p.order)||0)+1);}
+ const captures=orders.filter(o=>!reversed(o)&&E.providerCapturedSquare(o)),ids=new Map(),sqOrders=new Map(),links=new Map(),localIds=new Map();
+ const increment=(map,key)=>{if(key)map.set(key,(map.get(key)||0)+1);};
+ for(const o of orders){const p=E.proofFields(o);increment(ids,p.id);increment(sqOrders,p.order);increment(links,p.link);increment(localIds,String(o.id??'').trim());}
+ const checkoutConflict=o=>{const p=E.proofFields(o);return (p.link&&links.get(p.link)>1)||localIds.get(String(o.id??'').trim())>1;};
+ const checkoutReview=orders.filter(checkoutConflict);
+ const sharedCheckoutLinkCount=[...links.values()].filter(n=>n>1).length,duplicateLocalOrderIdCount=[...localIds.values()].filter(n=>n>1).length;
  let recordedCaptureCount=0,recordedOrderValueCents=0,duplicateEvidenceCount=0,invalidAmountCount=0;
  const exceptions=[];
  const mark=(o,reason)=>{if(exceptions.length<100)exceptions.push({orderId:String(o.id),reason});};
- for(const o of captures){const p=E.proofFields(o);if(ids.get(p.id)>1||sqOrders.get(p.order)>1){duplicateEvidenceCount++;mark(o,'DUPLICATE_PROVIDER_EVIDENCE');continue;}
+ for(const o of checkoutReview)mark(o,'CHECKOUT_IDENTITY_CONFLICT');
+ for(const o of captures){if(checkoutConflict(o))continue;const p=E.proofFields(o);if(ids.get(p.id)>1||sqOrders.get(p.order)>1){duplicateEvidenceCount++;mark(o,'DUPLICATE_PROVIDER_EVIDENCE');continue;}
   const amount=String(o.price??'');if(!/^\d{1,10}(\.\d{1,2})?$/.test(amount)||Number(amount)<=0){invalidAmountCount++;mark(o,'INVALID_ORDER_VALUE');continue;}
-  recordedCaptureCount++;recordedOrderValueCents+=Math.round(Number(amount)*100);if(!Number.isSafeInteger(recordedOrderValueCents))throw Error('FINANCE_SOURCE_UNAVAILABLE');}
- const statusOnly=orders.filter(o=>!E.providerCapturedSquare(o)&&!['REFUNDED','CANCELED','CANCELLED','CHARGEBACK','FAILED'].includes(E.proofFields(o).state)&&(E.statusOnlyPayment(o)||/^(paid|completed|fulfilled|delivered)$/i.test(String(o.status||''))));
+  const cents=Math.round(Number(amount)*100);recordedCaptureCount++;recordedOrderValueCents+=cents;if(!Number.isSafeInteger(recordedOrderValueCents))throw Error('FINANCE_SOURCE_UNAVAILABLE');windows.add(Date.parse(p.completedAt),cents);}
+ const statusOnly=orders.filter(o=>!checkoutConflict(o)&&!E.providerCapturedSquare(o)&&!['REFUNDED','CANCELED','CANCELLED','CHARGEBACK','FAILED'].includes(E.proofFields(o).state)&&(E.statusOnlyPayment(o)||/^(paid|completed|fulfilled|delivered)$/i.test(String(o.status||''))));
  for(const o of statusOnly)mark(o,'STATUS_WITHOUT_CAPTURE');
- const manual=orders.filter(o=>E.manualEvidence(o)&&!E.providerCapturedSquare(o));for(const o of manual)mark(o,'MANUAL_EVIDENCE_REVIEW');
- return {mode:'stored_order_evidence_reconciliation',orderCount:orders.length,recordedCaptureCount,recordedOrderValueCents,duplicateEvidenceCount,invalidAmountCount,statusOnlyCount:statusOnly.length,manualEvidenceCount:manual.length,exceptions,bankVerified:false,providerLiveVerified:false,ledgerChanged:false};
+ const manual=orders.filter(o=>!checkoutConflict(o)&&E.manualEvidence(o)&&!E.providerCapturedSquare(o));for(const o of manual)mark(o,'MANUAL_EVIDENCE_REVIEW');
+ return {mode:'stored_order_evidence_reconciliation',orderCount:orders.length,recordedCaptureCount,recordedOrderValueCents,duplicateEvidenceCount,invalidAmountCount,statusOnlyCount:statusOnly.length,manualEvidenceCount:manual.length,checkoutIdentityReviewCount:checkoutReview.length,sharedCheckoutLinkCount,duplicateLocalOrderIdCount,exceptions,recordedValueWindows:windows.report(),bankVerified:false,providerLiveVerified:false,ledgerChanged:false};
 }
 const parse=v=>typeof v==='string'?JSON.parse(v):v;
 const match=(a,b)=>{try{return JSON.stringify(parse(a))===JSON.stringify(b)}catch{return false}};
 function requireWriter(canWrite){if(typeof canWrite!=='function'||canWrite()!==true)throw Error('AUTONOMY_WRITER_CLOSED');}
-async function financeCycle({pool,tenant,canWrite}){
+async function financeCycle({pool,tenant,canWrite,clock=Date.now}){
  requireWriter(canWrite);if(!pool||!Number.isSafeInteger(tenant)||tenant<1)throw Error('FINANCE_SOURCE_UNAVAILABLE');
  const [rows]=await pool.query("SELECT id,tenant_id,customer_name,product,status,price,notes FROM sbc_orders WHERE tenant_id=? AND COALESCE(status,'') <> 'Deleted' ORDER BY id LIMIT 2001",[tenant]);
  if(!Array.isArray(rows)||rows.length>2000)throw Error('FINANCE_SOURCE_UNAVAILABLE');
- const report=financeReport(rows,tenant);
+ const report=financeReport(rows,tenant,clock());
  const read=async()=>{const [r]=await pool.query("SELECT value_json FROM sbc_agent_memory WHERE tenant_id=? AND scope_type='finance_operations' AND scope_id=? AND memory_key='order_evidence_v1' LIMIT 1",[tenant,'orders']);return r[0]?.value_json??null;};
  const old=await read();let created=0;
  if(!match(old,report)){requireWriter(canWrite);await pool.query("INSERT INTO sbc_agent_memory(memory_id,tenant_id,scope_type,scope_id,memory_key,value_json,sensitivity,source_agent,created_at,updated_at) VALUES (?,?,'finance_operations',?,'order_evidence_v1',?,'PRIVATE','FINANCE_OPERATIONS',UTC_TIMESTAMP(),UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE value_json=VALUES(value_json),updated_at=UTC_TIMESTAMP()",['finance_'+hash([tenant,'orders']),tenant,'orders',JSON.stringify(report)]);
   if(!match(await read(),report))throw Error('FINANCE_READBACK_FAILED');created=1;}
- return {created,eligible:report.orderCount,held:report.duplicateEvidenceCount+report.invalidAmountCount+report.statusOnlyCount+report.manualEvidenceCount,remaining:0};
+ return {created,eligible:report.orderCount,held:report.duplicateEvidenceCount+report.invalidAmountCount+report.statusOnlyCount+report.manualEvidenceCount+report.checkoutIdentityReviewCount,remaining:0};
 }
 async function workspace(pool){const [rows]=await pool.query('SELECT payload FROM sbc_workspace WHERE id=1 LIMIT 1');const p=parse(rows[0]?.payload);if(!p||!Array.isArray(p.customerMessages)||!Array.isArray(p.customerAccounts)||!Array.isArray(p.tasks))throw Error('SUPPORT_SOURCE_UNAVAILABLE');return p;}
 async function supportCycle({service,pool,tenant,canWrite,clock=Date.now,limit=20}){
