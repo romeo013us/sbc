@@ -42,7 +42,13 @@
   CALL_AUTHORIZATION_REQUIRED:'Owner calling verification is required.',
   CALL_AUTHORIZATION_EXPIRED:'Owner calling verification has expired.',
   OUTSIDE_CALLING_HOURS:'Wait until the approved local calling window.',
-  PHONE_INVALID:'Add and verify a valid business phone number.',
+  PHONE_INVALID:'Enter a valid phone number.',
+  USE_EXISTING_CONTACT:'Use the existing assigned contact for this number.',
+  DNC_PHONE_SUPPRESSED:'This number is restricted.',
+  CALL_COMMAND_NOT_ENABLED:'Calling is not enabled for this mode.',
+  PHONE_NOT_VERIFIED:'Phone verification required.',
+  OUTREACH_AUTHORIZATION_REQUIRED:'Owner-approved calling permission required.',
+  VOICE_PROVIDER_NOT_READY:'Phone service needs setup.',
   ACCOUNT_NOT_ASSIGNED:'This account must be assigned to you first.'
  });
  function readableReason(value){const key=String(value||'').trim();return reasonHelp[key]||key.toLowerCase().replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());}
@@ -52,7 +58,7 @@
   const reasons=(payload.reasons||[]).map(readableReason).join(' ');
   return 'Calling is unavailable: '+(reasons||'owner verification or provider setup required')+'.';
  }
- function render({account,role,lang}){
+ function render({account,role,lang,manual=false}){
   const es=lang==='es';
   const name=escapeHtml(account.businessName||account.business_name||account.name||'Selected business');
   const phone=escapeHtml(account.phone||'Phone pending verification');
@@ -60,7 +66,7 @@
    '<div class="sbc-cc-v3-focus"><span>FOCUS MODE</span><strong>'+name+'</strong><small>'+phone+'</small></div>'+
    '<div class="sbc-cc-v3-head"><div><p class="sbc-cc-v3-kicker">SBC CALL COMMAND / VERIFIED MANUAL DIALER</p>'+
    '<h4>'+(es?'Consola de llamada':'Call Console')+'</h4>'+
-   '<p>'+(es?'Una cuenta, una conversación y un próximo paso claro.':'One account, one conversation, one clear next step.')+'</p></div>'+
+   '<p>'+(es?'Una cuenta, una conversación y un próximo paso claro.':'One conversation, one clear next step.')+'</p></div>'+
    '<span class="sbc-cc-v3-pill" id="sbcCcV3Pill">CHECKING</span></div>'+
    '<div class="sbc-cc-v3-stage" aria-label="Call workflow"><span class="active">1 · Verify</span><span>2 · Connect</span><span>3 · Listen</span><span>4 · Save outcome</span></div>'+
    '<div class="sbc-cc-v3-control"><button type="button" id="sbcCcV3Call" disabled class="sbc-cc-v3-start">☎ '+(es?'Llamar ahora':'Call Now')+' <kbd>Alt+C</kbd></button>'+
@@ -95,6 +101,11 @@
   if(!res.ok||data.ok!==true)throw Error(String(data.code||data.error||'SERVER_NOT_CONFIRMED'));
   return data;
  }
+ function callApi(action,body={}){
+  if(current?.manual)return api('/api/v6606/crm/call-command/manual/'+action,{method:'POST',body:JSON.stringify({...body,phone:current.account.phone})});
+  const endpoint={readiness:'call-readiness',history:'call-history',start:'call-start',authorization:'call-authorization',revoke:'call-revoke'}[action];
+  return api('/api/v6606/crm/account-portfolios/'+encodeURIComponent(current.account.id)+'/'+endpoint,['readiness','history'].includes(action)?{}:{method:'POST',body:JSON.stringify(body)});
+ }
  async function refresh(){
   if(!current)return;
   const id=String(current.account.id),epoch=++readinessEpoch;
@@ -102,7 +113,7 @@
   readiness=null;controls();
   const pill=$('sbcCcV3Pill');if(pill)pill.textContent='CHECKING';
   try{
-   const d=await api('/api/v6606/crm/account-portfolios/'+encodeURIComponent(id)+'/call-readiness');
+   const d=await callApi('readiness');
    if(!valid())return;
    readiness=d;note(statusText(d),!d.liveCallAvailable);
    if(pill){pill.textContent=d.liveCallAvailable?'READY':'REVIEW REQUIRED';pill.dataset.ready=String(Boolean(d.liveCallAvailable));}
@@ -114,7 +125,7 @@
   const id=String(current.account.id),target=$('sbcCcV3HistoryRows');
   if(!target)return;target.textContent='Loading authenticated provider events…';
   try{
-   const d=await api('/api/v6606/crm/account-portfolios/'+encodeURIComponent(id)+'/call-history');
+   const d=await callApi('history');
    if(!current||String(current.account.id)!==id)return;
    target.replaceChildren();
    if(!d.history?.length){target.textContent='No verified Twilio call attempts for this account yet.';return}
@@ -142,8 +153,7 @@
   busy=true;connecting=true;controls();note('Preparing a one-use, server-authorized call…');
   try{
    if(!requestId)requestId=W.crypto.randomUUID().replace(/-/g,'');
-   const d=await api('/api/v6606/crm/account-portfolios/'+encodeURIComponent(id)+'/call-start',
-    {method:'POST',body:JSON.stringify({requestId})});
+   const d=await callApi('start',{requestId});
    if(!valid())return;
    note('Connecting to Twilio. Allow microphone access when prompted.');
    const attemptDevice=device=new W.Twilio.Device(d.token,{logLevel:'warn'});
@@ -170,10 +180,7 @@
   const id=String(current.account.id),button=$('sbcCcV3Verify');
   button.disabled=true;note('Saving owner verification in MySQL…');
   try{
-   await api('/api/v6606/crm/account-portfolios/'+encodeURIComponent(id)+'/call-authorization',
-    {method:'POST',body:JSON.stringify({prospectTimeZone:String(f.elements.prospectTimeZone.value),
-     evidence:String(f.elements.evidence.value).trim(),phoneVerified:true,dncChecked:true,
-     callingAuthorized:true,consentOrLegalBasisVerified:true,policyReviewed:true})});
+   await callApi('authorization',{prospectTimeZone:String(f.elements.prospectTimeZone.value),evidence:String(f.elements.evidence.value).trim(),phoneVerified:true,dncChecked:true,callingAuthorized:true,consentOrLegalBasisVerified:true,policyReviewed:true});
    f.reset();note('Owner verification saved. Refreshing server-side calling eligibility…');
    await refresh();
   }catch(e){note('Authorization was not saved: '+e.message,true)}
@@ -183,8 +190,7 @@
   if(!current||current.role!=='owner'||busy)return;
   if(!W.confirm('Revoke account calling authorization immediately?'))return;
   const id=String(current.account.id);
-  try{await api('/api/v6606/crm/account-portfolios/'+encodeURIComponent(id)+'/call-revoke',
-    {method:'POST',body:'{}'});readiness=null;note('Permission revoked and recorded.');await refresh()}
+  try{await callApi('revoke');readiness=null;note('Permission revoked and recorded.');await refresh()}
   catch(e){note('Revocation not confirmed: '+e.message,true);readiness=null;controls()}
  }
  function onClick(e){
@@ -205,11 +211,11 @@
   if(key==='m'&&!$('sbcCcV3Mute')?.disabled){e.preventDefault();mute();}
   if(key==='e'&&!$('sbcCcV3End')?.disabled){e.preventDefault();end();}
  }
- function open({account,role,lang='en'}={}){
+ function open({account,role,lang='en',manual=false}={}){
   if(!account||!['owner','account_manager'].includes(role)||typeof window==='undefined')return;
-  if(busy&&String(current?.account?.id)!==String(account.id))return;
-  W=window;current={account,role,lang};
-  const target=$('sbcCallCommandV1');if(!target)return;
+  if(busy)return;
+  close();W=window;current={account,role,lang,manual};
+  const target=$(manual?'sbcAmIndependentPhoneHost':'sbcCallCommandV1');if(!target)return;
   host=$('sbcCallCommandLiveV3');
   if(!host){host=W.document.createElement('div');host.id='sbcCallCommandLiveV3';target.appendChild(host);
    host.addEventListener('click',onClick);
@@ -219,7 +225,8 @@
   host.querySelector('#sbcCcV3OwnerForm')?.addEventListener('submit',saveVerification);
   controls();refresh().catch(()=>{});
  }
- function close(){++readinessEpoch;if(busy){readiness=null;cleanupCall();}W?.document?.removeEventListener('keydown',onShortcut);current=null;readiness=null;requestId='';if(host)host.replaceChildren();host=null}
+ function close(){++readinessEpoch;if(busy){readiness=null;cleanupCall();}W?.document?.removeEventListener('keydown',onShortcut);current=null;readiness=null;requestId='';if(host)host.remove();host=null}
  const isBusy=()=>busy;
- return Object.freeze({open,close,isBusy,render,statusText,readableReason});
+ function openManual({phone,role,lang='en'}={}){if(!/^\+[1-9]\d{7,14}$/.test(String(phone||'')))return;open({account:{id:'manual:'+phone,phone,businessName:'Manual call'},role,lang,manual:true});}
+ return Object.freeze({open,openManual,close,isBusy,render,statusText,readableReason});
 });
