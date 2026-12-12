@@ -38,3 +38,26 @@ test('fixing fresh timestamp never certifies a blocked reseller cart or commerce
  assert.deepEqual(r.blockers,['reseller_cart:UNVERIFIED']);
  assert.equal(r.publicSurface,'BLOCKED');assert.equal(r.commercialReadiness,'UNVERIFIED');assert.equal(r.productionCertified,false);
 });
+
+
+test('readiness breaks public blockers down across all four systems without granting private workflow certification',()=>{
+ const e=fixture();Object.assign(e.checks.at(-1),{status:'UNVERIFIED',http:403});
+ const r=evaluate(e,opts);
+ assert.deepEqual(r.publicSystems,{commandCenter:'VERIFIED',officeBox:'VERIFIED',storefront:'VERIFIED',reseller:'BLOCKED'});
+ assert.equal(r.productionCertified,false);
+ assert.deepEqual(Object.keys(r.workstationAcceptance).sort(),['accountManagement','fulfillment','humanResources','leadResearch','owner']);
+ assert(Object.values(r.workstationAcceptance).every(x=>x==='UNVERIFIED'));
+ assert.equal(r.publicSurface,'BLOCKED');
+});
+test('global stale or unsafe public evidence cannot verify any individual system',()=>{
+ for(const mutate of [e=>e.observedAtUtc='2026-11-20T00:00:00Z',e=>e.providerCharges=1]){
+  const e=fixture();mutate(e);const r=evaluate(e,opts);
+  assert(Object.values(r.publicSystems).every(x=>x==='BLOCKED'));
+  assert.equal(r.productionCertified,false);
+ }
+});
+test('a single missing Command Center check does not falsely block healthy Office Box evidence',()=>{
+ const e=fixture();e.checks=e.checks.filter(x=>x.name!=='cc_workforce_ui');
+ const r=evaluate(e,opts);assert.equal(r.publicSystems.commandCenter,'BLOCKED');assert.equal(r.publicSystems.officeBox,'VERIFIED');
+ assert.equal(r.workstationAcceptance.accountManagement,'UNVERIFIED');
+});

@@ -92,3 +92,27 @@ test('communications evidence never promotes configured transport or queued mess
  assert.equal(M.model({notifications:{...source,lastResult:{email:{ok:true,at:'invalid'}}}},now).communication.email,'Attempt timestamp unavailable');
  assert.equal(M.model({},now).communication.email,'Unavailable');
 });
+
+test('owner runtime view surfaces stale or stalled evidence and unresolved business outcomes',()=>{
+ const now=Date.parse('2026-12-11T16:00:00Z'),runtime={ok:true,mode:'enabled',lastCompletedAt:new Date(now-1000).toISOString(),lastOutcome:'completed',lanes:{support:{status:'completed',created:0,held:2,remaining:0}}};
+ const held=M.runtimeEvidence({...runtime,heartbeatState:'FRESH',businessOutcome:'review_required'},now);assert.equal(held.status,'Review required');assert.equal(held.services.support.held,2);
+ for(const [heartbeatState,status] of [['STALE','Stale'],['STALLED','Stalled'],['DISABLED','Disabled']]){
+  const v=M.runtimeEvidence({...runtime,mode:heartbeatState==='DISABLED'?'disabled':'enabled',heartbeatState},now);
+  assert.equal(v.status,status);assert.equal(v.services.support.held,null);
+ }
+});
+
+
+test('owner financial reconciliation evidence is separated from revenue and exposes only bounded aggregate exceptions',()=>{
+ const now=Date.parse('2026-12-11T18:00:00Z');
+ const report={mode:'stored_order_evidence_reconciliation',orderCount:5,recordedCaptureCount:1,recordedOrderValueCents:19900,duplicateEvidenceCount:2,invalidAmountCount:0,statusOnlyCount:1,manualEvidenceCount:1,exceptions:[{orderId:'PRIVATE_ORDER',reason:'STATUS_WITHOUT_CAPTURE'}],bankVerified:false,providerLiveVerified:false,ledgerChanged:false};
+ const source={ok:true,report,updatedAt:new Date(now-86400000).toISOString(),liveProviderVerified:false};
+ const m=M.model({financeEvidence:source,commercial},now);
+ assert.equal(m.financeReview.status,'Stored evidence only');assert.equal(m.financeReview.recordedValue,19900);assert.equal(m.financeReview.duplicateEvidence,2);assert.equal(m.financeReview.statusOnly,1);assert.equal(m.financeReview.manualEvidence,1);
+ assert.equal(m.today,commercial.result.revenue.todayCents);assert(m.actions.some(a=>a.key==='finance-evidence-review'&&a.route==='sales'));assert.doesNotMatch(JSON.stringify(m.financeReview),/PRIVATE_ORDER/);
+ for(const patch of [{recordedCaptureCount:6},{invalidAmountCount:-1},{providerLiveVerified:true},{ledgerChanged:true},{recordedOrderValueCents:'19900'}]){
+  const x=M.model({financeEvidence:{...source,report:{...report,...patch}}},now);assert.equal(x.financeReview.recordedValue,null);assert.equal(x.financeReview.status,'Unverified evidence');}
+ assert.equal(M.model({financeEvidence:{...source,updatedAt:new Date(now+1000).toISOString()}},now).financeReview.recordedValue,null);
+ assert.equal(M.model({}).financeReview.recordedValue,null);
+ const clean=M.model({financeEvidence:{...source,report:{...report,duplicateEvidenceCount:0,statusOnlyCount:0,manualEvidenceCount:0,exceptions:[]}}},now);assert(!clean.actions.some(a=>a.key==='finance-evidence-review'));
+});

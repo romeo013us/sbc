@@ -44,3 +44,13 @@ test('opted out and protected QA customers cannot receive automated answers',()=
 test('refunded and charged-back orders are never counted as current recorded captures',()=>{
  const r=financeReport([order('a',{status:'Refunded'}),order('b',{status:'Chargeback'}),order('c')],1);assert.equal(r.recordedCaptureCount,1);assert.equal(r.recordedOrderValueCents,19900);
 });
+
+
+test('support review backlog remains held until existing task is actually completed, including older requests',async()=>{
+ const {supportCycle}=require('../enterprise/sbc-native-service-agents-v1.cjs');
+ const db={customers:[customer],customerAccounts:[{customerId:'c',active:true,passwordHash:'fixture'}],customerMessages:[{...msg,body:'Please refund my payment'}],tasks:[{id:'old',tenantId:1,journeyTaskKey:'support:old',status:'Open'},{id:'current',tenantId:1,journeyTaskKey:'support:m',status:'Open'},{id:'closed',tenantId:1,journeyTaskKey:'support:closed',status:'Completed'},{id:'foreign',tenantId:2,journeyTaskKey:'support:foreign',status:'Open'}]};
+ const pool={query:async()=>[[{payload:JSON.stringify(db)}]]};const service={db,transaction:async()=>{throw Error('Existing support reviews must not duplicate')}};
+ const opts={service,pool,tenant:1,canWrite:()=>true,clock:()=>now};
+ let r=await supportCycle(opts);assert.equal(r.created,0);assert.equal(r.held,2);
+ db.tasks[0].status='Completed';db.tasks[1].status='Completed';r=await supportCycle(opts);assert.equal(r.created,0);assert.equal(r.held,0);
+});
