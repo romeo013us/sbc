@@ -54,7 +54,7 @@ function phoneRepairCandidates(p,customers,uid,tenant){
 }
 function phoneRepairPanel(candidates){
  if(!candidates.length)return '<p>No locally matching repair candidates. Review the source records before changing any phone fields.</p>';
- return '<form id="sbcPhoneRepairForm" style="border-top:1px solid #aebdcc;padding-top:14px;margin-top:14px"><h4>Restore a missing database phone</h4><p>Review the original business contact source independently. These candidates are not verified phone numbers. Conflicts, restrictions and stale records are rejected by the server.</p><label>Account and proposed phone<select name="customerId" required><option value="">Choose an account</option>'+candidates.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc(c.phone)+'</option>').join('')+'</select></label><label>Source confirmation<textarea name="evidence" rows="3" minlength="24" maxlength="1200" required placeholder="Record the original source and how you confirmed the number."></textarea></label><label><input type="checkbox" name="approve" required> I confirmed the current business contact source and authorize restoration of the blank CRM field only.</label><p>No call, message or calling authorization is created.</p><button class="btn primary" type="submit">Restore confirmed phone</button><p role="status" aria-live="polite" id="sbcPhoneRepairStatus"></p></form>';
+ return '<form id="sbcPhoneRepairForm" style="border-top:1px solid #aebdcc;padding-top:14px;margin-top:14px"><h4>Restore a missing database phone</h4><p>Review the original business contact source independently. These candidates are not verified phone numbers. Conflicts, restrictions and stale records are rejected by the server.</p><label>Account and proposed phone<select name="customerId" required><option value="">Choose an account</option>'+candidates.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc(c.phone)+'</option>').join('')+'</select></label><label>Source confirmation<textarea name="evidence" rows="3" minlength="24" maxlength="1200" required placeholder="Record the original source and how you confirmed the number."></textarea></label><label><input type="checkbox" name="approve" required> I confirmed the current business contact source and authorize restoration of the blank CRM field only.</label><p>No call, message or calling authorization is created. Approval is processed only when automation is enabled; expires after 24 hours.</p><button class="btn primary" type="submit">Queue confirmed repair</button><p role="status" aria-live="polite" id="sbcPhoneRepairStatus"></p></form>';
 }
 function bindPhoneRepair(candidates,uid,actor,tenant,parityButton){
  const form=document.getElementById('sbcPhoneRepairForm'),message=document.getElementById('sbcPhoneRepairStatus');
@@ -72,14 +72,14 @@ function bindPhoneRepair(candidates,uid,actor,tenant,parityButton){
   const signature=JSON.stringify(body);
   if(pending&&pending.signature!==signature){message.textContent='The previous request may be unresolved. Re-run the comparison before submitting a changed request.';return;}
   if(!pending)pending={signature,requestId:window.crypto.randomUUID()};
-  b.disabled=true;message.textContent='Restoring only the confirmed blank field…';
+  b.disabled=true;message.textContent='Saving the confirmed repair approval…';
   try{
-   const response=await fetch('/api/owner/autonomy360/crm/restore-phone',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({...body,requestId:pending.requestId})});
+   const response=await fetch('/api/owner/autonomy360/crm/repair-queue',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({...body,requestId:pending.requestId})});
    const result=await response.json().catch(()=>({}));
-   if(!response.ok||result.ok!==true||result.restored!==true||result.callingAuthorized!==false||result.phoneVerified!==false||typeof result.receiptId!=='string'||!/^phone_repair_[a-f0-9]{64}$/.test(result.receiptId))throw Error(result.error||'PHONE_REPAIR_UNVERIFIED');
+   if(!response.ok||result.ok!==true||result.stored!==true||result.callingAuthorized!==false||result.phoneVerified!==false||!['QUEUED','VERIFIED','HELD'].includes(result.status)||result.restored!==(result.status==='VERIFIED')||! /^[a-f0-9]{64}$/.test(result.id||''))throw Error(result.error||'PHONE_REPAIR_UNVERIFIED');
    if(!active())return;
-   pending=null;message.textContent='Database repair verified. Calling authorization unchanged. Re-run comparison to see current CRM data.';
-   b.textContent='Restored — refresh comparison';b.disabled=true;
+   pending=null;message.textContent=result.status==='VERIFIED'?'Previously verified repair. Calling authorization unchanged.':result.status==='HELD'?'Approval held. Review queue history before any new attempt.':'Approval stored, not yet restored. '+(result.automationEnabled?'The native supervisor will process it.':'Automation is paused; processing requires Automation ON.')+' Approvals expire after 24 hours. Use queue history to verify the outcome.';
+   b.textContent='Approval recorded — refresh comparison';b.disabled=true;
    return;
   }catch(e){if(form.isConnected)message.textContent='Repair not confirmed: '+String(e.message||e)+'. Retry the same request or re-run comparison; do not assume the database is unchanged.';}
   finally{if(form.isConnected&&pending)b.disabled=false;}
@@ -104,7 +104,7 @@ function open(accountId){
    '<div id="sbcManagerReadinessResults"></div>'+
   '</section>'+
 
-  '<section aria-label="Workstation Integrity 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Workstation Integrity 360</h3><p>Compare an employee\'s assigned database records with the owner CRM application data. Comparison is read-only. Confirmed blank fields may be restored separately; no calling permissions are granted.</p><label>Account manager<select id="sbcParityManager">'+options+'</select></label><button id="sbcParityRun" type="button" class="btn">Compare owner vs. employee CRM</button><button id="sbcCallSystemCheck" type="button" class="btn">Check phone service</button><div id="sbcCallSystemResults" role="status" aria-live="polite">Phone service not checked.</div><div id="sbcParityResults" role="status" aria-live="polite">Not checked.</div></section>'+ 
+  '<section aria-label="Workstation Integrity 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Workstation Integrity 360</h3><p>Compare an employee\'s assigned database records with the owner CRM application data. Comparison is read-only. Confirmed blank fields may be restored separately; no calling permissions are granted.</p><label>Account manager<select id="sbcParityManager">'+options+'</select></label><button id="sbcParityRun" type="button" class="btn">Compare owner vs. employee CRM</button><button id="sbcCallSystemCheck" type="button" class="btn">Check phone service</button><div id="sbcCallSystemResults" role="status" aria-live="polite">Phone service not checked.</div><div id="sbcParityResults" role="status" aria-live="polite">Not checked.</div><button id="sbcPhoneQueueHistory" class="btn" type="button">Refresh repair queue history</button><div id="sbcPhoneQueueResults" role="status" aria-live="polite">Queue not loaded.</div></section>'+ 
   '<section aria-label="Intelligent allocation preview" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Intelligent allocation preview</h3><p>Review verified unowned opportunities and relative workload. Spanish callbacks stay in their dedicated workflow.</p><label>Maximum suggestions<input id="sbcAllocationLimit" type="number" min="1" max="100" value="25"></label><button id="sbcAllocationPreview" type="button" class="btn">Prepare allocation plan</button><div id="sbcAllocationResults" aria-live="polite">No preview prepared.</div></section>'+
   '<form id="sbcPortfolioBatch" style="padding:15px;border:1px solid #d7e1ea;border-radius:12px;margin:18px 0">'+
    '<h3>Assign a batch of business accounts</h3>'+
@@ -153,6 +153,20 @@ function open(accountId){
    serviceResults.innerHTML='<p><strong>'+esc(d.status==='CONFIGURATION_READY'?'Configuration checks passed':'Calling infrastructure blocked')+'</strong></p><p>Database query: '+(d.databaseReady?'passed':'not verified')+' · Voice SDK: '+(d.sdkReady?'loaded':'unavailable')+' · Recovery gate: '+(d.loggingReady?'open':'not ready')+'</p>'+d.holds.map(h=>'<p>'+esc(h)+'</p>').join('')+(d.missingSettings.length?'<p>Missing or invalid settings: '+d.missingSettings.map(esc).join(', ')+'</p>':'')+'<p>Configuration only. Live provider connectivity and individual calling authorization still require verification.</p>';
   }catch(e){if(serviceResults.isConnected)serviceResults.textContent='Phone infrastructure check unavailable: '+String(e.message||e);}
   finally{serviceButton.disabled=false;}
+ });
+ const historyButton=document.getElementById('sbcPhoneQueueHistory'),historyResults=document.getElementById('sbcPhoneQueueResults');
+ historyButton?.addEventListener('click',async()=>{
+  if(!owner()||!historyResults||historyButton.disabled)return;
+  const actor=String(window.state.me.id||'');historyButton.disabled=true;historyResults.textContent='Reading saved repair approvals…';
+  try{
+   const response=await fetch('/api/owner/autonomy360/crm/repair-queue',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
+   const j=await response.json().catch(()=>({}));
+   if(!owner()||String(window.state.me.id||'')!==actor||!historyResults.isConnected)return;
+   if(!response.ok||j.ok!==true||j.readOnly!==true||j.callingAuthorized!==false||!Array.isArray(j.repairs)||j.repairs.length>50)throw Error(j.error||'QUEUE_UNAVAILABLE');
+   const names=new Map((window.state.data?.customers||[]).map(c=>[String(c.id),c.businessName||c.id]));
+   historyResults.innerHTML='<p>Latest 50 approvals · '+(j.automationEnabled?'Automation enabled':'Automation paused')+' · Verified means a database repair receipt exists, not dialing permission.</p>'+(!j.repairs.length?'<p>No approvals recorded.</p>':'<div class="table-wrap"><table class="table"><thead><tr><th>Account</th><th>State</th><th>Attempts</th><th>Review</th></tr></thead><tbody>'+j.repairs.map(r=>'<tr><td>'+esc(names.get(String(r.customerId))||r.customerId)+'</td><td>'+esc(r.status==='VERIFIED'?'Repair receipt verified':r.status==='QUEUED'?'Pending repair':'Owner review required')+'</td><td>'+esc(r.attempts)+'</td><td>'+esc(r.lastError||'—')+'</td></tr>').join('')+'</tbody></table></div>');
+  }catch(e){if(historyResults.isConnected)historyResults.textContent='Repair history unavailable: '+String(e.message||e);}
+  finally{historyButton.disabled=false;}
  });
  const parityButton=document.getElementById('sbcParityRun'),parityResults=document.getElementById('sbcParityResults');
  parityButton?.addEventListener('click',async()=>{
