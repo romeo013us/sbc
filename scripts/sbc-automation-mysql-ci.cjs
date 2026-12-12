@@ -293,6 +293,20 @@ async function main(pool){
  assert.equal(otherReceipt.totals.examined,1);assert.equal(checkpointCalls,2);
  assert.equal((await pool.query("SELECT COUNT(*) AS n FROM sbc_agent_memory WHERE scope_type='officebox_sync'"))[0][0].n,2);
  console.log('PASS MySQL 8: durable Office Box checkpoint, concurrent claim exclusion, replay and tenant fencing');
+ // Independent watchdog uses the real private memory table and reads committed receipts.
+ const watchdog=require('../enterprise/sbc-enterprise-watchdog.cjs');
+ const watchNow=Date.now(),watchKey='delivery:WORK_HELD';
+ const observeWatch=(at,held)=>watchdog.observe({mode:'enabled',running:false,lastStartedAt:new Date(at-1000).toISOString(),lastCompletedAt:new Date(at).toISOString(),lanes:{delivery:{status:'completed',held,remaining:0,eligible:1,created:0}}},at,true,['delivery']);
+ const persistWatch=(tenant,at,held)=>watchdog.record({pool,tenant,now:at,observation:observeWatch(at,held),canWrite:()=>true});
+ assert.equal((await persistWatch(1,watchNow,2)).incidents[watchKey].state,'OPEN');
+ assert.equal((await watchdog.read({pool,tenant:2,clock:()=>watchNow})).state,'NOT_VERIFIED');
+ assert.equal((await persistWatch(1,watchNow+60000,0)).incidents[watchKey].state,'RECOVERY_PENDING');
+ assert.equal((await persistWatch(1,watchNow+120000,0)).incidents[watchKey].state,'RECOVERED');
+ assert.equal((await watchdog.read({pool,tenant:1,clock:()=>watchNow+600000})).state,'STALE');
+ await assert.rejects(watchdog.record({pool,tenant:1,now:watchNow+180000,observation:observeWatch(watchNow+180000,3),canWrite:()=>false}),/WRITER_CLOSED/);
+ assert.equal((await watchdog.read({pool,tenant:1,clock:()=>watchNow+180000})).incidents[watchKey].state,'RECOVERED');
+ console.log('PASS MySQL 8: independent watchdog durable incidents, two-cycle recovery, stale evidence and tenant fencing');
+
  console.log('PASS MySQL 8: owner aggregates, strict mode, indexes, tenant exclusion and review status');
  console.log('PASS MySQL 8: eligible leads and proposals escalate once, preserving recent, accepted and foreign records');
  console.log('PASS MySQL 8: signed permit storage, duplicate denial, both suppression sources, owner pause, concurrent phone cap and expiry');
