@@ -247,6 +247,28 @@ async function main(pool){
 
 
 
+ // Real MySQL checkpoint proof: concurrent workers, one counted page, durable replay and tenant scope.
+ const checkpoint=require('../enterprise/sbc-officebox-sync-checkpoint.cjs');
+ await pool.query(`CREATE TABLE sbc_agent_memory (
+  memory_id VARCHAR(120) PRIMARY KEY,tenant_id BIGINT NOT NULL,scope_type VARCHAR(60) NOT NULL,
+  scope_id VARCHAR(160) NOT NULL,memory_key VARCHAR(140) NOT NULL,value_json LONGTEXT NOT NULL,
+  sensitivity VARCHAR(30) NOT NULL,source_agent VARCHAR(60) NOT NULL,created_at DATETIME NOT NULL,updated_at DATETIME NOT NULL,
+  UNIQUE KEY uq_agent_memory(tenant_id,scope_type,scope_id,memory_key)
+ ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+ let checkpointCalls=0,checkpointClock=Date.now(),releasePage,markStarted;
+ const startedPage=new Promise(r=>markStarted=r),heldPage=new Promise(r=>releasePage=r);
+ const syncAudit=async()=>{checkpointCalls++;markStarted();await heldPage;return {schema:1,examined:1,excluded:0,activated:1,pending:0,expired:0,held:0,externalCalls:1,completePage:true,nextCursor:null,checkedAt:new Date(checkpointClock).toISOString(),readOnly:true,inventoryVerified:false,entitlementsVerified:false,paymentProviderVerified:false,productionCertified:false,activationCreated:false};};
+ const syncOpts={tenant:1,scanId:'a'.repeat(32),page:0,clock:()=>checkpointClock,canRead:()=>true,audit:syncAudit};
+ const step=()=>checkpoint.advance({...syncOpts,store:checkpoint.createStore(pool,1,()=>true)});
+ const firstPage=step();await startedPage;
+ try{await assert.rejects(step(),/SYNC_CHECKPOINT_BUSY/);}finally{releasePage();}
+ const firstReceipt=await firstPage;
+ assert.equal(firstReceipt.state,'COMPLETE');assert.equal(firstReceipt.totals.examined,1);
+ assert.equal((await step()).replayed,true);assert.equal(checkpointCalls,1);
+ const otherReceipt=await checkpoint.advance({...syncOpts,tenant:2,store:checkpoint.createStore(pool,2,()=>true)});
+ assert.equal(otherReceipt.totals.examined,1);assert.equal(checkpointCalls,2);
+ assert.equal((await pool.query("SELECT COUNT(*) AS n FROM sbc_agent_memory WHERE scope_type='officebox_sync'"))[0][0].n,2);
+ console.log('PASS MySQL 8: durable Office Box checkpoint, concurrent claim exclusion, replay and tenant fencing');
  console.log('PASS MySQL 8: owner aggregates, strict mode, indexes, tenant exclusion and review status');
  console.log('PASS MySQL 8: eligible leads and proposals escalate once, preserving recent, accepted and foreign records');
  console.log('PASS MySQL 8: signed permit storage, duplicate denial, both suppression sources, owner pause, concurrent phone cap and expiry');
