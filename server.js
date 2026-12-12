@@ -9593,7 +9593,7 @@ MONETIZATION_QUEUE.configure(async job=>{
     return result;
   }
   throw new Error(`Unsupported monetization queue event: ${job.eventType}`);
-});
+},{canWrite:sbcTaskWriterReady});
 
 // V55.2 — Inbound Revenue Gasket. External providers must present the shared inbound webhook secret.
 function inboundWebhookAuthorized(req){

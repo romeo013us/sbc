@@ -16,13 +16,13 @@ function fixture(){
 const drain=async q=>{for(let i=0;i<30&&(q.status().active||q.status().queued);i++)await new Promise(r=>setImmediate(r));assert.equal(q.status().active,0);assert.equal(q.status().queued,0);};
 test('recovery sweeps never schedule the same queued or active durable job twice',async()=>{
  const f=fixture();let calls=0,release;
- f.queue.configure(async()=>{calls++;await new Promise(r=>release=r);return {ok:true};});
+ f.queue.configure(async()=>{calls++;await new Promise(r=>release=r);return {ok:true};},{canWrite:()=>true});
  await f.queue.recover(f.pool);await f.queue.recover(f.pool);await f.queue.recover(f.pool);
  assert.equal(calls,1);assert.equal(f.queue.status().queued,0);
  release();await drain(f.queue);assert.equal(calls,1);
 });
 test('payment reconciliation is a durable hold, not successful completion',async()=>{
- const f=fixture();f.queue.configure(async()=>({ok:false,status:'RECONCILIATION_REQUIRED',code:'SQUARE_PAYMENT_MISMATCH'}));
+ const f=fixture();f.queue.configure(async()=>({ok:false,status:'RECONCILIATION_REQUIRED',code:'SQUARE_PAYMENT_MISMATCH'}),{canWrite:()=>true});
  await f.queue.recover(f.pool);await drain(f.queue);
  assert.equal(f.updates.length,1);assert.match(f.updates[0].sql,/tenant_id/);
  assert.equal(f.updates[0].args[0],'RECONCILIATION_REQUIRED');
