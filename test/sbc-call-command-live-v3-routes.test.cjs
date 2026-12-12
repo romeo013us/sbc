@@ -26,7 +26,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   TWILIO_AUTH_TOKEN:['synthetic','voice','webhook','test'].join('-')});
  let server;
  const customer={id:'cust-1',tenant_id:7,assigned_to:'m1',phone:'3055550147',status:'Lead',account_notes_json:null};
- const state={customers:[customer],events:[]};
+ const state={customers:[customer],events:[]};let activeLock=null,denyLock=false,lockRequests=0,lockReleases=0;
  const users=[{id:'m1',role:'account_manager',active:true,tenantId:7}];
  const pool={async getConnection(){
   let snapshot=null;
@@ -50,8 +50,13 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
      state.events.push({id:p[0],activity_type:p[1],message:p[2],meta_json:p[3],
       created_at:p[4],tenant_id:p[5]});return [{affectedRows:1},[]];
     }
+    if(sql==='SELECT GET_LOCK(?,0) AS acquired'){lockRequests++;if(denyLock||activeLock)return [[{acquired:0}],[]];activeLock=p[0];return [[{acquired:1}],[]];}
+    if(sql==='SELECT RELEASE_LOCK(?) AS released'){assert.equal(activeLock,p[0]);activeLock=null;lockReleases++;return [[{released:1}],[]];}
     if(sql.startsWith('SELECT id,meta_json FROM sbc_activities')){
-     return [state.events.filter(x=>x.tenant_id===p[0]&&x.activity_type===p[1]).map(x=>({id:x.id,meta_json:x.meta_json})),[]];
+     let rows=state.events.filter(x=>x.tenant_id===p[0]&&x.activity_type===p[1]);
+     if(sql.includes('$.actorId'))rows=rows.filter(x=>{const m=JSON.parse(x.meta_json);return m.actorId===p[2]&&(m.status==='DIALING'||(m.status==='PREPARED'&&Date.parse(m.expiresAt)>Date.now()));});
+     else if(sql.includes('INTERVAL 10 MINUTE'))rows=rows.filter(x=>Date.parse(x.created_at.replace(' ','T')+'Z')>=Date.now()-600000).slice(0,250);
+     return [rows.map(x=>({id:x.id,meta_json:x.meta_json})),[]];
     }
     if(sql.startsWith('SELECT id,meta_json,tenant_id FROM sbc_activities WHERE id=')){
      return [state.events.filter(x=>x.id===p[0]&&x.activity_type===p[1]),[]];
@@ -135,9 +140,18 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
 
   assert.equal((await request('GET',url+'/call-readiness',null,'outsider')).status,403);
   const requestId='a'.repeat(32);
+  denyLock=true;
+  const locked=await request('POST',url+'/call-start',{requestId});
+  assert.equal(locked.status,409);assert.equal(state.events.filter(e=>e.activity_type==='sbc_call_command_v3').length,0);
+  denyLock=false;
+  const older={id:'ccv3_'+'e'.repeat(32),tenant_id:7,activity_type:'sbc_call_command_v3',created_at:'2026-11-30 15:00:00',meta_json:JSON.stringify({actorId:'m1',tenantId:7,customerId:'older-customer',status:'DIALING',expiresAt:'2026-11-30T15:02:00Z'})};
+  state.events.push(older);
+  assert.equal((await request('POST',url+'/call-start',{requestId})).status,409,'older unresolved dialing session remains locked');
+  state.events.pop();
+  assert.equal(activeLock,null);
   const prepared=await request('POST',url+'/call-start',{requestId});
   assert.equal(prepared.status,200,JSON.stringify(prepared.data));
-  assert.equal(prepared.data.durable,true);assert.equal(prepared.data.manualOnly,true);
+  assert.equal(prepared.data.durable,true);assert.equal(prepared.data.manualOnly,true);assert.equal(activeLock,null);assert(lockRequests>=3);assert(lockReleases>=2);
   const jwt=JSON.parse(Buffer.from(prepared.data.token.split('.')[1],'base64url').toString());
   assert.equal(jwt.grants.voice.outgoing.application_sid,appSid,'dedicated TwiML app only');
   assert.notEqual(jwt.grants.voice.incoming?.allow,true);
