@@ -1,5 +1,6 @@
 'use strict';
 const crypto=require('node:crypto');
+const {setTimeout:delay}=require('node:timers/promises');
 const {isDeepStrictEqual}=require('node:util');
 const events=require('./sbc-automation-events.cjs');
 const VERSION='56.14.1-MONETIZATION-QUEUE';
@@ -87,9 +88,9 @@ async function run({pool,id,tenantId,attempts}){
  if(!writable(pool)||tenantId!==tenant||!Number.isSafeInteger(attempts)||attempts<0||attempts>=MAX_ATTEMPTS)return;
  // The attempt is a monotonic fencing token. A stale candidate or competing
  // process must win this conditional update before executing any business code.
- const [claim]=await pool.query(`UPDATE sbc_monetization_queue SET status='RUNNING',attempts=attempts+1,
+ const [claim]=await retryQueueStatement(pool,()=>pool.query(`UPDATE sbc_monetization_queue SET status='RUNNING',attempts=attempts+1,
   available_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 10 MINUTE),updated_at=UTC_TIMESTAMP(),last_error=NULL
-  WHERE id=? AND tenant_id=? AND attempts=? AND status IN ('QUEUED','RETRY') AND available_at<=UTC_TIMESTAMP()`,[id,tenantId,attempts]);
+  WHERE id=? AND tenant_id=? AND attempts=? AND status IN ('QUEUED','RETRY') AND available_at<=UTC_TIMESTAMP()`,[id,tenantId,attempts]));
  if(claim?.affectedRows!==1||!writable(pool))return;
  const attempt=attempts+1;
  const [rows]=await pool.query(`SELECT event_type,payload_json,idempotency_key FROM sbc_monetization_queue
@@ -118,13 +119,25 @@ async function run({pool,id,tenantId,attempts}){
   if(topic)await events.append(tx,tenantId,topic,ref);
  });
 }
+// Only a server-confirmed deadlock rolls back an autocommit SQL statement.
+ // Never retry an uncertain connection failure or the business handler itself.
+async function retryQueueStatement(pool,statement){
+ for(let attempt=0;;attempt++){
+  if(!writable(pool))throw Error('BILLING_WRITER_UNAVAILABLE');
+  try{return await statement();}
+  catch(err){
+   if(err.code!=='ER_LOCK_DEADLOCK'||attempt>=3)throw err;
+   await delay(10*2**attempt+Math.floor(Math.random()*12));
+  }
+ }
+}
 async function sweep(pool){
  await ensureTables(pool);
  if(!writable(pool))return status();
  // Expiry is ambiguous, so never execute its handler again without review.
- await pool.query(`UPDATE sbc_monetization_queue SET status='RECONCILIATION_REQUIRED',
+ await retryQueueStatement(pool,()=>pool.query(`UPDATE sbc_monetization_queue SET status='RECONCILIATION_REQUIRED',
   last_error='EXPIRED_CLAIM_REVIEW',updated_at=UTC_TIMESTAMP()
-  WHERE tenant_id=? AND status='RUNNING' AND available_at<=UTC_TIMESTAMP() LIMIT ?`,[tenant,MAX_QUEUE]);
+  WHERE tenant_id=? AND status='RUNNING' AND available_at<=UTC_TIMESTAMP() LIMIT ?`,[tenant,MAX_QUEUE]));
  if(!writable(pool)||scheduled.size>=MAX_QUEUE)return status();
  const [rows]=await pool.query(`SELECT id,tenant_id,attempts FROM sbc_monetization_queue
   WHERE tenant_id=? AND status IN ('QUEUED','RETRY') AND available_at<=UTC_TIMESTAMP()
