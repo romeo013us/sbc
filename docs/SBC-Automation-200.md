@@ -11,7 +11,7 @@ The engineering target is **9.88 / 10** across ten equally weighted categories. 
 | Lead Intake & CRM Routing | 15 | 2 | 9 | 0 | 4 |
 | Sales Pipeline & Dialer Operations | 15 | 2 | 4 | 0 | 9 |
 | Order Fulfillment & Provisioning | 20 | 1 | 4 | 1 | 14 |
-| Billing & Financial Controls | 15 | 0 | 9 | 1 | 5 |
+| Billing & Financial Controls | 15 | 0 | 10 | 1 | 4 |
 | Messaging 360 & Communications | 15 | 1 | 9 | 0 | 5 |
 | System Reliability & Governance | 20 | 1 | 10 | 0 | 9 |
 | Call Command & Voice Authorization | 15 | 1 | 3 | 3 | 8 |
@@ -20,7 +20,7 @@ The engineering target is **9.88 / 10** across ten equally weighted categories. 
 | Lead Enrichment & Data Hygiene | 15 | 1 | 2 | 1 | 11 |
 | Client Portal, Retention & Academy | 15 | 0 | 1 | 1 | 13 |
 | Enterprise Security & Self-Healing | 25 | 2 | 10 | 0 | 13 |
-| **Program** | **200** | **13** | **68** | **9** | **110** |
+| **Program** | **200** | **13** | **69** | **9** | **109** |
 
 Wave 2 adds six rule-based review topics to the minute worker, bounded to two candidates per topic (one under backpressure). Source records are rechecked under transaction lock; each internal handoff is deduplicated by tenant, topic and record. This is candidate source scope, not a passing CI or production claim.
 
@@ -126,7 +126,7 @@ Wave 6 adds upcoming and overdue non-domain renewal review rules keyed by record
 | 055 | Auto-Reactivation on Payment | Unassessed | — | — |
 | 056 | Chargeback Freeze & Evidence Pack | Partial | Excludes disputed and reversed orders from current capture totals. No freeze or evidence export. | [test](../test/sbc-native-service-agents.test.cjs) |
 | 057 | Monthly MRR & Cash-Collected Rollup | Partial | Native Finance worker records UTC month-to-date order values from reconciled stored Square capture metadata. MRR and bank cash collected remain explicitly unavailable. | [test](../test/sbc-native-service-agents.test.cjs) |
-| 058 | Refund Approval Gate | Unassessed | — | — |
+| 058 | Refund Approval Gate | Partial | Both legacy refund decision endpoints use a shared owner-only tenant-bound review gate, validate positive cent amounts, require approval notes and prevent terminal decision changes. Legacy unscoped requests require reconciliation; provider execution and durable concurrent approval proof remain open. | [test](../test/sbc-automation-finance.test.cjs) |
 | 059 | Tax Jurisdiction Tagging | Unassessed | — | — |
 | 060 | Invoice PDF Receipting | Unassessed | — | — |
 | 061 | Zero-Spend API Quota Guard | Partial | Tests the owner AI budget. Routine scans use local rules. Other paid providers need separate caps. | [test](../scripts/v66-owner-openai-budget.test.cjs) |
