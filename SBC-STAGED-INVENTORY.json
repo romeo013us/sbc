@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "status": "STAGING CANDIDATE ONLY \u2014 NOT LIVE CERTIFIED",
-  "sourceCommit": "851c42a45670e725cf5ec7aea1336a3e769b40f9",
+  "sourceCommit": "8e920404416d8c045a423ea42789d60a02cb6893",
   "files": {
     ".gitignore": "386b125f247ba4d984a9a56677db0dc162c5baa9f1a6607cb6dd895df8b36636",
     ".guardian/release-gate.json": "9670d15e402b5f554b8d1e0c891287aa9a5b1a325e01a16e755b692860f6abfb",
@@ -19,7 +19,7 @@
     "RELEASE-MANIFEST-V56.25.0.json": "545ca496a3b956c7c9023fc368138a878b6c6afffd0c72cf9406b4b22c4286eb",
     "SBC-COMPLETE-APP-PACKAGE-INFO.json": "72153f8eeb41689c12e4a97c891ad07b2289ebee0a6160b164069b364222ae47",
     "SBC-CONNECTED-JOURNEY-QA.json": "1384e8cc5f8e2118620b76d6379926938f4258ee6c2a24952c3eecc9994060c0",
-    "SBC-DEPLOY-RECEIPT.json": "9c69b4d5737aa18bac5e7baeea1667e2d7893841ef914c121500c4daabe4165d",
+    "SBC-DEPLOY-RECEIPT.json": "9b7a4519f71a218a36f552974c4d9858dd7909544626dcd3e57810ae59e51a41",
     "SBC-P0P1-PREVIEW-QA.json": "cd5c017c6403715df30f5d916ce01f502731bdf72d9ffb39a89c5f7b0ab4b2c5",
     "START-HERE-SBC-COMMAND-CENTER-V66.txt": "ade97e1c1fb37e4398759ffb22dc47bdd25df0be196bc2002417418db36847c8",
     "V56.1.0-BUILD-MANIFEST.json": "6df195078d9702def09174072355f43a54e6d81d9ef7a1b4f9bc39e232a47749",
@@ -953,6 +953,7 @@
     "enterprise/sbc-office-box-subscription.cjs": "353ad0d6dc313572bacf90955d52973e6d020200e9dd72bf76acc3d4cef8e6bd",
     "enterprise/sbc-outbound-signed-events.cjs": "59baafba8a9aa34113b2297d8536335da69054d501fd4730599fb195f62f42b7",
     "enterprise/sbc-outreach-consent-ledger.cjs": "a44a7d0cd4c224a20e3d46b8b6201e01c3cff71e7599ddd5bf797f410379b7fd",
+    "enterprise/sbc-outreach-draft.cjs": "cd0ce11540057974a8d3efd3ff55d9365ba493946d1f7dc9af15ad035f0d9f2e",
     "enterprise/sbc-outreach-signed-mailbox-relay.cjs": "6f1ea01f267d385cd8de53a3c59f449114af714fdf0378718e68821018961e27",
     "enterprise/sbc-owned-state-rollback.cjs": "ae0d8c8b11c49d36fc088aa0060e430ed90c513c6daa3d525c02fb8249a0e6a2",
     "enterprise/sbc-package-renewals-v20261115.cjs": "7ceb25394bae030b89af4dfdaeda3c4909a7da5f4c3020b4ee03a62b2e013311",
@@ -2513,6 +2514,7 @@
     "test/sbc-native-site-god-tier-v2.test.cjs": "eb6a4f2eb930fbe2d9a4ef0d30ffa77a8830c2027d9ec223253db6e9222f4465",
     "test/sbc-offline-layout-fixes.test.cjs": "8f36f9c3c77dd29b28b45655722d99319b868922d878ce726e436757622d8967",
     "test/sbc-organic-campaigns.test.cjs": "8ffac61c12220765bcd744224aaa7b0b288817b48ef4a9ca83070a4f0787d45f",
+    "test/sbc-outreach-draft.test.cjs": "b81d8c3bea7d9ce72a99f324b7e1d90b4d926fa067be06563e4a0adc45e216a4",
     "test/sbc-owner-clockin-deep-academy.test.cjs": "e5f67ceb8566e2e055672a7968488948de1d2e87b64aa93403a1c49f58b3a4b9",
     "test/sbc-owner-executive-360.test.cjs": "ec4d2c437160c9bcbe283776ffad9d3eb404bf224a41cab5ec09f4eee9f6edef",
     "test/sbc-owner-legibility-controls.test.cjs": "cabb188400881fb3b1d041b0666c0ab44c707ef99551441d8b6a28e329dd0ff1",
