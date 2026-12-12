@@ -98,3 +98,10 @@ test('enabled owner-approved transport reports actual attempts and does not fabr
  await runtime.tick();assert.equal(runtime.status().externalCalls,1);assert.equal(runtime.status().costCents,null);assert.equal(runtime.status().lanes.outbox.dispatchEnabled,true);
  fail=true;await runtime.tick();assert.equal(runtime.status().externalCalls,null);assert.equal(runtime.status().businessOutcome,'review_required');
 });
+
+test('native phone approval lane executes before workstation scan and preserves pending or held repairs',async()=>{
+ const pool={};let allowed=true;const calls=[];
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>allowed,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),phoneRecovery:async()=>{calls.push('repair');return {created:1,eligible:2,held:1,remaining:0,verifiedTotal:1,externalCalls:0};},workstation:async()=>{calls.push('scan');return {created:0,eligible:0,held:0,remaining:0,allMissingPortfolios:0,missingPhones:0,providerBlocked:0,openIncidents:0,pendingRecovery:0,recoveredIncidents:0,ownerReviewCandidates:0,researchCandidates:0,blockedRecords:0,expiredPreparesRecovered:0,staleDialingHolds:0,invalidCallEvidence:0};}});
+ await runtime.tick();assert.deepEqual(calls,['repair','scan']);assert.equal(runtime.status().lanes.phoneRecovery.verifiedTotal,1);assert.equal(runtime.status().businessOutcome,'review_required');
+ allowed=false;await runtime.tick();assert.deepEqual(calls,['repair','scan']);assert.equal(runtime.status().lanes.phoneRecovery.status,'blocked');
+});
