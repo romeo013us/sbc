@@ -105,3 +105,9 @@ test('native phone approval lane executes before workstation scan and preserves 
  await runtime.tick();assert.deepEqual(calls,['repair','scan']);assert.equal(runtime.status().lanes.phoneRecovery.verifiedTotal,1);assert.equal(runtime.status().businessOutcome,'review_required');
  allowed=false;await runtime.tick();assert.deepEqual(calls,['repair','scan']);assert.equal(runtime.status().lanes.phoneRecovery.status,'blocked');
 });
+
+test('research handoff lane preserves system outage holds, and does not execute when automation pauses',async()=>{
+ const pool={};let enabled=true,calls=0;const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>enabled,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),research:async()=>{calls++;return {created:1,eligible:1,held:25,remaining:0,existing:0,systemHeld:25,externalCalls:0};}});
+ await runtime.tick();assert.equal(calls,1);assert.equal(runtime.status().lanes.research.systemHeld,25);assert.equal(runtime.status().businessOutcome,'review_required');assert.equal(runtime.status().externalCalls,0);
+ enabled=false;await runtime.tick();assert.equal(calls,1);assert.equal(runtime.status().lanes.research.status,'blocked');
+});
