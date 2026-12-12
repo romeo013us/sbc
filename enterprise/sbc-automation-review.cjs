@@ -61,6 +61,15 @@ const wave7Rules=[
  {type:'lead.domain.review',source:'sbc_customers',alias:'c',condition:`${activeLead} AND ${comparableSite('c')} AND EXISTS (SELECT 1 FROM sbc_customers d WHERE d.tenant_id=c.tenant_id AND d.id<>c.id AND d.status IN ('New','Lead','Prospect','Qualified','Contacted','Customer') AND ${comparableSite('d')} AND ${siteHost('c')}=${siteHost('d')})`},
  {type:'vendor.aging',source:'sbc_fulfillment_jobs',alias:'j',condition:vendorActive+" AND LOWER(TRIM(COALESCE(j.status,''))) IN ('submitted','in_production','processing') AND LOWER(TRIM(COALESCE(j.vendor_status,''))) IN ('submitted','in_production','processing') AND TRIM(COALESCE(j.vendor_order_number,''))<>'' AND LOWER(TRIM(j.vendor_order_number)) NOT REGEXP '^(test|demo|fake|pending|unknown|none|n/a|tbd|manual|placeholder)([-_:].*)?$' AND j.updated_at<UTC_TIMESTAMP()-INTERVAL 7 DAY"}
 ];
+// Wave 8: never infer a recurring subscription from an initial checkout or order.
+const officeSku=checkoutField('officeBoxSku')+" IN ('OFFICE_BOX_STARTER','OFFICE_BOX_BUSINESS','OFFICE_BOX_PROFESSIONAL','OFFICE_BOX_TEAM')";
+const officeBase="JSON_VALID(o.notes) AND "+officeSku+" AND "+noTest+" AND "+['sbcLaunchQa','launchQaOwnerCreated'].map(k=>checkoutField(k)+" NOT IN ('true','1')").join(' AND ')+" AND LOWER(COALESCE(o.notes,'')) NOT REGEXP 'sbc system test|do not service|sbc full-cycle test|protected.launch.qa'";
+const monthlyReservation=checkoutField('monthlyCheckout.termsVersion')+"='office-box-monthly-v1' AND "+checkoutField('monthlyCheckout.cadence')+"='MONTHLY'";
+const wave8Rules=[
+ {type:'officebox.checkout.review',source:'sbc_orders',alias:'o',condition:officeBase+" AND "+monthlyReservation+" AND o.status IN ('Pending','Pending Payment','Awaiting Payment','Payment Pending') AND "+noCapture+" AND o.updated_at<=UTC_TIMESTAMP()-INTERVAL 24 HOUR AND (NOT ("+knownOrder+") OR NOT ("+knownLink+"))"},
+ {type:'officebox.recurring.review',source:'sbc_orders',alias:'o',condition:officeBase+" AND o.status IN ('Paid','Completed','Fulfilled','Delivered')"},
+ {type:'officebox.reversal.review',source:'sbc_orders',alias:'o',condition:officeBase+" AND o.status IN ('Refunded','Chargeback','Canceled','Cancelled','Void','Voided') AND "+checkoutField('squarePaymentId')+" NOT IN ('','null')"}
+];
 async function scanRules(pool,tenant,canWrite,selected,batch){
  if(!Number.isSafeInteger(tenant)||tenant<1||canWrite()!==true)throw Error('AUTONOMY_WRITER_CLOSED');
  // One alert per record per topic. The source record is rechecked and locked
@@ -105,9 +114,12 @@ async function discoverWave6(pool,tenant,canWrite,pressure){
 async function discoverWave7(pool,tenant,canWrite,pressure){
  return scanRules(pool,tenant,canWrite,wave7Rules,pressure?.throttled===true?1:2);
 }
+async function discoverWave8(pool,tenant,canWrite,pressure){
+ return scanRules(pool,tenant,canWrite,wave8Rules,pressure?.throttled===true?1:2);
+}
 async function discover(pool,tenant,canWrite,pressure){
  const created=await scanRules(pool,tenant,canWrite,rules,pressure?.throttled===true?1:5);
- return created+await discoverWave2(pool,tenant,canWrite,pressure)+await discoverWave4(pool,tenant,canWrite,pressure)+await discoverWave5(pool,tenant,canWrite,pressure)+await discoverWave6(pool,tenant,canWrite,pressure)+await discoverWave7(pool,tenant,canWrite,pressure);
+ return created+await discoverWave2(pool,tenant,canWrite,pressure)+await discoverWave4(pool,tenant,canWrite,pressure)+await discoverWave5(pool,tenant,canWrite,pressure)+await discoverWave6(pool,tenant,canWrite,pressure)+await discoverWave7(pool,tenant,canWrite,pressure)+await discoverWave8(pool,tenant,canWrite,pressure);
 }
 function supportDepartment(body){
  const text=String(body||'').slice(0,6000);
@@ -143,4 +155,4 @@ function supportSummary(db,tenant,now){
  }
  return counts;
 }
-module.exports={discover,discoverWave2,discoverWave4,discoverWave5,discoverWave6,discoverWave7,supportDepartment,supportSummary};
+module.exports={discover,discoverWave2,discoverWave4,discoverWave5,discoverWave6,discoverWave7,discoverWave8,supportDepartment,supportSummary};

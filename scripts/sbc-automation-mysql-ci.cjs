@@ -247,6 +247,66 @@ async function main(pool){
 
 
 
+ // Wave 8: recurring checkout exceptions are internal reviews, never provider or entitlement changes.
+ const monthly={plan:'business',amount:9900,variation:'variation_fixture',termsVersion:'office-box-monthly-v1',location:'location_fixture',environment:'production',cadence:'MONTHLY',currency:'USD',acceptedAt:'2026-12-01T12:00:00.000Z',customerId:'customer_fixture',requestKey:'fixture-reservation'};
+ const subNotes=(extra={})=>JSON.stringify({officeBoxSku:'OFFICE_BOX_BUSINESS',monthlyCheckout:monthly,...extra});
+ const subOrder=async(id,tenant,status,notes,hours=48)=>pool.query("INSERT INTO sbc_orders VALUES (?,?,?,?,?,UTC_TIMESTAMP()-INTERVAL ? HOUR)",[id,tenant,status,99,notes,hours]);
+ await subOrder('ob-stalled',1,'Pending',subNotes());
+ await subOrder('ob-recent',1,'Pending',subNotes(),1);
+ await subOrder('ob-linked',1,'Pending',subNotes({squareOrderId:'sq-order-1',squarePaymentLinkId:'sq-link-1'}));
+ await subOrder('ob-partial',1,'Pending',subNotes({squareOrderId:'sq-order-2'}));
+ await subOrder('ob-paid',1,'Paid',subNotes({squarePaymentId:'sq-pay-1',squareOrderId:'sq-order-3',squarePaymentStatus:'PAID'}));
+ await subOrder('ob-status-only',1,'Paid',subNotes());
+ await subOrder('ob-legacy',1,'Paid',JSON.stringify({officeBoxSku:'OFFICE_BOX_BUSINESS'}));
+ await subOrder('ob-reversed',1,'Refunded',subNotes({squarePaymentId:'sq-pay-4'}));
+ await subOrder('ob-cancel',1,'Canceled',subNotes({squarePaymentId:'sq-pay-5'}));
+ await subOrder('ob-qa',1,'Paid',subNotes({sbcTest:true}));
+ await subOrder('ob-foreign',2,'Paid',subNotes());
+ const [beforeSubscription]=await pool.query('SELECT * FROM sbc_orders ORDER BY tenant_id,id');
+ let subCreated=0;for(let i=0;i<5;i++)subCreated+=await review.discoverWave8(pool,1,()=>true);
+ assert.equal(subCreated,7);assert.equal(await review.discoverWave8(pool,1,()=>true),0);
+ const [subEvents]=await pool.query("SELECT event_type,entity_id FROM sbc_revenue_event_jobs WHERE tenant_id=1 AND event_type IN ('officebox.checkout.review','officebox.recurring.review','officebox.reversal.review') ORDER BY event_type,entity_id");
+ assert.deepEqual(subEvents.map(x=>[x.event_type,x.entity_id]),[['officebox.checkout.review','ob-partial'],['officebox.checkout.review','ob-stalled'],['officebox.recurring.review','ob-legacy'],['officebox.recurring.review','ob-paid'],['officebox.recurring.review','ob-status-only'],['officebox.reversal.review','ob-cancel'],['officebox.reversal.review','ob-reversed']]);
+ assert.equal((await route()).created,7);
+ assert.deepEqual((await pool.query('SELECT * FROM sbc_orders ORDER BY tenant_id,id'))[0],beforeSubscription);
+ await assert.rejects(review.discoverWave8(pool,1,()=>false),/WRITER_CLOSED/);
+ console.log('PASS Wave 8: monthly reservation, recurring evidence and reversal reviews; source and tenant isolation');
+ // Real MySQL checkpoint proof: concurrent workers, one counted page, durable replay and tenant scope.
+ const checkpoint=require('../enterprise/sbc-officebox-sync-checkpoint.cjs');
+ await pool.query(`CREATE TABLE sbc_agent_memory (
+  memory_id VARCHAR(120) PRIMARY KEY,tenant_id BIGINT NOT NULL,scope_type VARCHAR(60) NOT NULL,
+  scope_id VARCHAR(160) NOT NULL,memory_key VARCHAR(140) NOT NULL,value_json LONGTEXT NOT NULL,
+  sensitivity VARCHAR(30) NOT NULL,source_agent VARCHAR(60) NOT NULL,created_at DATETIME NOT NULL,updated_at DATETIME NOT NULL,
+  UNIQUE KEY uq_agent_memory(tenant_id,scope_type,scope_id,memory_key)
+ ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+ let checkpointCalls=0,checkpointClock=Date.now(),releasePage,markStarted;
+ const startedPage=new Promise(r=>markStarted=r),heldPage=new Promise(r=>releasePage=r);
+ const syncAudit=async()=>{checkpointCalls++;markStarted();await heldPage;return {schema:1,examined:1,excluded:0,activated:1,pending:0,expired:0,held:0,externalCalls:1,completePage:true,nextCursor:null,checkedAt:new Date(checkpointClock).toISOString(),readOnly:true,inventoryVerified:false,entitlementsVerified:false,paymentProviderVerified:false,productionCertified:false,activationCreated:false};};
+ const syncOpts={tenant:1,scanId:'a'.repeat(32),page:0,clock:()=>checkpointClock,canRead:()=>true,audit:syncAudit};
+ const step=()=>checkpoint.advance({...syncOpts,store:checkpoint.createStore(pool,1,()=>true)});
+ const firstPage=step();await Promise.race([startedPage,firstPage.then(()=>{throw Error('CHECKPOINT_PAGE_DID_NOT_WAIT');})]);
+ try{await assert.rejects(step(),/SYNC_CHECKPOINT_BUSY/);}finally{releasePage();}
+ const firstReceipt=await firstPage;
+ assert.equal(firstReceipt.state,'COMPLETE');assert.equal(firstReceipt.totals.examined,1);
+ assert.equal((await step()).replayed,true);assert.equal(checkpointCalls,1);
+ const otherReceipt=await checkpoint.advance({...syncOpts,tenant:2,store:checkpoint.createStore(pool,2,()=>true)});
+ assert.equal(otherReceipt.totals.examined,1);assert.equal(checkpointCalls,2);
+ assert.equal((await pool.query("SELECT COUNT(*) AS n FROM sbc_agent_memory WHERE scope_type='officebox_sync'"))[0][0].n,2);
+ console.log('PASS MySQL 8: durable Office Box checkpoint, concurrent claim exclusion, replay and tenant fencing');
+ // Independent watchdog uses the real private memory table and reads committed receipts.
+ const watchdog=require('../enterprise/sbc-enterprise-watchdog.cjs');
+ const watchNow=Date.now(),watchKey='delivery:WORK_HELD';
+ const observeWatch=(at,held)=>watchdog.observe({mode:'enabled',running:false,lastStartedAt:new Date(at-1000).toISOString(),lastCompletedAt:new Date(at).toISOString(),lanes:{delivery:{status:'completed',held,remaining:0,eligible:1,created:0}}},at,true,['delivery']);
+ const persistWatch=(tenant,at,held)=>watchdog.record({pool,tenant,now:at,observation:observeWatch(at,held),canWrite:()=>true});
+ assert.equal((await persistWatch(1,watchNow,2)).incidents[watchKey].state,'OPEN');
+ assert.equal((await watchdog.read({pool,tenant:2,clock:()=>watchNow})).state,'NOT_VERIFIED');
+ assert.equal((await persistWatch(1,watchNow+60000,0)).incidents[watchKey].state,'RECOVERY_PENDING');
+ assert.equal((await persistWatch(1,watchNow+120000,0)).incidents[watchKey].state,'RECOVERED');
+ assert.equal((await watchdog.read({pool,tenant:1,clock:()=>watchNow+600000})).state,'STALE');
+ await assert.rejects(watchdog.record({pool,tenant:1,now:watchNow+180000,observation:observeWatch(watchNow+180000,3),canWrite:()=>false}),/WRITER_CLOSED/);
+ assert.equal((await watchdog.read({pool,tenant:1,clock:()=>watchNow+180000})).incidents[watchKey].state,'RECOVERED');
+ console.log('PASS MySQL 8: independent watchdog durable incidents, two-cycle recovery, stale evidence and tenant fencing');
+
  console.log('PASS MySQL 8: owner aggregates, strict mode, indexes, tenant exclusion and review status');
  console.log('PASS MySQL 8: eligible leads and proposals escalate once, preserving recent, accepted and foreign records');
  console.log('PASS MySQL 8: signed permit storage, duplicate denial, both suppression sources, owner pause, concurrent phone cap and expiry');

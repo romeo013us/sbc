@@ -1,0 +1,25 @@
+name: SBC V66 P0 Deterministic Automation Gate
+on:
+  pull_request:
+    branches: [a-sbc-master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  p0-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - name: Verify P0 source and emit current Guardian candidate evidence
+        run: node scripts/verify-v66-release-gate.cjs --source "${{ runner.temp }}/sbc-p0-guardian/release-gate.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SBC-V66-P0-GUARDIAN-EVIDENCE
+          path: ${{ runner.temp }}/sbc-p0-guardian/release-gate.json
+          if-no-files-found: error
