@@ -45,12 +45,27 @@ function currentEvidence(ctx,row){
  const cert=V3.authorizationRecord(notes,row);
  return {notes,cert};
 }
+async function checkCurrentPhoneSuppression(conn,ctx,row,tenant,phone){
+ const canonical='REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone,\' \' ,\'\'),\'-\',\'\'),\'(\',\'\'),\')\',\'\'),\'+\',\'\'),\'.\',\'\')';
+ const digits=phone.replace(/\D/g,'');
+ const candidates=[digits,digits.slice(-10)];
+ const sql='SELECT id,phone,status,assigned_to,account_notes_json,tenant_id FROM sbc_customers '+
+     'WHERE tenant_id=? AND id<>? AND '+canonical+' IN (?,?) LIMIT 501';
+ const [matches]=await conn.query(sql,[tenant,row.id,...candidates]);
+    if(!Array.isArray(matches)||matches.length>500)throw Error('DNC_PHONE_CHECK_INCOMPLETE');
+    if(matches.some(other=>V3.phone(other.phone)===phone&&V3.isSuppressed(other,cachedAccount(ctx,other))))
+      throw Error('DNC_PHONE_SUPPRESSED');
+
+}
 async function authorize(ctx,row,user,tenant,cfg,queryable=ctx.mysqlPool){
  const cache=cachedAccount(ctx,row),ev=currentEvidence(ctx,row);
  const scoped=V3.evaluate({account:row,user,tenantId:tenant,cert:ev.cert,
-  providerReady:cfg.configured,loggingReady:!ctx.recoveryRequired?.(),
+  providerReady:cfg.configured,loggingReady:typeof ctx.recoveryRequired==='function'&&ctx.recoveryRequired()===false,
   enabled:cfg.enabled,now:new Date(),suppressed:V3.isSuppressed(row,cache)});
  const reasons=[...(scoped.reasons||[])];
+ // Recheck the current authoritative tenant CRM even after owner attestation.
+ if(scoped.allowed){try{await checkCurrentPhoneSuppression(queryable,ctx,row,tenant,V3.phone(row.phone));}catch(e){reasons.push(e?.message==='DNC_PHONE_SUPPRESSED'?'DNC_PHONE_SUPPRESSED':'DNC_PHONE_CHECK_INCOMPLETE');}}
+
  // Every Account Manager dial rechecks the current employee's training clearance
  // and tenant-scoped CRM language state, including signed Twilio webhooks. A
  // missing/partially loaded CRM cache must fail closed rather than bypass approval.
@@ -170,15 +185,7 @@ function register(app,{auth,getContext}){
     // Cross-account suppression must be checked against durable tenant CRM,
     // not just the current customer or an optionally hydrated memory cache.
     // Normalize common telephone punctuation inside MySQL for matching.
-    const canonical='REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone,\' \' ,\'\'),\'-\',\'\'),\'(\',\'\'),\')\',\'\'),\'+\',\'\'),\'.\',\'\')';
-    const digits=phone.replace(/\D/g,'');
-    const candidates=[digits,digits.slice(-10)];
-    const sql='SELECT id,phone,status,assigned_to,account_notes_json,tenant_id FROM sbc_customers '+
-     'WHERE tenant_id=? AND id<>? AND '+canonical+' IN (?,?) LIMIT 501';
-    const [matches]=await conn.query(sql,[x.tenant,id,...candidates]);
-    if(!Array.isArray(matches)||matches.length>500)throw Error('DNC_PHONE_CHECK_INCOMPLETE');
-    if(matches.some(other=>V3.phone(other.phone)===phone&&V3.isSuppressed(other,cachedAccount(x.ctx,other))))
-      throw Error('DNC_PHONE_SUPPRESSED');
+    await checkCurrentPhoneSuppression(conn,x.ctx,row,x.tenant,phone);
     const notes=V3.parseNotes(row);if(!notes)throw Error('ACCOUNT_NOTES_UNREADABLE');
     const now=new Date(),approvedAt=now.toISOString();
     const record={id:'cauth_'+randomUUID().replace(/-/g,''),kind:V3.authKind,

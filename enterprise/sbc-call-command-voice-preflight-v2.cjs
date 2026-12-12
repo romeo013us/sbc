@@ -1,7 +1,7 @@
 'use strict';
 // SBC Call Command V2: read-only, tenant-scoped, fail-closed call preflight.
 // CRM assignment, a phone number, or a client-side flag NEVER grants dialing rights.
-const BLOCKED=new Set(['do not call','do not contact','dnc','opt out','unsubscribe','lost','bad number','wrong number','deleted']);
+const BLOCKED=new Set(['do not call','do not contact','dnc','opt out','opt-out','unsubscribe','unsubscribed','lost','bad number','wrong number','invalid number','deleted','archived','duplicate','closed','suppressed','blocked']);
 const phone=v=>{
  let s=String(v??'').trim().replace(/[().\s-]/g,'');
  if(/^\d{10}$/.test(s))s='+1'+s;
