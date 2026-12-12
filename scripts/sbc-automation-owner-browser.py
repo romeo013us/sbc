@@ -61,5 +61,42 @@ with sync_playwright() as pw:
             assert not errors, errors
             page.close()
             print(f"PASS {width}px: owner evidence, expansion, refresh, Tasks navigation and role switch")
+            # Run the actual role briefing controller with an isolated session.
+            briefing = browser.new_page(viewport={"width": width, "height": 920}, offline=True)
+            briefing.set_default_timeout(5000)
+            briefing.on("pageerror", lambda error: errors.append(str(error)))
+            briefing.set_content('<!doctype html><html><body><div class="ai-role-briefing" id="sbcRoleBriefing"></div></body></html>')
+            briefing.add_style_tag(path="public/styles.css")
+            briefing.evaluate("""() => {
+              window.state={view:'dashboard',me:{id:'viewer',role:'owner',tenantId:7},data:{}};
+              window.$=q=>document.querySelector(q);
+              window.esc=x=>{const el=document.createElement('span');el.textContent=x;return el.innerHTML;};
+              window.reads=[];
+              window.api=async path=>{
+                reads.push(path);
+                if(reads.length>1)throw Error('offline');
+                return {ok:true,mode:'local_rules',externalCalls:0,aiCostCents:0,role:'owner',viewerId:'viewer',
+                  tenantId:7,generatedAt:new Date().toISOString(),profile:{title:'Owner'},
+                  text:['Owner','Open tasks — 4','Follow-ups today — 2','Review overdue items in Tasks.'].join(String.fromCharCode(10)),
+                  snapshot:{day:'2026-12-12',actions:['Review overdue items in Tasks.']}};
+              };
+            }""")
+            code = Path("public/app.js").read_text()
+            briefing.add_script_tag(content=code[code.index("let sbcBriefingSlot="):code.index("// V55.10.1 KIM CLIENT")])
+            briefing.evaluate("() => Promise.all([loadRoleBriefing(),loadRoleBriefing()])")
+            assert briefing.evaluate("() => reads") == ["/api/operations/briefing"]
+            briefing.get_by_text("View work counts", exact=True).click()
+            panel = briefing.locator("#sbcRoleBriefing")
+            assert "Open tasks" in panel.inner_text()
+            assert panel.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+            panel.screenshot(path=str(OUTPUT / f"briefing-{width}.png"))
+            briefing.get_by_role("button", name="Refresh counts").click()
+            briefing.get_by_text("Work counts could not be verified.", exact=True).wait_for()
+            assert briefing.evaluate("() => reads") == ["/api/operations/briefing"] * 2
+            briefing.evaluate("() => {state.me=null; sbcClearRoleBriefing();}")
+            assert panel.inner_text() == ""
+            assert not errors, errors
+            briefing.close()
+            print(f"PASS {width}px: local briefing, shared read, disclosure, retry and session clearing")
     finally:
         browser.close()

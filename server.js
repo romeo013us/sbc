@@ -8670,6 +8670,7 @@ app.get('/api/ai/workflow',auth,(req,res)=>{const s=sbcProductionSnapshot(req);r
 app.get('/api/ai/scorecards',auth,(req,res)=>{if(!['owner','manager'].includes(req.user.role))return res.status(403).json({error:'Owner or manager access required.'});res.json((db.users||[]).filter(u=>u.active!==false&&u.role!=='owner').map(u=>sbcEmployeeScorecard(req,u.id)).filter(Boolean));});
 app.get('/api/ai/audit',auth,ownerOnly,(req,res)=>res.json((db.auditLog||[]).slice(0,200)));
 const SBC_NATIVE_BRIEFING=require('./enterprise/sbc-native-briefing.cjs');
+app.get('/api/operations/briefing',auth,SBC_NATIVE_BRIEFING.handler({getDb:()=>db,tenantOf:requireRequestTenant,daily:true}));
 app.get('/api/ai/daily-report',auth,SBC_NATIVE_BRIEFING.handler({getDb:()=>db,tenantOf:requireRequestTenant,daily:true}));
 
 // ===== SBC AI SUPERPOWER V18.0 — AI CHIEF OF STAFF / OPERATING PARTNER =====

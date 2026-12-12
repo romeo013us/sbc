@@ -169,3 +169,31 @@ test('a routing receipt without its required task is held until reviewed',async(
  await assert.rejects(f.send('Call me'),/INBOUND_SAVE_UNVERIFIED/);
  assert.equal(f.calls(),0);
 });
+test('dashboard renders a local report, shares one read, discards stale results and clears on account change',async()=>{
+ const vm=require('node:vm');
+ const src=fs.readFileSync('public/app.js','utf8');
+ assert.equal(src,fs.readFileSync('browser_public/app.js','utf8'));
+ assert.match(src,/state\.view==='dashboard'.{0,120}loadRoleBriefing\(\)/);
+ const block=src.slice(src.indexOf('let sbcBriefingSlot='),src.indexOf('// V55.10.1 KIM CLIENT'));
+ assert.doesNotMatch(block,/\/api\/ai\/|localStorage|sessionStorage/);
+ const db=fixture().db,user=item('owner',{role:'owner'}),state={me:user,data:{},view:'dashboard'};
+ const handle=briefing.handler({getDb:()=>db,tenantOf:()=>7,daily:true,clock});
+ const report=handle({user},{setHeader(){},json(x){return x;}});
+ const events={},box={replaceChildren(){this.innerHTML='';},querySelector(){return null;}};
+ let respond,calls=0;
+ const ctx={window:{addEventListener:(k,v)=>events[k]=v},document:{getElementById:()=>box},$:()=>box,esc:String,state,
+  api:async url=>{assert.equal(url,'/api/operations/briefing');calls++;return new Promise(resolve=>respond=resolve);}};
+ vm.runInNewContext(block,ctx);
+ const a=ctx.loadRoleBriefing(),b=ctx.loadRoleBriefing();
+ await Promise.resolve();assert.equal(calls,1);
+ respond(report);await Promise.all([a,b]);assert.match(box.innerHTML,/Owner daily briefing/);assert.match(box.innerHTML,/Open tasks/);
+ assert.match(box.innerHTML,/Local rules · No AI calls/);await ctx.loadRoleBriefing();assert.equal(calls,1);
+ const pending=ctx.loadRoleBriefing(true);await Promise.resolve();
+ state.me=item('other',{role:'owner'});events['sbc:authenticated']();assert.equal(box.innerHTML,'');
+ respond(report);await pending;assert.equal(box.innerHTML,'');
+ const mismatch=ctx.loadRoleBriefing();await Promise.resolve();respond(report);await mismatch;
+ assert.match(box.innerHTML,/Retry briefing/);assert.doesNotMatch(box.innerHTML,/Open tasks/);
+ state.me=user;const failed=ctx.loadRoleBriefing(true);await Promise.resolve();respond({...report,externalCalls:1});await failed;
+ assert.match(box.innerHTML,/Retry briefing/);
+ state.data.recovery={required:true};await ctx.loadRoleBriefing();assert.equal(calls,4);
+});

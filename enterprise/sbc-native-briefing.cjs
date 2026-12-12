@@ -70,7 +70,11 @@ function build({tenant,user,db,clock=Date.now,daily=false}){
 function handler({getDb,tenantOf,daily=false,clock=Date.now}){
  return (req,res)=>{
   res.setHeader('Cache-Control','private, no-store');
-  try{return res.json(build({tenant:tenantOf(req),user:req.user,db:getDb(),daily,clock}));}
+  try{
+   const tenant=tenantOf(req);
+   const result=build({tenant,user:req.user,db:getDb(),daily,clock});
+   return res.json({...result,viewerId:String(req.user.id),tenantId:tenant});
+  }
   catch(e){const denied=e?.message==='BRIEFING_ACCESS_DENIED';return res.status(denied?403:503).json({ok:false,error:denied?'BRIEFING_ACCESS_DENIED':'BRIEFING_UNAVAILABLE'});}
  };
 }
