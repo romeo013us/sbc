@@ -12,7 +12,13 @@ const topics=Object.freeze({
  'lead.stale':['Research','New lead unchanged for over four hours. Review assignment and contact accuracy.'],
  'quote.stalled':['Sales','Proposal unchanged for over five days. Check the customer response and next step.'],
  'lead.assigned':['Sales','CRM and handoff ownership agree. Check current outreach permissions.'],
- 'lead.review':['Research','Resolve the account ownership or contact evidence mismatch.']
+ 'lead.review':['Research','Resolve the account ownership or contact evidence mismatch.'],
+ 'lead.normalize':['Research','Contact formatting needs review. Verify the canonical phone or email without changing consent.'],
+ 'lead.duplicate':['Research','Potential duplicate contact. Compare evidence and preserve ownership and suppression; do not merge automatically.'],
+ 'lead.source':['Research','Lead source is missing. Verify provenance before outreach.'],
+ 'lead.followup':['Sales','An assigned follow-up date has passed. Review next action and current contact permissions.'],
+ 'quote.expired':['Sales','A sent quote is past its validity date. Review pricing and customer next steps before reissuing.'],
+ 'domain.renewal':['Fulfillment','A domain renewal is due within 30 days or overdue. Verify provider records and customer authorization.']
 });
 function envelope(tenant,type,ref){
  if(!Number.isSafeInteger(tenant)||tenant<1||!Object.hasOwn(topics,type)||
