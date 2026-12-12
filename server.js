@@ -10750,7 +10750,16 @@ app.post('/api/crm/leads/import',auth,ownerOnly,async(req,res)=>{/* SBC_V66140_C
  const requestedDryRun=req.body?.dryRun;const dryRun=!(requestedDryRun===false||String(requestedDryRun).toLowerCase()==='false'||req.body?.mode==='import');const rows=Array.isArray(req.body?.rows)?req.body.rows:[];
  if(!rows.length||rows.length>1000)return res.status(400).json({ok:false,error:'Provide between 1 and 1000 lead rows.'});
  const clean=(v,max=1000)=>String(v==null?'':v).trim().slice(0,max),normPhone=v=>clean(v,80).replace(/\D/g,''),normEmail=v=>clean(v,254).toLowerCase(),normName=v=>clean(v,255).toLowerCase().replace(/\s+/g,' ');
- const normalized=rows.map((r,i)=>({row:i+1,businessName:clean(r.business_name||r.businessName,255),contactName:clean(r.contact_name||r.contactName,255),phone:clean(r.phone,80),email:clean(r.email,254),website:clean(r.website,1000),websiteStatus:clean(r.website_status||r.websiteStatus,120),source:clean(r.lead_source||r.source,255)||'User-provided lead research',notes:clean(r.research_notes||r.notes,4000),industry:clean(r.business_category||r.industry,255)||'Barber Shop'}));
+ const aliases=[['business_name','businessName'],['contact_name','contactName'],['website_status','websiteStatus'],['lead_source','source'],['research_notes','notes'],['business_category','industry']];
+ const fields=aliases.flat().concat(['phone','email','website']);
+ const invalidSchema=rows.flatMap((r,i)=>{
+  if(!r||typeof r!=='object'||Array.isArray(r))return [i+1];
+  if(fields.some(k=>r[k]!=null&&typeof r[k]!=='string'&&!(k==='phone'&&Number.isSafeInteger(r[k])&&r[k]>=0)))return [i+1];
+  if(aliases.some(([a,b])=>r[a]!=null&&r[b]!=null&&String(r[a]).trim()&&String(r[b]).trim()&&String(r[a]).trim()!==String(r[b]).trim()))return [i+1];
+  return [];
+ });
+ if(invalidSchema.length)return res.status(400).json({ok:false,code:'LEAD_ROW_SCHEMA_INVALID',invalidRows:invalidSchema,error:'Malformed or conflicting lead fields. No rows imported.'});
+ const normalized=rows.map((r,i)=>({row:i+1,businessName:clean(r.business_name||r.businessName,255),contactName:clean(r.contact_name||r.contactName,255),phone:clean(r.phone,80),email:clean(r.email,254),website:clean(r.website,500),websiteStatus:clean(r.website_status||r.websiteStatus,80),source:clean(r.lead_source||r.source,100)||'User-provided lead research',notes:clean(r.research_notes||r.notes,4000),industry:clean(r.business_category||r.industry,120)}));
  const textGate=SBC_CRM_TEXT.inspectBatch(normalized);if(!textGate.ok)return res.status(400).json({ok:false,code:'CORRUPT_CRM_TEXT_REJECTED',invalidRows:textGate.invalid,error:'Binary-looking or malformed lead text rejected. No rows imported.'});
  if(normalized.some(r=>!r.businessName))return res.status(400).json({ok:false,error:'Every row must include a business name.',invalidRows:normalized.filter(r=>!r.businessName).map(r=>r.row)});
  if(!dryRun&&(SBC_RUNTIME_READ_ONLY||!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!sbcWriterLeaseReady))return res.status(423).json({ok:false,code:'SBC_IMPORT_WRITE_LOCKED',error:'Preview is available, but saving is blocked while SBC is read-only, recovery is unevaluated/required, or the exclusive writer lease is unavailable. No records were written.'});

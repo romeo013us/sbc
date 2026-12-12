@@ -8,21 +8,23 @@ The engineering target is **9.88 / 10** across ten equally weighted categories. 
 
 | Division | Total | Candidate | Partial | Deferred | Unassessed |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Lead Intake & CRM Routing | 15 | 1 | 8 | 0 | 6 |
-| Sales Pipeline & Dialer Operations | 15 | 2 | 2 | 0 | 11 |
-| Order Fulfillment & Provisioning | 20 | 1 | 2 | 1 | 16 |
+| Lead Intake & CRM Routing | 15 | 2 | 9 | 0 | 4 |
+| Sales Pipeline & Dialer Operations | 15 | 2 | 4 | 0 | 9 |
+| Order Fulfillment & Provisioning | 20 | 1 | 3 | 1 | 15 |
 | Billing & Financial Controls | 15 | 0 | 5 | 1 | 9 |
-| Messaging 360 & Communications | 15 | 1 | 7 | 0 | 7 |
+| Messaging 360 & Communications | 15 | 1 | 9 | 0 | 5 |
 | System Reliability & Governance | 20 | 1 | 9 | 0 | 10 |
 | Call Command & Voice Authorization | 15 | 1 | 3 | 3 | 8 |
 | Print, Reseller & Vendor Fulfillment | 15 | 1 | 1 | 0 | 13 |
 | Financial Fortress | 15 | 0 | 2 | 2 | 11 |
-| Lead Enrichment & Data Hygiene | 15 | 1 | 1 | 1 | 12 |
+| Lead Enrichment & Data Hygiene | 15 | 1 | 2 | 1 | 11 |
 | Client Portal, Retention & Academy | 15 | 0 | 1 | 1 | 13 |
 | Enterprise Security & Self-Healing | 25 | 2 | 10 | 0 | 13 |
-| **Program** | **200** | **11** | **51** | **9** | **129** |
+| **Program** | **200** | **12** | **58** | **9** | **121** |
 
 Wave 2 adds six rule-based review topics to the minute worker, bounded to two candidates per topic (one under backpressure). Source records are rechecked under transaction lock; each internal handoff is deduplicated by tenant, topic and record. This is candidate source scope, not a passing CI or production claim.
+
+Wave 3 adds owner CSV schema and classification rules, canonical contact formatting and duplicate review, and maps five existing sales, delivery and portal behaviors to their specific test evidence. A preview is not permission to contact. Wave 2 and Wave 3 scope is combined here; live acceptance remains separate.
 
 ## Operating the five foundations
 
@@ -49,7 +51,7 @@ Wave 2 adds six rule-based review topics to the minute worker, bounded to two ca
 | 001 | Webhook Signature Verification | Partial | Square receipt and signature path. Other providers need separate checks. | [test](../test/sbc-square-webhook-receipt.test.cjs) |
 | 002 | Phone & Email Normalization | Partial | Detects noncanonical phone formatting and surrounding email whitespace; queues Research review, does not rewrite contact or consent data. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 003 | Instant Deduplication | Partial | Detects potential duplicate tenant-scoped normalized phone or email matches and queues review. No automatic merge. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
-| 004 | Vertical Auto-Tagging | Unassessed | — | — |
+| 004 | Vertical Auto-Tagging | Partial | Owner CSV imports classify a single recognizable business-name vertical, preserve explicit industry, and leave ambiguous names unclassified; other intake paths not changed. | [test](../scripts/v66164-owner-csv-1000.test.cjs) |
 | 005 | Round-Robin / Rule Assignment | Partial | Checks assignment ownership against CRM before the Sales handoff. No new reassignment algorithm. | [test](../test/sbc-autonomy-business-events.test.cjs) |
 | 006 | Instant SMS/Email Acknowledgment | Unassessed | — | — |
 | 007 | Bad-Data Quarantine | Partial | Counts records with neither usable phone nor email. No quarantine moves. | [test](../test/sbc-automation-scorecard.test.cjs) |
@@ -59,7 +61,7 @@ Wave 2 adds six rule-based review topics to the minute worker, bounded to two ca
 | 011 | Do-Not-Call (DNC) Auto-Suppression | Partial | Blocks matching suppression records before dialing. Does not add a STOP ingestion service. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 012 | Lead Scoring by Rules | Partial | Tests existing rule-based lead quality and verification. Product and page weights remain separate. | [test](../scripts/v66137-research-brief-nextday.test.cjs) |
 | 013 | Hot-Lead Webhook Ping | Unassessed | — | — |
-| 014 | CSV Import Schema Gate | Unassessed | — | — |
+| 014 | CSV Import Schema Gate | Candidate | Owner CSV structured-row gate rejects malformed rows and conflicting aliases before SQL. Existing CSV parser, 1000-row cap and rollback tests remain required. | [test](../scripts/v66164-owner-csv-1000.test.cjs) |
 | 015 | Lost-Lead Cool-Down Timer | Unassessed | — | — |
 
 ### 2. Sales Pipeline & Dialer Operations
@@ -69,7 +71,7 @@ Wave 2 adds six rule-based review topics to the minute worker, bounded to two ca
 | 016 | Auto-Stage Progression | Unassessed | — | — |
 | 017 | Call Disposition Triggers | Partial | A signed completion triggers internal Sales review. No callback or SMS sends. | [test](../test/sbc-call-command-live-v3-routes.test.cjs) |
 | 018 | 3-Strike Cadence Engine | Unassessed | — | — |
-| 019 | Calendar No-Show Recovery | Unassessed | — | — |
+| 019 | Calendar No-Show Recovery | Partial | Existing daily action queue flags elapsed meetings for staff review; does not infer a no-show or automatically contact the customer. | [test](../test/sbc-sales-p0p1.test.cjs) |
 | 020 | Quote Expiration Timer | Candidate | A sent quote past its recorded validity date generates one internal Sales review; no automatic price or status changes. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 021 | Proposal Viewed Alert | Unassessed | — | — |
 | 022 | Deposit-to-Deal Won | Unassessed | — | — |
@@ -78,7 +80,7 @@ Wave 2 adds six rule-based review topics to the minute worker, bounded to two ca
 | 025 | Academy 360 Gate | Partial | Checks the phone permission certificate and revocation. Inbound claiming is separate. | [test](../test/sbc-call-command-live-v3.test.cjs) |
 | 026 | Daily Call Quota Counter | Unassessed | — | — |
 | 027 | Auto-Generated SOW/Contract | Unassessed | — | — |
-| 028 | Upsell Eligibility Flag | Unassessed | — | — |
+| 028 | Upsell Eligibility Flag | Partial | Existing verified research-gap offer recommendations require scope and pricing review; no buying intent or profit inferred. | [test](../test/sbc-sales-p0p1.test.cjs) |
 | 029 | Referral Link Generator | Unassessed | — | — |
 | 030 | Win/Loss Reason Enforcement | Unassessed | — | — |
 
@@ -99,7 +101,7 @@ Wave 2 adds six rule-based review topics to the minute worker, bounded to two ca
 | 041 | QA Smoke-Test Runner | Partial | Checks application assets and routing. Per-customer site acceptance remains open. | [test](../scripts/v6624-static-assets.test.cjs) |
 | 042 | Client Approval Timer | Deferred | Keep explicit client approval before publishing. | — |
 | 043 | Go-Live DNS Cutover Checklist | Unassessed | — | — |
-| 044 | Post-Launch Handoff Receipt | Unassessed | — | — |
+| 044 | Post-Launch Handoff Receipt | Partial | Existing native paid-order reconciliation restores missing post-delivery review tasks from complete delivery evidence without duplicate contact or refunded-order work. | [test](../test/sbc-connected-journey.test.cjs) |
 | 045 | 7-Day Post-Launch Check-In | Unassessed | — | — |
 | 046 | Asset Deduplication Hash | Unassessed | — | — |
 | 047 | Image Compression Pipeline | Unassessed | — | — |
@@ -138,12 +140,12 @@ Wave 2 adds six rule-based review topics to the minute worker, bounded to two ca
 | 070 | Business-Hours Delivery Throttling | Unassessed | — | — |
 | 071 | Email Bounce & Spam Scrubbing | Partial | Checks signed mail event handling. No live mailbox acceptance. | [test](../scripts/v66134-signed-email-events.test.cjs) |
 | 072 | Unread Message Escalation | Partial | Flags unanswered portal threads and unread Connect messages after 30 minutes. SMS and email are separate. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
-| 073 | Appointment Reminder Cadence | Unassessed | — | — |
+| 073 | Appointment Reminder Cadence | Partial | Existing consent-gated appointment reminder drafts have stable idempotency keys; actual scheduled sending is disabled. | [test](../test/sbc-sales-p0p1.test.cjs) |
 | 074 | Review Request Trigger | Unassessed | — | — |
 | 075 | Ticket Auto-Categorization | Candidate | Routes portal review tasks by keyword to Billing, Technical Support or Customer Support and checks the saved task. | [test](../test/sbc-native-service-agents.test.cjs) |
 | 076 | SLA Breach Countdown | Partial | Sets a 30-minute review deadline. No per-tier contractual timer. | [test](../test/sbc-native-service-agents.test.cjs) |
 | 077 | Canned Snippet Hotkeys | Unassessed | — | — |
-| 078 | Client Portal Magic-Link Auth | Unassessed | — | — |
+| 078 | Client Portal Magic-Link Auth | Partial | Existing owner-issued tenant-scoped single-use activation invitation stores no raw token and rejects reuse; not a passwordless recurring login. | [test](../test/sbc-connected-journey.test.cjs) |
 | 079 | Broadcast Maintenance Notice | Unassessed | — | — |
 | 080 | Monthly Client Performance Digest | Unassessed | — | — |
 
@@ -241,7 +243,7 @@ Wave 2 adds six rule-based review topics to the minute worker, bounded to two ca
 | 148 | Google Business Profile (GBP) Gap Detector | Unassessed | — | — |
 | 149 | SIC / NAICS Vertical Mapper | Unassessed | — | — |
 | 150 | Duplicate Company Domain Merger | Unassessed | — | — |
-| 151 | Lorna Upload Quarantine Diff | Unassessed | — | — |
+| 151 | Lorna Upload Quarantine Diff | Partial | Owner CSV preview reports per-row duplicates, classification basis and malformed contact flags without writes; no automatic quarantine or Lorna-specific upload mutation. | [test](../scripts/v66164-owner-csv-1000.test.cjs) |
 | 152 | Area-Code Geographic Tagging | Unassessed | — | — |
 | 153 | Competitor Tech-Stack Fingerprinter | Unassessed | — | — |
 | 154 | Stale Enrichment Refresh | Unassessed | — | — |

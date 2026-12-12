@@ -135,3 +135,35 @@ test('Command Center CSV parser preserves aliases and quoted notes, rejects malf
  assert.throws(()=>parse('PK\u0003\u0004xl/workbook.xml'),/spreadsheet/i);
  assert.throws(()=>parse('Unrelated,Phone\nExample,123'),/business name/i);
 });
+
+test('malformed structured upload rows are rejected before SQL, without partial imports',async()=>{
+ const h=harness(extractRoute(STAGE.patchServer(read('server.js'))));
+ for(const bad of [null,42,[],{businessName:{value:'Nested'}},{businessName:'Example',phone:['3055550111']},{businessName:'Example',business_name:'Different'}]){
+  const r=await h.call([{businessName:'Valid'},bad],false);
+  assert.equal(r.status,400,JSON.stringify(r.payload));assert.equal(r.payload.code,'LEAD_ROW_SCHEMA_INVALID');
+ }
+ assert.equal(h.counts.reads,0);assert.equal(h.counts.inserts,0);assert.equal(h.data.customers.length,0);
+});
+test('preview exposes deterministic classification and contact review without claiming verification',async()=>{
+ const h=harness(extractRoute(STAGE.patchServer(read('server.js'))));
+ const rows=[{businessName:'Sunrise Barbershop',phone:'(305) 555-0111',email:' Owner@EXAMPLE.COM '},{businessName:'Unclassified LLC',phone:'not a number'},{businessName:'Example Dental Clinic',industry:'Healthcare'}];
+ const p=await h.call(rows,true);
+ assert.equal(p.status,200);assert.equal(p.payload.results[0].industry,'Barber Shop');
+ assert.equal(p.payload.results[0].industryBasis,'business-name-rule');
+ assert.deepEqual(p.payload.results[0].contactReview,[]);
+ assert.equal(p.payload.results[1].industry,'');assert.equal(p.payload.results[1].industryBasis,'unclassified');
+ assert(p.payload.results[1].contactReview.includes('PHONE_INVALID'));
+ assert.equal(p.payload.results[2].industry,'Healthcare');assert.equal(p.payload.results[2].industryBasis,'provided');
+ assert.equal(h.counts.inserts,0);
+ const saved=await h.call(rows,false);
+ assert.equal(saved.status,200);assert.equal(h.data.customers[0].phone,'+13055550111');
+ assert.equal(h.data.customers[0].email,'Owner@example.com');
+ assert.equal(h.data.customers[1].industry,'');assert.equal(h.data.customers[1].phone,'not a number');
+ assert.equal(h.data.customers[1].websiteStatus,'');
+ assert.equal(h.data.customers[0].verificationStatus,undefined);
+});
+test('US country-code variants are detected as duplicates within the same upload',async()=>{
+ const h=harness(extractRoute(STAGE.patchServer(read('server.js'))));
+ const r=await h.call([{businessName:'First',phone:'3055550111'},{businessName:'Second',phone:'+1 (305) 555-0111'}],true);
+ assert.equal(r.status,200);assert.equal(r.payload.duplicates,1);assert.equal(h.counts.inserts,0);
+});
