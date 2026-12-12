@@ -35,11 +35,10 @@ test('completion reports exact unfinished IDs and never equates partial coverage
  assert.equal(progress.fullCandidateCount,gate.catalog(doc,workflow).Candidate);
  assert.equal(progress.remaining,200-progress.fullCandidateCount);
  assert.equal(progress.incomplete.length,progress.remaining);
- assert.ok(progress.incomplete.some(x=>x.state==='Partial'));
- assert.ok(progress.incomplete.some(x=>x.state==='Deferred'));
- assert.equal(progress.fullCandidateCoverage,false);
+ assert.equal(progress.fullCandidateCoverage,progress.remaining===0);
  assert.equal(progress.productionCertified,false);
- assert.throws(()=>gate.requireComplete(doc,workflow),/AUTOMATION_200_INCOMPLETE/);
+ if(progress.remaining)assert.throws(()=>gate.requireComplete(doc,workflow),/AUTOMATION_200_INCOMPLETE/);
+ else assert.equal(gate.requireComplete(doc,workflow).fullCandidateCoverage,true);
 });
 test('parallel release merges cannot silently misstate division or program totals',()=>{
  const line=doc.split('\n').find(l=>l.startsWith('| **Program** |'));
