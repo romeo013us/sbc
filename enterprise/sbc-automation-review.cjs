@@ -32,6 +32,17 @@ const wave4Rules=[
  {type:'checkout.failed',source:'sbc_orders',alias:'o',condition:checkoutBase+" AND NOT ("+reconcile+") AND "+knownOrder+" AND "+checkoutState+"='FAILED'"},
  {type:'checkout.stale',source:'sbc_orders',alias:'o',condition:checkoutBase+" AND NOT ("+reconcile+") AND "+knownOrder+" AND "+knownLink+" AND "+checkoutState+"='PENDING' AND o.updated_at<=UTC_TIMESTAMP()-INTERVAL 24 HOUR"}
 ];
+// Wave 5: supplier evidence is internal review only; no supplier API or state mutation.
+const openJob="LOWER(TRIM(COALESCE(j.status,''))) NOT IN ('cancelled','canceled','completed','delivered','fulfilled','refunded','deleted')";
+const supplier="LOWER(TRIM(COALESCE(j.vendor,''))) IN ('vistaprint','fouroverfour','4over4')";
+const hasOrder="EXISTS (SELECT 1 FROM sbc_orders o WHERE o.tenant_id=j.tenant_id AND o.id=j.order_id AND LOWER(TRIM(COALESCE(o.status,''))) NOT IN ('cancelled','canceled','refunded','deleted','chargeback','void','voided'))";
+const vendorActive=openJob+" AND "+supplier+" AND "+hasOrder;
+const wave5Rules=[
+ {type:'fulfillment.orphan',source:'sbc_fulfillment_jobs',alias:'j',condition:openJob+" AND NOT EXISTS (SELECT 1 FROM sbc_orders o WHERE o.tenant_id=j.tenant_id AND o.id=j.order_id)"},
+ {type:'vendor.backorder',source:'sbc_fulfillment_jobs',alias:'j',condition:vendorActive+" AND LOWER(TRIM(COALESCE(j.vendor_status,''))) IN ('backorder','backordered','back_order','back_ordered')"},
+ {type:'vendor.receipt',source:'sbc_fulfillment_jobs',alias:'j',condition:vendorActive+" AND LOWER(TRIM(COALESCE(j.status,''))) IN ('submitted','in_production','processing','shipped','dispatched') AND (TRIM(COALESCE(j.vendor_order_number,''))='' OR LOWER(TRIM(j.vendor_order_number)) REGEXP '^(test|demo|fake|pending|unknown|none|n/a|tbd|manual|placeholder)([-_:].*)?$')"},
+ {type:'vendor.delivery',source:'sbc_fulfillment_jobs',alias:'j',condition:vendorActive+" AND LOWER(TRIM(COALESCE(j.vendor_status,'')))='delivered'"}
+];
 async function scanRules(pool,tenant,canWrite,selected,batch){
  if(!Number.isSafeInteger(tenant)||tenant<1||canWrite()!==true)throw Error('AUTONOMY_WRITER_CLOSED');
  // One alert per record per topic. The source record is rechecked and locked
@@ -64,9 +75,12 @@ async function discoverWave2(pool,tenant,canWrite,pressure){
 async function discoverWave4(pool,tenant,canWrite,pressure){
  return scanRules(pool,tenant,canWrite,wave4Rules,pressure?.throttled===true?1:2);
 }
+async function discoverWave5(pool,tenant,canWrite,pressure){
+ return scanRules(pool,tenant,canWrite,wave5Rules,pressure?.throttled===true?1:2);
+}
 async function discover(pool,tenant,canWrite,pressure){
  const created=await scanRules(pool,tenant,canWrite,rules,pressure?.throttled===true?1:5);
- return created+await discoverWave2(pool,tenant,canWrite,pressure)+await discoverWave4(pool,tenant,canWrite,pressure);
+ return created+await discoverWave2(pool,tenant,canWrite,pressure)+await discoverWave4(pool,tenant,canWrite,pressure)+await discoverWave5(pool,tenant,canWrite,pressure);
 }
 function supportDepartment(body){
  const text=String(body||'').slice(0,6000);
@@ -102,4 +116,4 @@ function supportSummary(db,tenant,now){
  }
  return counts;
 }
-module.exports={discover,discoverWave2,discoverWave4,supportDepartment,supportSummary};
+module.exports={discover,discoverWave2,discoverWave4,discoverWave5,supportDepartment,supportSummary};

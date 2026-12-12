@@ -21,7 +21,11 @@ const topics=Object.freeze({
  'domain.renewal':['Fulfillment','A domain renewal is due within 30 days or overdue. Verify provider records and customer authorization.'],
  'checkout.stale':['Finance','A recorded pending Square checkout has not changed for 24 hours. Verify current provider status before any customer follow-up.'],
  'checkout.failed':['Finance','Stored provider evidence records a failed checkout. Verify balance and settlement; do not retry or charge automatically.'],
- 'checkout.reconcile':['Finance','An existing checkout is marked reconciliation required. Resolve provider evidence before issuing a new checkout.']
+ 'checkout.reconcile':['Finance','An existing checkout is marked reconciliation required. Resolve provider evidence before issuing a new checkout.'],
+ 'fulfillment.orphan':['Fulfillment','An active fulfillment job has no matching order in this tenant. Recover or reconcile the order before processing; do not delete or resubmit.'],
+ 'vendor.backorder':['Fulfillment','Supplier status records a backorder. Confirm stock, customer requirements and owner approval before proposing substitutions.'],
+ 'vendor.receipt':['Fulfillment','Submitted supplier work has no recorded order reference. Check the supplier portal before retrying or placing a duplicate order.'],
+ 'vendor.delivery':['Fulfillment','Supplier delivery status differs from the local fulfillment state. Verify proof of delivery before updating the order or contacting the customer.']
 });
 function envelope(tenant,type,ref){
  if(!Number.isSafeInteger(tenant)||tenant<1||!Object.hasOwn(topics,type)||

@@ -13,20 +13,22 @@ The engineering target is **9.88 / 10** across ten equally weighted categories. 
 | Order Fulfillment & Provisioning | 20 | 1 | 3 | 1 | 15 |
 | Billing & Financial Controls | 15 | 0 | 7 | 1 | 7 |
 | Messaging 360 & Communications | 15 | 1 | 9 | 0 | 5 |
-| System Reliability & Governance | 20 | 1 | 9 | 0 | 10 |
+| System Reliability & Governance | 20 | 1 | 10 | 0 | 9 |
 | Call Command & Voice Authorization | 15 | 1 | 3 | 3 | 8 |
-| Print, Reseller & Vendor Fulfillment | 15 | 1 | 1 | 0 | 13 |
+| Print, Reseller & Vendor Fulfillment | 15 | 1 | 4 | 0 | 10 |
 | Financial Fortress | 15 | 0 | 2 | 2 | 11 |
 | Lead Enrichment & Data Hygiene | 15 | 1 | 2 | 1 | 11 |
 | Client Portal, Retention & Academy | 15 | 0 | 1 | 1 | 13 |
 | Enterprise Security & Self-Healing | 25 | 2 | 10 | 0 | 13 |
-| **Program** | **200** | **12** | **60** | **9** | **119** |
+| **Program** | **200** | **12** | **64** | **9** | **115** |
 
 Wave 2 adds six rule-based review topics to the minute worker, bounded to two candidates per topic (one under backpressure). Source records are rechecked under transaction lock; each internal handoff is deduplicated by tenant, topic and record. This is candidate source scope, not a passing CI or production claim.
 
 Wave 3 adds owner CSV schema and classification rules, canonical contact formatting and duplicate review, and maps five existing sales, delivery and portal behaviors to their specific test evidence. A preview is not permission to contact. Wave 2 and Wave 3 scope is combined here; live acceptance remains separate.
 
 Wave 4 adds three internal checkout exception review topics (failed, stale pending, and unresolved reconciliation) mapped to two partial requirements. Stored provider evidence must be checked before any payment or outreach action. Candidate only.
+
+Wave 5 adds four bounded supplier and fulfillment exception review topics. The worker does not place supplier orders, change fulfillment states, authorize substitutions or contact customers. Coverage is partial pending supplier integration and production validation.
 
 ## Operating the five foundations
 
@@ -165,7 +167,7 @@ Wave 4 adds three internal checkout exception review topics (failed, stale pendi
 | 088 | Audit Trail Immutability | Unassessed | — | — |
 | 089 | Worker Lease / Heartbeat Lock | Candidate | A conditional tenant, attempt and status update awards one durable claim across competing processes. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 090 | Graceful Shutdown Drain | Unassessed | — | — |
-| 091 | Orphaned Record Sweeper | Unassessed | — | — |
+| 091 | Orphaned Record Sweeper | Partial | Detects active fulfillment jobs without matching tenant-local order and creates one review. Never deletes records. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 092 | Environment Variable Validator | Unassessed | — | — |
 | 093 | Automated Regression Suite on PR | Partial | Fails the workflow if a required job fails or is absent. Repository branch protection remains separate. | [test](../test/sbc-automation-acceptance.test.cjs) |
 | 094 | Stale Session Garbage Collector | Unassessed | — | — |
@@ -201,15 +203,15 @@ Wave 4 adds three internal checkout exception review topics (failed, stale pendi
 | ID | Automation | Scope | What the check covers | Evidence |
 | --- | --- | --- | --- | --- |
 | 116 | Print Bleed & DPI Preflight Gate | Unassessed | — | — |
-| 117 | VistaPrint / 4over4 Order Staging | Unassessed | — | — |
+| 117 | VistaPrint / 4over4 Order Staging | Partial | Flags missing or placeholder receipt references for submitted VistaPrint and 4over4 jobs. No supplier submission. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 118 | Owner-Approval Print Hold | Partial | Existing print desk and fulfillment checks only. No provider order is placed. | [test](../scripts/v66117-print-desk.test.cjs) |
 | 119 | Tracking Number Webhook Sync | Unassessed | — | — |
-| 120 | Delivery Confirmation Trigger | Unassessed | — | — |
+| 120 | Delivery Confirmation Trigger | Partial | Flags explicit supplier delivered status inconsistent with local active job. No delivery assertion or automatic notification. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 121 | GoDaddy Reseller Provisioning Sync | Unassessed | — | — |
 | 122 | DTF Apparel Gang-Sheet Batching | Unassessed | — | — |
 | 123 | Sample Kit Auto-Fulfillment | Unassessed | — | — |
 | 124 | Vendor Cost-Margin Guard | Candidate | Holds the vendor split when cost or fee is missing or margin after fees falls below 20%. | [test](../test/sbc-automation-finance.test.cjs) |
-| 125 | Backorder Auto-Substitution Alert | Unassessed | — | — |
+| 125 | Backorder Auto-Substitution Alert | Partial | Detects recorded supplier backorders and creates review; substitution requires approval. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 126 | Re-Order Reminder Cycle | Unassessed | — | — |
 | 127 | Notary & Compliance Document Timestamping | Unassessed | — | — |
 | 128 | Physical Mail Return-to-Sender Handler | Unassessed | — | — |
