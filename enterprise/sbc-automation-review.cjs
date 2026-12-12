@@ -155,4 +155,4 @@ function supportSummary(db,tenant,now){
  }
  return counts;
 }
-module.exports={discover,discoverWave2,discoverWave4,discoverWave5,discoverWave6,discoverWave7,discoverWave8,supportDepartment,supportSummary};
+module.exports={scanRules,discover,discoverWave2,discoverWave4,discoverWave5,discoverWave6,discoverWave7,discoverWave8,supportDepartment,supportSummary};
