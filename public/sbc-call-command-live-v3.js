@@ -55,11 +55,26 @@
   ACCOUNT_NOT_ASSIGNED:'This account must be assigned to you first.'
  });
  function readableReason(value){const key=String(value||'').trim();return reasonHelp[key]||key.toLowerCase().replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());}
- function statusText(payload){
+ function statusText(payload,role){
   if(!payload?.ok)return 'Calling readiness could not be verified.';
-  if(payload.liveCallAvailable)return 'Ready for an approved manual call. Press Call Now when you are ready.';
-  const reasons=(payload.reasons||[]).map(readableReason).join(' ');
-  return 'Calling is unavailable: '+(reasons||'owner verification or provider setup required')+'.';
+  if(payload.liveCallAvailable===true)return 'Ready for an approved manual call. Press Call Now when you are ready.';
+  const reasons=[...new Set(Array.isArray(payload.reasons)?payload.reasons:[])],parts=[];
+  const system=new Set(['VOICE_PROVIDER_NOT_READY','CALL_COMMAND_NOT_ENABLED','CALL_LOG_NOT_READY','CALL_COMMAND_RECOVERY_LOCKED']);
+  const contact=new Set(['PHONE_INVALID','PHONE_NOT_VERIFIED','DNC_SCREENING_REQUIRED','OUTREACH_AUTHORIZATION_REQUIRED','CALLING_BASIS_UNVERIFIED','PROSPECT_TIME_ZONE_UNVERIFIED','CALL_AUTHORIZATION_REQUIRED','CALL_AUTHORIZATION_EXPIRED']);
+  const sentence=s=>String(s).replace(/[.]+$/,'')+'.';
+  if(reasons.some(x=>system.has(x))){
+   const state=payload.activationState;
+   const missing=Array.isArray(payload.missingSettings)?payload.missingSettings.filter(x=>typeof x==='string'&&/^[A-Z][A-Z0-9_]{1,79}$/.test(x)):[];
+   const setup=state==='PAUSED_BY_OWNER'?'Calling paused by owner':state==='INVALID_SETTING'?'Calling activation setting is invalid':state==='PROVIDER_SETUP_REQUIRED'||reasons.includes('VOICE_PROVIDER_NOT_READY')?'Phone service needs setup':state==='CONFIGURED'&&reasons.includes('CALL_COMMAND_NOT_ENABLED')?'This calling mode is disabled':'System readiness requires owner review';
+   const detail=role==='owner'&&missing.length?' (missing or invalid: '+missing.join(', ')+')':'';
+   parts.push('Owner action: '+sentence(setup+detail));
+   for(const key of ['CALL_LOG_NOT_READY','CALL_COMMAND_RECOVERY_LOCKED'])if(reasons.includes(key))parts.push(sentence(readableReason(key)));
+  }
+  const review=reasons.filter(x=>contact.has(x));
+  if(review.length)parts.push('Contact review: '+review.map(readableReason).map(sentence).join(' '));
+  const other=reasons.filter(x=>!system.has(x)&&!contact.has(x));
+  if(other.length)parts.push('Other holds: '+other.map(readableReason).map(sentence).join(' '));
+  return 'Calling is unavailable: '+(parts.join(' ')||'Owner verification required.');
  }
  function render({account,role,lang,manual=false}){
   const es=lang==='es';
@@ -118,7 +133,7 @@
   try{
    const d=await callApi('readiness');
    if(!valid())return;
-   readiness=d;note(statusText(d),!d.liveCallAvailable);
+   readiness=d;note(statusText(d,current.role),!d.liveCallAvailable);
    if(pill){pill.textContent=d.liveCallAvailable?'READY':'REVIEW REQUIRED';pill.dataset.ready=String(Boolean(d.liveCallAvailable));}
    controls();
   }catch(e){if(valid()){note('Cannot verify call readiness: '+e.message,true);if(pill)pill.textContent='BLOCKED';controls();}}
