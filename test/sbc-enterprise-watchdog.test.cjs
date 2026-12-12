@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {observe,transition,inspect,createWatchdog}=require('../enterprise/sbc-enterprise-watchdog.cjs');
 const base=Date.parse('2026-12-12T17:00:00Z');
-const runtime=(at=base,lanes={receipts:{status:'completed',days:[{status:'completed',observedSlots:24,expectedDueSlots:24,outcomes:{}}],backlogStatus:'available',backlog:{pending:0,exceptions:0}},assignments:{status:'completed',processed:0,backlogStatus:'available',backlog:{pending:0,exceptions:0}},delivery:{status:'completed',held:0,remaining:0,eligible:0,created:0}})=>({mode:'enabled',running:false,lastStartedAt:new Date(at-1000).toISOString(),lastCompletedAt:new Date(at).toISOString(),lastOutcome:'completed',heartbeatState:'FRESH',lanes});
+const runtime=(at=base,lanes={receipts:{status:'completed',days:[{status:'completed',observedSlots:24,expectedDueSlots:24,outcomes:{}},{status:'completed',observedSlots:24,expectedDueSlots:24,outcomes:{}}],backlogStatus:'available',backlog:{pending:0,exceptions:0}},assignments:{status:'completed',processed:0,backlogStatus:'available',backlog:{pending:0,exceptions:0}},delivery:{status:'completed',held:0,remaining:0,eligible:0,created:0}})=>({mode:'enabled',running:false,lastStartedAt:new Date(at-1000).toISOString(),lastCompletedAt:new Date(at).toISOString(),lastOutcome:'completed',heartbeatState:'FRESH',lanes});
 test('detects failed handlers, missing receipt slots, unresolved jobs and blocked delivery without leaking raw data',()=>{
  const s=runtime();s.lanes.receipts.days[0].observedSlots=20;s.lanes.assignments.backlog.exceptions=2;
  s.lanes.delivery={status:'blocked',reason:'secret raw SQL error'};
