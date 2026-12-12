@@ -44,12 +44,12 @@ function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=crea
   if(lastOutcome==='partial')return 'review_required';
   const exceptions=x=>Object.entries(x||{}).some(([k,n])=>['RETRY','RECONCILE','DEAD_LETTER','LEASE_LOST'].includes(k)&&n>0);
   if(['receipts','assignments'].some(k=>lanes[k]?.backlogStatus==='unavailable'||lanes[k]?.backlog?.pending>0||lanes[k]?.backlog?.exceptions>0))return 'review_required';
-  if(lanes.receipts.days?.some(d=>exceptions(d.outcomes)||d.observedSlots===null||d.expectedDueSlots>d.observedSlots)||exceptions(lanes.assignments.outcomes)||['inquiries','delivery','academy','support','finance','handoffs','workstation'].some(k=>lanes[k]&&(lanes[k].held>0||lanes[k].remaining>0)))return 'review_required';
+  if(lanes.receipts.days?.some(d=>exceptions(d.outcomes)||d.observedSlots===null||d.expectedDueSlots>d.observedSlots)||exceptions(lanes.assignments.outcomes)||['inquiries','delivery','academy','support','finance','handoffs','workstation'].some(k=>lanes[k]&&(lanes[k].held>0||lanes[k].remaining>0||(k==='workstation'&&(lanes[k].ownerReviewCandidates>0||lanes[k].researchCandidates>0||lanes[k].blockedRecords>0)))))return 'review_required';
   return 'local_cycle_only';
  }
  function heartbeat(){
   const now=clock(),outcome=businessOutcome();
-  const signature=JSON.stringify([lastOutcome,outcome,Object.entries(lanes).map(([k,l])=>[k,l.status,l.reason||null,l.backlogStatus||null,l.backlog||null,k==='workstation'?[l.held,l.allMissingPortfolios,l.missingPhones,l.providerBlocked,l.openIncidents,l.pendingRecovery,l.recoveredIncidents]:null,l.days?.map(d=>[d.status,d.reason||null])||null])]);
+  const signature=JSON.stringify([lastOutcome,outcome,Object.entries(lanes).map(([k,l])=>[k,l.status,l.reason||null,l.backlogStatus||null,l.backlog||null,k==='workstation'?[l.held,l.allMissingPortfolios,l.missingPhones,l.providerBlocked,l.openIncidents,l.pendingRecovery,l.recoveredIncidents,l.ownerReviewCandidates,l.researchCandidates,l.blockedRecords]:null,l.days?.map(d=>[d.status,d.reason||null])||null])]);
   const work=Object.values(lanes).some(l=>l.created>0||l.processed>0||l.days?.some(d=>d.recovered>0||Object.values(d.outcomes||{}).some(n=>n>0)));
   if(lastLoggedAt!==null&&now-lastLoggedAt<900000&&signature===lastSignature&&!work)return;
   lastLoggedAt=now;lastSignature=signature;
@@ -88,7 +88,7 @@ function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=crea
    for(const [name,work] of [['inquiries',inquiries],['delivery',delivery],['academy',academy],['support',support],['finance',finance],['handoffs',handoffs],['workstation',workstation]]){
     if(typeof work!=='function')continue;
     if(!gate())lanes[name]={status:'blocked',reason:'WRITER_CLOSED'};
-    else try{const v=await work(tenant,{limit:20});const totals=Object.fromEntries(['created','eligible','held','remaining'].map(k=>[k,count(v?.[k])]));if(Object.values(totals).some(n=>n===null))throw Error('AGENT_EVIDENCE_UNVERIFIED');if(name==='workstation'){for(const k of ['allMissingPortfolios','missingPhones','providerBlocked','openIncidents','pendingRecovery','recoveredIncidents']){if(count(v?.[k])===null)throw Error('AGENT_EVIDENCE_UNVERIFIED');totals[k]=v[k];}}lanes[name]={status:'completed',...totals};}
+    else try{const v=await work(tenant,{limit:20});const totals=Object.fromEntries(['created','eligible','held','remaining'].map(k=>[k,count(v?.[k])]));if(Object.values(totals).some(n=>n===null))throw Error('AGENT_EVIDENCE_UNVERIFIED');if(name==='workstation'){for(const k of ['allMissingPortfolios','missingPhones','providerBlocked','openIncidents','pendingRecovery','recoveredIncidents','ownerReviewCandidates','researchCandidates','blockedRecords']){if(count(v?.[k])===null)throw Error('AGENT_EVIDENCE_UNVERIFIED');totals[k]=v[k];}}lanes[name]={status:'completed',...totals};}
     catch(e){lanes[name]={status:'blocked',reason:safeCode(e)};}
    }
    lastOutcome=Object.values(lanes).every(l=>l.status==='completed')?'completed':Object.values(lanes).every(l=>l.status==='blocked')?'blocked':'partial';
