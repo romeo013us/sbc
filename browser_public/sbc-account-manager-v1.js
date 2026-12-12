@@ -182,7 +182,7 @@
   const label=$('sbcAmCrmConnection'),indicator=$('sbcAmCrmIndicator');
   if(!label||!indicator)return;
   const labels=state.lang==='es'?{pending:'Verificando cartera CRM…',training:'CRM en modo de capacitación',unavailable:'Cartera CRM no verificada',verified:'Cartera CRM verificada'}:{pending:'Checking CRM portfolio…',training:'CRM training mode',unavailable:'CRM portfolio unavailable',verified:'CRM portfolio verified'};
-  const phoneIncident=state.portfolioStatus==='verified'&&state.accounts.length>0&&state.accounts.every(a=>a.phoneStatus==='missing'||a.phoneStatus==='invalid'||(!a.phoneStatus&&!window.SBCCallCommand?.cleanPhone(a.phone)));
+  const phoneIncident=state.portfolioStatus==='verified'&&Array.isArray(state.accounts)&&state.accounts.length>0&&state.accounts.every(a=>a?.phoneStatus==='missing'||a?.phoneStatus==='invalid'||(!a?.phoneStatus&&!globalThis.SBCCallCommand?.cleanPhone(a?.phone)));
   label.textContent=phoneIncident?(state.lang==='es'?'Cartera cargada · teléfonos requieren revisión del propietario':'CRM loaded · all phone fields require owner review'):(labels[state.portfolioStatus]||labels.unavailable);
   indicator.style.visibility=state.portfolioStatus==='verified'&&!phoneIncident?'visible':'hidden';
  }
