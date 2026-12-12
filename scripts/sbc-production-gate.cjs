@@ -3,10 +3,12 @@
 // Read-only preflight. Never certifies production from configuration or synthetic evidence.
 const fs=require('node:fs');
 const path=require('node:path');
+const {inspectOperational,backupObservation}=require('./sbc-production-gate-evidence.cjs');
 const SHA=/^[a-f0-9]{40}$/;
 const check=(status,reason)=>({status,reason});
-async function runGate({env=process.env,expectedCommit=env.SBC_GATE_EXPECTED_SOURCE_COMMIT,expectedSchema=env.SBC_GATE_EXPECTED_DB_NAME,verifyArtifact,inspectDatabase}={}){
+async function runGate({env=process.env,expectedCommit=env.SBC_GATE_EXPECTED_SOURCE_COMMIT,expectedSchema=env.SBC_GATE_EXPECTED_DB_NAME,verifyArtifact,inspectDatabase,inspectBackup=backupObservation}={}){
  const checks={};
+ let operational=null;
  if(!SHA.test(expectedCommit||''))checks.release=check('UNVERIFIED','INDEPENDENT_SOURCE_PIN_REQUIRED');
  else{
   try{
@@ -25,6 +27,7 @@ async function runGate({env=process.env,expectedCommit=env.SBC_GATE_EXPECTED_SOU
    checks.mysql=/^8\./.test(String(d?.version||''))&&!/mariadb/i.test(String(d?.version||''))&&
     (mode.includes('STRICT_TRANS_TABLES')||mode.includes('STRICT_ALL_TABLES'))&&d.schemaName===expectedSchema&&Number(d.readOnly)===1
     ?check('PASS','MYSQL8_STRICT_SCHEMA_READONLY_SESSION'):check('FAIL','DATABASE_CONTRACT_MISMATCH');
+   if(checks.mysql.status==='PASS')operational=d.operational||null;
   }catch{checks.mysql=check('FAIL','DATABASE_READONLY_INSPECTION_FAILED');}
  }
  // These are independent operational gates. Never infer their success from
@@ -40,6 +43,10 @@ async function runGate({env=process.env,expectedCommit=env.SBC_GATE_EXPECTED_SOU
   social:'AUTHORIZED_NATIVE_CHANNEL_HISTORY_AND_DELIVERY_EVIDENCE_REQUIRED',
   research:'OWNER_APPROVED_DUAL_SOURCE_PERSISTENCE_EVIDENCE_REQUIRED'
  }))checks[name]=check('UNVERIFIED',reason);
+ if(operational)for(const k of ['writer','writerLock','watchdog','outboxSchema','outboxHolds'])if(operational[k])checks[k]=operational[k];
+ for(const k of ['writerLock','outboxSchema'])if(!checks[k])checks[k]=check('UNVERIFIED','SCOPED_READBACK_REQUIRED');
+ try{Object.assign(checks,await inspectBackup({root:env.SBC_BACKUP_VERIFICATION_ROOT,manifestSha256:env.SBC_BACKUP_MANIFEST_SHA256}));}
+ catch{checks.backupIntegrity=check('FAIL','BACKUP_VERIFICATION_FAILED');}
  return {schema:1,mode:'READ_ONLY',checkedAt:new Date().toISOString(),checks,readyForProduction:Object.values(checks).every(c=>c.status==='PASS'),productionCertified:false};
 }
 function databaseInspector(env){
@@ -52,6 +59,9 @@ function databaseInspector(env){
    await connection.query('SET SESSION TRANSACTION READ ONLY');
    await connection.query('START TRANSACTION READ ONLY');
    const [[d]]=await connection.query('SELECT VERSION() AS version, @@session.sql_mode AS mode, DATABASE() AS schemaName, @@session.transaction_read_only AS readOnly');
+   const tenant=/^[1-9]\d*$/.test(env.SBC_GATE_TENANT_ID||'')?Number(env.SBC_GATE_TENANT_ID):null;
+   if(/^8\./.test(String(d.version||''))&&String(d.mode||'').split(',').some(m=>['STRICT_TRANS_TABLES','STRICT_ALL_TABLES'].includes(m))&&d.schemaName===env.SBC_GATE_EXPECTED_DB_NAME&&Number(d.readOnly)===1)
+    d.operational=await inspectOperational(connection,tenant);
    return d;
   }finally{try{await connection.rollback();}finally{await connection.end();}}
  };
