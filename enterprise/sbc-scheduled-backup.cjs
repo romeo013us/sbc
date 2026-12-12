@@ -61,4 +61,31 @@ function createProducer(){
   finally{busy=false;}
  };
 }
-module.exports={createProducer};
+// Use a dedicated connection, never the application's writer lease session.
+// Require a separately provisioned backup account; no fallback to writer credentials.
+function createConfiguredProducer({env=process.env,getPool}={}){
+ const run=createProducer();
+ return async(_tenant,{canWrite,clock=Date.now}={})=>{
+  const enabled=env.SBC_SCHEDULED_BACKUP_ENABLED==='1';
+  if(typeof canWrite!=='function'||canWrite()!==true)throw Error('AUTONOMY_WRITER_CLOSED');
+  if(!enabled)return result('BACKUP_PRODUCER_DISABLED');
+  const {writeBackup,keyFromEnv}=require('../scripts/mysql-backup.js');
+  let key;
+  try{key=keyFromEnv(env);}catch{return result('BACKUP_PRODUCER_CONFIGURATION_REQUIRED');}
+  if(!key||!env.DB_HOST||!env.DB_NAME||!env.SBC_BACKUP_DB_USER||!env.SBC_BACKUP_DB_PASSWORD||env.SBC_BACKUP_DB_USER===env.DB_USER||typeof getPool!=='function')return result('BACKUP_PRODUCER_CONFIGURATION_REQUIRED');
+  try{
+   return await run({enabled,root:env.SBC_SCHEDULED_BACKUP_ROOT,encryptionKey:key,canWrite,clock,exportBackup:async(file,options)=>{
+    const mysql=require('mysql2/promise'),pool=getPool();
+    if(!pool||!canWrite())throw Error('AUTONOMY_WRITER_CLOSED');
+    const [source]=await pool.query('SELECT DATABASE() AS db,@@hostname AS host,@@port AS port');
+    const db=await mysql.createConnection({host:env.DB_HOST,port:Number(env.DB_PORT||3306),database:env.DB_NAME,user:env.SBC_BACKUP_DB_USER,password:env.SBC_BACKUP_DB_PASSWORD,dateStrings:true,supportBigNumbers:true,bigNumberStrings:true,connectTimeout:10000,charset:'utf8mb4'});
+    try{
+     const [identity]=await db.query('SELECT DATABASE() AS db,@@hostname AS host,@@port AS port');
+     if(source?.length!==1||identity?.length!==1||source[0].db!==env.DB_NAME||identity[0].db!==source[0].db||identity[0].host!==source[0].host||Number(identity[0].port)!==Number(source[0].port)||getPool()!==pool||!canWrite())throw Error('BACKUP_SOURCE_UNVERIFIED');
+     return await writeBackup(db,file,{escape:mysql.escape,...options,canRead:()=>canWrite()===true&&getPool()===pool});
+    }finally{await db.end();}
+   }});
+  }finally{key.fill(0);}
+ };
+}
+module.exports={createProducer,createConfiguredProducer};
