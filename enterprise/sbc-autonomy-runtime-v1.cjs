@@ -1,6 +1,6 @@
 'use strict';
 // Native SBC reconciliation supervisor. Existing MySQL ledgers remain authoritative.
-// No DDL, outreach, publication, assignment mutation, provider call or spend.
+// Provider dispatch is limited to explicitly configured, owner-approved outbox work; all other lanes are internal.
 const {createStore}=require('./sbc-autonomy-ledger-v1.cjs');
 const {reconcileAssignments,summary:readAssignmentSummary}=require('./sbc-autonomy-business-events-v1.cjs');
 const {businessDate}=require('./sbc-marketing-readback.cjs');
@@ -53,10 +53,11 @@ function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=crea
   const work=Object.values(lanes).some(l=>l.created>0||l.processed>0||l.days?.some(d=>d.recovered>0||Object.values(d.outcomes||{}).some(n=>n>0)));
   if(lastLoggedAt!==null&&now-lastLoggedAt<900000&&signature===lastSignature&&!work)return;
   lastLoggedAt=now;lastSignature=signature;
-  try{log({at:lastCompletedAt,outcome:lastOutcome,businessOutcome:outcome,lanes:JSON.parse(JSON.stringify(lanes)),coverageComplete:false,externalCalls:0,costCents:0});}catch{}
+  try{log({at:lastCompletedAt,outcome:lastOutcome,businessOutcome:outcome,lanes:JSON.parse(JSON.stringify(lanes)),coverageComplete:false,externalCalls:externalCalls(),costCents:externalCalls()===0?0:null});}catch{}
  }
+ const externalCalls=()=>!lanes.outbox||lanes.outbox.status==='not_run'||lanes.outbox.reason==='WRITER_CLOSED'||lanes.outbox.reason==='WRITER_OR_DB_UNAVAILABLE'?0:lanes.outbox.status==='completed'?lanes.outbox.externalCalls:null;
  const permitted=()=>canWrite()===true;
- function status(){return {mode:enabled?'enabled':'disabled',running,lastStartedAt,lastCompletedAt,lastOutcome,businessOutcome:businessOutcome(),heartbeatState:heartbeatState(),nextRunAt,lanes:JSON.parse(JSON.stringify(lanes)),coverageComplete:false,externalCalls:0,costCents:0,publicationPerformed:false};}
+ function status(){return {mode:enabled?'enabled':'disabled',running,lastStartedAt,lastCompletedAt,lastOutcome,businessOutcome:businessOutcome(),heartbeatState:heartbeatState(),nextRunAt,lanes:JSON.parse(JSON.stringify(lanes)),coverageComplete:false,externalCalls:externalCalls(),costCents:externalCalls()===0?0:null,publicationPerformed:false};}
  async function tick(){
   if(running)return status();
   running=true;lastStartedAt=iso();lanes=laneState('not_run');
@@ -88,7 +89,7 @@ function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=crea
    for(const [name,work] of [['inquiries',inquiries],['delivery',delivery],['academy',academy],['support',support],['finance',finance],['handoffs',handoffs],['workstation',workstation],['outbox',outbox]]){
     if(typeof work!=='function')continue;
     if(!gate())lanes[name]={status:'blocked',reason:'WRITER_CLOSED'};
-    else try{const v=await work(tenant,{limit:20});const totals=Object.fromEntries(['created','eligible','held','remaining'].map(k=>[k,count(v?.[k])]));if(Object.values(totals).some(n=>n===null))throw Error('AGENT_EVIDENCE_UNVERIFIED');if(name==='workstation'){for(const k of ['allMissingPortfolios','missingPhones','providerBlocked','openIncidents','pendingRecovery','recoveredIncidents','ownerReviewCandidates','researchCandidates','blockedRecords','expiredPreparesRecovered','staleDialingHolds','invalidCallEvidence']){if(count(v?.[k])===null)throw Error('AGENT_EVIDENCE_UNVERIFIED');totals[k]=v[k];}}if(name==='outbox'){for(const k of ['ambiguous','deadLetters']){if(count(v?.[k])===null)throw Error('AGENT_EVIDENCE_UNVERIFIED');totals[k]=v[k];}if(v.dispatchEnabled!==false||v.externalCalls!==0)throw Error('AGENT_EVIDENCE_UNVERIFIED');totals.dispatchEnabled=false;totals.externalCalls=0;}lanes[name]={status:'completed',...totals};}
+    else try{const v=await work(tenant,{limit:20});const totals=Object.fromEntries(['created','eligible','held','remaining'].map(k=>[k,count(v?.[k])]));if(Object.values(totals).some(n=>n===null))throw Error('AGENT_EVIDENCE_UNVERIFIED');if(name==='workstation'){for(const k of ['allMissingPortfolios','missingPhones','providerBlocked','openIncidents','pendingRecovery','recoveredIncidents','ownerReviewCandidates','researchCandidates','blockedRecords','expiredPreparesRecovered','staleDialingHolds','invalidCallEvidence']){if(count(v?.[k])===null)throw Error('AGENT_EVIDENCE_UNVERIFIED');totals[k]=v[k];}}if(name==='outbox'){for(const k of ['ambiguous','deadLetters']){if(count(v?.[k])===null)throw Error('AGENT_EVIDENCE_UNVERIFIED');totals[k]=v[k];}if(typeof v.dispatchEnabled!=='boolean'||count(v.externalCalls)===null||(!v.dispatchEnabled&&v.externalCalls!==0))throw Error('AGENT_EVIDENCE_UNVERIFIED');totals.dispatchEnabled=v.dispatchEnabled;totals.externalCalls=v.externalCalls;}lanes[name]={status:'completed',...totals};}
     catch(e){lanes[name]={status:'blocked',reason:safeCode(e)};}
    }
    lastOutcome=Object.values(lanes).every(l=>l.status==='completed')?'completed':Object.values(lanes).every(l=>l.status==='blocked')?'blocked':'partial';
