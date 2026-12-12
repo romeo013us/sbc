@@ -50,6 +50,17 @@ const wave6Rules=[
  {type:'renewal.upcoming',source:'sbc_renewals',alias:'r',refExpression:renewalRef,condition:renewalBase+" AND r.due_date>=UTC_DATE() AND r.due_date<=UTC_DATE()+INTERVAL 7 DAY"},
  {type:'renewal.overdue',source:'sbc_renewals',alias:'r',refExpression:renewalRef,condition:renewalBase+" AND r.due_date<UTC_DATE()"}
 ];
+// Wave 7: operational review, never a claim that a phone is verified or a supplier SLA breached.
+const dialShape=a=>`(${validPhone(a)} AND TRIM(COALESCE(${a}.phone,'')) REGEXP '^([+])?[0-9(). -]+$')`;
+const siteHost=a=>`REGEXP_REPLACE(SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(REGEXP_REPLACE(LOWER(TRIM(COALESCE(${a}.website,''))),'^https?://',''), '/',1),'?',1),'#',1),'^www[.]','')`;
+const siteValid=a=>`LOWER(TRIM(COALESCE(${a}.website,''))) REGEXP '^https?://([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z]{2,63}([/?#][^[:space:]]*)?$'`;
+const sharedHost=a=>`${siteHost(a)} REGEXP '(^|[.])(facebook[.]com|instagram[.]com|linkedin[.]com|yelp[.]com|google[.]com|linktr[.]ee|wixsite[.]com|wordpress[.]com|square[.]site|myshopify[.]com|godaddysites[.]com)$'`;
+const comparableSite=a=>`(${siteValid(a)} AND NOT (${sharedHost(a)}))`;
+const wave7Rules=[
+ {type:'lead.phone.review',source:'sbc_customers',alias:'c',condition:activeLead+" AND TRIM(COALESCE(c.assigned_to,''))<>'' AND NOT COALESCE("+dialShape('c')+",FALSE)},
+ {type:'lead.domain.review',source:'sbc_customers',alias:'c',condition:`${activeLead} AND ${comparableSite('c')} AND EXISTS (SELECT 1 FROM sbc_customers d WHERE d.tenant_id=c.tenant_id AND d.id<>c.id AND d.status IN ('New','Lead','Prospect','Qualified','Contacted','Customer') AND ${comparableSite('d')} AND ${siteHost('c')}=${siteHost('d')})`},
+ {type:'vendor.aging',source:'sbc_fulfillment_jobs',alias:'j',condition:vendorActive+" AND LOWER(TRIM(COALESCE(j.status,''))) IN ('submitted','in_production','processing') AND LOWER(TRIM(COALESCE(j.vendor_status,''))) IN ('submitted','in_production','processing') AND TRIM(COALESCE(j.vendor_order_number,''))<>'' AND LOWER(TRIM(j.vendor_order_number)) NOT REGEXP '^(test|demo|fake|pending|unknown|none|n/a|tbd|manual|placeholder)([-_:].*)?$' AND j.updated_at<UTC_TIMESTAMP()-INTERVAL 7 DAY"}
+];
 async function scanRules(pool,tenant,canWrite,selected,batch){
  if(!Number.isSafeInteger(tenant)||tenant<1||canWrite()!==true)throw Error('AUTONOMY_WRITER_CLOSED');
  // One alert per record per topic. The source record is rechecked and locked
@@ -91,9 +102,12 @@ async function discoverWave5(pool,tenant,canWrite,pressure){
 async function discoverWave6(pool,tenant,canWrite,pressure){
  return scanRules(pool,tenant,canWrite,wave6Rules,pressure?.throttled===true?1:2);
 }
+async function discoverWave7(pool,tenant,canWrite,pressure){
+ return scanRules(pool,tenant,canWrite,wave7Rules,pressure?.throttled===true?1:2);
+}
 async function discover(pool,tenant,canWrite,pressure){
  const created=await scanRules(pool,tenant,canWrite,rules,pressure?.throttled===true?1:5);
- return created+await discoverWave2(pool,tenant,canWrite,pressure)+await discoverWave4(pool,tenant,canWrite,pressure)+await discoverWave5(pool,tenant,canWrite,pressure)+await discoverWave6(pool,tenant,canWrite,pressure);
+ return created+await discoverWave2(pool,tenant,canWrite,pressure)+await discoverWave4(pool,tenant,canWrite,pressure)+await discoverWave5(pool,tenant,canWrite,pressure)+await discoverWave6(pool,tenant,canWrite,pressure)+await discoverWave7(pool,tenant,canWrite,pressure);
 }
 function supportDepartment(body){
  const text=String(body||'').slice(0,6000);
@@ -129,4 +143,4 @@ function supportSummary(db,tenant,now){
  }
  return counts;
 }
-module.exports={discover,discoverWave2,discoverWave4,discoverWave5,discoverWave6,supportDepartment,supportSummary};
+module.exports={discover,discoverWave2,discoverWave4,discoverWave5,discoverWave6,discoverWave7,supportDepartment,supportSummary};
