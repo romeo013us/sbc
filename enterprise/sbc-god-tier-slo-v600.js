@@ -36,6 +36,19 @@ function createSLORegistry({clock=Date.now}={}){
     const pass=value!==null&&(lower?value<=target:value>=target);
     return {value,target,pass,status:value===null?'INSUFFICIENT_EVIDENCE':pass?'PASS':'FAIL'};
   }
+  // Only the current and preceding minute affect the background scan rate.
+  // Count >300ms from the existing histogram without storing requests.
+  function backgroundPressure(){
+    const key=minute(),cutoff=LIMITS.indexOf(300);
+    let total=0,slow=0;
+    for(const k of [key,key-1]){
+      const b=ring[k%WINDOW_BUCKETS];
+      if(!b||b.key!==k)continue;
+      total+=b.counts[0];
+      for(let i=cutoff+1;i<b.hist.length;i++)slow+=b.hist[i];
+    }
+    return {total,slow,throttled:total>0&&slow>total-Math.ceil(total*.95)};
+  }
   function snapshot(){
     const current=minute(),counts=new Float64Array(6),hist=new Float64Array(LIMITS.length);
     let activeBuckets=0,max=0;
@@ -62,6 +75,6 @@ function createSLORegistry({clock=Date.now}={}){
       percentileMethod:'NEAREST_RANK_HISTOGRAM_UPPER_BOUND',
       storage:{activeBuckets,maxBuckets:WINDOW_BUCKETS,retainedRequestObjects:0}};
   }
-  return {VERSION,recordApi,recordEvent,recordDependency,snapshot};
+  return {VERSION,recordApi,recordEvent,recordDependency,snapshot,backgroundPressure};
 }
 module.exports={VERSION,createSLORegistry};

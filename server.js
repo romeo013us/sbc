@@ -1172,7 +1172,7 @@ async function handleSquarePaymentEvent(event,baseOverride=''){
       SBC_CUSTOMER_JOURNEY.syncPaidOrder(order);
       rec.duplicateCompletedAt=rec.duplicateCompletedAt||now();
       records.splice(5000); await saveData();
-      return {ok:true,orderId:order.id,status:'PAID',squarePaymentId:rec.squarePaymentId,duplicate:true};
+      return {ok:true,orderId:order.id,status:'PAID',squarePaymentId:rec.squarePaymentId,duplicate:true,testMode:sbcLaunchQaDurable};
     }
     updateOrderParsed(order,{squarePaymentStatus:'PAID',squarePaymentId:rec.squarePaymentId,squarePaymentCompletedAt:rec.completedAt,fulfillmentStatus:sbcLaunchQaDurable?'QA - NO VENDOR FULFILLMENT':'Ready for Fulfillment'});
     SBC_CUSTOMER_JOURNEY.syncPaidOrder(order);
@@ -1256,7 +1256,7 @@ if(status==='COMPLETED' && sbcWriterLeaseReady && MYSQL_RECOVERY_EVALUATED && !M
     }catch(error){addActivity('office_box_v2_postcommit_retry_needed','Paid Office Box activation needs attention for '+order.id,{orderId:order.id,reason:String(error?.code||'OFFICEBOX_RECONCILE_FAILED').slice(0,120)});}
   }
 }
-return {ok:true,orderId:order.id,status:rec.status,squarePaymentId:rec.squarePaymentId};
+return {ok:true,orderId:order.id,status:rec.status,squarePaymentId:rec.squarePaymentId,testMode:orderParsed(order).sbcLaunchQa?.kind==='OWNER_ONLY_ONE_DOLLAR_CHECKOUT'};
 }
 
 /* SBC_V6675_SQUARE_699_OWNER_LINK */
@@ -3130,7 +3130,7 @@ require('./routes/sbc-marketing-receipts.cjs').registerMarketingReceipts(app,{
   canWrite:() => !SBC_RUNTIME_READ_ONLY && MYSQL_RECOVERY_EVALUATED && !MYSQL_RECOVERY_REQUIRED && sbcWriterLeaseReady,
   getKey:() => process.env.SBC_WINDSOR_API_KEY
 });
-const SBC_NATIVE_AUTONOMY=require('./routes/sbc-autonomy360-v1.cjs').register(app,{auth,ownerOnly,tenantOf:requireRequestTenant,corporateTenant:TENANT_DEFAULT_ID,getPool:()=>mysqlPool,getDb:()=>db,getJourney:()=>SBC_CUSTOMER_JOURNEY,agentsAllowed:()=>!db.fantastic4?.autonomous?.paused&&!RUNTIME_GATE.blocked('AGENT_WORKERS')&&!RUNTIME_GATE.blocked('ROUTINE_AUTOMATION'),canWrite:()=>!SBC_RUNTIME_READ_ONLY&&!sbcShutdownStarted&&MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&sbcWriterLeaseReady,reconcilePaidOrders:(tenant,options)=>SBC_CUSTOMER_JOURNEY.reconcilePaidOrders(tenant,options),reconcileInquiryTasks:(tenant,options)=>SBC_CUSTOMER_JOURNEY.reconcileInquiryTasks(tenant,options)});
+const SBC_NATIVE_AUTONOMY=require('./routes/sbc-autonomy360-v1.cjs').register(app,{auth,ownerOnly,tenantOf:requireRequestTenant,corporateTenant:TENANT_DEFAULT_ID,getPool:()=>mysqlPool,getDb:()=>db,getJourney:()=>SBC_CUSTOMER_JOURNEY,backgroundPressure:()=>SBC_SLO.backgroundPressure(),routinesAllowed:()=>!db.fantastic4?.autonomous?.paused&&!RUNTIME_GATE.blocked('ROUTINE_AUTOMATION'),agentsAllowed:()=>!db.fantastic4?.autonomous?.paused&&!RUNTIME_GATE.blocked('AGENT_WORKERS')&&!RUNTIME_GATE.blocked('ROUTINE_AUTOMATION'),canWrite:()=>!SBC_RUNTIME_READ_ONLY&&!sbcShutdownStarted&&MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&sbcWriterLeaseReady,reconcilePaidOrders:(tenant,options)=>SBC_CUSTOMER_JOURNEY.reconcilePaidOrders(tenant,options),reconcileInquiryTasks:(tenant,options)=>SBC_CUSTOMER_JOURNEY.reconcileInquiryTasks(tenant,options)});
 async function sbcEnsureMarketingHubSchema(){
  if(!mysqlPool)throw Object.assign(new Error('MARKETING_MYSQL_UNAVAILABLE'),{status:503});
  if(SBC_RUNTIME_READ_ONLY||!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!sbcWriterLeaseReady)throw Object.assign(new Error('MARKETING_WRITER_GATE_CLOSED'),{status:423});

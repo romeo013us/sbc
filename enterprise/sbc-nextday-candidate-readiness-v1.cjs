@@ -2,6 +2,9 @@
 /* Derived quality only; never grants call permission, verification or consent. */
 const R=require('./v6625-lead-readiness-audit.cjs');
 const n=v=>String(v??'').trim();
+const rolePattern='^(sales|info|support|office|admin|contact|noreply|no-reply|donotreply|do-not-reply|help|billing|team|hello)@';
+const roleEmail=new RegExp(rolePattern,'i');
+const sharedInbox=value=>roleEmail.test(n(value));
 function quality(c){
  let score=0;
  if(n(c?.businessName))score+=20;
@@ -46,7 +49,8 @@ function analyze(c){
 function report(customers,tenant,queuedIds=new Set(),limit=20){
  const summary={total:0,ready:0,queued:0,synthetic:0,suppressed:0,identity_missing:0,
   phone_missing:0,needs_research:0,needs_verification:0};
- const candidates=[],research=[];
+ const candidates=[],shared=[],research=[];
+ summary.sharedInbox=0;
  for(const c of customers||[]){
   if(Number(c?.tenantId??c?.tenant_id)!==Number(tenant))continue;
   summary.total++;
@@ -54,7 +58,11 @@ function report(customers,tenant,queuedIds=new Set(),limit=20){
   if(state.eligible){
    summary.ready++;
    if(queuedIds.has(String(c.id))){summary.queued++;continue;}
-   if(candidates.length<limit)candidates.push(c);
+   // Keep each bucket bounded and stable. Never mutate records or grant consent.
+   if(sharedInbox(c.email)){
+    summary.sharedInbox++;
+    if(shared.length<limit)shared.push(c);
+   }else if(candidates.length<limit)candidates.push(c);
   }else{
    summary[state.reason]++;
    if(['needs_research','needs_verification','phone_missing'].includes(state.reason)&&research.length<limit)
@@ -64,6 +72,6 @@ function report(customers,tenant,queuedIds=new Set(),limit=20){
       state.reason==='needs_research'?'Complete business/contact information':'Complete independent Lead Assist/owner verification'});
   }
  }
- return {summary,candidates,research};
+ return {summary,candidates:candidates.concat(shared).slice(0,Math.max(0,limit)),research};
 }
-module.exports={quality,verified,synthetic,blocked,analyze,report};
+module.exports={rolePattern,sharedInbox,quality,verified,synthetic,blocked,analyze,report};

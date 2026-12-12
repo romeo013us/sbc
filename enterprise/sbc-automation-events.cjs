@@ -9,6 +9,8 @@ const topics=Object.freeze({
  'payment.review':['Finance','Check the payment and order against provider records before retrying.'],
  'payment.failed':['Finance','Review the failed payment and current order balance.'],
  'call.completed':['Sales','Review the call outcome and next step on the account.'],
+ 'lead.stale':['Research','New lead unchanged for over four hours. Review assignment and contact accuracy.'],
+ 'quote.stalled':['Sales','Proposal unchanged for over five days. Check the customer response and next step.'],
  'lead.assigned':['Sales','CRM and handoff ownership agree. Check current outreach permissions.'],
  'lead.review':['Research','Resolve the account ownership or contact evidence mismatch.']
 });

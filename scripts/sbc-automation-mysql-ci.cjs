@@ -6,6 +6,7 @@ const {fork}=require('node:child_process');
 const {once}=require('node:events');
 const {setTimeout:wait}=require('node:timers/promises');
 const mysql=require('mysql2/promise');
+const review=require('../enterprise/sbc-automation-review.cjs');
 const voice=require('../enterprise/sbc-voice-dial-policy.cjs');
 const mq=require('../enterprise/v56140-monetization-queue.js');
 const events=require('../enterprise/sbc-automation-events.cjs');
@@ -40,6 +41,12 @@ async function main(pool){
  try{await admin.query('CREATE DATABASE sbc_automation_ci');}finally{await admin.end();}
  const migration=fs.readFileSync('migrations/20261005_002_v56160_event_broker.sql','utf8');
  for(const stmt of migration.split(';').filter(s=>s.trim()))await pool.query(stmt);
+ await pool.query(fs.readFileSync('migrations/20261130_001_sbc_connect_messages.sql','utf8'));
+ await pool.query(`INSERT INTO sbc_connect_messages_v1 VALUES
+ (1,'m1','s','r','fixture','action',UTC_TIMESTAMP()-INTERVAL 31 MINUTE,NULL),
+ (1,'m2','s','r','fixture','action',UTC_TIMESTAMP()-INTERVAL 45 MINUTE,UTC_TIMESTAMP()),
+ (2,'m3','s','r','fixture','action',UTC_TIMESTAMP()-INTERVAL 2 HOUR,NULL),
+ (1,'m4','s','r','fixture','action',UTC_TIMESTAMP(),NULL)`);
  await pool.query('CREATE TABLE ci_calls (job_id VARCHAR(120) NOT NULL)');
  await pool.query('CREATE TABLE sbc_activities (id VARCHAR(80) PRIMARY KEY,activity_type VARCHAR(40),message VARCHAR(500),meta_json TEXT,created_at DATETIME,tenant_id BIGINT NOT NULL)');
  mq.configure(async()=>({ignored:true}),{canWrite:()=>true});
@@ -110,6 +117,32 @@ async function main(pool){
  await assert.rejects(reserve('f'),/PHONE_24H_LIMIT/);
  await pool.query("UPDATE sbc_activities SET created_at=UTC_TIMESTAMP()-INTERVAL 26 HOUR WHERE activity_type='sbc_legacy_voice_permit' AND tenant_id=1");
  await reserve('f');
+ await pool.query('ALTER TABLE sbc_customers ADD COLUMN updated_at DATETIME, ADD COLUMN email VARCHAR(255)');
+ await pool.query('CREATE TABLE sbc_quotes (id VARCHAR(80),tenant_id BIGINT,status VARCHAR(40),updated_at DATETIME)');
+ await pool.query("INSERT INTO sbc_customers (id,tenant_id,status,updated_at) VALUES ('stale',1,'New',UTC_TIMESTAMP()-INTERVAL 5 HOUR),('recent',1,'New',UTC_TIMESTAMP()),('other',2,'New',UTC_TIMESTAMP()-INTERVAL 8 HOUR)");
+ await pool.query("INSERT INTO sbc_quotes VALUES ('old',1,'Sent',UTC_TIMESTAMP()-INTERVAL 6 DAY),('won',1,'Accepted',UTC_TIMESTAMP()-INTERVAL 8 DAY)");
+ assert.equal(await review.discover(pool,1,()=>true),2);
+ assert.equal(await review.discover(pool,1,()=>true),0);
+ const delivered=await route();
+ assert.equal(delivered.created,3,'two alerts and one previous terminal payment hold');
+ await assert.rejects(review.discover(pool,1,()=>false),/WRITER_CLOSED/);
+ const evidence=await require('../enterprise/sbc-automation-scorecard.cjs').read({
+  pool,tenant:1,db:{customers:[],customerMessages:[]},now:Date.now(),heartbeat:'FRESH',writerReady:true
+ });
+ assert.deepEqual(evidence.missing,[]);
+ assert.equal(evidence.checks.schema,true);
+ assert.equal(evidence.checks.strict,true);
+ assert.equal(evidence.billing.queued,0);
+ assert.equal(evidence.billing.held,1);
+ assert.equal(evidence.billing.failed,1);
+ assert.equal(evidence.billing.retries,1);
+ assert.equal(evidence.handoffs.logged,4);
+ assert.equal(evidence.leads.stale,1);
+ assert.equal(evidence.quotes.stalled,1);
+ assert.deepEqual(evidence.messaging,{unread:1,actionRequired:1});
+ assert.equal(evidence.state,'REVIEW');
+ console.log('PASS MySQL 8: owner aggregates, strict mode, indexes, tenant exclusion and review status');
+ console.log('PASS MySQL 8: eligible leads and proposals escalate once, preserving recent, accepted and foreign records');
  console.log('PASS MySQL 8: signed permit storage, duplicate denial, both suppression sources, owner pause, concurrent phone cap and expiry');
  console.log('PASS MySQL 8: four processes, one execution, 25 inserts, six consumers, one handoff, rollback, tenant fence, retry limit and interrupted execution hold');
 }
