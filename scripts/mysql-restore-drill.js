@@ -4,6 +4,10 @@
 // This is a small SBC logical-backup rehearsal, not a production restore tool.
 const fs=require('node:fs');
 const crypto=require('node:crypto');
+const path=require('node:path'),os=require('node:os');
+const {performance}=require('node:perf_hooks');
+const {verify}=require('../enterprise/sbc-backup-integrity.cjs');
+const {decryptBackup,keyFromEnv}=require('./mysql-backup.js');
 const mysql=require('mysql2/promise');
 const MAX_BYTES=128*1024*1024;
 const REQUIRED=['sbc_customers','sbc_quotes','sbc_orders','sbc_renewals','sbc_activities'];
@@ -71,8 +75,54 @@ async function restore(file,env=process.env){
     return {status:'PASS_DISPOSABLE_SQL_IMPORT',tables:names.size,rows:Object.values(counts).reduce((a,b)=>a+b,0),counts,sha256,bytes,productionRestore:false};
   } finally {await db.end()}
 }
-if(require.main===module){
-  restore(process.argv[2]).then(r=>console.log(JSON.stringify(r,null,2)))
-    .catch(e=>{console.error('RESTORE DRILL FAIL:',e.message);process.exitCode=1});
+// Copy only bounded private regular files. Verify the independent pin against the
+// exact private snapshot that will be decrypted, not a mutable source path.
+function copyPrivate(src,dst,max){
+ const fd=fs.openSync(src,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
+ try{
+  const st=fs.fstatSync(fd);
+  if(!st.isFile()||(st.mode&0o077)!==0||st.size<1||st.size>max)throw Error('RESTORE_EVIDENCE_UNVERIFIED');
+  const bytes=Buffer.alloc(st.size);let offset=0;
+  while(offset<bytes.length){const n=fs.readSync(fd,bytes,offset,bytes.length-offset,offset);if(!n)throw Error('RESTORE_EVIDENCE_UNVERIFIED');offset+=n;}
+  const after=fs.fstatSync(fd);if(after.size!==st.size||after.mtimeMs!==st.mtimeMs||after.ctimeMs!==st.ctimeMs)throw Error('RESTORE_EVIDENCE_UNVERIFIED');
+  fs.writeFileSync(dst,bytes,{flag:'wx',mode:0o600});
+ }finally{fs.closeSync(fd);}
 }
-module.exports={authorize,validateSql,restore,REQUIRED};
+async function restoreEncrypted(root,env=process.env){
+ authorize(env);
+ const start=performance.now(),asOf=Date.now(),pin=env.SBC_BACKUP_MANIFEST_SHA256;
+ if(typeof root!=='string'||!path.isAbsolute(root)||!(/^[a-f0-9]{64}$/).test(pin||''))throw Error('RESTORE_EVIDENCE_UNVERIFIED');
+ const real=fs.realpathSync(root),st=fs.lstatSync(root);
+ if(real!==path.resolve(root)||!st.isDirectory()||st.isSymbolicLink()||(st.mode&0o077)!==0)throw Error('RESTORE_EVIDENCE_UNVERIFIED');
+ const key=keyFromEnv(env);
+ if(!key)throw Error('BACKUP_ENCRYPTION_KEY_INVALID');
+ let dir;
+ try{
+  dir=fs.mkdtempSync(path.join(os.tmpdir(),'sbc-encrypted-drill-'));
+  fs.chmodSync(dir,0o700);
+  copyPrivate(path.join(real,'manifest.json'),path.join(dir,'manifest.json'),16384);
+  copyPrivate(path.join(real,'backup.sql.enc'),path.join(dir,'backup.sql.enc'),MAX_BYTES+34);
+  const evidence=await verify({root:dir,manifestSha256:pin});
+  if(evidence.integrityVerified!==true)throw Error('RESTORE_EVIDENCE_UNVERIFIED');
+  const m=JSON.parse(fs.readFileSync(path.join(dir,'manifest.json'),'utf8'));
+  if(m.artifact!=='backup.sql.enc'||m.encrypted!==true||!Number.isSafeInteger(m.tables)||m.tables<1||!Number.isSafeInteger(m.rows)||m.rows<0)throw Error('RESTORE_EVIDENCE_UNVERIFIED');
+  const snapshotStart=Date.parse(m.startedAt),completed=Date.parse(m.completedAt);
+  if(m.startedAt!==undefined&&(!Number.isFinite(snapshotStart)||snapshotStart>completed||snapshotStart>asOf))throw Error('RESTORE_EVIDENCE_UNVERIFIED');
+  const sql=path.join(dir,'restore.sql');
+  decryptBackup(path.join(dir,'backup.sql.enc'),sql,key);
+  let report;
+  try{report=await restore(sql,env);}catch(e){
+   // SQL errors can contain restored customer data; retain only known safe codes.
+   if(/^RESTORE_(?:REFUSE|CORE_TABLE_MISSING)_[A-Z_]+$/.test(e?.message||''))throw e;
+   throw Error('RESTORE_IMPORT_UNVERIFIED');
+  }
+  if(report.tables!==m.tables||report.rows!==m.rows)throw Error('RESTORE_COUNT_MISMATCH');
+  return {status:'PASS_DISPOSABLE_ENCRYPTED_RESTORE',manifestSha256:pin,restoreVerified:true,coverageVerified:false,offsiteVerified:false,productionRestore:false,tables:report.tables,rows:report.rows,drillDurationMs:Math.ceil(performance.now()-start),snapshotAgeUpperBoundMs:Number.isFinite(snapshotStart)?asOf-snapshotStart:null,backupFreshAtVerification:evidence.fresh};
+ }finally{key.fill(0);if(dir)fs.rmSync(dir,{recursive:true,force:true});}
+}
+if(require.main===module){
+  const encrypted=process.argv[2]==='--encrypted';
+  (encrypted?restoreEncrypted(process.argv[3]):restore(process.argv[2])).then(r=>console.log(JSON.stringify(r,null,2)))
+    .catch(e=>{console.error('RESTORE DRILL FAIL:',encrypted&&!/^(RESTORE_[A-Z_]+|BACKUP_[A-Z_]+)(?::[A-Z_]+)?$/.test(e.message)?'RESTORE_DRILL_UNVERIFIED':e.message);process.exitCode=1});
+}
+module.exports={authorize,validateSql,restore,restoreEncrypted,REQUIRED};
