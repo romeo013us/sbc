@@ -1,5 +1,6 @@
 'use strict';
 const crypto=require('node:crypto');
+const {supportDepartment}=require('./sbc-automation-review.cjs');
 const E=require('./v6640-payment-evidence.cjs');
 const TRUTH=require('./sbc-revenue-reporting-truth-v66142.cjs');
 const {suppressed:contactSuppressed}=require('./sbc-sales-p0p1.cjs');
@@ -15,7 +16,7 @@ const FAQs=new Map([
  ['where can i view my messages','Open Messages in your SBC customer portal to view your messages.']
 ]);
 function supportPlan(m,c,tenant,now=Date.now()){
- if(!Number.isSafeInteger(tenant)||tenant<1||!c||!tenantOk(c,tenant)||!m||!m.id||!same(m.customerId,c.id)||m.senderType!=='customer')return null;
+ if(!Number.isSafeInteger(tenant)||tenant<1||!c||!tenantOk(c,tenant)||!m||!m.id||Number(m.tenantId??m.tenant_id??tenant)!==tenant||!same(m.customerId,c.id)||m.senderType!=='customer')return null;
  const at=Date.parse(m.createdAt||'');if(!Number.isFinite(at)||at>now||now-at>86400000)return null;
  const suppressed=contactSuppressed(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||TRUTH.isQaCustomer(c)||['deleted','duplicate','archived'].includes(norm(c.status));
  const body=FAQs.get(norm(m.body));return !suppressed&&body?{state:'ANSWER',body}:{state:'REVIEW'};
@@ -82,11 +83,16 @@ async function supportCycle({service,pool,tenant,canWrite,clock=Date.now,limit=2
     const reply={id:replyId,customerId:c.id,senderType:'staff',senderName:'SBC Automated Support',body:action.body,createdAt:new Date(clock()).toISOString(),readAt:''};db.customerMessages.push(reply);return {state:'ANSWER',reply};
    }
    if(!service.ownerFor(current[0]))return {state:'HELD'};
-   const task=service.task(current[0],'Review customer portal support request',taskKey,'Automated triage: open the customer portal conversation and verify the request before taking action.');return {state:'REVIEW',taskId:task.id};
+   const department=supportDepartment(last.body);
+   const task=service.task(current[0],department+' · Review customer portal request',taskKey,
+    'Open the customer portal conversation and verify the request before taking action.');
+   task.receivingDepartment=department;
+   task.dueAt=new Date(Date.parse(m.createdAt)+30*60000).toISOString();
+   return {state:'REVIEW',taskId:task.id,department,dueAt:task.dueAt};
   },['customerMessages','tasks'],async out=>{
    if(!['ANSWER','REVIEW'].includes(out.state))return;const v=await workspace(pool);
    if(out.state==='ANSWER'&&!v.customerMessages.some(x=>same(x.id,replyId)&&same(x.customerId,c.id)&&x.body===out.reply.body))throw Object.assign(Error('SUPPORT_READBACK_FAILED'),{status:503});
-   if(out.state==='REVIEW'&&!v.tasks.some(t=>tenantOk(t,tenant)&&same(t.id,out.taskId)&&t.journeyTaskKey===taskKey))throw Object.assign(Error('SUPPORT_READBACK_FAILED'),{status:503});
+   if(out.state==='REVIEW'&&!v.tasks.some(t=>tenantOk(t,tenant)&&same(t.id,out.taskId)&&t.journeyTaskKey===taskKey&&t.receivingDepartment===out.department&&t.dueAt===out.dueAt))throw Object.assign(Error('SUPPORT_READBACK_FAILED'),{status:503});
   },out=>['ANSWER','REVIEW'].includes(out.state));
   if(['ANSWER','REVIEW'].includes(result.state))created++;
   if(result.state==='REVIEW'||result.state==='HELD')held++;

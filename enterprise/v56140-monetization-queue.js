@@ -80,6 +80,7 @@ function outcome(result,attempt){
  if(result?.ignored===true)return ['PROCESSED',null];
  if(result?.ok!==true||!result.orderId||!['PAID','FAILED','CANCELED','PENDING','APPROVED'].includes(result.status))
   return ['RECONCILIATION_REQUIRED','UNVERIFIED_RESULT','payment.review'];
+ if(result.testMode===true)return ['PROCESSED',null];
  return ['PROCESSED',null,result.status==='PAID'?'order.paid':result.status==='FAILED'?'payment.failed':null];
 }
 async function run({pool,id,tenantId,attempts}){

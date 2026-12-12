@@ -45,3 +45,11 @@ test('loss of the writer during persistence cannot acknowledge a receipt',async(
  const res=f.response();await f.route(f.request(),res);assert.equal(res.code,503);
  assert.equal(f.records.length,0);assert.equal(f.jobs.length,0);
 });
+test('a denied Square signature cannot parse, write or enqueue even a valid-looking event',async()=>{
+ const f=fixture(),res=f.response();
+ f.context.squareSignatureValid=()=>false;
+ f.context.safeJsonParse=()=>assert.fail('signature must precede parsing');
+ await f.route(f.request(),res);
+ assert.equal(res.code,403);assert.equal(f.writes(),0);
+ assert.equal(f.records.length,0);assert.equal(f.jobs.length,0);
+});

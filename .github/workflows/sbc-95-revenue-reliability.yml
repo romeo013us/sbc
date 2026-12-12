@@ -66,6 +66,7 @@ jobs:
           node scripts/v6670-quote-order-journey.test.cjs
           node scripts/v6671-square-webhook-readback.test.cjs
           node --test test/sbc-square-webhook-receipt.test.cjs test/sbc-automation-finance.test.cjs test/sbc-monetization-queue-recovery.test.cjs test/sbc-autonomy-business-events.test.cjs test/sbc-autonomy-runtime.test.cjs test/sbc-autonomy-ledger.test.cjs
+          node --test test/sbc-automation-scorecard.test.cjs test/sbc-owner-executive-360.test.cjs test/sbc-native-service-agents.test.cjs test/sbc-promotion-ci.test.cjs test/sbc-automation-acceptance.test.cjs
           node scripts/v6672-site-checkout.test.cjs
           node --test scripts/sbc-website-checkout-replay.test.cjs
           node scripts/v6674-officebox-v2-handoff.test.cjs
@@ -147,6 +148,8 @@ jobs:
         run: npm run verify:v66:source && node --test test/v66-release-selection.test.cjs
       - name: Synthetic extracted deployment artifact adversarial proof
         run: node --test test/v66-deployment-artifact-gate.test.cjs
+      - name: Automation 200 voice authorization and signed provider callbacks with isolated fixtures
+        run: node --test test/sbc-call-command-live-v3-routes.test.cjs test/sbc-call-command-live-v3.test.cjs test/sbc-call-command-live-v3-wiring.test.cjs test/sbc-call-command-voice-preflight-v2.test.cjs test/sbc-twilio-voice-handlers.test.cjs
       - name: Session security
         run: node scripts/v65112-auth-session-safety-test.js
       - name: CRM tenant isolation
@@ -294,3 +297,19 @@ jobs:
         run: node scripts/runtime-integrity-test.js
       - name: Verify npm build command (prebuilt flat release; not a new ZIP build)
         run: npm run build
+
+  automation-acceptance:
+    needs: [ui-and-money, auth-and-tenant, writer-and-recovery, financial-vault-mysql, recovery-snapshot-mysql, security-and-package]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: '22' }
+      - name: Require every candidate suite and publish ten targets separately from results
+        env:
+          SBC_AUTOMATION_CHECKS: ${{ toJSON(needs) }}
+          SBC_AUTOMATION_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/sbc-automation-acceptance.cjs

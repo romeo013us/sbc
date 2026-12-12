@@ -24,7 +24,7 @@ test('ambiguous support requests become existing journey tasks without a custome
  const pool={query:async()=>[[{payload:JSON.stringify(saved)}]]};
  const service={db,ownerFor:()=>({id:'owner'}),task:(c,title,key)=>{const task={id:'t',tenantId:1,customerId:c.id,title,journeyTaskKey:key};db.tasks.push(task);return task;},transaction:async(work,keys,verify,shouldCommit)=>{const v=work();if(shouldCommit(v))saved=JSON.parse(JSON.stringify(db));await verify(v);return v;}};
  const opts={service,pool,tenant:1,canWrite:()=>true,clock:()=>now};
- assert.equal((await supportCycle(opts)).held,1);assert.equal(saved.tasks.length,1);assert.equal(saved.customerMessages.length,1);assert.equal((await supportCycle(opts)).created,0);
+ assert.equal((await supportCycle(opts)).held,1);assert.equal(saved.tasks.length,1);assert.equal(saved.tasks[0].receivingDepartment,'Billing');assert.equal(Date.parse(saved.tasks[0].dueAt),Date.parse(msg.createdAt)+1800000);assert.equal(saved.customerMessages.length,1);assert.equal((await supportCycle(opts)).created,0);
 });
 test('support never reports a reply verified when workspace persistence is absent',async()=>{
  const {supportCycle}=require('../enterprise/sbc-native-service-agents-v1.cjs');
