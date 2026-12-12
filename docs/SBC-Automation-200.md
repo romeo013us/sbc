@@ -16,11 +16,11 @@ The engineering target is **9.88 / 10** across ten equally weighted categories. 
 | System Reliability & Governance | 20 | 1 | 10 | 0 | 9 |
 | Call Command & Voice Authorization | 15 | 1 | 3 | 3 | 8 |
 | Print, Reseller & Vendor Fulfillment | 15 | 1 | 4 | 0 | 10 |
-| Financial Fortress | 15 | 1 | 2 | 2 | 10 |
+| Financial Fortress | 15 | 1 | 3 | 2 | 9 |
 | Lead Enrichment & Data Hygiene | 15 | 1 | 2 | 1 | 11 |
 | Client Portal, Retention & Academy | 15 | 0 | 1 | 1 | 13 |
 | Enterprise Security & Self-Healing | 25 | 2 | 10 | 0 | 13 |
-| **Program** | **200** | **13** | **67** | **9** | **111** |
+| **Program** | **200** | **13** | **68** | **9** | **110** |
 
 Wave 2 adds six rule-based review topics to the minute worker, bounded to two candidates per topic (one under backpressure). Source records are rechecked under transaction lock; each internal handoff is deduplicated by tenant, topic and record. This is candidate source scope, not a passing CI or production claim.
 
@@ -234,7 +234,7 @@ Wave 6 adds upcoming and overdue non-domain renewal review rules keyed by record
 | 138 | ACH / Wire Clearance Hold | Unassessed | — | — |
 | 139 | Expense Receipt Auto-Tagging | Unassessed | — | — |
 | 140 | Profit-First Sweep Calculation | Unassessed | — | — |
-| 141 | Duplicate Invoice Prevention | Unassessed | — | — |
+| 141 | Duplicate Invoice Prevention | Partial | Native Finance reconciliation flags reused stored checkout link identities and duplicate local order IDs, including pending checkouts; excludes conflicting records from captured-value projections. No invoice-creation gate or payment retry. | [test](../test/sbc-native-service-agents.test.cjs) |
 | 142 | Payment Link Geo/Velocity Check | Unassessed | — | — |
 | 143 | Automated W-9 / Contractor Gate | Unassessed | — | — |
 | 144 | Trailing 24-Hour Revenue Delta | Candidate | Native Finance worker compares the last 24 hours with the preceding 24 hours at a stable UTC hourly cutoff; excludes duplicated evidence, reversed, synthetic and other-tenant orders. Reports order values, not bank settlement. | [test](../test/sbc-native-service-agents.test.cjs) |
