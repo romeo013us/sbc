@@ -94,3 +94,14 @@ test('call authorization cannot override closed, archived or duplicate account r
   assert.equal(v3.evaluate({...opt,account:row}).allowed,false,status);
  }
 });
+
+test('call console distinguishes system configuration from contact review and hides setup keys from staff',()=>{
+ const ui=require('../public/sbc-call-command-live-v3.js');
+ const payload={ok:true,liveCallAvailable:false,reasons:['PHONE_INVALID','PHONE_NOT_VERIFIED','DNC_SCREENING_REQUIRED','OUTREACH_AUTHORIZATION_REQUIRED','CALLING_BASIS_UNVERIFIED','PROSPECT_TIME_ZONE_UNVERIFIED','VOICE_PROVIDER_NOT_READY','CALL_COMMAND_NOT_ENABLED'],activationState:'PROVIDER_SETUP_REQUIRED',missingSettings:['TWILIO_API_KEY_SID','SBC_CALL_COMMAND_TWIML_APP_SID']};
+ const owner=ui.statusText(payload,'owner'),staff=ui.statusText(payload,'account_manager');
+ assert.match(owner,/TWILIO_API_KEY_SID/);assert.match(owner,/SBC_CALL_COMMAND_TWIML_APP_SID/);
+ assert.match(owner,/Contact review/);assert.match(staff,/Owner action/);
+ assert.doesNotMatch(staff,/TWILIO_API_KEY_SID|SBC_CALL_COMMAND_TWIML_APP_SID/);
+ assert.doesNotMatch(owner,/\.\./);assert.doesNotMatch(staff,/\.\./);
+ assert.match(ui.statusText({ok:true,liveCallAvailable:false,reasons:['CALL_COMMAND_NOT_ENABLED'],activationState:'PAUSED_BY_OWNER'},'owner'),/paused by owner/i);
+});
