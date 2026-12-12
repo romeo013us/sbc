@@ -118,7 +118,10 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
   const proof=MONEY.proofFields(o);
   const tenantOrders=(ctx.db.orders||[]).filter(x=>Number(x.tenantId??x.tenant_id)===t);
   if(tenantOrders.filter(x=>String(x.id)===String(o.id)).length!==1||tenantOrders.filter(x=>MONEY.proofFields(x).id===proof.id).length!==1)throw Error('DUPLICATE_CAPTURE_RECONCILIATION_REQUIRED');
-  if(NEGATIVE.has(val(o.paymentStatus).toUpperCase())||NEGATIVE.has(proof.state))
+  if(tenantOrders.filter(x=>MONEY.proofFields(x).order===proof.order).length!==1||
+     (proof.link&&tenantOrders.filter(x=>MONEY.proofFields(x).link===proof.link).length!==1))
+   throw Error('DUPLICATE_CAPTURE_RECONCILIATION_REQUIRED');
+  if(NEGATIVE.has(val(o.paymentStatus).toUpperCase())||NEGATIVE.has(proof.state)||/^(refunded|chargeback|charged.back|void|voided|cancelled|canceled|deleted)$/i.test(val(o.status)))
    throw Error('REFUNDED_ORDER_INELIGIBLE');
   const amount=Number(o.price??o.total);
   if(!Number.isFinite(amount)||amount<=0||amount>1000000||
@@ -769,7 +772,7 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
     const used=rows.filter(c=>CALC.miamiMonth(creditRow(c).capturedAt)===month);
     for(const c of used){
      const {order,proof,grossCents}=findOrder(ctx,t,String(c.order_id));
-     if(grossCents!==Number(c.gross_cents)||HASH(proof.id)!==c.square_payment_hash||String(order.customerId)!==String(c.customer_id))
+     if(grossCents!==Number(c.gross_cents)||HASH(proof.id)!==c.square_payment_hash||String(order.customerId)!==String(c.customer_id)||Date.parse(proof.completedAt)!==Date.parse(creditRow(c).capturedAt))
       throw Error('CAPTURE_OR_ORDER_CHANGED_RECONCILIATION_REQUIRED');
     }
     const outcome=createReport(t,m,month,rows,terms[0],null);
@@ -798,7 +801,7 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    catch(_){throw Object.assign(Error('CAPTURE_OR_ORDER_CHANGED_RECONCILIATION_REQUIRED'),{status:409});}
    const {order,proof,grossCents}=payment;
    if(grossCents!==Number(row.gross_cents)||HASH(proof.id)!==String(row.square_payment_hash)||
-      String(order.customerId)!==String(row.customer_id)||CALC.miamiMonth(proof.completedAt)!==month)
+      String(order.customerId)!==String(row.customer_id)||Date.parse(proof.completedAt)!==Date.parse(creditRow(row).capturedAt)||CALC.miamiMonth(proof.completedAt)!==month)
     throw Object.assign(Error('CAPTURE_OR_ORDER_CHANGED_RECONCILIATION_REQUIRED'),{status:409});
   }
   const computed=createReport(t,m,month,credits,{tier:String(locked.tier)},null);
@@ -827,12 +830,14 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
     await validateClosedStatement(conn,ctx,t,m,month,old,{enforcePayday:true});
     if(HOLD.isHoldTier(old.tier)&&b.confirmProviderDisputesReviewed!==true)throw Error('CURRENT_PROVIDER_DISPUTE_REVIEW_REQUIRED');
     if(approval){
-     await conn.query("UPDATE sbc_commission_statement_v1 SET status='APPROVED',approved_by=?,approved_at=UTC_TIMESTAMP(3) WHERE tenant_id=? AND manager_id=? AND month_key=? AND status='DRAFT'",
+     const [ack]=await conn.query("UPDATE sbc_commission_statement_v1 SET status='APPROVED',approved_by=?,approved_at=UTC_TIMESTAMP(3) WHERE tenant_id=? AND manager_id=? AND month_key=? AND status='DRAFT'",
       [actor,t,m,month]);
+     if(ack?.affectedRows!==1)throw Object.assign(Error('COMMISSION_TRANSITION_CONFLICT'),{status:409});
      await audit(conn,t,m,month,'COMMISSION_APPROVED',actor,{commissionCents:Number(old.commission_cents)});
     }else{
-     await conn.query("UPDATE sbc_commission_statement_v1 SET status='PAID',paid_by=?,paid_at=UTC_TIMESTAMP(3),external_payment_reference=? WHERE tenant_id=? AND manager_id=? AND month_key=? AND status='APPROVED'",
+     const [ack]=await conn.query("UPDATE sbc_commission_statement_v1 SET status='PAID',paid_by=?,paid_at=UTC_TIMESTAMP(3),external_payment_reference=? WHERE tenant_id=? AND manager_id=? AND month_key=? AND status='APPROVED'",
       [actor,paymentRef,t,m,month]);
+     if(ack?.affectedRows!==1)throw Object.assign(Error('COMMISSION_TRANSITION_CONFLICT'),{status:409});
      await audit(conn,t,m,month,'EXTERNAL_PAYMENT_RECORDED',actor,{paymentReferenceHash:HASH(paymentRef),commissionCents:Number(old.commission_cents),providerPaidStatusVerified:false});
     }
     return {status:nextStatus,commissionCents:Number(old.commission_cents)};
