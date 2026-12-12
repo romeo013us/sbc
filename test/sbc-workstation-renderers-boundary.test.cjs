@@ -145,6 +145,14 @@ test('AM CRM connection distinguishes verified empty portfolio from missing evid
    assert.equal(nodes.sbcAmCrmConnection.textContent==='CRM portfolio verified',status==='verified');
   }
   state.lang='es';sandbox.renderCrmConnection();assert.equal(nodes.sbcAmCrmConnection.textContent,'Cartera CRM verificada');
+  state.lang='en';state.accounts=[{phoneStatus:'missing'},{phoneStatus:'invalid'}];sandbox.renderCrmConnection();
+  assert.match(nodes.sbcAmCrmConnection.textContent,/all phone fields require owner review/);
+  assert.equal(nodes.sbcAmCrmIndicator.style.visibility,'hidden');
+  state.accounts=[{phoneStatus:'recorded'},{phoneStatus:'missing'}];sandbox.renderCrmConnection();
+  assert.equal(nodes.sbcAmCrmIndicator.style.visibility,'visible');
+  state.accounts=[];sandbox.renderCrmConnection();
+  assert.equal(nodes.sbcAmCrmConnection.textContent,'CRM portfolio verified');
+
   assert.match(js,/state\.accounts=verifiedPortfolioAccounts\(p\);state\.portfolioStatus='verified'/);
   assert.match(js,/function renderProfessionalWorkspace\(\)\{\s*renderCrmConnection\(\)/);
  }

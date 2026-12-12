@@ -49,3 +49,15 @@ test('worker holds incomplete curriculum evidence and never persists guidance fo
  const rows=new Map();const pool={query:async(sql,args)=>{if(sql.startsWith('SELECT'))return [[...(rows.has(args[1])?[{value_json:rows.get(args[1])}]:[])]];rows.set(args[2],args[3]);return [{affectedRows:1}];}};
  const result=await cycle({db,pool,tenant:1,canWrite:()=>true,clock:()=>now});assert.equal(result.eligible,1);assert.equal(result.held,1);assert.deepEqual([...rows.keys()],['e1']);assert.equal(JSON.parse(rows.get('e1')).state,'CURRICULUM_GAP');
 });
+
+test('AM auto training identifies each unfinished checkpoint without changing progress or granting certification',()=>{
+ const db=fixture(),user={...employee,role:'account_manager'};db.users=[user];
+ const course=db.settings.trainingCenterV2.courses[0];course.id='sbc-account-manager-mastery-20261122';course.role='account_manager';
+ db.settings.trainingCenterV2.assignments[0].courseId=course.id;
+ const gates={MODULES:['m'],completed:()=>true,objectivePassed:()=>false,practiced:()=>false,labPassed:()=>true,canEnter:()=>true};
+ const before=JSON.stringify(db),p=plan(db,user,1,{amGates:gates});
+ assert.deepEqual(p.missingCheckpoints,['KNOWLEDGE_CHECK','GUIDED_PRACTICE']);
+ assert.equal(p.nextCheckpoint,'KNOWLEDGE_CHECK');assert.equal(p.certificationGranted,false);assert.equal(JSON.stringify(db),before);
+ gates.canEnter=()=>false;const held=plan(db,user,1,{amGates:gates});
+ assert.equal(held.state,'ACADEMY_GATE_REVIEW');assert.equal(held.nextCheckpoint,null);
+});

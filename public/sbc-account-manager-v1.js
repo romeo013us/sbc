@@ -182,8 +182,9 @@
   const label=$('sbcAmCrmConnection'),indicator=$('sbcAmCrmIndicator');
   if(!label||!indicator)return;
   const labels=state.lang==='es'?{pending:'Verificando cartera CRM…',training:'CRM en modo de capacitación',unavailable:'Cartera CRM no verificada',verified:'Cartera CRM verificada'}:{pending:'Checking CRM portfolio…',training:'CRM training mode',unavailable:'CRM portfolio unavailable',verified:'CRM portfolio verified'};
-  label.textContent=labels[state.portfolioStatus]||labels.unavailable;
-  indicator.style.visibility=state.portfolioStatus==='verified'?'visible':'hidden';
+  const phoneIncident=state.portfolioStatus==='verified'&&Array.isArray(state.accounts)&&state.accounts.length>0&&state.accounts.every(a=>a?.phoneStatus==='missing'||a?.phoneStatus==='invalid'||(!a?.phoneStatus&&!globalThis.SBCCallCommand?.cleanPhone(a?.phone)));
+  label.textContent=phoneIncident?(state.lang==='es'?'Cartera cargada · teléfonos requieren revisión del propietario':'CRM loaded · all phone fields require owner review'):(labels[state.portfolioStatus]||labels.unavailable);
+  indicator.style.visibility=state.portfolioStatus==='verified'&&!phoneIncident?'visible':'hidden';
  }
  function renderProfessionalWorkspace(){
   renderCrmConnection();
@@ -586,7 +587,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   // Social Studio maintains separate permissions; its queue cannot hide valid CRM accounts.
   state.handoffs=[];state.handoffStatus='pending';
   $('rolePill').textContent=(state.role==='owner'?'OWNER':'ACCOUNT MANAGER')+' · TENANT '+p.tenantId;
-  $('metrics').innerHTML=[['Contacts',state.accounts.length],['Numbers on file',state.accounts.filter(x=>x.phoneStatus==='recorded'||(!x.phoneStatus&&window.SBCCallCommand?.cleanPhone(x.phone))).length],['Need phone research',state.accounts.filter(x=>x.phoneStatus==='missing'||x.phoneStatus==='invalid'||(!x.phoneStatus&&!window.SBCCallCommand?.cleanPhone(x.phone))).length],['Contact restricted',state.accounts.filter(x=>x.doNotContact).length]].map(([label,v])=>`<div class="metric"><strong>${escapeHtml(v)}</strong><small>${escapeHtml(label)}</small></div>`).join('');
+  $('metrics').innerHTML=[['Contacts',state.accounts.length],['Numbers on file',state.accounts.filter(x=>x.phoneStatus==='recorded'||(!x.phoneStatus&&window.SBCCallCommand?.cleanPhone(x.phone))).length],[p.phoneHealth?.status==='OWNER_RECONCILIATION_REQUIRED'?'Phone data · owner review':'Missing or invalid phone fields',state.accounts.filter(x=>x.phoneStatus==='missing'||x.phoneStatus==='invalid'||(!x.phoneStatus&&!window.SBCCallCommand?.cleanPhone(x.phone))).length],['Contact restricted',state.accounts.filter(x=>x.doNotContact).length]].map(([label,v])=>`<div class="metric"><strong>${escapeHtml(v)}</strong><small>${escapeHtml(label)}</small></div>`).join('');
   renderAccountGrid();void loadRevenueActions();
   $('socialCustomer').innerHTML=accountOptions();renderHandoffs();if(state.selected)openAccount(state.selected);void loadHandoffs();if(state.view==='social')void socialLoad().catch(showSocialUnavailable);
  }catch(e){
@@ -1006,7 +1007,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
    if(!phone)return manualSay('Enter a valid phone number, including country code when needed.');
    const matches=state.accounts.filter(a=>window.SBCCallCommand?.cleanPhone(a.phone)===phone&&!blockedAccount(a));
    if(matches.length>1)return manualSay('Multiple matching accounts. Choose the correct contact.');
-   if(matches.length===0){window.SBCCallCommand?.clear();state.selected=null;$('accountDetail').hidden=true;window.SBCCallCommandLiveV3?.openManual({phone,role:state.role,lang:state.lang});return manualSay('Independent number · review call readiness below. No CRM record is required.');}
+   if(matches.length===0){window.SBCCallCommand?.clear();state.selected=null;$('accountDetail').hidden=true;window.SBCCallCommandLiveV3?.openManual({phone,role:state.role,lang:state.lang});return manualSay('No match in your loaded assigned accounts. Server will check whether this number belongs to an existing CRM record before any independent call is permitted.');}
    openAccount(matches[0].id);
    manualSay('Matched '+String(matches[0].businessName||'assigned account')+'. Review server call readiness below and press Call Now when permitted.');
   };
