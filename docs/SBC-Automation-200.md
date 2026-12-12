@@ -9,7 +9,7 @@ The engineering target is **9.88 / 10** across ten equally weighted categories. 
 | Division | Total | Candidate | Partial | Deferred | Unassessed |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Lead Intake & CRM Routing | 15 | 2 | 9 | 0 | 4 |
-| Sales Pipeline & Dialer Operations | 15 | 2 | 4 | 0 | 9 |
+| Sales Pipeline & Dialer Operations | 15 | 2 | 5 | 0 | 8 |
 | Order Fulfillment & Provisioning | 20 | 1 | 4 | 1 | 14 |
 | Billing & Financial Controls | 15 | 0 | 10 | 1 | 4 |
 | Messaging 360 & Communications | 15 | 1 | 9 | 0 | 5 |
@@ -20,7 +20,7 @@ The engineering target is **9.88 / 10** across ten equally weighted categories. 
 | Lead Enrichment & Data Hygiene | 15 | 1 | 2 | 1 | 11 |
 | Client Portal, Retention & Academy | 15 | 0 | 1 | 1 | 13 |
 | Enterprise Security & Self-Healing | 25 | 2 | 10 | 0 | 13 |
-| **Program** | **200** | **13** | **69** | **9** | **109** |
+| **Program** | **200** | **13** | **70** | **9** | **108** |
 
 Wave 2 adds six rule-based review topics to the minute worker, bounded to two candidates per topic (one under backpressure). Source records are rechecked under transaction lock; each internal handoff is deduplicated by tenant, topic and record. This is candidate source scope, not a passing CI or production claim.
 
@@ -81,7 +81,7 @@ Wave 6 adds upcoming and overdue non-domain renewal review rules keyed by record
 | 020 | Quote Expiration Timer | Candidate | A sent quote past its recorded validity date generates one internal Sales review; no automatic price or status changes. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 021 | Proposal Viewed Alert | Unassessed | — | — |
 | 022 | Deposit-to-Deal Won | Unassessed | — | — |
-| 023 | Commission Ledger Entry | Unassessed | — | — |
+| 023 | Commission Ledger Entry | Partial | Existing owner-attested credit ledger and signed monthly terms; statement close, approval and external payment attestation now recheck exact capture time, unique provider order/payment/link identities and reversal status. No automatic credits or payouts. | [test](../scripts/sbc-sales-approval-recheck.test.cjs) |
 | 024 | Pipeline Bottleneck Alert | Candidate | Queue one Sales review for a sent proposal unchanged over five days. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 025 | Academy 360 Gate | Partial | Checks the phone permission certificate and revocation. Inbound claiming is separate. | [test](../test/sbc-call-command-live-v3.test.cjs) |
 | 026 | Daily Call Quota Counter | Unassessed | — | — |
