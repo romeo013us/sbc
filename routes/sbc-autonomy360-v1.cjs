@@ -9,16 +9,19 @@ const {createRuntime}=require('../enterprise/sbc-autonomy-runtime-v1.cjs');
 const ACADEMY_DIRECTOR=require('../enterprise/sbc-academy-director-v1.cjs');
 const AM_GATES=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const SERVICE_AGENTS=require('../enterprise/sbc-native-service-agents-v1.cjs');
-function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,reconcilePaidOrders,reconcileInquiryTasks,getDb,getJourney,backgroundPressure=()=>null,agentsAllowed=()=>false,routinesAllowed=agentsAllowed,clock=Date.now,backgroundRuntime=process.env.NODE_ENV==='production'&&process.env.SBC_RUNTIME_ROLE==='writer'&&process.env.SBC_AUTONOMY_RUNTIME_ENABLED!=='false'}){
+function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,reconcilePaidOrders,reconcileInquiryTasks,getDb,getJourney,outboundAllowed=()=>false,sendOutboxEmail,sendOutboxSms,backgroundPressure=()=>null,agentsAllowed=()=>false,routinesAllowed=agentsAllowed,clock=Date.now,backgroundRuntime=process.env.NODE_ENV==='production'&&process.env.SBC_RUNTIME_ROLE==='writer'&&process.env.SBC_AUTONOMY_RUNTIME_ENABLED!=='false'}){
  const guard=()=>{if(agentsAllowed()!==true)throw Error('AGENT_POLICY_HOLD');};
  const backgroundAllowed=()=>canWrite()===true&&routinesAllowed()===true;
  const outbox=require('../enterprise/sbc-messaging-outbox-v1.cjs');
  const outboxSchema=new WeakSet();
+ const outboxPolicy=require('../enterprise/sbc-outbox-owner-policy.cjs');
+ const dispatchReady=()=>outboundAllowed()===true&&typeof getDb==='function'&&typeof sendOutboxEmail==='function'&&typeof sendOutboxSms==='function';
+ const transport=()=>({authorize:context=>outboxPolicy.authorize({pool:getPool(),db:getDb(),context}),isSuppressed:async context=>!(await outboxPolicy.authorize({pool:getPool(),db:getDb(),context})),sendEmail:sendOutboxEmail,sendSms:sendOutboxSms});
  const runtime=createRuntime({tenant:corporateTenant,getPool,canWrite:backgroundAllowed,clock,
   outbox:async(tenant,{limit})=>{const pool=getPool(),allowed=()=>backgroundAllowed()&&getPool()===pool;
    if(!outboxSchema.has(pool)){await outbox.ensureSchema(pool,tenant,allowed);outboxSchema.add(pool);}
-   // No live transport adapter is activated by this release. Recover expired leases and report exceptions only.
-   return outbox.processOutboxBatch(pool,tenant,{limit,canWrite:allowed});
+   if(!dispatchReady())return outbox.processOutboxBatch(pool,tenant,{limit,canWrite:allowed});
+   return outbox.processOutboxBatch(pool,tenant,{limit,canWrite:()=>allowed()&&dispatchReady(),...transport()});
   },
   workstation:typeof getDb==='function'?async tenant=>{const pool=getPool(),db=getDb();return require('../enterprise/sbc-workstation-watchdog.cjs').cycle({pool,tenant,users:db?.users,customers:db?.customers,clock,config:require('../enterprise/sbc-call-command-live-v3.cjs').settings(),canRun:()=>backgroundAllowed()&&getPool()===pool});}:undefined,
   handoffs:async(tenant,{limit})=>{
@@ -30,6 +33,18 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
    return routed;
   },inquiries:reconcileInquiryTasks,delivery:typeof reconcilePaidOrders==='function'?async(tenant,options)=>{const pool=getPool(),allowed=()=>backgroundAllowed()&&getPool()===pool;const result=await reconcilePaidOrders(tenant,options);if(typeof getJourney!=='function')return result;const report=getJourney().recoveryEvidence(tenant);await require('../enterprise/sbc-autonomy-recovery-receipts.cjs').record({pool,tenant,report,canWrite:allowed});return {...result,held:Math.max(result.held,report.held),remaining:Math.max(result.remaining,report.held)};}:undefined,academy:typeof getDb==='function'?(tenant,options)=>{guard();const pool=getPool();return ACADEMY_DIRECTOR.cycle({db:getDb(),pool,tenant,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool,amGates:AM_GATES,clock,limit:options.limit});}:undefined,support:typeof getJourney==='function'?(tenant,options)=>{guard();const pool=getPool();return SERVICE_AGENTS.supportCycle({service:getJourney(),pool,tenant,clock,limit:options.limit,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool});}:undefined,finance:typeof getJourney==='function'?(tenant)=>{guard();const pool=getPool();return SERVICE_AGENTS.financeCycle({pool,tenant,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool});}:undefined,log:e=>console.info('[SBC_AUTONOMY360] '+JSON.stringify(e))});
  if(backgroundRuntime===true)runtime.start();
+ app.post('/api/owner/autonomy360/outbox/queue',auth,ownerOnly,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+   const tenant=tenantOf(req),pool=getPool(),allowed=()=>backgroundAllowed()&&getPool()===pool&&dispatchReady();
+   if(tenant!==corporateTenant||req.user?.role!=='owner'||req.user?.active===false)return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
+   if(!pool||!allowed())return res.status(423).json({ok:false,error:'OUTBOX_DISPATCH_NOT_ENABLED'});
+   if(!outboxSchema.has(pool)){await outbox.ensureSchema(pool,tenant,allowed);outboxSchema.add(pool);}
+   const message=await outboxPolicy.prepare({pool,db:getDb(),tenant,actor:{...req.user,tenantId:req.user.tenantId??tenant},body:req.body});
+   const queued=await outbox.enqueueMessage(pool,tenant,message,{canWrite:allowed});
+   return res.status(202).json({ok:true,...queued,providerCalled:false});
+  }catch(e){const code=e?.message;if(code==='OWNER_REQUIRED'||code==='MESSAGE_PERMISSION_UNVERIFIED')return res.status(403).json({ok:false,error:code});if(/^INVALID_(OWNER_MESSAGE|OUTBOX_)/.test(code||''))return res.status(422).json({ok:false,error:code});if(code==='OUTBOX_IDENTITY_CONFLICT')return res.status(409).json({ok:false,error:code});return res.status(503).json({ok:false,error:'OUTBOX_QUEUE_UNVERIFIED'});}
+ });
  app.get('/api/sbc/academy-director/v1/my-guidance',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   try{const tenant=tenantOf(req),db=typeof getDb==='function'?getDb():null;const user=(db?.users||[]).find(u=>String(u.id)===String(req.user?.id)&&Number(u.tenantId)===tenant&&u.role===req.user?.role&&u.active!==false);
