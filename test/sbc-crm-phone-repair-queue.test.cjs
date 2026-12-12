@@ -12,7 +12,7 @@ function fixture(){
   if(sql.startsWith('SELECT')&&sql.includes('ORDER BY'))return [row?.status==='QUEUED'?[{...row}]:[]];
   if(sql.startsWith('SELECT'))return [row?[{...row}]:[]];
   if(sql.includes('attempts=attempts+1')){if(row.status!=='QUEUED'||row.attempts!==args[2])return [{affectedRows:0}];row.attempts++;return [{affectedRows:1}];}
-  if(sql.startsWith('UPDATE')){if(row.status!=='QUEUED'||row.attempts!==args[4])return [{affectedRows:0}];row.status=args[0];row.last_error=args[1];return [{affectedRows:1}];}
+  if(sql.startsWith('UPDATE')){if(row.status!=='QUEUED'||row.attempts!==args[5])return [{affectedRows:0}];row.status=args[0];row.last_error=args[1];return [{affectedRows:1}];}
   throw Error('unexpected query');
  }};
  const opts={pool,tenant:1,canWrite:()=>allowed,clock:()=>now};
