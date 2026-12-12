@@ -8,7 +8,7 @@ const suites=[
  'test/sbc-outbox-owner-policy.test.cjs','test/sbc-billing-deadlock-recovery.test.cjs',
  'test/sbc-crm-phone-recovery.test.cjs','test/sbc-crm-phone-repair-queue.test.cjs','test/sbc-phone-research-handoffs.test.cjs','test/sbc-backup-integrity.test.cjs','test/sbc-scheduled-backup.test.cjs','test/sbc-backup-offsite.test.cjs',
  'test/sbc-workstation-call-recovery.test.cjs','test/sbc-workstation-watchdog.test.cjs',
- 'test/sbc-autonomy-runtime.test.cjs','test/sbc-connected-journey.test.cjs',
+ 'test/sbc-autonomy-runtime.test.cjs','test/sbc-connected-journey.test.cjs','test/sbc-officebox-sync-audit.test.cjs',
  'test/sbc-square-webhook-receipt.test.cjs','test/sbc-automation-scorecard.test.cjs'
 ];
 const sha=v=>crypto.createHash('sha256').update(v).digest('hex');
