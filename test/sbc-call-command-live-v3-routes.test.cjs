@@ -193,6 +193,8 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   state.customers.push({id:'after-permit',tenant_id:7,phone:'305-555-0147',status:'Do Not Call'});
   assert.equal((await twilioPost(web,params)).status,403,'suppression added after permit must block signed dial');
   state.customers.pop();
+  assert.equal((await request('POST',manual+'/authorization',manualApproval,'owner')).status,200);
+  assert.equal((await request('POST',manual+'/start',{phone:number,requestId:'7'.repeat(32)})).status,409,'CRM and manual calls share worker lock');
   const connection=await twilioPost(web,params);
   assert.equal(connection.status,200,connection.text);
   assert(connection.text.includes('+13055550147'),'Dial must use authoritative CRM phone');
@@ -221,6 +223,27 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   state.customers.push({id:'dnc-copy',tenant_id:7,phone:'(305) 555-0147',status:'DNC'});
   assert.equal((await request('POST',url+'/call-authorization',approval,'owner')).status,409,
    'another account with the same suppressed phone must block owner approval');
+  assert.equal((await request('POST',manual+'/readiness',{phone:number})).data.liveCallAvailable,true);
+  const free=await request('POST',manual+'/start',{phone:number,requestId:'6'.repeat(32)});
+  assert.equal(free.status,200,JSON.stringify(free.data));
+  assert.equal(state.customers.length,2,'manual call has not created a customer');
+  const freeParams={AttemptId:free.data.attemptId,From:'client:'+V3.identityFor(7,'m1'),AccountSid:sid,CallSid:'CA'+'6'.repeat(32),To:'+19998887777'};
+  state.customers.push({id:'manual-dnc',tenant_id:7,phone:number,status:'DNC'});
+  assert.equal((await twilioPost(web,freeParams)).status,403,'new suppression blocks an already prepared manual call');
+  state.customers.pop();
+  const freeDial=await twilioPost(web,freeParams);
+  assert.equal(freeDial.status,200,freeDial.text);assert(freeDial.text.includes(number));assert(!freeDial.text.includes(freeParams.To));
+  assert.equal((await twilioPost(web,freeParams)).status,403);
+  const freeStatus='/api/v6606/crm/call-command/status?attempt='+free.data.attemptId;
+  assert.equal((await twilioPost(freeStatus,{AccountSid:sid,CallSid:'CA'+'7'.repeat(32),CallStatus:'completed'})).status,200);
+  const freeHistory=await request('POST',manual+'/history',{phone:number});
+  assert.equal(freeHistory.data.history[0].status,'COMPLETED');
+  assert.equal((await request('POST',manual+'/history',{phone:number},'outsider')).data.history.length,0);
+  const secondManual=await request('POST',manual+'/start',{phone:number,requestId:'5'.repeat(32)});
+  assert.equal(secondManual.status,200);
+  assert.equal((await request('POST',manual+'/revoke',{phone:number},'owner')).status,200);
+  assert.equal((await twilioPost(web,{...freeParams,AttemptId:secondManual.data.attemptId})).status,403,'revocation invalidates prepared manual permit');
+
  }finally{
   if(server)await new Promise(resolve=>server.close(resolve));
   for(const [k,v] of Object.entries(snapshot)){if(v===undefined)delete env[k];else env[k]=v}
