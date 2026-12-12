@@ -118,3 +118,9 @@ test('a checksum-verified backup remains a review hold until isolated restore is
  await runtime.tick();assert.equal(runtime.status().lanes.backup.integrityVerified,true);assert.equal(runtime.status().lanes.backup.restoreVerified,false);assert.equal(runtime.status().businessOutcome,'review_required');assert.equal(runtime.status().externalCalls,0);
  enabled=false;await runtime.tick();assert.equal(calls,1);assert.equal(runtime.status().lanes.backup.status,'blocked');
 });
+
+test('scheduled backup producer remains gated and cannot claim a production restore',async()=>{
+ const pool={};let allowed=true,calls=0;
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>allowed,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),backupProducer:async()=>{calls++;return {created:1,eligible:1,held:1,remaining:0,status:'LOCAL_BACKUP_CREATED',localIntegrityVerified:true,restoreVerified:false,offsiteVerified:false,externalCalls:0};}});
+ await runtime.tick();assert.equal(runtime.status().lanes.backupProducer.localIntegrityVerified,true);assert.equal(runtime.status().lanes.backupProducer.restoreVerified,false);assert.equal(runtime.status().businessOutcome,'review_required');allowed=false;await runtime.tick();assert.equal(calls,1);assert.equal(runtime.status().lanes.backupProducer.status,'blocked');
+});
