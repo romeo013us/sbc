@@ -11,16 +11,16 @@ The engineering target is **9.88 / 10** across ten equally weighted categories. 
 | Lead Intake & CRM Routing | 15 | 2 | 9 | 0 | 4 |
 | Sales Pipeline & Dialer Operations | 15 | 2 | 4 | 0 | 9 |
 | Order Fulfillment & Provisioning | 20 | 1 | 4 | 1 | 14 |
-| Billing & Financial Controls | 15 | 0 | 8 | 1 | 6 |
+| Billing & Financial Controls | 15 | 0 | 9 | 1 | 5 |
 | Messaging 360 & Communications | 15 | 1 | 9 | 0 | 5 |
 | System Reliability & Governance | 20 | 1 | 10 | 0 | 9 |
 | Call Command & Voice Authorization | 15 | 1 | 3 | 3 | 8 |
 | Print, Reseller & Vendor Fulfillment | 15 | 1 | 4 | 0 | 10 |
-| Financial Fortress | 15 | 0 | 2 | 2 | 11 |
+| Financial Fortress | 15 | 1 | 2 | 2 | 10 |
 | Lead Enrichment & Data Hygiene | 15 | 1 | 2 | 1 | 11 |
 | Client Portal, Retention & Academy | 15 | 0 | 1 | 1 | 13 |
 | Enterprise Security & Self-Healing | 25 | 2 | 10 | 0 | 13 |
-| **Program** | **200** | **12** | **66** | **9** | **113** |
+| **Program** | **200** | **13** | **67** | **9** | **111** |
 
 Wave 2 adds six rule-based review topics to the minute worker, bounded to two candidates per topic (one under backpressure). Source records are rechecked under transaction lock; each internal handoff is deduplicated by tenant, topic and record. This is candidate source scope, not a passing CI or production claim.
 
@@ -125,7 +125,7 @@ Wave 6 adds upcoming and overdue non-domain renewal review rules keyed by record
 | 054 | Grace-Period Suspension | Deferred | Require an approved collections policy before changing customer access. | — |
 | 055 | Auto-Reactivation on Payment | Unassessed | — | — |
 | 056 | Chargeback Freeze & Evidence Pack | Partial | Excludes disputed and reversed orders from current capture totals. No freeze or evidence export. | [test](../test/sbc-native-service-agents.test.cjs) |
-| 057 | Monthly MRR & Cash-Collected Rollup | Unassessed | — | — |
+| 057 | Monthly MRR & Cash-Collected Rollup | Partial | Native Finance worker records UTC month-to-date order values from reconciled stored Square capture metadata. MRR and bank cash collected remain explicitly unavailable. | [test](../test/sbc-native-service-agents.test.cjs) |
 | 058 | Refund Approval Gate | Unassessed | — | — |
 | 059 | Tax Jurisdiction Tagging | Unassessed | — | — |
 | 060 | Invoice PDF Receipting | Unassessed | — | — |
@@ -237,7 +237,7 @@ Wave 6 adds upcoming and overdue non-domain renewal review rules keyed by record
 | 141 | Duplicate Invoice Prevention | Unassessed | — | — |
 | 142 | Payment Link Geo/Velocity Check | Unassessed | — | — |
 | 143 | Automated W-9 / Contractor Gate | Unassessed | — | — |
-| 144 | Trailing 24-Hour Revenue Delta | Unassessed | — | — |
+| 144 | Trailing 24-Hour Revenue Delta | Candidate | Native Finance worker compares the last 24 hours with the preceding 24 hours at a stable UTC hourly cutoff; excludes duplicated evidence, reversed, synthetic and other-tenant orders. Reports order values, not bank settlement. | [test](../test/sbc-native-service-agents.test.cjs) |
 | 145 | Zero-Balance API Fail-Safe | Unassessed | — | — |
 
 ### 10. Lead Enrichment & Data Hygiene
