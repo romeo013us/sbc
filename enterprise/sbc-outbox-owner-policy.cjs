@@ -39,5 +39,5 @@ async function prepare({pool,db,tenant,actor,body}){
  if(!await authorize({pool,db,context:{tenant,...msg}}))throw Error('MESSAGE_PERMISSION_UNVERIFIED');
  return msg;
 }
-function currentCustomer(db,context){const ref=identity(context.idempotencyKey);return ref?unique(db?.customers,ref.customerId,context.tenant):null;}
+function currentCustomer(db,context){const ref=identity(context.idempotencyKey),c=ref?unique(db?.customers,ref.customerId,context.tenant):null;return c&&activeOwner(db,ref.ownerId,context.tenant)&&!blocked(c,context.channel)&&destination(context.channel,c)===context.recipient?c:null;}
 module.exports={prepare,authorize,currentCustomer};
