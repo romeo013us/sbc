@@ -1,5 +1,28 @@
 'use strict';
 // Transaction boundary: caller retains authenticated owner, recovery, writer and text guards.
+const {phone:canonicalPhone}=require('../enterprise/sbc-call-command-voice-preflight-v2.cjs');
+const verticals=Object.freeze([
+ ['Barber Shop',/\b(?:barber\s*shop|barbershop|barbering|barbers)\b/i],
+ ['Dental',/\b(?:dentist|dentistry|dental)\b/i],
+ ['Auto Repair',/\b(?:auto repair|automotive repair|auto body|collision repair|tire shop)\b/i],
+ ['Restaurant',/\b(?:restaurant|pizzeria|taqueria|diner)\b/i],
+ ['Beauty Salon',/\b(?:beauty salon|hair salon|nail salon)\b/i],
+ ['Construction',/\b(?:construction|general contractor|roofing)\b/i]
+]);
+function reviewLead(r){
+ const categories=verticals.filter(([,pattern])=>pattern.test(r.businessName));
+ const industry=r.industry||(categories.length===1?categories[0][0]:'');
+ const industryBasis=r.industry?'provided':industry?'business-name-rule':'unclassified';
+ const rawPhone=r.phone||'',rawEmail=r.email||'',phone=canonicalPhone(rawPhone);
+ const emailMatch=rawEmail.match(/^([^\s@]+)@([^\s@.]+(?:\.[^\s@.]+)+)$/);
+ const email=emailMatch?emailMatch[1]+'@'+emailMatch[2].toLowerCase():'';
+ const contactReview=[];
+ if(rawPhone&&!phone)contactReview.push('PHONE_INVALID');
+ if(rawEmail&&!email)contactReview.push('EMAIL_INVALID');
+ if(!phone&&!email)contactReview.push('CONTACT_RESEARCH_REQUIRED');
+ return {...r,phone:phone||rawPhone,email:email||rawEmail,industry,industryBasis,contactReview,
+  duplicatePhone:phone?phone.slice(1):'',duplicateEmail:email?email.toLowerCase():''};
+}
 function createCrmLeadHandlers(getContext){
  return {async importRows(req,res,{dryRun,normalized,normPhone,normEmail,normName}){
  const {requireRequestTenant,mysqlPool,getDb,id,now,sqlDateTime}=getContext();
@@ -13,17 +36,18 @@ function createCrmLeadHandlers(getContext){
   if(!tenantCols.length)return res.status(503).json({ok:false,code:'TENANT_SCHEMA_NOT_READY',error:'The customer table is missing tenant_id. Import is disabled to protect tenant isolation; no records were changed.'});
   if(!dryRun)await conn.beginTransaction();
   const seen=new Set(),results=[],created=[];
-  for(const r of normalized){
-   const p=normPhone(r.phone),e=normEmail(r.email),b=normName(r.businessName),keys=[p?'p:'+p:'',e?'e:'+e:'',b?'b:'+b:''].filter(Boolean);
+  for(const original of normalized){
+   const r=reviewLead(original);
+   const p=r.duplicatePhone,e=r.duplicateEmail,b=normName(r.businessName),keys=[p?'p:'+p:'',e?'e:'+e:'',b?'b:'+b:''].filter(Boolean);
    const localKey=keys.find(k=>seen.has(k));let duplicate=null;
    if(localKey)duplicate={business_name:r.businessName,match:'duplicate within uploaded file'};
    else{
-    const [matches]=await conn.query("SELECT id,business_name,phone,email FROM sbc_customers WHERE tenant_id=? AND ((? <> '' AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone,'-',''),' ',''),'(',''),')',''),'+','')=?) OR (? <> '' AND LOWER(email)=LOWER(?)) OR (? <> '' AND LOWER(business_name)=LOWER(?))) LIMIT 1",[tenantId,p,p,e,e,b,b]);
+    const [matches]=await conn.query("SELECT id,business_name,phone,email FROM sbc_customers WHERE tenant_id=? AND ((? <> '' AND (CASE WHEN REGEXP_REPLACE(COALESCE(phone,''),'[^0-9]','') REGEXP '^[0-9]{10}$' THEN CONCAT('1',REGEXP_REPLACE(phone,'[^0-9]','')) ELSE REGEXP_REPLACE(COALESCE(phone,''),'[^0-9]','') END)=?) OR (? <> '' AND LOWER(TRIM(email))=LOWER(?)) OR (? <> '' AND LOWER(business_name)=LOWER(?))) LIMIT 1",[tenantId,p,p,e,e,b,b]);
     if(matches.length)duplicate={id:matches[0].id,business_name:matches[0].business_name,match:'existing CRM record'};
    }
-   if(duplicate){results.push({row:r.row,businessName:r.businessName,status:'duplicate',match:duplicate.match,existingBusinessName:duplicate.business_name});continue;}
-   keys.forEach(k=>seen.add(k));results.push({row:r.row,businessName:r.businessName,status:dryRun?'ready':'imported'});if(dryRun)continue;
-   const createdAt=now(),c={id:id('cust'),tenantId,businessName:r.businessName,contactName:r.contactName,phone:r.phone,email:r.email,status:'Lead',source:r.source,followUp:'',notes:r.notes,website:r.website,websiteStatus:r.websiteStatus||(!r.website?'No Website':''),industry:r.industry,dealValue:0,assignedTo:'',researcherId:req.user.id,researcherName:req.user.name||req.user.username||'Lead Import',createdAt,updatedAt:createdAt};
+   if(duplicate){results.push({row:r.row,businessName:r.businessName,status:'duplicate',match:duplicate.match,existingBusinessName:duplicate.business_name,industry:r.industry,industryBasis:r.industryBasis,contactReview:r.contactReview});continue;}
+   keys.forEach(k=>seen.add(k));results.push({row:r.row,businessName:r.businessName,status:dryRun?'ready':'imported',industry:r.industry,industryBasis:r.industryBasis,contactReview:r.contactReview});if(dryRun)continue;
+   const createdAt=now(),c={id:id('cust'),tenantId,businessName:r.businessName,contactName:r.contactName,phone:r.phone,email:r.email,status:'Lead',source:r.source,followUp:'',notes:r.notes,website:r.website,websiteStatus:r.websiteStatus||'',industry:r.industry,dealValue:0,assignedTo:'',researcherId:req.user.id,researcherName:req.user.name||req.user.username||'Lead Import',createdAt,updatedAt:createdAt};
    await conn.query("INSERT INTO sbc_customers (id,tenant_id,business_name,contact_name,phone,email,status,source,follow_up,notes,website,industry,website_status,assigned_to,account_notes_json,lead_intelligence_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[c.id,c.tenantId,c.businessName,c.contactName,c.phone,c.email,c.status,c.source,null,c.notes,c.website,c.industry,c.websiteStatus,c.assignedTo,'[]','{}',sqlDateTime(c.createdAt),sqlDateTime(c.updatedAt)]);
    created.push(c);
   }
