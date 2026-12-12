@@ -791,9 +791,10 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
   const seq=++closeDeskEpoch,role=state.role,id=String(account.id);
   const facts=$('accountFacts');
   if(!facts||!['owner','account_manager'].includes(role))return;
-  const old=$('sbcAMCloseDesk');if(old)old.remove();
+  const old=$('sbcAMCloseDeskDisclosure');if(old)old.remove();
+  const disclosure=document.createElement('details');disclosure.id='sbcAMCloseDeskDisclosure';disclosure.className='panel';const summary=document.createElement('summary');summary.textContent='Quotes, checkout & delivery';disclosure.append(summary);
   const host=document.createElement('section');host.id='sbcAMCloseDesk';host.className='account-card';
-  host.setAttribute('aria-live','polite');($('sbcAmAdvancedAccount')||facts).appendChild(host);
+  host.setAttribute('aria-live','polite');disclosure.append(host);facts.appendChild(disclosure);
   if(blockedAccount(account)){host.textContent='Close desk: contact restricted. Internal review only.';return;}
   host.textContent='Checking existing customer inquiries and order payment evidence…';
   const current=()=>seq===closeDeskEpoch&&state.role===role&&String(state.selected)===id&&host.isConnected&&!blockedAccount(account);
