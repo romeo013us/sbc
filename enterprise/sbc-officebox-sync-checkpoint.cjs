@@ -30,7 +30,7 @@ async function advance({store,audit,tenant,clock=Date.now,canRead,scanId,page,..
  const token=randomUUID();
  const claim=await store.change(old=>{
   gate(canRead);validate(old);
-  if(old&&old.scanId!==scanId&&old.state!=='COMPLETE')throw Error('SYNC_CHECKPOINT_ACTIVE');
+  if(old&&old.scanId!==scanId&&old.state!=='COMPLETE'&&!(now-old.startedAt>DAY&&(old.state!=='RUNNING'||now>=old.leaseUntil)))throw Error('SYNC_CHECKPOINT_ACTIVE');
   if(!old||old.scanId!==scanId){
    if(page!==0)throw Error('SYNC_CHECKPOINT_PAGE_CONFLICT');
    if(old&&now<old.lastAttemptAt+RATE)throw Error('SYNC_CHECKPOINT_RATE_LIMIT');
