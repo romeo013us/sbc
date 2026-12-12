@@ -9,7 +9,7 @@ const reasons=['HANDLER_BLOCKED','EVIDENCE_MISSING','BACKLOG_EXCEPTIONS','BACKLO
 const validKeys=new Set(['runtime:HEARTBEAT_STALE','runtime:NOT_RUN',...names.flatMap(n=>reasons.map(r=>n+':'+r))]);
 const count=n=>Number.isSafeInteger(n)&&n>=0;
 const stamp=x=>typeof x==='string'?Date.parse(x):NaN;
-function observe(s,now,allowed){
+function observe(s,now,allowed,expectedLanes=[]){
  if(!count(now))throw Error('WATCHDOG_CLOCK_INVALID');
  const findings={},clear=[],mark=(k,n)=>{if(count(n)&&n>0)findings[k]=n;else if(n===0)clear.push(k);};
  const cycle=stamp(s?.lastCompletedAt),started=stamp(s?.lastStartedAt);
@@ -24,7 +24,7 @@ function observe(s,now,allowed){
  result.mode='OBSERVED';
  mark('runtime:NOT_RUN',0);mark('runtime:HEARTBEAT_STALE',0);
  for(const n of names){
-  const l=s.lanes?.[n];if(!l)continue;
+  const l=s.lanes?.[n];if(!l){if(expectedLanes.includes(n))mark(n+':EVIDENCE_MISSING',1);continue;}
   const key=r=>n+':'+r;
   if(l.status!=='completed'){
    if(['blocked','partial','not_run'].includes(l.status))mark(key('HANDLER_BLOCKED'),1);
@@ -108,14 +108,14 @@ async function read({pool,tenant,clock=Date.now}){
  if(!pool||!Number.isSafeInteger(tenant)||tenant<1)throw Error('WATCHDOG_EVIDENCE_INVALID');
  return inspect(await readState(pool,tenant),clock());
 }
-function createWatchdog({tenant,getPool,canWrite,routinesAllowed,getStatus,clock=Date.now,record:save=record,schedule=setTimeout,cancel=clearTimeout,log=()=>{}}){
+function createWatchdog({tenant,getPool,canWrite,routinesAllowed,getStatus,expectedLanes=[],clock=Date.now,record:save=record,schedule=setTimeout,cancel=clearTimeout,log=()=>{}}){
  let enabled=false,busy=false,timer=null;
  async function tick(){
   if(busy)return;busy=true;
   try{
    const pool=getPool(),gate=()=>canWrite()===true&&getPool()===pool;
    if(!pool||!gate())return;
-   const now=clock(),observation=observe(getStatus(),now,routinesAllowed()===true);
+   const now=clock(),observation=observe(getStatus(),now,routinesAllowed()===true,expectedLanes);
    await save({pool,tenant,observation,now,canWrite:gate});
   }catch{try{log('WATCHDOG_EVIDENCE_UNAVAILABLE');}catch{}}
   finally{busy=false;}
