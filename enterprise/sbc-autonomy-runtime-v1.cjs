@@ -8,7 +8,7 @@ const {daySlots}=require('./creative-intelligence/marketing-cadence.cjs');
 const INTERVAL=60000,HEARTBEAT_MAX_AGE=5*INTERVAL;
 const OUTCOMES=new Set(['VERIFIED','RETRY','RECONCILE','DEAD_LETTER','LEASE_LOST','SUPERSEDED']);
 const count=n=>Number.isSafeInteger(n)&&n>=0?n:null;
-const safeCode=e=>e?.code==='ER_NO_SUCH_TABLE'?'SCHEMA_MISSING':['AUTONOMY_WRITER_CLOSED','WRITER_UNAVAILABLE'].includes(e?.message)?'WRITER_CLOSED':e?.message==='INQUIRY_READBACK_UNAVAILABLE'?'INQUIRY_READBACK_UNAVAILABLE':e?.message==='JOURNEY_NOT_COMMITTED'?'JOURNEY_NOT_COMMITTED':['ACADEMY_GUIDANCE_READBACK_FAILED','SUPPORT_READBACK_FAILED','FINANCE_READBACK_FAILED','SUPPORT_SOURCE_UNAVAILABLE','FINANCE_SOURCE_UNAVAILABLE','AGENT_POLICY_HOLD','AGENT_EVIDENCE_UNVERIFIED'].includes(e?.message)?e.message:'LEDGER_UNAVAILABLE';
+const safeCode=e=>e?.code==='ER_NO_SUCH_TABLE'?'SCHEMA_MISSING':['AUTONOMY_WRITER_CLOSED','WRITER_UNAVAILABLE'].includes(e?.message)?'WRITER_CLOSED':e?.message==='INQUIRY_READBACK_UNAVAILABLE'?'INQUIRY_READBACK_UNAVAILABLE':e?.message==='JOURNEY_NOT_COMMITTED'?'JOURNEY_NOT_COMMITTED':['ACADEMY_GUIDANCE_READBACK_FAILED','SUPPORT_READBACK_FAILED','FINANCE_READBACK_FAILED','SUPPORT_SOURCE_UNAVAILABLE','FINANCE_SOURCE_UNAVAILABLE','AGENT_POLICY_HOLD','AGENT_EVIDENCE_UNVERIFIED','WATCHDOG_READBACK_FAILED'].includes(e?.message)?e.message:'LEDGER_UNAVAILABLE';
 function tally(values){const out={};for(const v of Array.isArray(values)?values:[])if(OUTCOMES.has(v))out[v]=(out[v]||0)+1;return out;}
 function backlogCounts(raw){
  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('AGENT_EVIDENCE_UNVERIFIED');
@@ -49,7 +49,7 @@ function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=crea
  }
  function heartbeat(){
   const now=clock(),outcome=businessOutcome();
-  const signature=JSON.stringify([lastOutcome,outcome,Object.entries(lanes).map(([k,l])=>[k,l.status,l.reason||null,l.backlogStatus||null,l.backlog||null,k==='workstation'?[l.held,l.allMissingPortfolios,l.missingPhones,l.providerBlocked]:null,l.days?.map(d=>[d.status,d.reason||null])||null])]);
+  const signature=JSON.stringify([lastOutcome,outcome,Object.entries(lanes).map(([k,l])=>[k,l.status,l.reason||null,l.backlogStatus||null,l.backlog||null,k==='workstation'?[l.held,l.allMissingPortfolios,l.missingPhones,l.providerBlocked,l.openIncidents,l.pendingRecovery,l.recoveredIncidents]:null,l.days?.map(d=>[d.status,d.reason||null])||null])]);
   const work=Object.values(lanes).some(l=>l.created>0||l.processed>0||l.days?.some(d=>d.recovered>0||Object.values(d.outcomes||{}).some(n=>n>0)));
   if(lastLoggedAt!==null&&now-lastLoggedAt<900000&&signature===lastSignature&&!work)return;
   lastLoggedAt=now;lastSignature=signature;
@@ -88,7 +88,7 @@ function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=crea
    for(const [name,work] of [['inquiries',inquiries],['delivery',delivery],['academy',academy],['support',support],['finance',finance],['handoffs',handoffs],['workstation',workstation]]){
     if(typeof work!=='function')continue;
     if(!gate())lanes[name]={status:'blocked',reason:'WRITER_CLOSED'};
-    else try{const v=await work(tenant,{limit:20});const totals=Object.fromEntries(['created','eligible','held','remaining'].map(k=>[k,count(v?.[k])]));if(Object.values(totals).some(n=>n===null))throw Error('AGENT_EVIDENCE_UNVERIFIED');if(name==='workstation'){for(const k of ['allMissingPortfolios','missingPhones','providerBlocked']){if(count(v?.[k])===null)throw Error('AGENT_EVIDENCE_UNVERIFIED');totals[k]=v[k];}}lanes[name]={status:'completed',...totals};}
+    else try{const v=await work(tenant,{limit:20});const totals=Object.fromEntries(['created','eligible','held','remaining'].map(k=>[k,count(v?.[k])]));if(Object.values(totals).some(n=>n===null))throw Error('AGENT_EVIDENCE_UNVERIFIED');if(name==='workstation'){for(const k of ['allMissingPortfolios','missingPhones','providerBlocked','openIncidents','pendingRecovery','recoveredIncidents']){if(count(v?.[k])===null)throw Error('AGENT_EVIDENCE_UNVERIFIED');totals[k]=v[k];}}lanes[name]={status:'completed',...totals};}
     catch(e){lanes[name]={status:'blocked',reason:safeCode(e)};}
    }
    lastOutcome=Object.values(lanes).every(l=>l.status==='completed')?'completed':Object.values(lanes).every(l=>l.status==='blocked')?'blocked':'partial';
