@@ -53,3 +53,15 @@ test('late result from expired claim cannot overwrite newer fenced result',async
  release();await assert.rejects(first,/SYNC_CHECKPOINT_LEASE_LOST/);
  assert.equal(newResult.pagesCompleted,1);assert.equal(f.state().totals.examined,10);
 });
+
+test('checkpoint route requires corporate owner, writer and opt-in and uses trusted server configuration',async()=>{
+ const {register}=require('../routes/sbc-autonomy360-v1.cjs');
+ const routes=new Map(),auth=()=>{},ownerOnly=()=>{},pool={};let enabled=false,allowed=true,called=0;
+ register({get:(p,...h)=>routes.set('GET '+p,h),post:(p,...h)=>routes.set('POST '+p,h)},{auth,ownerOnly,tenantOf:r=>r.tenant,corporateTenant:7,getPool:()=>pool,canWrite:()=>allowed,backgroundRuntime:false,officeBoxAuditEnabled:()=>enabled,officeBoxCheckpoint:async o=>{called++;assert.equal(o.tenant,7);assert.equal(o.scanId,scanId);assert.equal(o.page,0);assert.notEqual(o.origin,'https://attacker.test');assert.equal(o.canRead(),true);return {state:'READY',pagesCompleted:1};}});
+ const handlers=routes.get('POST /api/owner/autonomy360/officebox-sync-checkpoint');assert.equal(handlers[0],auth);assert.equal(handlers[1],ownerOnly);
+ const call=async(tenant=7,user={role:'owner',active:true},body={scanId,page:0,origin:'https://attacker.test'})=>{let status=200,data;await handlers[2]({tenant,user,body},{setHeader(){},status(n){status=n;return this;},json(d){data=d;return this;}});return {status,data};};
+ assert.equal((await call(8)).status,403);assert.equal((await call(7,{role:'staff'})).status,403);assert.equal((await call()).status,423);
+ enabled=true;assert.equal((await call(7,undefined,{scanId:'bad',page:0})).status,422);
+ assert.equal((await call()).status,200);assert.equal(called,1);
+ allowed=false;assert.equal((await call()).status,423);assert.equal(called,1);
+});
