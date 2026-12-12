@@ -4,7 +4,7 @@
 function __sbcRequireTenantId(value){const n=Number(value);if(!Number.isSafeInteger(n)||n<=0)throw Object.assign(new Error('TENANT_CONTEXT_REQUIRED'),{code:'TENANT_CONTEXT_REQUIRED',status:403});return n;}
 const crypto=require('crypto');
 const VERSION='56.14.0-MONETIZATION-OPS';
-const OWNER_SETTLEMENT_THRESHOLD=10000;
+const {OWNER_THRESHOLD:OWNER_SETTLEMENT_THRESHOLD,financialAmountCents}=require('./v569-production-expansion.js');
 const PLANS=Object.freeze({
   starter:{monthlyPrice:49,leadImportsPerMonth:250,playRunsPerMonth:30,users:1,analytics:false,automations:false,customDomain:false,advancedRevenue:false},
   business:{monthlyPrice:99,leadImportsPerMonth:1000,playRunsPerMonth:100,users:3,analytics:true,automations:true,customDomain:false,advancedRevenue:false},
@@ -22,6 +22,13 @@ function admit({planName='starter',metric,current=0,amount=1}){const lim=limit({
 function feature({planName='starter',feature}){const p=plan(planName);return Boolean(p[feature]);}
 function eventId({tenantId,metric,amount=1,month=monthKey(),idempotencyKey=''}){return `MON-${crypto.createHash('sha256').update(`${tenantId}:${metric}:${amount}:${month}:${idempotencyKey}`).digest('hex').slice(0,28)}`;}
 function usagePercent(current,limitValue){return limitValue>0?Math.min(100,Math.round((Number(current||0)/limitValue)*100)):0;}
-function settlementGate(amount){const value=Number(amount||0);if(!Number.isFinite(value)||value<0)return {ok:false,status:'INVALID_AMOUNT',amount:value};if(value>OWNER_SETTLEMENT_THRESHOLD)return {ok:false,status:'OWNER_APPROVAL_REQUIRED',amount:value,threshold:OWNER_SETTLEMENT_THRESHOLD,automationBlocked:true};return {ok:true,status:'AUTO_ALLOWED',amount:value,threshold:OWNER_SETTLEMENT_THRESHOLD,automationBlocked:false};}
+function settlementGate(amount){
+ let cents;
+ try{cents=financialAmountCents(amount);}
+ catch{return {ok:false,status:'INVALID_AMOUNT',amount:null,automationBlocked:true};}
+ const blocked=cents>=OWNER_SETTLEMENT_THRESHOLD*100;
+ return {ok:!blocked,status:blocked?'OWNER_APPROVAL_REQUIRED':'AUTO_ALLOWED',amount:cents/100,
+  threshold:OWNER_SETTLEMENT_THRESHOLD,automationBlocked:blocked};
+}
 function normalizePlan(name){const n=String(name||'starter').toLowerCase();return PLANS[n]?n:'starter';}
 module.exports={VERSION,OWNER_SETTLEMENT_THRESHOLD,PLANS,FEATURES,ADDONS,plan,normalizePlan,monthKey,key,limit,admit,feature,eventId,usagePercent,settlementGate};

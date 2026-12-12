@@ -48,7 +48,12 @@ try{
  negative('missing injected signature verifier must fail','server.js',server,server.replace('createSquareWebhook(()=>({squareSignatureValid,','createSquareWebhook(()=>({safeJsonParse,'));
  negative('missing constant-time comparison must fail','server.js',server,server.replace('crypto.timingSafeEqual(supplied,wanted)','supplied.equals(wanted)'));
  negative('invalid signatures must be rejected',squarePath,square,square.replace('if(!squareSignatureValid(raw,sig))','if(false)'));
- negative('durable receipt must be awaited',squarePath,square,square.replace('try{await saveData()}','try{saveData()}'));
+ negative('durable receipt must be awaited',squarePath,square,square.replace('await saveData()','saveData()'));
+ negative('concurrent duplicate must await persistence',squarePath,square,square.replace('await pending','pending'));
+ negative('writer must be verified','server.js',server,server.replace('MONETIZATION_QUEUE,writerReady:sbcTaskWriterReady','MONETIZATION_QUEUE,writerReady:null'));
+ negative('skipped writes must fail',squarePath,square,square.replace('result?.skipped===true','false'));
+ negative('failed receipt must be rolled back',squarePath,square,square.replace('events.splice(i,1)','events.slice(i,1)'));
+ negative('failed persistence must reject',squarePath,square,square.replace('if(!saved)return unavailable(res);',''));
  negative('duplicate event lookup must be present',squarePath,square,square.replace('events.find(x=>x.eventId===eventId)','null'));
  fs.unlinkSync(path.join(squareRoot,squarePath));
  assert.equal(squarePass(),false,'missing webhook module must fail closed');

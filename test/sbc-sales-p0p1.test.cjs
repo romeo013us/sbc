@@ -389,3 +389,26 @@ test('accepted quotes and uncertain checkout records outrank cold prospecting wi
  assert.equal(r.counts.checkoutRecovery,1);assert.equal(r.counts.quoteRecovery,1);
  assert.equal(r.safety.paidTransactions,false);
 });
+
+
+test('renewal recovery retains overdue, contacted and unpriced services within the approved 90-day review policy',()=>{
+ const customers=['old','contacted','unpriced','invalid','future','closed','foreign','other','cold'].map(x=>customer(x));
+ customers.find(x=>x.id==='foreign').tenantId=2;customers.find(x=>x.id==='other').assignedTo='am2';
+ const renewals=[
+ {id:'r1',tenantId:1,customerId:'old',status:'Overdue',amount:99,dueDate:'2026-08-01'},
+ {id:'r2',tenantId:1,customerId:'contacted',status:'Contacted',amount:79,dueDate:'2026-12-01'},
+ {id:'r3',tenantId:1,customerId:'unpriced',status:'Upcoming',amount:0,dueDate:'2027-02-10'},
+ {id:'r4',tenantId:1,customerId:'invalid',status:'Upcoming',amount:99,dueDate:'2026-02-30'},
+ {id:'r5',tenantId:1,customerId:'future',status:'Upcoming',amount:99,dueDate:'2027-05-01'},
+ {id:'r6',tenantId:1,customerId:'closed',status:'Renewed',amount:99,dueDate:'2026-11-21'},
+ {id:'r7',tenantId:2,customerId:'foreign',status:'Due',amount:99,dueDate:'2026-11-21'},
+ {id:'r8',tenantId:1,customerId:'other',status:'Due',amount:99,dueDate:'2026-11-21'}];
+ const r=projectActions({customers,renewals,actor:actors.am,tenantId:1,now:base});
+ const reviews=r.rows.filter(x=>x.type==='RENEWAL_REVIEW');
+ assert.deepEqual(reviews.map(x=>x.customerId).sort(),['contacted','invalid','old','unpriced']);
+ assert.match(reviews.find(x=>x.customerId==='unpriced').nextAction,/price/);
+ assert.match(reviews.find(x=>x.customerId==='invalid').nextAction,/date/);
+ assert(reviews.every(x=>x.paymentVerified===false&&x.outboundTriggered===false&&x.renewalReview.automaticCharge===false&&x.renewalReview.amountVerified===false));
+ assert(!r.rows.some(x=>['foreign','other','future','closed'].includes(x.customerId)));
+ assert.equal(r.rows.find(x=>x.customerId==='cold').type,'RESEARCHED_LEAD');
+});

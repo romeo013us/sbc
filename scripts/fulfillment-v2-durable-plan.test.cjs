@@ -137,3 +137,18 @@ test('exact checkout replay preserves completed work without additional writes',
  assert.equal(replay.status,'STAGED');assert.equal(replay.stepsPlanned,snapshot.length);
  assert.deepEqual(db.rows,snapshot);assert.equal(db.writes,writes);
 });
+
+
+test('staging cannot return a durable plan receipt after a missing or altered insertion',async()=>{
+ for(const defect of ['missing','changed']){
+  const db=new FakeConnection(),query=db.query.bind(db);
+  db.query=async(sql,args)=>{
+   if(sql.startsWith('INSERT INTO sbc_fulfillment_plan_steps')&&String(args[4]).endsWith('business_cards_track')){
+    if(defect==='missing')return [{affectedRows:0}];
+    const r=await query(sql,args);db.rows.find(x=>x.step_key===args[4]).lane='owner';return r;
+   }
+   return query(sql,args);
+  };
+  await assert.rejects(stagePaidCheckoutPlan(db,input()),{code:'FULFILLMENT_PLAN_STAGE_READBACK_MISMATCH'});
+ }
+});

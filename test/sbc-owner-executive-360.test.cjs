@@ -116,3 +116,23 @@ test('owner financial reconciliation evidence is separated from revenue and expo
  assert.equal(M.model({}).financeReview.recordedValue,null);
  const clean=M.model({financeEvidence:{...source,report:{...report,duplicateEvidenceCount:0,statusOnlyCount:0,manualEvidenceCount:0,exceptions:[]}}},now);assert(!clean.actions.some(a=>a.key==='finance-evidence-review'));
 });
+
+
+test('owner decision queue identifies persistent ledger exceptions without conflating them with current-cycle jobs',()=>{
+ const now=Date.parse('2026-12-11T18:00:00Z');
+ const r={ok:true,mode:'enabled',heartbeatState:'FRESH',lastCompletedAt:new Date(now-1000).toISOString(),lastOutcome:'completed',businessOutcome:'review_required',lanes:{receipts:{status:'completed',backlogStatus:'available',backlog:{pending:3,exceptions:2}},assignments:{status:'completed',backlogStatus:'available',backlog:{pending:0,exceptions:4}}}};
+ const m=M.model({runtime:r},now);
+ assert.deepEqual(m.runtime.backlogs.receipts,{status:'Available',pending:3,exceptions:2});
+ assert.deepEqual(m.runtime.backlogs.assignments,{status:'Available',pending:0,exceptions:4});
+ assert(m.actions.some(a=>a.key==='receipt-backlog'&&a.route==='automation'));
+ assert(m.actions.some(a=>a.key==='assignment-backlog'&&a.route==='automation'));
+ for(const patch of [{backlogStatus:'unavailable'},{backlog:{pending:-1,exceptions:2}},{backlog:{pending:1,exceptions:'2'}}]){
+  const x=M.model({runtime:{...r,lanes:{...r.lanes,receipts:{...r.lanes.receipts,...patch}}}},now);
+  assert.equal(x.runtime.backlogs.receipts.pending,null);assert.equal(x.runtime.backlogs.receipts.exceptions,null);
+  assert(x.actions.some(a=>a.key==='receipt-backlog-evidence'));
+ }
+ const stale=M.model({runtime:r},now+300000);assert.equal(stale.runtime.backlogs.receipts.pending,null);
+ const clear=M.model({runtime:{...r,businessOutcome:'local_cycle_only',lanes:{receipts:{status:'completed',backlogStatus:'available',backlog:{pending:0,exceptions:0}},assignments:{status:'completed',backlogStatus:'available',backlog:{pending:0,exceptions:0}}}}},now);
+ assert(!clear.actions.some(a=>['receipt-backlog','assignment-backlog'].includes(a.key)));
+ assert.equal(M.runtimeEvidence(null,now).backlogs.assignments.status,'Unavailable');
+});

@@ -2,7 +2,7 @@
 // Native SBC reconciliation supervisor. Existing MySQL ledgers remain authoritative.
 // No DDL, outreach, publication, assignment mutation, provider call or spend.
 const {createStore}=require('./sbc-autonomy-ledger-v1.cjs');
-const {reconcileAssignments}=require('./sbc-autonomy-business-events-v1.cjs');
+const {reconcileAssignments,summary:readAssignmentSummary}=require('./sbc-autonomy-business-events-v1.cjs');
 const {businessDate}=require('./sbc-marketing-readback.cjs');
 const {daySlots}=require('./creative-intelligence/marketing-cadence.cjs');
 const INTERVAL=60000,HEARTBEAT_MAX_AGE=5*INTERVAL;
@@ -10,9 +10,21 @@ const OUTCOMES=new Set(['VERIFIED','RETRY','RECONCILE','DEAD_LETTER','LEASE_LOST
 const count=n=>Number.isSafeInteger(n)&&n>=0?n:null;
 const safeCode=e=>e?.code==='ER_NO_SUCH_TABLE'?'SCHEMA_MISSING':['AUTONOMY_WRITER_CLOSED','WRITER_UNAVAILABLE'].includes(e?.message)?'WRITER_CLOSED':e?.message==='INQUIRY_READBACK_UNAVAILABLE'?'INQUIRY_READBACK_UNAVAILABLE':e?.message==='JOURNEY_NOT_COMMITTED'?'JOURNEY_NOT_COMMITTED':['ACADEMY_GUIDANCE_READBACK_FAILED','SUPPORT_READBACK_FAILED','FINANCE_READBACK_FAILED','SUPPORT_SOURCE_UNAVAILABLE','FINANCE_SOURCE_UNAVAILABLE','AGENT_POLICY_HOLD','AGENT_EVIDENCE_UNVERIFIED'].includes(e?.message)?e.message:'LEDGER_UNAVAILABLE';
 function tally(values){const out={};for(const v of Array.isArray(values)?values:[])if(OUTCOMES.has(v))out[v]=(out[v]||0)+1;return out;}
-function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=createStore,assignments=reconcileAssignments,inquiries,delivery,academy,support,finance,schedule=setTimeout,cancel=clearTimeout,log=()=>{}}){
+function backlogCounts(raw){
+ if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('AGENT_EVIDENCE_UNVERIFIED');
+ let pending=0,exceptions=0;
+ for(const [status,n] of Object.entries(raw)){
+  if(count(n)===null)throw Error('AGENT_EVIDENCE_UNVERIFIED');
+  if(['QUEUED','RUNNING','RETRY'].includes(status))pending+=n;
+  else if(['RECONCILE','DEAD_LETTER','LEASE_LOST'].includes(status))exceptions+=n;
+  else if(!['VERIFIED','SUPERSEDED'].includes(status))throw Error('AGENT_EVIDENCE_UNVERIFIED');
+ }
+ if(count(pending)===null||count(exceptions)===null)throw Error('AGENT_EVIDENCE_UNVERIFIED');
+ return {pending,exceptions};
+}
+function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=createStore,assignments=reconcileAssignments,assignmentSummary=assignments===reconcileAssignments?readAssignmentSummary:null,inquiries,delivery,academy,support,finance,handoffs,schedule=setTimeout,cancel=clearTimeout,log=()=>{}}){
  if(!Number.isSafeInteger(tenant)||tenant<1)throw Error('INVALID_TENANT');
- const laneNames=['receipts','assignments',...(typeof inquiries==='function'?['inquiries']:[]),...(typeof delivery==='function'?['delivery']:[]),...(typeof academy==='function'?['academy']:[]),...(typeof support==='function'?['support']:[]),...(typeof finance==='function'?['finance']:[])];
+ const laneNames=['receipts','assignments',...(typeof inquiries==='function'?['inquiries']:[]),...(typeof delivery==='function'?['delivery']:[]),...(typeof academy==='function'?['academy']:[]),...(typeof support==='function'?['support']:[]),...(typeof finance==='function'?['finance']:[]),...(typeof handoffs==='function'?['handoffs']:[])];
  const laneState=(status,reason)=>Object.fromEntries(laneNames.map(k=>[k,{status,...(reason?{reason}:{})}]));
  let enabled=false,running=false,timer=null,lastStartedAt=null,lastCompletedAt=null,lastOutcome='not_run',nextRunAt=null,lanes=laneState('not_run');
  let lastLoggedAt=null,lastSignature=null;
@@ -31,12 +43,13 @@ function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=crea
   if(lastOutcome==='blocked')return 'blocked';
   if(lastOutcome==='partial')return 'review_required';
   const exceptions=x=>Object.entries(x||{}).some(([k,n])=>['RETRY','RECONCILE','DEAD_LETTER','LEASE_LOST'].includes(k)&&n>0);
-  if(lanes.receipts.days?.some(d=>exceptions(d.outcomes)||d.observedSlots===null||d.expectedDueSlots>d.observedSlots)||exceptions(lanes.assignments.outcomes)||['inquiries','delivery','academy','support','finance'].some(k=>lanes[k]&&(lanes[k].held>0||lanes[k].remaining>0)))return 'review_required';
+  if(['receipts','assignments'].some(k=>lanes[k]?.backlogStatus==='unavailable'||lanes[k]?.backlog?.pending>0||lanes[k]?.backlog?.exceptions>0))return 'review_required';
+  if(lanes.receipts.days?.some(d=>exceptions(d.outcomes)||d.observedSlots===null||d.expectedDueSlots>d.observedSlots)||exceptions(lanes.assignments.outcomes)||['inquiries','delivery','academy','support','finance','handoffs'].some(k=>lanes[k]&&(lanes[k].held>0||lanes[k].remaining>0)))return 'review_required';
   return 'local_cycle_only';
  }
  function heartbeat(){
   const now=clock(),outcome=businessOutcome();
-  const signature=JSON.stringify([lastOutcome,outcome,Object.entries(lanes).map(([k,l])=>[k,l.status,l.reason||null,l.days?.map(d=>[d.status,d.reason||null])||null])]);
+  const signature=JSON.stringify([lastOutcome,outcome,Object.entries(lanes).map(([k,l])=>[k,l.status,l.reason||null,l.backlogStatus||null,l.backlog||null,l.days?.map(d=>[d.status,d.reason||null])||null])]);
   const work=Object.values(lanes).some(l=>l.created>0||l.processed>0||l.days?.some(d=>d.recovered>0||Object.values(d.outcomes||{}).some(n=>n>0)));
   if(lastLoggedAt!==null&&now-lastLoggedAt<900000&&signature===lastSignature&&!work)return;
   lastLoggedAt=now;lastSignature=signature;
@@ -55,17 +68,24 @@ function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=crea
    }
    const gate=()=>permitted()&&getPool()===pool;
    const today=businessDate(clock()),yesterday=new Date(Date.parse(today+'T00:00:00Z')-86400000).toISOString().slice(0,10);
-   const days=[];
+   const days=[];let receiptReader=null;
+   async function readBacklog(name,reader){
+    if(typeof reader!=='function')return;
+    try{if(!gate())throw Error('AUTONOMY_WRITER_CLOSED');const raw=await reader();if(!gate())throw Error('AUTONOMY_WRITER_CLOSED');lanes[name].backlog=backlogCounts(raw);lanes[name].backlogStatus='available';}
+    catch{lanes[name].backlog=null;lanes[name].backlogStatus='unavailable';}
+   }
    for(const day of [today,yesterday]){
     if(!gate()){days.push({day,status:'blocked',reason:'WRITER_CLOSED'});continue;}
-    try{const v=await receiptStore(pool,{canWrite:gate}).cycle(tenant,day);days.push({day,status:'completed',observedSlots:count(v.observedSlots),expectedDueSlots:daySlots(day).filter(x=>x.at<=clock()).length*4,recovered:count(v.recovered),outcomes:tally(v.outcomes)});}
+    try{const store=receiptStore(pool,{canWrite:gate});if(typeof store.backlog==='function')receiptReader=()=>store.backlog(tenant);const v=await store.cycle(tenant,day);days.push({day,status:'completed',observedSlots:count(v.observedSlots),expectedDueSlots:daySlots(day).filter(x=>x.at<=clock()).length*4,recovered:count(v.recovered),outcomes:tally(v.outcomes)});}
     catch(e){days.push({day,status:'blocked',reason:safeCode(e)});}
    }
    lanes.receipts={status:days.every(d=>d.status==='completed')?'completed':days.some(d=>d.status==='completed')?'partial':'blocked',days};
+   await readBacklog('receipts',receiptReader);
    if(!gate())lanes.assignments={status:'blocked',reason:'WRITER_CLOSED'};
    else try{const v=await assignments(pool,tenant,{canWrite:gate,requestedJobs:20});lanes.assignments={status:'completed',processed:count(v.processed),outcomes:Object.fromEntries(Object.entries(v.outcomes||{}).filter(([k,n])=>OUTCOMES.has(k)&&count(n)!==null))};}
    catch(e){lanes.assignments={status:'blocked',reason:safeCode(e)};}
-   for(const [name,work] of [['inquiries',inquiries],['delivery',delivery],['academy',academy],['support',support],['finance',finance]]){
+   await readBacklog('assignments',typeof assignmentSummary==='function'?()=>assignmentSummary(pool,tenant):null);
+   for(const [name,work] of [['inquiries',inquiries],['delivery',delivery],['academy',academy],['support',support],['finance',finance],['handoffs',handoffs]]){
     if(typeof work!=='function')continue;
     if(!gate())lanes[name]={status:'blocked',reason:'WRITER_CLOSED'};
     else try{const v=await work(tenant,{limit:20});const totals=Object.fromEntries(['created','eligible','held','remaining'].map(k=>[k,count(v?.[k])]));if(Object.values(totals).some(n=>n===null))throw Error('AGENT_EVIDENCE_UNVERIFIED');lanes[name]={status:'completed',...totals};}

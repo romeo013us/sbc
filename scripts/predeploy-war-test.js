@@ -92,10 +92,16 @@ function auditSquareContract(server,square){
  const route=/^app\.post\(['"]\/api\/webhooks\/square['"],async\(req,res\)=>\{return SBC_SQUARE_WEBHOOK\(req,res\)\}\);/m;
  const routes=server.match(/\bapp\.post\(\s*['"]\/api\/webhooks\/square['"]/g)||[];
  const guard=square.indexOf("if(!squareSignatureValid(raw,sig))return res.status(403)");
- const replay=square.indexOf('const existing=events.find(x=>x.eventId===eventId);');
- const duplicate=square.indexOf("return res.status(200).json({ok:true,duplicate:true,");
- const persist=square.indexOf('try{await saveData()}catch(e){');
- const reject=square.indexOf('return res.status(503)');
+ const writer=square.indexOf('if(!ready(ctx))return unavailable(res);');
+ const wait=square.indexOf('const result=await pending;if(!result||!ready(ctx))return unavailable(res);');
+ const duplicate=square.indexOf('return res.status(200).json({ok:true,duplicate:true,');
+ const replay=square.indexOf('existing=events.find(x=>x.eventId===eventId);');
+ const persistedDuplicate=square.indexOf('return res.status(200).json({ok:true,duplicate:true,',replay);
+ const persist=square.indexOf('const result=await saveData();');
+ const verify=square.indexOf('if(result?.skipped===true||result?.persisted===false||!ready(ctx))throw');
+ const rollback=square.indexOf('if(i>=0)events.splice(i,1);');
+ const waitForSave=square.indexOf('saved=await persist;');
+ const reject=square.indexOf('if(!saved)return unavailable(res);');
  const ack=square.indexOf('res.status(200).json({ok:true,received:true,queued:true})');
  const enqueue=square.indexOf('MONETIZATION_QUEUE.enqueue(');
  return wiring.test(server)&&route.test(server)&&routes.length===1
@@ -104,10 +110,16 @@ function auditSquareContract(server,square){
   &&verifier.includes('supplied.length===wanted.length && supplied.length>0 && crypto.timingSafeEqual(supplied,wanted)')
   &&/^module\.exports=\{createSquareWebhook\};/m.test(square)
   &&square.includes("req.headers['x-square-hmacsha256-signature']")
-  &&guard>=0&&guard<replay&&replay<duplicate&&duplicate<persist
-  &&square.includes('if(existing){')&&persist<reject&&reject<ack&&ack<enqueue
-  &&square.includes('events.splice(events.indexOf(rec),1)')
-  &&square.includes('idempotencyKey:`square:${eventId}`');
+  &&/^const SBC_SQUARE_WEBHOOK\s*=.*\bwriterReady:sbcTaskWriterReady[,}]/m.test(server)
+  &&square.includes('const unavailable=res=>res.status(503)')
+  &&square.includes("typeof ctx.writerReady==='function'&&ctx.writerReady()===true")
+  &&guard>=0&&guard<writer&&writer<wait&&wait<duplicate&&duplicate<replay
+  &&replay<square.indexOf('if(existing){')&&replay<persistedDuplicate&&persistedDuplicate<persist
+  &&persist<verify&&verify<rollback&&rollback<waitForSave&&waitForSave<reject&&reject<ack&&ack<enqueue
+  &&square.includes('inFlight.set(eventId,persist);')
+  &&square.includes('const i=events.indexOf(rec);')
+  &&square.includes("idempotencyKey:'square:'+eventId")
+  &&(square.match(/res\.status\(200\)/g)||[]).length===3;
 }
 function auditContracts(root=ROOT){
  const read=n=>fs.readFileSync(path.join(root,n),'utf8');

@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/sbc-offline-visual-audit.py'
       - 'scripts/sbc-owner-clean-display-browser.py'
+      - 'scripts/sbc-automation-owner-browser.py'
       - 'test/sbc-offline-layout-fixes.test.cjs'
       - 'test/sbc-owner-six-card-home.test.cjs'
       - '.github/workflows/sbc-offline-browser-audit.yml'
@@ -33,6 +34,8 @@ jobs:
         run: python scripts/sbc-owner-clean-display-browser.py
       - name: Run 15 static screenshots and layout/contrast checks
         run: python scripts/sbc-offline-visual-audit.py
+      - name: Verify Automation 200 desktop and phone owner controls
+        run: python scripts/sbc-automation-owner-browser.py
       - name: Preserve offline screenshots and machine-readable findings
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

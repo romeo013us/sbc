@@ -1,6 +1,23 @@
-'use strict';const crypto=require('crypto');
+'use strict';
+const crypto=require('node:crypto');
+const {MIN_MARGIN_PCT}=require('./sbc-margin-policy.cjs');
+const {OWNER_THRESHOLD}=require('./v569-production-expansion.js');
+const valid=n=>Number.isSafeInteger(n)&&n>=0;
 class VendorPayoutLedger{
- constructor(){this.vaultBalanceCents=0}
- async splitMargins(tx,gross,cost,policy={}){const g=Math.max(0,Number(gross)||0),c=Math.max(0,Number(cost)||0);if(c>g)return {ok:false,error:'WHOLESALE_COST_EXCEEDS_GROSS'};const spread=g-c;const approval=policy.autoPayout===true&&policy.providerConfigured===true;return {splitId:`SPL_${crypto.randomBytes(6).toString('hex').toUpperCase()}`,transactionId:tx,grossCents:g,costCents:c,netSpreadCents:spread,payoutAuthorized:approval,payoutSubmitted:false,requiresHuman:!approval};}
+ constructor(){this.vaultBalanceCents=0;}
+ async splitMargins(tx,gross,cost,policy={}){
+  const fee=policy.processingFeeCents;
+  const invalid=error=>({ok:false,error,payoutSubmitted:false,payoutAuthorized:false,requiresHuman:true});
+  if(!valid(gross)||!valid(cost)||!gross||!cost)return invalid('PAYOUT_AMOUNT_UNVERIFIED');
+  if(cost>gross)return invalid('WHOLESALE_COST_EXCEEDS_GROSS');
+  if(!valid(fee)||fee>gross-cost)return invalid('PROCESSING_FEE_UNVERIFIED');
+  const spread=gross-cost-fee;
+  const hold=Math.max(gross,cost)>=OWNER_THRESHOLD*100?'OWNER_APPROVAL_REQUIRED':
+   BigInt(spread)*100n<BigInt(gross)*BigInt(Math.round(MIN_MARGIN_PCT*100))?'MARGIN_BELOW_FLOOR':
+   !tx||policy.autoPayout!==true||policy.providerConfigured!==true?'MANUAL_REVIEW':null;
+  return {splitId:'SPL_'+crypto.randomBytes(6).toString('hex').toUpperCase(),transactionId:tx,
+   grossCents:gross,costCents:cost,processingFeeCents:fee,netSpreadCents:spread,
+   hold,payoutAuthorized:!hold,payoutSubmitted:false,requiresHuman:Boolean(hold)};
+ }
 }
 module.exports=VendorPayoutLedger;

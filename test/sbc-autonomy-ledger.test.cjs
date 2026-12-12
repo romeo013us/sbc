@@ -17,3 +17,10 @@ test('late canonical proof can resolve a terminal receipt without republishing',
  assert.equal(await recoverLateProof(job,store),false);assert.equal(finished,1);
  store.readReceipt=async()=>({...row,verified_at:null});assert.equal(await recoverLateProof(job,store),false);assert.equal(finished,1);
 });
+
+
+test('marketing backlog reads all outstanding tenant-owned marketing jobs, not just current-day receipts',async()=>{
+ const {createStore}=require('../enterprise/sbc-autonomy-ledger-v1.cjs');
+ const pool={query:async(sql,args)=>{assert.deepEqual(args,[7]);assert.match(sql,/tenant_id=\?/);assert.match(sql,/action='MARKETING_RECEIPT'/);assert.doesNotMatch(sql,/day_et=\?/);return [[{status:'DEAD_LETTER',count:'3'},{status:'QUEUED',count:2}]];}};
+ assert.deepEqual(await createStore(pool).backlog(7),{DEAD_LETTER:3,QUEUED:2});
+});

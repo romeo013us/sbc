@@ -26,7 +26,7 @@ function needsMapping(order,components){
  if(typeof order?.notes==='string'&&order.notes.trim().startsWith('{')){try{meta={...meta,...JSON.parse(order.notes)}}catch{}}
  if(String(meta.bundleId||'').trim())return true;
  const label=String(order?.product||order?.productName||'').trim();
- return /^(?:SBC\s+)?(?:Business\s+(?:Visibility|Starter|Basic|Essentials|Growth)(?:\s+Package)?|Complete\s+Business\s+Launch|E-?commerce\s+(?:Starter|Pro|Complete))(?:\s|$)/i.test(label);
+ return /^(?:SBC\s+)?(?:Business\s+(?:Visibility|Starter|Custom|Basic|Essentials|Growth)(?:\s+Package)?|Complete\s+Business\s+Launch|E-?commerce\s+(?:Starter|Pro|Complete))(?:\s|$)/i.test(label);
 }
 function mappingHold(order,components){
  return {requiresAllLines:true,ready:false,total:Array.isArray(components)?components.length:0,complete:0,

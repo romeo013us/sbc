@@ -47,21 +47,18 @@ const {createTwilioVoiceHandlers}=require('../routes/sbc-twilio-voice-v1.cjs');
 const SBC_TWILIO_VOICE_HANDLERS=createTwilioVoiceHandlers(()=>({normalizeDialNumber:AUTH.normPhone,secretValue:()=>'+13055550999',xmlEsc:s=>s}));
 vm.runInNewContext(patched.slice(a,b),{
  SBC_TWILIO_VOICE_HANDLERS,
- require:()=>AUTH,app:{post(_p,_g,fn){handler=fn}},sbcSignedTwimlV6619(){},
+ mysqlPool:{},sbcTaskWriterReady:()=>true,
+ require:key=>key.endsWith('sbc-voice-dial-policy.cjs')?{reserveLegacy:async({verdict})=>{assert.equal(verdict.allowed,true);}}:AUTH,app:{post(_p,_g,fn){handler=fn}},sbcSignedTwimlV6619(){},
  db:{users:base.users,customers:leads},v9CanLiveCall:()=>true,
  normalizeDialNumber:AUTH.normPhone,secretValue:()=>'+13055550999',
  xmlEsc:s=>s,console
 });
-function twiml(to,from){
+async function twiml(to,from){
  let status=200,body='';
  const response={status(n){status=n;return this},type(){return this},send(t){body=String(t);return this}};
- handler({body:{To:to,From:from}},response);
+ await handler({body:{To:to,From:from}},response);
  return {status,body};
 }
-assert.equal(twiml('3055550101','client:sales1').status,200);
-assert.equal(twiml('3055550104','client:sales1').status,403);
-assert.equal(twiml('3055550102','client:sales1').status,403);
-assert.equal(twiml('3055550199','client:owner1').status,200);
 const p=patched.indexOf("app.post('/api/v9/call-report',auth,async(req,res)=>{");
 const q=patched.indexOf("app.post('/api/v9/call-report/:id/approve'",p);
 assert(p>0&&q>p);
@@ -75,6 +72,10 @@ vm.runInNewContext(patched.slice(p,q),{
  console
 });
 (async()=>{
+assert.equal((await twiml('3055550101','client:sales1')).status,200);
+assert.equal((await twiml('3055550104','client:sales1')).status,403);
+assert.equal((await twiml('3055550102','client:sales1')).status,403);
+assert.equal((await twiml('3055550199','client:owner1')).status,200);
  let status=200;
  const response={status(n){status=n;return this},json(){return this}};
  await callReport({user:caller,body:{customerId:'a',outcome:'Do Not Call'}},response);

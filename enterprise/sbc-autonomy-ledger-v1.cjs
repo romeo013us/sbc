@@ -49,6 +49,12 @@ function createStore(pool,{canWrite=()=>false}={}){
  let recovered=0;for(const row of late){if(await recoverLateProof({tenantId,day:row.day_et,platform:row.platform,slot:row.slot,providerId:row.provider_id},{readReceipt,finishTerminal}))recovered++;}
  return {observedSlots:slots.length,outcomes,recovered,externalCalls:0,publicationPerformed:false};}
  async function summary(tenantId,day){const [r]=await pool.query('SELECT status,COUNT(*) AS count FROM '+TABLE+' WHERE tenant_id=? AND day_et=? GROUP BY status',[tenantId,day]);return Object.fromEntries(r.map(x=>[x.status,Number(x.count)]));}
- return {enqueue,claim,finish,readReceipt,cycle,summary};
+ async function backlog(tenantId){
+  if(!Number.isSafeInteger(tenantId)||tenantId<1)throw Error('INVALID_TENANT');
+  const [rows]=await pool.query("SELECT status,COUNT(*) AS count FROM "+TABLE+" WHERE tenant_id=? AND action='MARKETING_RECEIPT' AND status NOT IN ('VERIFIED','SUPERSEDED') GROUP BY status",[tenantId]);
+  if(!Array.isArray(rows))throw Error('AGENT_EVIDENCE_UNVERIFIED');
+  const result={};for(const row of rows){const n=Number(row.count);if(row.count==null||!Number.isSafeInteger(n)||n<0||typeof row.status!=='string'||Object.hasOwn(result,row.status))throw Error('AGENT_EVIDENCE_UNVERIFIED');result[row.status]=n;}return result;
+ }
+ return {enqueue,claim,finish,readReceipt,cycle,summary,backlog};
 }
 module.exports={identity,receiptDecision,retryDelay,runReadback,recoverLateProof,createStore};
