@@ -42,7 +42,7 @@
   CALL_AUTHORIZATION_REQUIRED:'Owner calling verification is required.',
   CALL_AUTHORIZATION_EXPIRED:'Owner calling verification has expired.',
   OUTSIDE_CALLING_HOURS:'Wait until the approved local calling window.',
-  PHONE_INVALID:'Enter a valid phone number.',
+  PHONE_INVALID:'Add and verify a valid business phone number.',
   USE_EXISTING_CONTACT:'Use the existing assigned contact for this number.',
   DNC_PHONE_SUPPRESSED:'This number is on the do-not-call list.',
   DNC_PHONE_CHECK_INCOMPLETE:'Calling is on hold until contact records can be checked.',
