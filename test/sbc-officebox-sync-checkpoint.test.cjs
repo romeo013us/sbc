@@ -39,3 +39,17 @@ test('writer closure and malformed page cannot certify or advance checkpoint',as
  const f=fixture();f.close();await assert.rejects(advance(f.opts),/SYNC_GATE_CLOSED/);assert.equal(f.calls(),0);
  const g=fixture();await assert.rejects(advance({...g.opts,audit:async()=>({schema:1,examined:1,inventoryVerified:true})}),/SYNC_CHECKPOINT_EVIDENCE_UNVERIFIED/);assert.equal(g.state().pagesCompleted,0);
 });
+
+test('stale unfinished scan can be explicitly replaced by a new page-zero scan, never silently resumed',async()=>{
+ const f=fixture();await advance(f.opts);f.advance(86400001);
+ await assert.rejects(advance({...f.opts,page:1}),/SYNC_CHECKPOINT_STALE/);
+ await assert.rejects(advance({...f.opts,scanId:other,page:1}),/SYNC_CHECKPOINT_PAGE_CONFLICT/);
+ const n=await advance({...f.opts,scanId:other,page:0});
+ assert.equal(n.scanId,other);assert.equal(n.pagesCompleted,1);assert.equal(n.totals.examined,10);
+});
+test('late result from expired claim cannot overwrite newer fenced result',async()=>{
+ const f=fixture();let release;f.block(new Promise(r=>release=r));const first=advance(f.opts);await Promise.resolve();await Promise.resolve();
+ f.advance(120001);f.block(null);const newResult=await advance(f.opts);
+ release();await assert.rejects(first,/SYNC_CHECKPOINT_LEASE_LOST/);
+ assert.equal(newResult.pagesCompleted,1);assert.equal(f.state().totals.examined,10);
+});
