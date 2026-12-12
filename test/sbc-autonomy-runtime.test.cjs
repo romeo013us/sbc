@@ -77,9 +77,9 @@ test('persistent assignment and marketing exceptions remain visible across quiet
 
 test('workstation watchdog runs on every enabled cycle and reports aggregate incidents; master gate stops it',async()=>{
  const pool={};let allowed=true,calls=0;
- const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>allowed,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),workstation:async()=>{calls++;return {created:0,eligible:1,held:2,remaining:0,allMissingPortfolios:1,missingPhones:25,providerBlocked:1,openIncidents:2,pendingRecovery:0,recoveredIncidents:0};}});
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>allowed,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),workstation:async()=>{calls++;return {created:0,eligible:1,held:2,remaining:0,allMissingPortfolios:1,missingPhones:25,providerBlocked:1,openIncidents:2,pendingRecovery:0,recoveredIncidents:0,ownerReviewCandidates:1,researchCandidates:0,blockedRecords:0};}});
  await runtime.tick();await runtime.tick();assert.equal(calls,2);
- assert.equal(runtime.status().lanes.workstation.missingPhones,25);assert.equal(runtime.status().lanes.workstation.openIncidents,2);assert.equal(runtime.status().businessOutcome,'review_required');
+ assert.equal(runtime.status().lanes.workstation.missingPhones,25);assert.equal(runtime.status().lanes.workstation.openIncidents,2);assert.equal(runtime.status().lanes.workstation.ownerReviewCandidates,1);assert.equal(runtime.status().businessOutcome,'review_required');
  allowed=false;await runtime.tick();assert.equal(calls,2);assert.equal(runtime.status().lanes.workstation.status,'blocked');
  allowed=true;await runtime.tick();assert.equal(calls,3);
 });
