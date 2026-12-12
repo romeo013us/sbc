@@ -17,7 +17,7 @@ function timingEqual(a,b){
 }
 function verifySecret(provided,expected){ return Boolean(expected && timingEqual(provided,expected)); }
 
-function createSupervisor({db, saveData, addActivity, audit, sendEmail, sendSms, createSquarePaymentLinkForOrder, catalog, id, now, logger=console, tenant, serialize, canWrite=()=>false, routinesAllowed=()=>false}={}){
+function createSupervisor({db, getDb=()=>db, verifyInbound, saveData, addActivity, audit, sendEmail, sendSms, createSquarePaymentLinkForOrder, catalog, id, now, logger=console, tenant, serialize, canWrite=()=>false, routinesAllowed=()=>false}={}){
   if(!db) throw new Error('Supervisor requires db.');
   const state = db.revenueSupervisor = db.revenueSupervisor || {version:'55.4.0',events:[],inbound:[],failures:[],provider:{},lastCycleAt:'',lastCycleResult:null};
   state.version='55.4.0'; state.events = Array.isArray(state.events)?state.events:[];
@@ -99,52 +99,100 @@ Because Why Not?`].filter(Boolean).join('\n');
     return {sent:false,reason:'no_eligible_delivery_channel'};
   }
 
-  async function handleInbound({leadId,message,email,phone,channel='email',externalId=''}={}){
+  async function handleInbound({leadId,message,email,phone,channel='email',externalId='',storeSms=false}={}){
     const text=clean(message,10000);
     if(!text)throw Error('INBOUND_MESSAGE_REQUIRED');
-    if(typeof serialize!=='function')throw Error('INBOUND_WRITER_REQUIRED');
+    if(typeof serialize!=='function'||typeof verifyInbound!=='function')throw Error('INBOUND_WRITER_REQUIRED');
     return serialize(async()=>{
-      const gate=()=>{if(canWrite()!==true)throw Error('INBOUND_WRITER_REQUIRED');};
+      // MySQL replaces the startup workspace. Bind inside the serialized turn.
+      const db=getDb();
+      const gate=()=>{if(!db||getDb()!==db||canWrite()!==true)throw Error('INBOUND_WRITER_REQUIRED');};
       gate();
       const plan=inboundRules.plan({tenant,db,leadId,email,phone,channel,externalId,text});
+      if(!plan&&channel==='sms'&&storeSms&&externalId){
+        const {task,key,signature,stop}=inboundRules.unmatchedSms({tenant,externalId,text,at:now()});
+        if(!stop&&routinesAllowed()!==true)throw Error('INBOUND_ROUTINES_PAUSED');
+        if(!Array.isArray(db.tasks))throw Error('INBOUND_TASKS_UNAVAILABLE');
+        const matches=db.tasks.filter(t=>t?.id===task.id);
+        if(matches.length>1||matches.length===1&&(!scoped(matches[0],tenant)||matches[0].customerId!==''||
+           matches[0].inboundSignature!==signature||matches[0].createdBy!==task.createdBy||matches[0].contactAuthorized!==false))
+            throw Error('INBOUND_TASK_CONFLICT');
+        gate();
+        if(!matches.length)db.tasks.unshift(task);
+        try{
+          const verify=()=>verifyInbound({tenant,customerId:'',key,signature,action:'UNMATCHED',task:matches[0]||task,receipt:false});
+          if(!matches.length||await verify()!==true){
+            gate();
+            const saved=await saveData();
+            gate();
+            if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false||await verify()!==true)throw Error();
+          }
+          gate();
+        }catch{throw Error('INBOUND_SAVE_UNVERIFIED');}
+        return {ok:true,status:'UNMATCHED',action:'OWNER_REVIEW',duplicate:matches.length===1};
+      }
       if(!plan)return {ok:false,status:'UNMATCHED',action:'OWNER_REVIEW'};
       const {c,key,signature,classification,action,task}=plan;
-      const existing=state.inbound.find(x=>x.key===key);
-      if(existing&&existing.signature!==signature)return {ok:false,status:'EVENT_CONFLICT',action:'OWNER_REVIEW'};
-      if(existing&&existing.persisted!==false)return {ok:true,duplicate:true,action:existing.action};
-      if(action!=='SUPPRESS'&&routinesAllowed()!==true)throw Error('INBOUND_ROUTINES_PAUSED');
+      const conflict=()=>({ok:false,status:'EVENT_CONFLICT',action:'OWNER_REVIEW'});
       if(!Array.isArray(db.tasks))throw Error('INBOUND_TASKS_UNAVAILABLE');
-      const prior=db.tasks.find(t=>t.id==='reply_'+key);
-      if(prior&&(!scoped(prior,tenant)||prior.customerId!==c.id||prior.createdBy!=='revenue-supervisor'||
-         prior.inboundSignature!==signature))return {ok:false,status:'EVENT_CONFLICT',action:'OWNER_REVIEW'};
-      if(prior&&!existing)return {ok:true,duplicate:true,action:'REVIEW_QUEUE'};
+      const existing=state.inbound.find(x=>x.key===key);
+      const same=c.sbcInboundKey===key;
+      const priorRows=db.tasks.filter(t=>t?.id==='reply_'+key),prior=priorRows[0];
+      if(priorRows.length>1||existing&&existing.signature!==signature||same&&c.sbcInboundSignature!==signature||
+         prior&&(!scoped(prior,tenant)||prior.customerId!==c.id||prior.createdBy!=='revenue-supervisor'||
+         prior.contactAuthorized!==false||prior.inboundSignature!==signature))return conflict();
+      const verify=async evidence=>{
+       try{gate();if(await verifyInbound({tenant,customerId:c.id,key,signature,...evidence})!==true)throw Error();gate();}
+       catch{throw Error('INBOUND_SAVE_UNVERIFIED');}
+      };
+      const suppressed=c.doNotContact===true&&c.salesSuppressed===true&&c.status==='Do Not Contact';
+      if((same||prior)&&existing?.persisted!==false&&(action!=='SUPPRESS'||suppressed)){
+        const previous=same?c.sbcInboundAction:existing?.action||'REVIEW_QUEUE';
+        if(['OWNER_APPROVAL','CALLBACK_QUEUE','REVIEW_QUEUE'].includes(previous)&&!prior)throw Error('INBOUND_SAVE_UNVERIFIED');
+        await verify({action:previous,task:prior,receipt:same});
+        return {ok:true,duplicate:true,action:previous};
+      }
+      if(action!=='SUPPRESS'&&routinesAllowed()!==true)throw Error('INBOUND_ROUTINES_PAUSED');
+      if(storeSms&&channel==='sms'&&!Array.isArray(db.customerMessages))throw Error('INBOUND_INBOX_UNAVAILABLE');
       const at=now(),intent=classification.intent;
       const rec=existing||{id:id('inbound'),tenantId:tenant,key,signature,externalId:String(externalId||'').slice(0,250),
         customerId:c.id,channel,message:text,intent,action,mode:'local_rules',receivedAt:at,status:'PROCESSED'};
-      if(!existing){
-        state.inbound.unshift(rec);state.inbound=state.inbound.slice(0,500);
-        if(action==='SUPPRESS'){
-          c.status='Do Not Contact';c.salesSuppressed=true;c.doNotContact=true;
-          c.salesSuppressionReason='Inbound opt-out';c.updatedAt=at;
-        }else if(action==='CLOSE'){
-          if(['new','lead','prospect','qualified','contacted'].includes(String(c.status||'').toLowerCase())){
-            c.pipelineStage='Closed - Not Interested';c.updatedAt=at;
-          }
-        }else if(task){
-          if(action==='OWNER_APPROVAL'){c.sbcOwnerApprovalRequired=true;c.sbcOwnerApprovalReason=task.notes;c.updatedAt=at;}
-          db.tasks.unshift({...task,inboundSignature:signature,createdAt:at,updatedAt:at,dueAt:at});
+      if(!existing){state.inbound.unshift(rec);state.inbound=state.inbound.slice(0,500);}
+      rec.persisted=false;
+      let savedTask=prior,smsId;
+      if(action==='SUPPRESS'){
+        c.status='Do Not Contact';c.salesSuppressed=true;c.doNotContact=true;
+        c.salesSuppressionReason='Inbound opt-out';c.updatedAt=at;
+        if(channel==='sms'){c.smsOptOut=true;c.sbcSmsOptOut=true;c.smsOptIn=false;}
+      }else if(action==='CLOSE'){
+        if(['new','lead','prospect','qualified','contacted'].includes(String(c.status||'').toLowerCase())){
+          c.pipelineStage='Closed - Not Interested';c.updatedAt=at;
+        }
+      }else if(task&&!prior){
+        if(action==='OWNER_APPROVAL'){c.sbcOwnerApprovalRequired=true;c.sbcOwnerApprovalReason=task.notes;c.updatedAt=at;}
+        savedTask={...task,inboundSignature:signature,createdAt:at,updatedAt:at,dueAt:at};
+        db.tasks.unshift(savedTask);
+      }
+      if(storeSms&&channel==='sms'){
+        smsId='sms_'+key;
+        if(!db.customerMessages.some(x=>x?.id===smsId)){
+          db.customerMessages.unshift({id:smsId,tenantId:tenant,customerId:c.id,providerMessageSid:rec.externalId,
+           direction:'inbound',channel:'sms',senderType:'customer',body:text,createdAt:at,receivedAt:at,status:'received'});
         }
       }
-      // A failed/uncertain workspace save can be retried with the same key.
-      // No invoice, external message or checkout is generated from free text.
+      Object.assign(c,{sbcInboundAt:at,sbcInboundKey:key,sbcInboundSignature:signature,sbcInboundAction:action});
+      // Retry uncertain saves using the same task/message IDs. An acknowledged
+      // write requires the routing receipt and the relevant business record.
       try{
-        gate();delete rec.persisted;
+        gate();
         const saved=await saveData();
         if(saved?.ok===false||saved?.persisted===false||saved?.skipped===true)throw Error('INBOUND_SAVE_UNVERIFIED');
-      }catch{rec.persisted=false;throw Error('INBOUND_SAVE_UNVERIFIED');}
+        await verify({action,task:savedTask,smsId});
+        rec.persisted=true;
+      }catch{throw Error('INBOUND_SAVE_UNVERIFIED');}
       try{audit?.({id:'system',name:'Revenue Supervisor',role:'system'},'inbound_revenue_routing',
        'Inbound reply routed by local rules',{tenantId:tenant,intent,action});}catch{}
-      return {ok:true,record:{id:rec.id,intent:rec.intent,action:rec.action},classification,customerId:c.id};
+      return {ok:true,record:{id:rec.id,intent:rec.intent,action},classification,customerId:c.id};
     });
   }
 

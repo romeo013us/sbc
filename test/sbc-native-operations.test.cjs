@@ -6,13 +6,13 @@ const {classify}=require('../enterprise/sbc-inbound-rules.cjs');
 const clock=()=>Date.parse('2026-12-13T03:30:00Z');
 const now=()=>new Date(clock()).toISOString();
 const item=(id,patch={})=>({id,tenantId:7,assignedTo:'am',status:'Lead',...patch});
-function fixture({saveData=async()=>({ok:true}),canWrite=()=>true,routinesAllowed=()=>true}={}){
+function fixture({getDb,verifyInbound=async()=>true,saveData=async()=>({ok:true}),canWrite=()=>true,routinesAllowed=()=>true}={}){
  const db={customers:[item('l1',{email:'lead@example.test',phone:'3055550123',businessName:'Example',followUp:'2026-12-12'})],
-  tasks:[],orders:[],users:[item('am',{role:'account_manager'})],quotes:[],renewals:[]};
+  tasks:[],orders:[],customerMessages:[],users:[item('am',{role:'account_manager'})],quotes:[],renewals:[]};
  let tail=Promise.resolve(),seq=0,external=0;
  function serialize(fn){const call=tail.then(fn);tail=call.catch(()=>{});return call;}
  const deny=async()=>{external++;throw Error('NETWORK_FORBIDDEN');};
- const svc=createSupervisor({tenant:7,serialize,db,saveData,id:()=>String(++seq),now,canWrite,routinesAllowed,
+ const svc=createSupervisor({tenant:7,serialize,db,getDb,verifyInbound,saveData,id:()=>String(++seq),now,canWrite,routinesAllowed,
   createSquarePaymentLinkForOrder:deny,sendEmail:deny,sendSms:deny});
  const send=(message,opts={})=>svc.handleInbound({message,email:'Lead <lead@EXAMPLE.test>',externalId:'evt',...opts});
  return {db,svc,send,calls:()=>external};
@@ -100,4 +100,72 @@ test('both authenticated endpoints use only the local handler, reject tenant mis
  const r=handler({user:item('wrong',{tenantId:2,role:'owner'})},res);
  assert.equal(res.code,403);assert.equal(r.ok,false);assert.match(res['Cache-Control'],/no-store/);
  assert.equal(classify('I am not interested').intent,'REJECTION');
+});
+test('current hydrated workspace wins over the startup seed, with durable proof and a restart-safe reply hold',async()=>{
+ const snapshot=require('../enterprise/integration/sbc-snapshot-tenants.cjs');
+ const live=fixture().db;let active=live,proof=false,reads=0;
+ const f=fixture({getDb:()=>active,verifyInbound:async evidence=>{reads++;assert.equal(evidence.tenant,7);assert.equal(evidence.customerId,'l1');return proof;}});
+ await assert.rejects(f.send('Call me'),/SAVE_UNVERIFIED/);
+ assert.equal(live.tasks.length,1);assert.equal(f.db.tasks.length,0);
+ proof=true;assert.equal((await f.send('Call me')).ok,true);assert.equal(reads,2);
+ assert.equal(live.tasks.length,1);
+ const disk=JSON.parse(JSON.stringify(snapshot.captureCallRouting(live)));
+ assert.doesNotMatch(JSON.stringify(disk),/Call me|lead@example|305555/);
+ const next=fixture().db;next.tasks=structuredClone(live.tasks);
+ snapshot.restoreCallRouting(next,disk);
+ assert.equal(next.customers[0].sbcInboundAt,now());
+ const after=fixture({getDb:()=>next,saveData:async()=>assert.fail('duplicate write')});
+ assert.equal((await after.send('Call me')).duplicate,true);
+ assert.equal((await after.send('Send me a link')).status,'EVENT_CONFLICT');
+ const changed=fixture({getDb:()=>active,saveData:async()=>{active=next;}});
+ await assert.rejects(changed.send('Price?',{externalId:'next'}),/SAVE_UNVERIFIED/);
+});
+test('opt-out takes priority over a reused event ID, stays suppressed on restart and does not authorize new contact',async()=>{
+ const f=fixture(),sms={channel:'sms',phone:'+13055550123',storeSms:true};
+ await f.send('Call me tomorrow',sms);
+ assert.equal((await f.send('STOP',sms)).record.action,'SUPPRESS');
+ assert.equal((await f.send('STOP',sms)).duplicate,true);
+ assert.equal(f.db.tasks.length,1);assert.equal(f.db.customerMessages.length,2);
+ const snapshot=require('../enterprise/integration/sbc-snapshot-tenants.cjs');
+ const next=fixture().db;
+ snapshot.restoreCallRouting(next,snapshot.captureCallRouting(f.db));
+ assert.equal(next.customers[0].smsOptOut,true);assert.equal(next.customers[0].salesSuppressed,true);
+ assert.equal(next.customers[0].doNotContact,true);
+ assert.equal((await f.send('START',{...sms,externalId:'different'})).record.action,'SUPPRESSED_REVIEW');
+ assert.equal(f.db.customers[0].smsOptIn,false);assert.equal(f.calls(),0);
+});
+test('signed SMS adapters use an empty response, deduplicate matched and unmatched replies and fail closed',async t=>{
+ const inbox=require('../routes/v56131-twilio-inbox.js');
+ const net=t.mock.method(globalThis,'fetch',async()=>{throw Error('NETWORK_FORBIDDEN');});
+ const f=fixture();
+ const res={type(){return this;},status(n){this.code=n;return this;},send(x){this.xml=x;return this;}};
+ const req={get:()=>'',body:{MessageSid:'SM'+'1'.repeat(32),Body:'Call me',From:'+13055550123'}};
+ let signed;
+ inbox({post:(path,fn)=>{signed=fn;}},{getContext:()=>({REVENUE_SUPERVISOR:f.svc})});
+ await signed(req,res);assert.equal(res.code,403);assert.equal(f.db.tasks.length,0);
+ const run=async(svc=f.svc)=>{await inbox.receiveVerified(req,res,svc);assert.equal(res.xml,'<Response></Response>');return res.code;};
+ assert.equal(await run(),200);assert.equal(await run(),200);assert.equal(f.db.tasks.length,1);assert.equal(f.db.customerMessages.length,1);
+ assert.equal(f.db.customerMessages[0].direction,'inbound');
+ req.body={MessageSid:'SM'+'2'.repeat(32),Body:'STOP',From:'+13055550191'};
+ assert.equal(await run(),200);assert.equal(await run(),200);assert.equal(f.db.tasks.length,2);
+ const hold=f.db.tasks[0];assert.equal(hold.customerId,'');assert.equal(hold.priority,'High');assert.equal(hold.contactAuthorized,false);
+ assert.equal(f.db.customers[0].doNotContact,undefined);assert.doesNotMatch(hold.notes,/3055550191/);
+ assert.equal(await run(fixture({verifyInbound:async()=>false}).svc),503);
+ assert.equal(await run(fixture({canWrite:()=>false}).svc),503);
+ assert.equal(net.mock.callCount(),0);assert.equal(f.calls(),0);
+});
+test('email and generic SMS retry when the persisted result cannot be verified',async()=>{
+ const {httpError}=require('../enterprise/sbc-inbound-rules.cjs');
+ const r={status(n){this.code=n;return this;},json(data){return data;}};
+ assert.equal(httpError(r,new Error('private connection detail')).error,'INBOUND_PROCESSING_UNVERIFIED');
+ assert.equal(r.code,503);httpError(r,new Error('INBOUND_MESSAGE_REQUIRED'));assert.equal(r.code,400);
+ const svc=fixture({verifyInbound:async()=>false}).svc;
+ const handler=require('../routes/sbc-twilio-webhooks-v1.cjs').createTwilioWebhooks(()=>({inboundWebhookAuthorized:()=>true,REVENUE_SUPERVISOR:svc}));
+ await handler.inbound({body:{MessageSid:'test',Body:'STOP',From:'+13055550123'}},r);
+ assert.equal(r.code,503);
+});
+test('a routing receipt without its required task is held until reviewed',async()=>{
+ const f=fixture();await f.send('Call me');f.db.tasks.length=0;
+ await assert.rejects(f.send('Call me'),/INBOUND_SAVE_UNVERIFIED/);
+ assert.equal(f.calls(),0);
 });

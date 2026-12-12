@@ -105,3 +105,16 @@ test('review status is owner-only, tenant fenced, read-only, aggregate and redac
  assert.equal(data.priorities.length,1);assert.equal(data.late,1);assert.doesNotMatch(JSON.stringify(data),/private fixture/);
  service.stop();
 });
+test('one bad source holds that review without starving other teams, but writer or connection loss stops the pass',async()=>{
+ const review=require('../enterprise/sbc-automation-review.cjs');
+ const held=[],seen=[];
+ const pool={query:async(sql,args)=>{
+  seen.push(args[1]);if(seen.length===2)throw Object.assign(Error('missing table'),{code:'ER_NO_SUCH_TABLE'});
+  return [[]];
+ }};
+ const results=await review.discover(pool,7,()=>true,null,type=>held.push(type));
+ assert.equal(results,0);assert.equal(seen.length,23);assert.deepEqual(held,[seen[1]]);
+ let writes=true;
+ await assert.rejects(review.discover({query:async()=>{writes=false;return [[]];}},7,()=>writes,null,()=>{}),/WRITER_CLOSED/);
+ await assert.rejects(review.discover({query:async()=>{throw Object.assign(Error('offline'),{code:'ECONNRESET'});}},7,()=>true,null,()=>{}),/offline/);
+});

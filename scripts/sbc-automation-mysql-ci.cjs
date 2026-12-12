@@ -344,6 +344,46 @@ async function main(pool){
  assert.equal((await watchdog.read({pool,tenant:1,clock:()=>watchNow+180000})).incidents[watchKey].state,'RECOVERED');
  console.log('PASS MySQL 8: independent watchdog durable incidents, two-cycle recovery, stale evidence and tenant fencing');
 
+ // Real workspace JSON, routing snapshots, scoped lead status and task proofs.
+ {
+  const inbound=require('../enterprise/sbc-inbound-rules.cjs');
+  const {createSupervisor}=require('../enterprise/revenue-autopilot-supervisor-v552.js');
+  const snapshot=require('../enterprise/integration/sbc-snapshot-tenants.cjs');
+  const research=require('../enterprise/sbc-phone-research-handoffs.cjs');
+  const tenant=9081,db={customers:[],tasks:[],customerMessages:[],
+    users:[{id:'rep',role:'account_manager',tenantId:tenant},{id:'researcher',role:'lead_researcher',tenantId:tenant}]};
+  await pool.query('CREATE TABLE sbc_workspace (id INT PRIMARY KEY, payload LONGTEXT NOT NULL)');
+  await pool.query("INSERT INTO sbc_workspace VALUES (1,?)",[JSON.stringify({tasks:[]})]);
+  for(const [id,phone] of [['local1','3055550199'],['local2','']]){
+   db.customers.push({id,tenantId:tenant,businessName:'Sample '+id,status:'Lead',assignedTo:'rep',phone});
+   await pool.query('INSERT INTO sbc_customers (tenant_id,id,phone,assigned_to,status,updated_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP())',[tenant,id,phone,'rep','Lead']);
+  }
+  let writes=0,last;
+  const save=async()=>{
+   writes++;
+   await pool.query("UPDATE sbc_workspace SET payload=? WHERE id=1",[JSON.stringify({tasks:db.tasks,
+    customerMessages:db.customerMessages,callRoutingStateV1:snapshot.captureCallRouting(db)})]);
+   for(const c of db.customers)await pool.query('UPDATE sbc_customers SET status=? WHERE id=? AND tenant_id=?',[c.status,c.id,tenant]);
+  };
+  const common={tenant,getDb:()=>db,serialize:fn=>fn(),canWrite:()=>true};
+  const svc=createSupervisor({...common,db,saveData:save,id:()=>String(writes),now:()=>new Date().toISOString(),
+    routinesAllowed:()=>true,verifyInbound:async proof=>{last=proof;return inbound.verify(pool,proof);}});
+  const cycle=()=>research.cycle({...common,pool,save});
+  assert.equal((await cycle()).created,1);assert.equal((await cycle()).existing,1);assert.equal(writes,1);
+  const send=(message,externalId,phone='+13055550199')=>svc.handleInbound({channel:'sms',phone,message,storeSms:true,externalId});
+  assert.equal((await send('Call me','SM1')).record.action,'CALLBACK_QUEUE');
+  assert.equal((await send('Call me','SM1')).duplicate,true);
+  assert.equal(writes,2);assert.equal(db.customerMessages.length,1);
+  assert.equal(await inbound.verify(pool,{...last,tenant:9082}),false);
+  assert.equal(await inbound.verify(pool,{...last,task:{...last.task,assignedTo:'wrong'}}),false);
+  assert.equal((await send('STOP','SM1')).record.action,'SUPPRESS');
+  assert.equal((await send('STOP','SM1')).duplicate,true);assert.equal(writes,3);
+  await pool.query("UPDATE sbc_customers SET status='Lead' WHERE id='local1' AND tenant_id=?",[tenant]);
+  assert.equal(await inbound.verify(pool,last),false);
+  assert.equal((await send('STOP','SM2','+13055550133')).action,'OWNER_REVIEW');
+  assert.equal((await send('STOP','SM2','+13055550133')).duplicate,true);assert.equal(writes,4);
+  console.log('PASS MySQL 8: durable research tasks, inbound receipts, signed SMS replay, unmatched review and verified suppression');
+ }
  console.log('PASS MySQL 8: owner aggregates, strict mode, indexes, tenant exclusion and review status');
  console.log('PASS MySQL 8: eligible leads and proposals escalate once, preserving recent, accepted and foreign records');
  console.log('PASS MySQL 8: signed permit storage, duplicate denial, both suppression sources, owner pause, concurrent phone cap and expiry');

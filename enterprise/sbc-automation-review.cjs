@@ -117,9 +117,24 @@ async function discoverWave7(pool,tenant,canWrite,pressure){
 async function discoverWave8(pool,tenant,canWrite,pressure){
  return scanRules(pool,tenant,canWrite,wave8Rules,pressure?.throttled===true?1:2);
 }
-async function discover(pool,tenant,canWrite,pressure){
- const created=await scanRules(pool,tenant,canWrite,rules,pressure?.throttled===true?1:5);
- return created+await discoverWave2(pool,tenant,canWrite,pressure)+await discoverWave4(pool,tenant,canWrite,pressure)+await discoverWave5(pool,tenant,canWrite,pressure)+await discoverWave6(pool,tenant,canWrite,pressure)+await discoverWave7(pool,tenant,canWrite,pressure)+await discoverWave8(pool,tenant,canWrite,pressure);
+// A missing table or a locked row must not starve unrelated departments.
+// Connectivity failures and changes in writer ownership stop the batch.
+const isolatedCodes=new Set(['ER_NO_SUCH_TABLE','ER_BAD_FIELD_ERROR','ER_INVALID_JSON_TEXT',
+ 'ER_INVALID_JSON_TEXT_IN_PARAM','ER_LOCK_WAIT_TIMEOUT','ER_LOCK_DEADLOCK','ER_QUERY_TIMEOUT']);
+async function discover(pool,tenant,canWrite,pressure,onHold){
+ let created=0;
+ const gate=()=>{if(typeof canWrite!=='function'||canWrite()!==true)throw Error('AUTONOMY_WRITER_CLOSED');};
+ for(const rule of reviewRules){
+  gate();
+  try{created+=await scanRules(pool,tenant,canWrite,[rule],pressure?.throttled===true?1:rules.includes(rule)?5:2);}
+  catch(e){
+   gate();
+   if(typeof onHold!=='function'||!isolatedCodes.has(e?.code))throw e;
+   onHold(rule.type);
+  }
+  gate();
+ }
+ return created;
 }
 function supportDepartment(body){
  const text=String(body||'').slice(0,6000);

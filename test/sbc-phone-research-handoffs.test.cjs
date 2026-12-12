@@ -14,10 +14,58 @@ test('only genuinely absent phones in partially healthy portfolios qualify; miss
 test('existing task center assignment persists once, master switch blocks, and self-reported completion is not verified phone evidence',async()=>{
  const db={users:[user('jm','account_manager'),user('lorna','lead_researcher')],customers:[customer('a',''),customer('b','3055550199')],tasks:[]};
  let durable=[],writes=0,allowed=true;
- const pool={query:async(sql,args)=>{if(sql.includes('sbc_customers'))return [db.customers.map(row)];if(sql.includes('sbc_workspace'))return [[{payload:JSON.stringify({tasks:durable})}]];throw Error('unexpected query');}};
+ const pool={query:async(sql,args)=>{if(sql.includes('sbc_customers'))return [db.customers.map(row)];if(sql.includes('sbc_workspace'))return [[{tasks:JSON.stringify(durable)}]];throw Error('unexpected query');}};
  const run=()=>R.cycle({pool,tenant:1,getDb:()=>db,canWrite:()=>allowed,serialize:fn=>fn(),save:async()=>{writes++;durable=JSON.parse(JSON.stringify(db.tasks));},clock:()=>Date.parse('2026-12-12T15:00:00Z')});
  const first=await run();assert.equal(first.created,1);assert.equal(db.tasks[0].assignedTo,'lorna');assert.equal(db.tasks[0].customerId,'a');assert.equal(db.tasks[0].contactAuthorized,false);assert.equal(durable.length,1);
  const again=await run();assert.equal(again.created,0);assert.equal(writes,1);
  db.tasks[0].status='Completed';durable[0].status='Completed';const closed=await run();assert.equal(closed.held,1);assert.equal(writes,1);
  allowed=false;await assert.rejects(run(),/WRITER_CLOSED/);assert.equal(writes,1);
+});
+const staff=()=>[user('jm','account_manager'),user('lorna','lead_researcher')];
+function portfolio(n,missing){
+ const customers=Array.from({length:n},(_,i)=>customer('acct'+i,i<missing?'':'3055550199'));
+ return {customers,rows:customers.map(row),users:staff(),tasks:[]};
+}
+test('portfolio work stays linear with 200 or 999 missing of 1,000, and at the 5,000 row limit',()=>{
+ for(const [n,missing] of [[1000,200],[1000,999],[5000,1000]]){
+  const db=portfolio(n,missing);let reads=0;
+  const customers=db.customers.map(c=>({...c,get id(){reads++;return c.id;}}));
+  const plan=R.plan({tenant:1,...db,customers});
+  assert.equal(plan.candidates.length,missing);assert.ok(reads<=4*n,'customer lookups grew beyond 4 per customer');
+ }
+ assert.throws(()=>R.plan({tenant:1,...portfolio(5001,250)}),/UNVERIFIED/);
+});
+test('1,000 leads, 200 blank phones, ten bounded saves and a clean replay without customer or assignment edits',async()=>{
+ const db=portfolio(1000,200),before=structuredClone(db.customers);let durable=[],writes=0;
+ const pool={query:async(sql,args)=>{
+  if(sql.includes('sbc_customers')){assert.deepEqual(args,[1]);return [db.rows];}
+  assert.match(sql,/JSON_EXTRACT.*tasks/);return [[{tasks:durable}]];
+ }};
+ const run=()=>R.cycle({pool,tenant:1,getDb:()=>db,canWrite:()=>true,serialize:fn=>fn(),save:async()=>{
+  writes++;durable=structuredClone(db.tasks);
+ }});
+ for(let batch=0;batch<10;batch++){
+  const r=await run();
+  assert.equal(r.created,20);assert.equal(r.existing,batch*20);assert.equal(r.remaining,180-batch*20);
+  assert.equal(r.held,0);assert.equal(r.externalCalls,0);
+ }
+ const replay=await run();assert.equal(replay.existing,200);assert.equal(replay.created,0);assert.equal(writes,10);
+ assert.equal(new Set(durable.map(x=>x.customerId)).size,200);assert.deepEqual(db.customers,before);
+ assert.ok(durable.every(t=>t.contactAuthorized===false&&t.assignedTo==='lorna'));
+ durable.push({...durable[0]});
+ await assert.rejects(run(),/RESEARCH_TASK_CONFLICT/);assert.equal(writes,10);
+});
+test('ambiguous assignment, restrictions and changed evidence block automatic research',async()=>{
+ const db=portfolio(5,4);db.customers.push({...db.customers[1]});db.customers[2].emailOptOut=true;
+ db.customers[3].smsOptOut=true;
+ assert.deepEqual(R.plan({tenant:1,...db}).candidates.map(x=>x.id),['acct0']);
+ assert.equal(R.plan({tenant:1,...db,users:[...db.users,user('jm','account_manager')]}).candidates.length,0);
+ let queries=0;
+ const pool={query:async sql=>{
+  if(!sql.includes('sbc_customers'))return [[{tasks:[]}]];
+  if(++queries===2)db.customers[0].businessName='Updated';
+  return [db.rows];
+ }};
+ await assert.rejects(R.cycle({pool,tenant:1,getDb:()=>db,canWrite:()=>true,serialize:fn=>fn(),save:async()=>assert.fail()}),/SOURCE_CHANGED/);
+ assert.equal(db.tasks.length,0);
 });

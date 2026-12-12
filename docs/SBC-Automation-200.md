@@ -2,6 +2,8 @@
 
 The engineering target is **9.88 / 10** across ten equally weighted categories. No live score has been awarded. Open **Dashboard → Executive Command 360 → SBC Automation 200** in the owner workspace for observed counts and exceptions. Refresh the briefing to recheck the data.
 
+See [Native automation operations](SBC-Native-Automation.md) for the 33 review checks, reply handling, research limits and release verification.
+
 ## Scope of this candidate
 
 **Candidate** identifies an implemented rule with a test in the revenue and reliability workflow. **Partial** identifies a tested subset, including existing controls. **Deferred** identifies a consequential action left inactive in this change. **Unassessed** means this release has no mapped proof for the requirement. Existing functionality may still be present. Check the actual workflow result for the release commit before relying on any linked test.

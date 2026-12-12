@@ -17,7 +17,7 @@ inbound:async(req,res)=>{
       metadata:{provider:b.provider||'twilio'}
     });
     res.status(out.ok===false?202:200).type('application/json').json(out);
-  }catch(e){res.status(400).json({ok:false,error:e.message});}
+  }catch(e){return require('../enterprise/sbc-inbound-rules.cjs').httpError(res,e);}
 
 },
 status:async(req,res)=>{

@@ -2905,7 +2905,9 @@ function ecosystemOrderSplit(orders=[]){
   return {digital:bucket(false),print:bucket(true)};
 }
 
+const SBC_INBOUND_RULES=require('./enterprise/sbc-inbound-rules.cjs');
 const REVENUE_SUPERVISOR = createSupervisor({tenant:TENANT_DEFAULT_ID,serialize:sbcTaskSerialize,
+ getDb:()=>db,verifyInbound:evidence=>SBC_INBOUND_RULES.verify(mysqlPool,evidence),
  canWrite:()=>SBC_RUNTIME_ROLE==='writer'&&!SBC_RUNTIME_READ_ONLY&&!sbcShutdownStarted&&MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&sbcWriterLeaseReady,
  routinesAllowed:()=>db.settings?.automationEnabled!==false&&!db.fantastic4?.autonomous?.paused&&!RUNTIME_GATE.blocked('ROUTINE_AUTOMATION'),
  db,saveData,addActivity,audit,sendEmail,sendSms,createSquarePaymentLinkForOrder,catalog:CATALOG,id,now});
@@ -3961,7 +3963,7 @@ async function processRevenueFollowups({tenantId}={}){
     const status=String(c?.status||'').toLowerCase();
     if(['customer','lost','do not contact','do not call','closed','duplicate','not qualified'].includes(status))return false;
     if(c?.salesSuppressed||c?.doNotContact||c?.smsOptOut)return false;
-    const inbound=(db.revenueSupervisor?.inbound||[]).some(x=>String(x.customerId)===String(c.id));
+    const inbound=c.sbcInboundAt||(db.revenueSupervisor?.inbound||[]).some(x=>String(x.customerId)===String(c.id));
     return !inbound;
   }).slice(0,Math.max(1,Math.min(10,Number(process.env.SBC_REVENUE_FOLLOWUP_BATCH||5))));
   for(const c of rows){
@@ -9605,7 +9607,7 @@ app.post('/api/v581/agent-os/appointment',ownerOnly,async(req,res)=>{
 
 app.post('/api/webhooks/inbound/email',async(req,res)=>{
   if(!inboundWebhookAuthorized(req)) return res.status(401).json({ok:false,error:'Inbound webhook authentication failed.'});
-  try{const b=req.body||{};const out=await REVENUE_SUPERVISOR.handleInbound({leadId:b.leadId||b.customerId,message:b.text||b.body||b.message,email:b.fromEmail||b.from||b.email,phone:b.phone,channel:'email',externalId:b.messageId||b.id||req.get('x-idempotency-key')||'',metadata:{provider:b.provider||'generic'}});res.status(out.ok===false?202:200).json(out);}catch(e){res.status(400).json({ok:false,error:e.message});}
+  try{const b=req.body||{};const out=await REVENUE_SUPERVISOR.handleInbound({leadId:b.leadId||b.customerId,message:b.text||b.body||b.message,email:b.fromEmail||b.from||b.email,phone:b.phone,channel:'email',externalId:b.messageId||b.id||req.get('x-idempotency-key')||'',metadata:{provider:b.provider||'generic'}});res.status(out.ok===false?202:200).json(out);}catch(e){return SBC_INBOUND_RULES.httpError(res,e);}
 });
 const SBC_TWILIO_WEBHOOKS=require('./routes/sbc-twilio-webhooks-v1.cjs').createTwilioWebhooks(()=>({inboundWebhookAuthorized,REVENUE_SUPERVISOR,ensureRevenueOSSchema,crypto,SBC_APPOINTMENT_RECOVERY,get mysqlPool(){return mysqlPool}}));
 app.post('/api/webhooks/inbound/sms',async(req,res)=>{return SBC_TWILIO_WEBHOOKS.inbound(req,res)});
@@ -10829,7 +10831,7 @@ registerV56131SignatureIntelligence(app,{auth,getContext:()=>({db,mysqlPool,audi
 registerV56131RevenuePipeline(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null,verifyRevenueLeadPool,routeRevenueLead,runRevenueFirstPlay})});
 registerV56131RevenueOS(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null})});
 registerV56131LeadIntake(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null})});
-registerV56131TwilioInbox(app,{getContext:()=>({db,mysqlPool,audit,saveData,user:null}),addActivity,audit});
+registerV56131TwilioInbox(app,{getContext:()=>({REVENUE_SUPERVISOR})});
 registerV56131RevenueAutopilot(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null}),processRevenueFollowups,runGrowthCycle:async({tenantId,limit=100,auto=false}={})=>{const growth=new RevenueGrowthEngine({db,mysqlPool,onRevenuePlay:({limit,reason,tenantId})=>runRevenueFirstPlay({limit,reason,tenantId})});return growth.cycle({tenantId,limit,auto});}});
 registerV56134GodTier(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null}),godKim:GOD_KIM,createFulfillmentJobsForOrder,processReadyFulfillmentJobs,vendorCapabilities,addActivity,audit,saveData});
 registerV56131RevenueLoop(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null})});
@@ -10839,7 +10841,7 @@ registerV56133RevenueSprintOnboarding(app,{auth,ownerOnly,getContext:()=>({db,my
 registerV569Cinematic(app,{auth,ownerOnly});
 registerV569ProductionExpansion(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null})});
 registerV5610Commerce(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null,secretValue,createFulfillmentJobsForOrder,processReadyFulfillmentJobs,vendorCapabilities,fulfillmentAdapterFor,wholesaleGateway:WHOLESALE_FULFILLMENT_GATEWAY})});
-registerV5611Closer(app,{auth,ownerOnly,closer:REVENUE_CLOSER,getContext:()=>({db,mysqlPool,audit,saveData,user:null,sendSms,sendEmail})});
+registerV5611Closer(app,{auth,ownerOnly,closer:REVENUE_CLOSER,getContext:()=>({db,mysqlPool,audit,saveData,user:null,sendSms,sendEmail,REVENUE_SUPERVISOR})});
 registerV56135Consultative(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null,catalog:CATALOG}),createSquarePaymentLinkForOrder,saveData,audit,id,now,getIntelligence:()=>SBC_GLOBAL_BIOS});
 registerV56135Superbrain(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null,catalog:CATALOG}),getIntelligence:()=>SBC_SUPERBRAIN_INTELLIGENCE,refreshIntelligence:async()=>{SBC_SUPERBRAIN_INTELLIGENCE=await SUPERBRAIN_ENGINE.refreshFromMySQL({mysqlPool,db,catalog:CATALOG,tenantId:1});return SBC_SUPERBRAIN_INTELLIGENCE;}});
 registerV56135GlobalBIOS(app,{auth,ownerOnly,getFabric:()=>SBC_GLOBAL_BIOS});
