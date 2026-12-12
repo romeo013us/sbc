@@ -24,3 +24,10 @@ test('dispatch rechecks cache, SQL, ownership and opt-in; ambiguity and opt-out 
  f.db.customers[0].email=customer.email;f.rows.push({...f.rows[0],id:'c2'});assert.equal(await P.authorize({pool:f.pool,db:f.db,context:ctx}),false);
  f.rows.pop();f.db.users[0].active=false;assert.equal(await P.authorize({pool:f.pool,db:f.db,context:ctx}),false);
 });
+
+test('transport refuses a recipient or owner changed after queue authorization',async()=>{
+ const f=fixture(),m=await P.prepare({pool:f.pool,db:f.db,tenant:1,actor:owner,body}),context={tenant:1,...m};
+ assert.equal(P.currentCustomer(f.db,context).id,'c1');
+ f.db.customers[0].email='changed@example.invalid';assert.equal(P.currentCustomer(f.db,context),null);
+ f.db.customers[0].email=customer.email;f.db.users[0].active=false;assert.equal(P.currentCustomer(f.db,context),null);
+});
