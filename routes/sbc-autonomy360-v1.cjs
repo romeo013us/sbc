@@ -9,7 +9,7 @@ const {createRuntime}=require('../enterprise/sbc-autonomy-runtime-v1.cjs');
 const ACADEMY_DIRECTOR=require('../enterprise/sbc-academy-director-v1.cjs');
 const AM_GATES=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const SERVICE_AGENTS=require('../enterprise/sbc-native-service-agents-v1.cjs');
-function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,reconcilePaidOrders,reconcileInquiryTasks,getDb,getJourney,outboundAllowed=()=>false,sendOutboxEmail,sendOutboxSms,backgroundPressure=()=>null,agentsAllowed=()=>false,routinesAllowed=agentsAllowed,clock=Date.now,backgroundRuntime=process.env.NODE_ENV==='production'&&process.env.SBC_RUNTIME_ROLE==='writer'&&process.env.SBC_AUTONOMY_RUNTIME_ENABLED!=='false'}){
+function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,reconcilePaidOrders,reconcileInquiryTasks,getDb,getJourney,researchHandoffs,outboundAllowed=()=>false,sendOutboxEmail,sendOutboxSms,backgroundPressure=()=>null,agentsAllowed=()=>false,routinesAllowed=agentsAllowed,clock=Date.now,backgroundRuntime=process.env.NODE_ENV==='production'&&process.env.SBC_RUNTIME_ROLE==='writer'&&process.env.SBC_AUTONOMY_RUNTIME_ENABLED!=='false'}){
  const guard=()=>{if(agentsAllowed()!==true)throw Error('AGENT_POLICY_HOLD');};
  const backgroundAllowed=()=>canWrite()===true&&routinesAllowed()===true;
  const outbox=require('../enterprise/sbc-messaging-outbox-v1.cjs');
@@ -25,6 +25,7 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
    if(!dispatchReady())return outbox.processOutboxBatch(pool,tenant,{limit,canWrite:allowed});
    return outbox.processOutboxBatch(pool,tenant,{limit,canWrite:()=>allowed()&&dispatchReady(),...transport()});
   },
+  research:typeof researchHandoffs==='function'?(tenant,options)=>{const pool=getPool();return researchHandoffs(tenant,{...options,canWrite:()=>backgroundAllowed()&&getPool()===pool});}:undefined,
   phoneRecovery:typeof getDb==='function'?async(tenant,{limit})=>{const pool=getPool(),allowed=()=>backgroundAllowed()&&getPool()===pool;await ensurePhoneQueue(pool,tenant,allowed);return phoneQueue.cycle({pool,tenant,getDb,canWrite:allowed,clock,limit});}:undefined,
   workstation:typeof getDb==='function'?async tenant=>{const pool=getPool(),db=getDb();return require('../enterprise/sbc-workstation-watchdog.cjs').cycle({pool,tenant,users:db?.users,customers:db?.customers,clock,config:require('../enterprise/sbc-call-command-live-v3.cjs').settings(),canRun:()=>backgroundAllowed()&&getPool()===pool});}:undefined,
   handoffs:async(tenant,{limit})=>{
