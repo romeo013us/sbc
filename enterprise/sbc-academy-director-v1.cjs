@@ -33,11 +33,14 @@ function plan(db,user,tenant,{amGates,now=Date.now()}={}){
   if(c.id===amCourse){if(!Array.isArray(amGates?.MODULES)||!amGates.MODULES.length||amGates.MODULES.some(id=>!modules.some(m=>m.id===id)))return {...base,state:'CURRICULUM_GAP',courseId:String(c.id)};modules=amGates.MODULES.map(id=>modules.find(m=>m.id===id));}
   for(const m of modules){
    const p=s.progress.find(p=>same(p.userId,user.id)&&same(p.courseId,c.id)&&same(p.moduleId,m.id));
+   let checkpoint={};
    if(c.id===amCourse){
-    if(amGates.completed(s,user.id,m.id)&&amGates.objectivePassed(s,user.id,m.id)&&amGates.practiced(s,user.id,m.id)&&amGates.labPassed(s,user.id,m.id))continue;
-    if(!amGates.canEnter(s,user.id,m.id))return {...base,state:'ACADEMY_GATE_REVIEW',courseId:c.id};
+    const missingCheckpoints=[['LESSON_COMPLETION',amGates.completed],['KNOWLEDGE_CHECK',amGates.objectivePassed],['GUIDED_PRACTICE',amGates.practiced],['PRACTICAL_LAB',amGates.labPassed]].filter(([,check])=>!check.call(amGates,s,user.id,m.id)).map(([name])=>name);
+    if(!missingCheckpoints.length)continue;
+    if(!amGates.canEnter(s,user.id,m.id))return {...base,state:'ACADEMY_GATE_REVIEW',courseId:c.id,lessonId:String(m.id),missingCheckpoints,nextCheckpoint:null};
+    checkpoint={missingCheckpoints,nextCheckpoint:missingCheckpoints[0]};
    }else if(terminal.has(p?.status))continue;
-   return {...base,state:['failed','retraining_required'].includes(p?.status)?'RETRY_LESSON':'NEXT_LESSON',courseId:String(c.id),courseVersion:String(c.version||''),lessonId:String(m.id),title:String(m.title||'').slice(0,200),objective:String(m.lesson?.objective||m.description||'').slice(0,1000)};
+   return {...base,...checkpoint,state:['failed','retraining_required'].includes(p?.status)?'RETRY_LESSON':'NEXT_LESSON',courseId:String(c.id),courseVersion:String(c.version||''),lessonId:String(m.id),title:String(m.title||'').slice(0,200),objective:String(m.lesson?.objective||m.description||'').slice(0,1000)};
   }
  }
  return {...base,state:'REVIEW_REQUIRED',reason:'Completion evidence is not certification.'};

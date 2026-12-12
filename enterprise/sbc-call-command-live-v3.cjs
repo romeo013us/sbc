@@ -88,6 +88,17 @@ function settings(env=process.env){
  return {origin,accountSid,apiKeySid,apiKeySecret,appSid,callerId,authToken,configured,
   enabled:activationState==='CONFIGURED',activationState,missingSettings};
 }
+// Configuration-only diagnostic: neither a provider probe nor a call permit.
+function systemReadiness({cfg=settings(),databaseReady=false,sdkReady=false,loggingReady=false}={}){
+ const holds=[];
+ if(!cfg.configured)holds.push('PROVIDER_SETUP_REQUIRED');
+ if(cfg.activationState==='PAUSED_BY_OWNER'||cfg.activationState==='INVALID_SETTING')holds.push(cfg.activationState);
+ if(databaseReady!==true)holds.push('MYSQL_UNAVAILABLE');
+ if(sdkReady!==true)holds.push('VOICE_SDK_UNAVAILABLE');
+ if(loggingReady!==true)holds.push('CALL_LOG_NOT_READY');
+ return {status:holds.length?'BLOCKED':'CONFIGURATION_READY',readOnly:true,callingAuthorized:false,liveProviderVerified:false,
+  activationState:cfg.activationState,missingSettings:[...cfg.missingSettings],databaseReady:databaseReady===true,sdkReady:sdkReady===true,loggingReady:loggingReady===true,holds};
+}
 function voiceToken(cfg,identity,twilio=require('twilio')){
  if(!cfg?.configured||!identity)throw Error('VOICE_NOT_CONFIGURED');
  const AccessToken=twilio.jwt.AccessToken;
@@ -116,5 +127,5 @@ function validateActor(user,row,tenant,staff){
     Number(s.tenantId??s.tenant_id)===Number(tenant)&&s.role==='account_manager'&&s.active!==false);
 }
 module.exports=Object.freeze({authorizationRecord,evaluate,identityFor,dialXml,
- verifyTwilioForm,settings,voiceToken,parseNotes,isSuppressed,validateActor,phone,
+ verifyTwilioForm,settings,systemReadiness,voiceToken,parseNotes,isSuppressed,validateActor,phone,
  authKind,revokedKind});

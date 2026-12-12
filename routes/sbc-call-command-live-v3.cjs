@@ -208,6 +208,22 @@ async function prepareAttempt(conn,x,user,identity,requestId,id,phone,authorizat
 
 }
 function register(app,{auth,getContext}){
+ // Owner-only system check, independent of individual contact authorization.
+ app.get(ROOT+'/call-system-readiness',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  if(req.user?.role!=='owner'||req.user.active===false)return fail(res,403,'OWNER_REQUIRED');
+  let tenant;try{tenant=getTenant(req)}catch{return fail(res,403,'TENANT_CONTEXT_REQUIRED')}
+  const ctx=getContext();let conn,databaseReady=false,loggingReady=false;
+  try{
+   conn=await ctx.mysqlPool.getConnection();
+   const [rows]=await conn.query('SELECT 1 AS ready');
+   databaseReady=Array.isArray(rows)&&Number(rows[0]?.ready)===1;
+   loggingReady=databaseReady&&typeof ctx.recoveryRequired==='function'&&ctx.recoveryRequired()===false;
+  }catch{}finally{try{conn?.release()}catch{}}
+  const sdk=getTwilio();
+  const data=V3.systemReadiness({cfg:V3.settings(),databaseReady,loggingReady,sdkReady:typeof sdk?.jwt?.AccessToken==='function'&&typeof sdk?.validateRequest==='function'});
+  return res.json({ok:true,data,checkedAt:new Date().toISOString()});
+ });
  // Supervisor 360 phase 1: read-only owner status from existing durable attempts.
  // No new provider calls or audio access. Provider lookup is read-only and bounded.
  app.get(WEB+'/supervisor',auth,async(req,res)=>{
