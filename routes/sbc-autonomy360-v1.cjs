@@ -54,7 +54,7 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
    if(officeAuditBusy||(officeAuditLast!==null&&(now<officeAuditLast||now-officeAuditLast<60000)))return res.status(429).json({ok:false,error:'SYNC_AUDIT_RATE_LIMIT'});
    officeAuditBusy=true;officeAuditLast=now;
    try{
-    const report=await officeBoxAudit({pool,tenant,cursor,limit,clock,canRead:allowed,origin:process.env.SBC_OFFICE_BOX_PUBLIC_URL||process.env.SBC_OFFICE_BOX_URL,secret:process.env.OFFICE_BOX_WEBHOOK_SECRET||process.env.SBC_WEBHOOK_SECRET});
+    const report=await officeBoxAudit({pool,tenant,cursor,limit,clock,canRead:allowed,entitlementReadback:process.env.SBC_OFFICEBOX_ENTITLEMENT_READBACK_ENABLED==='1',origin:process.env.SBC_OFFICE_BOX_PUBLIC_URL||process.env.SBC_OFFICE_BOX_URL,secret:process.env.OFFICE_BOX_WEBHOOK_SECRET||process.env.SBC_WEBHOOK_SECRET});
     if(!allowed())throw Error('SYNC_GATE_CLOSED');
     return res.json({ok:true,...report});
    }finally{officeAuditBusy=false;}
