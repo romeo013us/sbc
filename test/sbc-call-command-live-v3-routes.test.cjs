@@ -26,14 +26,21 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   TWILIO_AUTH_TOKEN:['synthetic','voice','webhook','test'].join('-')});
  let server;
  const customer={id:'cust-1',tenant_id:7,assigned_to:'m1',phone:'3055550147',status:'Lead',account_notes_json:null};
- const state={customers:[customer],events:[]};let activeLock=null,denyLock=false,lockRequests=0,lockReleases=0;
+ const state={customers:[customer],events:[],outbox:[]};let registryBlocked=false,priorDials=0,paused=false;let activeLock=null,denyLock=false,lockRequests=0,lockReleases=0;
  const users=[{id:'m1',role:'account_manager',active:true,tenantId:7}];
  const pool={async getConnection(){
   let snapshot=null;
   return {async beginTransaction(){snapshot=structuredClone(state)},
-   async rollback(){if(snapshot){state.customers=snapshot.customers;state.events=snapshot.events;}},
+   async rollback(){if(snapshot){state.customers=snapshot.customers;state.events=snapshot.events;state.outbox=snapshot.outbox;}},
    async commit(){snapshot=null},release(){},
    async query(sql,p){
+    if(sql.startsWith('SELECT global_kill,'))return [paused?[{global_kill:1,outbound_kill:0,sales_kill:0}]:[]];
+    if(sql.startsWith('SELECT id,phone,status,assigned_to,tenant_id FROM sbc_customers'))return [state.customers.filter(x=>x.tenant_id===p[0])];
+    if(sql.includes('FROM sbc_lead_consent_registry'))return [registryBlocked?[{id:1}]:[]];
+    if(sql.includes('FROM sbc_revenue_touch_suppression'))return [[]];
+    if(sql.startsWith('SELECT id AS dial_id'))return [Array.from({length:priorDials},(_,i)=>({dial_id:i}))];
+    if(sql.startsWith('INSERT INTO sbc_revenue_event_jobs')){state.outbox.push({id:p[0],type:p[2]});return [{affectedRows:1}];}
+    if(sql.startsWith('SELECT id FROM sbc_revenue_event_jobs'))return [state.outbox.filter(e=>e.id===p[1])];
     if(sql.startsWith('SELECT id,phone,status,assigned_to,account_notes_json,tenant_id FROM sbc_customers')){
      if(sql.includes('AND id<>?')){
       const digits=value=>String(value||'').replace(/\D/g,'');
@@ -180,6 +187,15 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   state.customers.push({id:'after-permit',tenant_id:7,phone:'305-555-0147',status:'Do Not Call'});
   assert.equal((await twilioPost(web,params)).status,403,'suppression added after permit must block signed dial');
   state.customers.pop();
+  registryBlocked=true;
+  assert.equal((await twilioPost(web,params)).status,403,'fresh consent registry suppression wins');
+  registryBlocked=false;paused=true;
+  assert.equal((await twilioPost(web,params)).status,403,'revenue pause wins even with signed permit');
+  paused=false;priorDials=2;
+  const capped=await request('GET',url+'/call-readiness');
+  assert(capped.data.reasons.includes('PHONE_24H_LIMIT'));
+  assert.equal((await twilioPost(web,params)).status,403,'late rolling limit prevents a third dial');
+  priorDials=1;
   const connection=await twilioPost(web,params);
   assert.equal(connection.status,200,connection.text);
   assert(connection.text.includes('+13055550147'),'Dial must use authoritative CRM phone');
@@ -201,6 +217,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   env.SBC_CALL_COMMAND_V3_ENABLED='0';
   assert.equal((await twilioPost(cb,{AccountSid:sid,CallSid:'CA'+'5'.repeat(32),CallStatus:'completed'})).status,200,
    'signed provider completion remains recordable after an emergency disable');
+  assert.deepEqual(state.outbox.map(x=>x.type),['call.completed'],'completion replay emits one handoff');
   env.SBC_CALL_COMMAND_V3_ENABLED='1';
   assert.equal((await request('POST',url+'/call-revoke',{},'owner')).status,200);
   ready=await request('GET',url+'/call-readiness');

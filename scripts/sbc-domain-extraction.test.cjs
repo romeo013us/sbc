@@ -14,7 +14,7 @@ test('legacy Academy reads use the current recovery snapshot and never persist r
 });
 test('Square extracted webhook rejects bad signature, waits for durable receipt, and reconciles exact duplicate',async()=>{
  const events=[];let saves=0,queued=0,fail=true;
- const h=createSquareWebhook(()=>({squareSignatureValid:(raw,sig)=>sig==='valid',safeJsonParse:JSON.parse,squareWebhookRecords:()=>events,now:()=> '2026-11-25T00:00:00Z',saveData:async()=>{saves++;if(fail)throw Error('synthetic disk failure')},MONETIZATION_QUEUE:{enqueue:async()=>{queued++}},mysqlPool:null,processPendingSquareWebhooks:async()=>{}}));
+ const h=createSquareWebhook(()=>({squareSignatureValid:(raw,sig)=>sig==='valid',safeJsonParse:JSON.parse,squareWebhookRecords:()=>events,now:()=> '2026-11-25T00:00:00Z',saveData:async()=>{saves++;if(fail)throw Error('synthetic disk failure')},MONETIZATION_QUEUE:{enqueue:async()=>{queued++}},mysqlPool:{},writerReady:()=>true,processPendingSquareWebhooks:async()=>{}}));
  const req={body:{event_id:'synthetic_event',type:'payment.updated'},headers:{'x-square-hmacsha256-signature':'invalid'}};
  let r=response();await h(req,r);assert.equal(r.code,403);assert.equal(saves,0);
  req.headers['x-square-hmacsha256-signature']='valid';r=response();await h(req,r);assert.equal(r.code,503);assert.equal(events.length,0);assert.equal(queued,0);

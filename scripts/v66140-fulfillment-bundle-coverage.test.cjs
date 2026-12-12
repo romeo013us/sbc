@@ -62,3 +62,11 @@ assert.equal(read('public/index.html'),read('browser_public/index.html'));
 assert(read('public/index.html').includes('/v40-fulfillment.js?v=66.140-service-coverage'));
 if(process.argv.includes('--staged'))assert.equal(compiled,raw);
 console.log('PASS V66.140: Office Box no fake artwork, bundles require all durable child deliveries, tenant-safe read-only progress, browser mirror');
+
+
+for(const product of ['Business Custom','SBC Business Custom Package','Business Visibility']){
+ assert.equal(COVER.needsMapping({product},[{id:'only',name:product}]),true,product+' must not close as a single unmapped service');
+ assert.equal(COVER.needsMapping({product},[]),true);
+}
+assert.equal(COVER.needsMapping({product:'Business Custom'},[{id:'site',name:'Website Design'},{id:'cards',name:'100 Business Cards'}]),false);
+assert.equal(COVER.needsMapping({product:'Website Design'},[{id:'site',name:'Website Design'}]),false);

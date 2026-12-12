@@ -279,3 +279,46 @@ test('every workforce role can use the internal directory without cross-tenant o
   for(const to of [actor.id,'foreign','inactive'])assert.throws(()=>P.validate({...message,to},actor,team),/RECIPIENT_UNAVAILABLE/);
  }
 });
+
+
+test('renewal and research alerts distinguish restricted and retired CRM accounts from ordinary work',async()=>{
+ const {collect}=require('../enterprise/sbc-connect-revenue-alerts.cjs');
+ const renewal={tenant_id:1,assigned_to:'am',due_date:'2026-12-04',status:'Upcoming',customer_id:'c1'};
+ const handoff={tenant_id:1,status:'ASSIGNED',manager_id:'am',assigned_to:'am',ownership_manager:'am'};
+ const pool={query:async(sql)=>{
+  if(sql.includes('FROM sbc_renewals')){
+   assert(sql.includes('c.status AS customer_status'));
+   return [[{...renewal,id:'ordinary',customer_status:'Customer'},{...renewal,id:'restricted',customer_status:'Do Not Contact'},{...renewal,id:'retired',customer_status:'Archived'},{...renewal,id:'invalid',customer_status:'Customer',due_date:'2026-02-30'}]];
+  }
+  assert(sql.includes('c.status AS customer_status'));
+  return [[{...handoff,id:'good',customer_status:'Lead'},{...handoff,id:'blocked',customer_status:'DNC'},{...handoff,id:'deleted',customer_status:'Deleted'}]];
+ }};
+ const am=await collect({pool,tenant:1,actor:{id:'am',role:'account_manager'},today:'2026-11-30'});
+ assert.deepEqual(am.alerts.map(x=>x.ref),['ordinary','restricted','invalid','good']);
+ assert.match(am.alerts.find(x=>x.ref==='restricted').label,/Internal review only/);
+ assert.match(am.alerts.find(x=>x.ref==='invalid').label,/date requires verification/);
+ const owner=await collect({pool,tenant:1,actor:{id:'owner',role:'owner'},today:'2026-11-30'});
+ assert(owner.alerts.some(x=>x.ref==='retired'&&x.kind==='renewal_review'));
+ assert(owner.alerts.some(x=>x.ref==='blocked'&&x.kind==='research_review'));
+});
+
+
+test('workforce alerts prioritize urgent handoffs and surface orphaned revenue work without leaking assignments',()=>{
+ const staff=P.directory([{id:'boss',tenantId:1,role:'owner'},{id:'am',tenantId:1,role:'account_manager'},{id:'research',tenantId:1,role:'lead_researcher'},{id:'prod',tenantId:1,role:'fulfillment'},{id:'hr',tenantId:1,role:'hr_manager'},{id:'departed',tenantId:1,role:'account_manager',active:false}],1);
+ const now=Date.parse('2026-12-11T15:00:00Z');
+ const tasks=[...Array.from({length:105},(_,i)=>({id:'routine-'+i,tenantId:1,assignedTo:'am',status:'Open',dueAt:'2026-12-10'})),
+ {id:'urgent-case',tenantId:1,assignedTo:'am',status:'Open',priority:'Urgent',caseHandoff:{department:'accounts'},dueAt:'2026-12-13'},
+ {id:'research-case',tenantId:1,assignedTo:'research',status:'Open',priority:'High',caseHandoff:{department:'research'},dueAt:'2026-12-13'},
+ {id:'prod-case',tenantId:1,assignedTo:'prod',status:'Open',priority:'High',caseHandoff:{department:'fulfillment'},dueAt:'2026-12-13'},
+ {id:'hr-work',tenantId:1,assignedTo:'hr',status:'Open',dueAt:'2026-12-10'},
+ {id:'owner-routing',tenantId:1,assignedTo:'boss',status:'Open',caseHandoff:{department:'research'},ownerRoutingReview:true,dueAt:'2026-12-13'},
+ {id:'orphan',tenantId:1,assignedTo:'departed',status:'Open',journeyTaskKey:'checkout-handoff:q1'},
+ {id:'recovered',tenantId:1,assignedTo:'am',status:'Open',journeyTaskKey:'handoff:o1',contactAuthorized:false,deliveryRecovery:true,dueAt:'2026-12-09'},
+ {id:'closed',tenantId:1,assignedTo:'departed',status:'Completed',journeyTaskKey:'checkout-handoff:q2'},
+ {id:'foreign',tenantId:2,assignedTo:'am',status:'Open',priority:'Urgent',caseHandoff:{department:'accounts'}}];
+ const alerts=who=>P.taskAlerts(tasks,1,staff.find(p=>p.id===who),staff,now);
+ const am=alerts('am');assert.equal(am[0].ref,'urgent-case');assert(am.slice(0,3).some(x=>x.ref==='recovered'&&x.kind==='postdelivery_overdue'));assert.equal(am.length,100);assert.equal(am.at(-1).kind,'more_work');assert(!am.some(x=>['orphan','foreign','hr-work','research-case'].includes(x.ref)));
+ assert.equal(alerts('research')[0].ref,'research-case');assert.equal(alerts('prod')[0].ref,'prod-case');assert.equal(alerts('hr')[0].ref,'hr-work');
+ const owner=alerts('boss');assert(owner.some(x=>x.ref==='orphan'&&x.kind==='assignment_review'));assert(owner.some(x=>x.ref==='owner-routing'&&x.kind==='handoff_routing_review'));assert(!owner.some(x=>['closed','foreign'].includes(x.ref)));
+ assert(!JSON.stringify(owner).includes('departed'));
+});

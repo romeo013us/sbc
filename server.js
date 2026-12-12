@@ -1108,6 +1108,10 @@ async function sendBig3OfficeBoxHandoff(order, {reason='paid-order', force=false
 }
 
 async function handleSquarePaymentEvent(event,baseOverride=''){
+  // Legacy/manual reconciliation passes a URL. Queue calls also carry a
+  // live writer check that must still pass after the provider round trip.
+  const writerGuard=typeof baseOverride==='object'?baseOverride?.writerGuard:null;
+  if(writerGuard)baseOverride=baseOverride.baseUrl;
   let payment=event?.data?.object?.payment||event?.data?.object||{};
   const squarePaymentId=String(payment.id||''); const squareOrderId=String(payment.order_id||''); const status=String(payment.status||'').toUpperCase();
   if(!squarePaymentId && !squareOrderId)return {ignored:true,reason:'No payment/order id'};
@@ -1119,13 +1123,22 @@ async function handleSquarePaymentEvent(event,baseOverride=''){
   if(!order)return status==='COMPLETED'
     ?{ok:false,status:'RECONCILIATION_REQUIRED',code:'SQUARE_COMPLETED_PAYMENT_UNMATCHED',squareOrderId,squarePaymentId}
     :{ignored:true,reason:'No matching SBC order',squareOrderId,squarePaymentId};
+  if(writerGuard&&(Number(order.tenantId??order.tenant_id)!==1||!writerGuard()))
+    return {ok:false,status:'RECONCILIATION_REQUIRED',code:'SQUARE_ORDER_SCOPE_UNCONFIRMED'};
   // A signed webhook is only a notification. Read Square's authoritative Payment
   // before recognizing paid revenue; transient provider errors propagate to retry.
   if(status==='COMPLETED'){
-    const provider=await squareApi('/v2/payments/'+encodeURIComponent(squarePaymentId));
-    const checked=SBC_V6671_SQUARE_WEBHOOK.verifyReadback(payment,provider?.payment);
-    if(!checked.ok)return {ok:false,orderId:order.id,status:'RECONCILIATION_REQUIRED',code:checked.code};
-    payment=provider.payment;
+    try{
+      const provider=await squareApi('/v2/payments/'+encodeURIComponent(squarePaymentId));
+      if(writerGuard&&!writerGuard())throw Error('BILLING_WRITER_UNAVAILABLE');
+      const checked=SBC_V6671_SQUARE_WEBHOOK.verifyReadback(payment,provider?.payment);
+      if(!checked.ok)return {ok:false,orderId:order.id,status:'RECONCILIATION_REQUIRED',code:checked.code};
+      payment=provider.payment;
+    }catch(err){
+      if(writerGuard&&([408,429].includes(err.status)||err.status>=500||['TimeoutError','AbortError','TypeError'].includes(err.name)))
+        return {ok:false,retryableRead:true,code:'SQUARE_READ_UNAVAILABLE'};
+      throw err;
+    }
   }
   // Validate Square order, location, payment ID, amount and currency before modifying anything.
   if(status==='COMPLETED'){
@@ -7312,7 +7325,7 @@ require('./routes/sbc-call-command-live-v3.cjs').register(app,{
  auth,
  getContext:()=>({
   db,mysqlPool,
-  recoveryRequired:()=>SBC_RUNTIME_READ_ONLY||MYSQL_RECOVERY_REQUIRED||!MYSQL_RECOVERY_EVALUATED,
+  recoveryRequired:()=>!sbcTaskWriterReady(),
   academyCleared:(u,queryable)=>u?SBC_AM_ACADEMY_GATES.hasCurrentClearance(db,u.id,queryable||mysqlPool):false
  })
 });
@@ -8193,7 +8206,7 @@ async function kimRunControlPlane(reason='scheduled'){
     try{await syncAllSalesQueues();actions.push('Reconciled active sales queues.')}catch(e){actions.push(`Sales queue reconciliation deferred: ${e.message}`);}
     try{processMegaAutomation();actions.push('Ran stale-lead, quote, appointment and renewal automation.')}catch(e){actions.push(`Mega automation deferred: ${e.message}`);}
     try{await kimRunAutonomousOperations(`control-plane:${reason}`);actions.push('Ran Kim autonomous production operations.')}catch(e){actions.push(`Kim production cycle deferred: ${e.message}`);}
-    try{await processPendingSquareWebhooks();actions.push('Processed pending verified Square webhook receipts.')}catch(e){actions.push(`Square recovery deferred: ${e.message}`);}
+    try{await processPendingSquareWebhooks();actions.push('Checked pending Square receipts for queue admission.')}catch(e){actions.push(`Square recovery deferred: ${e.message}`);}
     const health=kimControlHealth();
     let websites=null; try{websites=await kimWebsiteDiagnostics(); actions.push('Checked live public website endpoints.')}catch(e){actions.push(`Website health check deferred: ${e.message}`);}
     let steward=null; try{steward=KIM_STEWARD.inspect(__dirname); actions.push(`System Steward inspected ${steward.scan.fileCount} application files (${steward.scan.findings.length} findings).`);}catch(e){actions.push(`System Steward inspection deferred: ${e.message}`);}
@@ -9246,7 +9259,10 @@ const sbcTwilioWebhookOriginsV6619=()=>[process.env.SBC_PUBLIC_URL,process.env.S
 const sbcSignedTwimlV6619=createSbcSignedVoiceGuardV6619({getToken:sbcTwilioWebhookTokenV6619,getOrigins:sbcTwilioWebhookOriginsV6619,validateRequest:require('twilio').validateRequest});
 const SBC_V6699_OUTBOUND_AUTH=require('./enterprise/v6699-outbound-authorization.cjs');
 // SBC_V6699_SIGNED_VOICE_SUPPRESSION: signed Twilio callback performs fresh role, assignment and DNC validation.
-app.post('/api/voice/twiml',sbcSignedTwimlV6619,(req,res)=>{const verdict=SBC_V6699_OUTBOUND_AUTH.authorize({from:req.body?.From,to:req.body?.To||req.body?.to,users:db.users||[],customers:db.customers||[],canLiveCall:v9CanLiveCall,badCallLogs:db.callLogs||[]});if(!verdict.allowed){console.warn('[SBC VOICE] blocked outbound request',verdict.code);return res.status(403).type('text/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response><Say>This call is not permitted.</Say></Response>');}return SBC_TWILIO_VOICE_HANDLERS.authorizedTwiml({body:req.body,verdict},res)});
+app.post('/api/voice/twiml',sbcSignedTwimlV6619,(req,res)=>{const verdict=SBC_V6699_OUTBOUND_AUTH.authorize({from:req.body?.From,to:req.body?.To||req.body?.to,users:db.users||[],customers:db.customers||[],canLiveCall:v9CanLiveCall,badCallLogs:db.callLogs||[]});if(!verdict.allowed){console.warn('[SBC VOICE] blocked outbound request',verdict.code);return res.status(403).type('text/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response><Say>This call is not permitted.</Say></Response>');}return require('./enterprise/sbc-voice-dial-policy.cjs').reserveLegacy({
+  pool:mysqlPool,writerReady:sbcTaskWriterReady,verdict,callSid:req.body?.CallSid
+ }).then(()=>SBC_TWILIO_VOICE_HANDLERS.authorizedTwiml({body:req.body,verdict},res),
+  ()=>res.status(403).type('text/xml').send('<Response><Reject/></Response>'))});
 // SBC_V6614_VOICE_CALL_LOG_INTEGRITY: verified tenant scoping + terminal-status timestamp checks.
 app.get('/api/voice/logs',auth,(req,res)=>{/* SBC_V6690_VOICE_ROLE_GATE */const role=String(req.user?.role||'').trim().toLowerCase();if(!['owner','manager','caller'].includes(role))return res.status(403).json({ok:false,error:'VOICE_CALLER_ROLE_REQUIRED'});try{const tenantId=requireRequestTenant(req);/* SBC_V6696_MANUAL_DIAL_LOG */const customerId=String(req.query.customerId||'').trim().slice(0,120);const manualMode=String(req.query.manual||'')==='1'&&!customerId;if(!customerId&&!manualMode)return res.status(400).json({ok:false,error:'customerId is required.'});const customer=manualMode?null:(db.customers||[]).find(c=>String(c.id)===customerId&&Number(c.tenantId??c.tenant_id)===Number(tenantId));if(!manualMode&&!customer)return res.status(404).json({ok:false,error:'Customer not found in this workspace.'});const canReviewAll=['owner','manager'].includes(String(req.user?.role||''));const rows=(db.callLogs||[]).filter(x=>(manualMode?x.manualDial===true:String(x.customerId)===customerId)&&Number(x.tenantId||0)===Number(tenantId)&&(canReviewAll||String(x.userId)===String(req.user.id))).sort((a,b)=>new Date(b.endedAt||b.startedAt||b.createdAt||0)-new Date(a.endedAt||a.startedAt||a.createdAt||0)).slice(0,25).map(x=>({id:x.id,userName:x.userName||'',customerId:x.customerId,manualDial:x.manualDial===true,status:x.status,direction:x.direction,to:x.to,callSid:x.callSid,durationSec:Number(x.durationSec||0),startedAt:x.startedAt,endedAt:x.endedAt,createdAt:x.createdAt,notes:String(x.notes||''),outcome:String(x.outcome||''),nextAction:String(x.nextAction||''),followUpAt:String(x.followUpAt||'')}));res.json({ok:true,rows})}catch(e){res.status(503).json({ok:false,error:e.message||'Call history is temporarily unavailable.'})}});
 const SBC_CALL_ARCHIVE=require('./enterprise/sbc-call-archive-v1.cjs');
@@ -9564,35 +9580,17 @@ app.post('/api/webhooks/4over4',express.raw({type:'*/*',limit:'1mb'}),async(req,
 app.post('/api/webhooks/vistaprint',express.raw({type:'*/*',limit:'1mb'}),async(req,res)=>{const raw=Buffer.isBuffer(req.body)?req.body:Buffer.from(String(req.body||''));const sig=req.get('x-sbc-signature')||req.get('x-vistaprint-signature')||'';if(!vendorWebhookValid('vistaprint',raw,sig))return res.status(403).json({error:'Invalid VistaPrint webhook signature.'});try{const result=await handleVendorTrackingWebhook('vistaprint',raw);res.status(result.ok?200:409).json(result);}catch(e){res.status(500).json({error:e.message});}});
 
 // Public Square webhook endpoint. It does not use SBC session auth; authenticity is enforced with Square HMAC.
+const SBC_SQUARE_DISPATCH=require('./enterprise/sbc-square-dispatch.cjs').createDispatch({
+ getPool:()=>mysqlPool,writerReady:sbcTaskWriterReady,records:squareWebhookRecords,
+ receiptPending:rec=>SBC_SQUARE_WEBHOOK.receiptPending(rec),queue:MONETIZATION_QUEUE,
+ processPayment:(event,guard)=>handleSquarePaymentEvent(event,{baseUrl:process.env.SBC_PUBLIC_URL||'',writerGuard:guard}),
+ save:saveData,now
+});
 async function processPendingSquareWebhooks(){
-  const events=squareWebhookRecords();
-  const pending=events.filter(x=>(x.status==='RECEIVED'||x.status==='RETRY')&&!x.processedAt&&Number(x.attempts||0)<10).slice(0,25);
-  for(const rec of pending){
-    try{
-      const event=rec.payload&&typeof rec.payload==='object'?rec.payload:null;
-      if(!event)throw new Error('Stored Square webhook payload is unavailable.');
-      const result=event.type==='payment.updated'||event.type==='payment.created'
-        ?await handleSquarePaymentEvent(event,process.env.SBC_PUBLIC_URL||'')
-        :{ignored:true,type:event.type};
-      rec.status=SBC_V6671_SQUARE_WEBHOOK.outcome(result);rec.processedAt=now();rec.result=result;rec.lastError='';
-      await saveData();
-    }catch(e){
-      rec.status='RETRY';rec.lastError=String(e.message||'Processing error').slice(0,1000);rec.attempts=Number(rec.attempts||0)+1;rec.lastAttemptAt=now();
-      try{await saveData()}catch(saveErr){console.error('[SBC] Could not persist Square retry state:',saveErr.message)}
-    }
-  }
+ return SBC_SQUARE_DISPATCH.recover();
 }
-
-MONETIZATION_QUEUE.configure(async job=>{
-  if(job.eventType==='square.webhook'){
-    const event=job.payload?.event;
-    if(!event)throw new Error('Square webhook event missing from monetization queue.');
-    const result=event.type==='payment.updated'||event.type==='payment.created'?await handleSquarePaymentEvent(event,process.env.SBC_PUBLIC_URL||''):{ignored:true,type:event.type};
-    const rec=squareWebhookRecords().find(x=>x.eventId===String(event.event_id||''));
-    if(rec){rec.status=SBC_V6671_SQUARE_WEBHOOK.outcome(result);rec.processedAt=now();rec.result=result;rec.lastError='';await saveData();}
-    return result;
-  }
-  throw new Error(`Unsupported monetization queue event: ${job.eventType}`);
+MONETIZATION_QUEUE.configure(SBC_SQUARE_DISPATCH.execute,{
+ canWrite:pool=>pool===mysqlPool&&sbcTaskWriterReady(),tenantId:1
 });
 
 // V55.2 — Inbound Revenue Gasket. External providers must present the shared inbound webhook secret.
@@ -9640,7 +9638,7 @@ app.post('/api/webhooks/twilio/status',async(req,res)=>{return SBC_TWILIO_WEBHOO
 // Public Square webhook endpoint. HMAC is checked first. A verified receipt is
 // durably persisted before the 200 response; payment processing is then retried
 // from the stored queue so a restart cannot silently erase a payment event.
-const SBC_SQUARE_WEBHOOK=require('./routes/sbc-square-webhook-v1.cjs').createSquareWebhook(()=>({squareSignatureValid,safeJsonParse,squareWebhookRecords,processPendingSquareWebhooks,now,saveData,MONETIZATION_QUEUE,get mysqlPool(){return mysqlPool}}));
+const SBC_SQUARE_WEBHOOK=require('./routes/sbc-square-webhook-v1.cjs').createSquareWebhook(()=>({squareSignatureValid,safeJsonParse,squareWebhookRecords,processPendingSquareWebhooks,now,saveData,MONETIZATION_QUEUE,writerReady:sbcTaskWriterReady,get mysqlPool(){return mysqlPool}}));
 app.post('/api/webhooks/square',async(req,res)=>{return SBC_SQUARE_WEBHOOK(req,res)});
 
 async function runEnterpriseSandbox(){

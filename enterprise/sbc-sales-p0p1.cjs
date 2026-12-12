@@ -8,6 +8,7 @@ const {undo}=require('./sbc-owned-state-rollback.cjs');
 const {offer:canonicalOffer}=require('./sbc-website-checkout-offers.cjs');
 const REVENUE_TRUTH=require('./sbc-revenue-reporting-truth-v66142.cjs');
 const PAYMENT=require('./v6640-payment-evidence.cjs');
+const RENEWAL_POLICY=require('./sbc-package-renewals-v20261115.cjs');
 const REVENUE_GATE=require('./v56134-god-tier-revenue.js');
 const snapshot=v=>JSON.parse(JSON.stringify(v||[]));
 const VALID_ROLES=new Set(['owner','account_manager']);
@@ -167,8 +168,19 @@ function recoveryCandidates(c,orders,quotes,renewals,tid,n){
  // A linked order or ambiguous existing payment blocks quote recovery.
  const sent=quotes.filter(q=>belongs(q)&&q.status==='Sent'&&String(q.id||'').trim()&&quotes.filter(x=>sameTenant(x,tid)&&String(x.id)===String(q.id)).length===1&&validAmount(q.total)&&dueAge(q)&&(!q.validUntil||(/^\d{4}-\d{2}-\d{2}$/.test(String(q.validUntil))?String(q.validUntil)>=etDay(n):isoDate(q.validUntil)>n))&&!tenantOrders.some(o=>String(o.quoteId||REVENUE_TRUTH.parseNotes(o).quoteId||'')===String(q.id))).sort((a,b)=>date(a)-date(b))[0];
  if(sent)return {type:'QUOTE_RECOVERY',priority:1.5,dueAt:new Date(date(sent)).toISOString(),appointmentId:'',title:'Review existing sent quote',nextAction:'Confirm the existing scope, quote validity and customer permission. Do not treat a sent quote as accepted or paid.',paymentVerified:false};
- const due=renewals.filter(r=>belongs(r)&&String(r.id||'').trim()&&renewals.filter(x=>sameTenant(x,tid)&&String(x.id)===String(r.id)).length===1&&['Upcoming','Due','Overdue'].includes(r.status)&&validAmount(r.amount)&&/^\d{4}-\d{2}-\d{2}$/.test(String(r.dueDate))&&Number.isFinite(isoDate(r.dueDate))&&String(r.dueDate)<=etDay(n+30*86400000)&&String(r.dueDate)>=etDay(n-30*86400000)).sort((a,b)=>String(a.dueDate).localeCompare(String(b.dueDate)))[0];
- if(due)return {type:'RENEWAL_REVIEW',priority:2.5,dueAt:due.dueDate,appointmentId:'',title:'Review recorded service renewal',nextAction:'Confirm current service, renewal terms, amount, payment history and permission before discussing renewal. Do not automatically bill.',paymentVerified:false};
+ const renewalReviews=[];
+ for(const r of renewals){
+  if(!belongs(r)||typeof r.id!=='string'||!r.id.trim()||renewals.filter(x=>sameTenant(x,tid)&&String(x.id)===String(r.id)).length!==1||RENEWAL_POLICY.isClosed(r.status)||!['UPCOMING','DUE','OVERDUE','CONTACTED','UPCOMING_OWNER_REVIEW','NEEDS_APPROVAL','FOLLOW_UP'].includes(String(r.status||'').trim().toUpperCase()))continue;
+  const day=String(r.dueDate??r.due_date??r.expiresOn??'').trim();let stage=null;
+  try{stage=RENEWAL_POLICY.dueStage(day,etDay(n));}catch{}
+  if(stage&&!stage.ownerReviewNeeded)continue;
+  renewalReviews.push({stage,day,hasRecordedAmount:validAmount(r.amount)});
+ }
+ renewalReviews.sort((a,b)=>(a.stage?.daysUntilDue??-Infinity)-(b.stage?.daysUntilDue??-Infinity));
+ const due=renewalReviews[0];
+ if(due)return {type:'RENEWAL_REVIEW',priority:2.5,dueAt:due.stage?due.day:'',appointmentId:'',title:due.stage?'Review recorded service renewal':'Verify renewal date',
+  nextAction:!due.stage?'Verify provider expiry date, current service and payment history with the owner. Internal review only; do not contact or charge.':!due.hasRecordedAmount?'Confirm the provider expiry, service scope and owner-approved renewal price before discussing any charge. Do not automatically bill.':'Confirm current service, renewal terms, amount, payment history and permission before discussing renewal. Do not automatically bill.',
+  renewalReview:{stage:due.stage?.stage||'DATE_UNVERIFIED',daysUntilDue:due.stage?.daysUntilDue??null,amountVerified:false,automaticCharge:false,recordsForReview:renewalReviews.length},paymentVerified:false};
  return null;
 }
 function demoBrief(c){
@@ -209,7 +221,7 @@ function projectActions({customers=[],appointments=[],callLogs=[],orders=[],quot
   const canProspect=!hasScheduledFollowUp&&!future&&(!c.salesQueueState||['new','retry'].includes(c.salesQueueState))&&
    !(Date.parse(c.salesNextAttemptAt)>n)&&!(Date.parse(c.websiteSalesBadNumberUntil)>n);
   // Do not reclassify customers with existing commercial evidence as cold leads.
-  const hasCommercialEvidence=quotes.some(q=>sameTenant(q,tid)&&String(q.customerId??q.customer_id)===String(c.id)&&['Sent','Won'].includes(q.status))||orders.some(o=>sameTenant(o,tid)&&String(o.customerId??o.customer_id)===String(c.id)&&!REVENUE_TRUTH.isQaOrder(o,c)&&!REVENUE_GATE.isSystemTestOrder(o)&&!REVENUE_GATE.isProtectedLaunchQaOrder(o));
+  const hasCommercialEvidence=renewals.some(r=>sameTenant(r,tid)&&String(r.customerId??r.customer_id)===String(c.id))||quotes.some(q=>sameTenant(q,tid)&&String(q.customerId??q.customer_id)===String(c.id)&&['Sent','Won'].includes(q.status))||orders.some(o=>sameTenant(o,tid)&&String(o.customerId??o.customer_id)===String(c.id)&&!REVENUE_TRUTH.isQaOrder(o,c)&&!REVENUE_GATE.isSystemTestOrder(o)&&!REVENUE_GATE.isProtectedLaunchQaOrder(o));
   if(canProspect&&!hasCommercialEvidence&&verified&&websiteGap&&googlePresence){rows.push({...base,contactVerified:research.ownerContactVerified===true,type:'RESEARCHED_LEAD',priority:3,dueAt:'',appointmentId:'',title:'Research-backed website opportunity',nextAction:'Review evidence and calling permissions; make a manual discovery call. Buying intent is not confirmed.'});}
  }
  rows.sort((a,b)=>a.priority-b.priority||String(a.dueAt||'').localeCompare(String(b.dueAt||''))||Number(b.contactVerified===true)-Number(a.contactVerified===true)||a.businessName.localeCompare(b.businessName)||a.customerId.localeCompare(b.customerId));

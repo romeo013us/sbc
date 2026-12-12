@@ -61,3 +61,19 @@ test('a single missing Command Center check does not falsely block healthy Offic
  const r=evaluate(e,opts);assert.equal(r.publicSystems.commandCenter,'BLOCKED');assert.equal(r.publicSystems.officeBox,'VERIFIED');
  assert.equal(r.workstationAcceptance.accountManagement,'UNVERIFIED');
 });
+
+
+test('release summary separates all four public systems and all five private workstations',()=>{
+ const {formatSummary}=require('./v66131-operational-readiness.cjs');
+ const e=fixture();Object.assign(e.checks.at(-1),{status:'UNVERIFIED',http:403});
+ const r=evaluate(e,opts),summary=formatSummary(r);
+ for(const name of ['Command Center','Office Box','Storefront'])assert(summary.includes('| '+name+' | VERIFIED |'),name);
+ assert(summary.includes('| Reseller | BLOCKED |'));
+ for(const name of ['Owner','Account Management','Lead Research','Fulfillment','Human Resources'])assert(summary.includes('| '+name+' | UNVERIFIED |'),name);
+ assert(summary.includes('Production certified: **NO**'));
+ assert(summary.includes('reseller_cart:UNVERIFIED'));
+ assert(summary.includes('Commercial readiness: **UNVERIFIED**'));
+ const clean=formatSummary(evaluate(fixture(),opts));
+ assert(clean.includes('Production certified: **NO**'));
+ assert(clean.includes('No public smoke blockers recorded.'));
+});
