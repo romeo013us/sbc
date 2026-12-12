@@ -133,7 +133,7 @@ function register(app,{auth,getContext}){
     const doNotContact=STATUS_BLOCKED.has(String(row.status||'').trim().toLowerCase())||
      cached?.doNotContact===true||cached?.doNotCall===true||cached?.salesSuppressed===true;
     return {id:String(row.id),businessName:String(row.business_name||'').slice(0,220),
-     phone:String(row.phone||'').slice(0,80),status:String(row.status||'').slice(0,60),
+     phone:String(row.phone||'').slice(0,80),phoneStatus:!String(row.phone||'').trim()?'missing':SBCVoicePreflightV2.phone(row.phone)?'recorded':'invalid',status:String(row.status||'').slice(0,60),
      managerId:uid,followUp:row.follow_up||null,doNotContact,
      productionFollowups:req.user.role==='account_manager'?ProductionFollowup.forAccount(x.ctx.db?.tasks,x.tenant,String(row.id),uid):[],
      timeline:[]};
@@ -273,7 +273,12 @@ function register(app,{auth,getContext}){
      [selected]=await conn.query('SELECT id,assigned_to,status,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=? AND id IN ('+holders+') ORDER BY id ASC FOR UPDATE',[x.tenant,...ids]);
      if(!Array.isArray(selected)||selected.length!==ids.length)return {status:404,code:'ACCOUNT_NOT_FOUND'};
     }else{
-     [selected]=await conn.query("SELECT id,assigned_to,status,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=? AND (assigned_to IS NULL OR assigned_to='') AND LOWER(TRIM(status)) NOT IN ('lost','do not call','do not contact','dnc','opt out','unsubscribe','bad number','wrong number','deleted') ORDER BY created_at ASC,id ASC LIMIT ? FOR UPDATE",[x.tenant,amount]);
+     // Automatic allocation must not confuse an incomplete prospect with usable sales inventory.
+     // Existing customers may still need a relationship owner even without a phone.
+     const [candidates]=await conn.query("SELECT id,assigned_to,status,follow_up,tenant_id,phone FROM sbc_customers WHERE tenant_id=? AND (assigned_to IS NULL OR assigned_to='') AND LOWER(TRIM(status)) IN ('lead','prospect','contacted','customer') ORDER BY created_at ASC,id ASC LIMIT ? FOR UPDATE",[x.tenant,1000]);
+     if(!Array.isArray(candidates)||candidates.some(c=>Number(c.tenant_id)!==x.tenant||String(c.assigned_to||'')!==''))throw Error('ACCOUNT_DB_READ_FAILED');
+     const suppressed=new Set((x.ctx.db?.customers||[]).filter(c=>Number(c.tenantId??c.tenant_id)===x.tenant&&(c.doNotContact===true||c.doNotCall===true||c.salesSuppressed===true||Routing.hasDnc(c))).map(c=>String(c.id)));
+     selected=candidates.filter(c=>!suppressed.has(String(c.id))&&(['lead','prospect','contacted','customer'].includes(String(c.status||'').trim().toLowerCase()))&&(String(c.status||'').trim().toLowerCase()==='customer'||Boolean(SBCVoicePreflightV2.phone(c.phone)))).slice(0,amount);
     }
     if(!Array.isArray(selected))throw Error('ACCOUNT_DB_READ_FAILED');
     if(selected.some(c=>String(c.assigned_to||'')!==''))return {status:409,code:'ACCOUNT_ALREADY_ASSIGNED'};
@@ -295,7 +300,7 @@ function register(app,{auth,getContext}){
     }
    }
    res.setHeader('Cache-Control','no-store');
-   return res.json({ok:true,durable:true,assigned:result.assigned,accountIds:result.ids,managerId:result.managerId,managerName:result.managerName});
+   return res.json({ok:true,durable:true,assigned:result.assigned,requested:amount,shortfall:Math.max(0,amount-result.assigned),accountIds:result.ids,managerId:result.managerId,managerName:result.managerName});
   }catch(_){return fail(res,503,'ACCOUNT_ASSIGNMENT_FAILED')}
  });
  app.post('/api/v6606/crm/account-portfolios/:id/transfer',auth,async(req,res)=>{
