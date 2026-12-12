@@ -111,3 +111,10 @@ test('research handoff lane preserves system outage holds, and does not execute 
  await runtime.tick();assert.equal(calls,1);assert.equal(runtime.status().lanes.research.systemHeld,25);assert.equal(runtime.status().businessOutcome,'review_required');assert.equal(runtime.status().externalCalls,0);
  enabled=false;await runtime.tick();assert.equal(calls,1);assert.equal(runtime.status().lanes.research.status,'blocked');
 });
+
+test('a checksum-verified backup remains a review hold until isolated restore is proved',async()=>{
+ const pool={};let enabled=true,calls=0;
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>enabled,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),backup:async()=>{calls++;return {created:1,eligible:1,held:1,remaining:0,integrityVerified:true,fresh:true,restoreVerified:false,backupStatus:'RESTORE_DRILL_REQUIRED',externalCalls:0};}});
+ await runtime.tick();assert.equal(runtime.status().lanes.backup.integrityVerified,true);assert.equal(runtime.status().lanes.backup.restoreVerified,false);assert.equal(runtime.status().businessOutcome,'review_required');assert.equal(runtime.status().externalCalls,0);
+ enabled=false;await runtime.tick();assert.equal(calls,1);assert.equal(runtime.status().lanes.backup.status,'blocked');
+});
