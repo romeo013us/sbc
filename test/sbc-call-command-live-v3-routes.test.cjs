@@ -98,6 +98,16 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   assert.equal(saved.status,200);assert.equal(saved.data.durable,true);
   ready=await request('GET',url+'/call-readiness');
   assert.equal(ready.data.liveCallAvailable,true,JSON.stringify(ready.data));
+  // A post-approval suppression on a duplicate phone must invalidate readiness.
+  state.customers.push({id:'later-dnc',tenant_id:7,phone:'(305) 555-0147',status:'DNC'});
+  let duplicate=await request('GET',url+'/call-readiness');
+  assert.equal(duplicate.data.liveCallAvailable,false);assert(duplicate.data.reasons.includes('DNC_PHONE_SUPPRESSED'));
+  assert.equal((await request('POST',url+'/call-start',{requestId:'9'.repeat(32)})).status,403);
+  state.customers.pop();
+  const recovery=ctx.recoveryRequired;ctx.recoveryRequired=undefined;
+  duplicate=await request('GET',url+'/call-readiness');
+  assert.equal(duplicate.data.liveCallAvailable,false);assert(duplicate.data.reasons.includes('CALL_LOG_NOT_READY'));
+  ctx.recoveryRequired=recovery;
   ctx.academyCleared=()=>false;
   let rejected=await request('GET',url+'/call-readiness');
   assert.equal(rejected.data.liveCallAvailable,false,'revoked Academy certification must block dial readiness');
@@ -149,6 +159,9 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   ctx.academyCleared=async()=>false;
   assert.equal((await twilioPost(web,params)).status,403,'profile revocation after preparation must reject signed dial');
   ctx.academyCleared=async()=>true;
+  state.customers.push({id:'after-permit',tenant_id:7,phone:'305-555-0147',status:'Do Not Call'});
+  assert.equal((await twilioPost(web,params)).status,403,'suppression added after permit must block signed dial');
+  state.customers.pop();
   const connection=await twilioPost(web,params);
   assert.equal(connection.status,200,connection.text);
   assert(connection.text.includes('+13055550147'),'Dial must use authoritative CRM phone');

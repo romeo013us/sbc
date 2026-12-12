@@ -84,3 +84,13 @@ test('call console is a focused four-step workflow with safe shortcuts',()=>{
  assert.match(html,/Alt\+C/);
  assert.match(html,/Live call in progress/);
 });
+
+
+test('call authorization cannot override closed, archived or duplicate account restrictions',()=>{
+ const opt={account,user:actor,tenantId:7,cert,providerReady:true,loggingReady:true,enabled:true,now:when};
+ for(const status of ['Archived','Duplicate','Closed','Invalid Number','Blocked','Suppressed','Opt-out']){
+  const row={...account,status};
+  assert.equal(v3.isSuppressed(row),true,status);
+  assert.equal(v3.evaluate({...opt,account:row}).allowed,false,status);
+ }
+});
