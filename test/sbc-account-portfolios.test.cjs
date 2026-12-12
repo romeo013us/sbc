@@ -22,6 +22,13 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   {id:'invalid-phone',tenant_id:5,assigned_to:'',status:'Lead',phone:'123',follow_up:null,created_at:'2026-09-02'},
   {id:'legacy-account',tenant_id:5,assigned_to:'legacy',status:'Customer',follow_up:null,created_at:'2026-10-07'}
  ];
+ base.push(
+  {id:'unverified-phone',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550103',created_at:'2026-09-03'},
+  {id:'conflicting-phone',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550104',created_at:'2026-09-04'},
+  {id:'cache-missing-phone',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550105',created_at:'2026-09-05'},
+  {id:'spanish-phone',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550106',created_at:'2026-09-06'}
+ );
+ const cachedCustomers=[];
  let rows=structuredClone(base),events=[],writes=0,recovery=false,badAudit=false;
  const pool={async getConnection(){
   let working=structuredClone(rows),added=[],opened=false;
@@ -99,7 +106,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   return runWithTenantContext({tenantId:req.user.tenantId,actorId:req.user.id},()=>next());
  });
  const auth=(req,res,next)=>req.user?next():res.status(401).json({ok:false});
- register(app,{auth,getContext:()=>({db:{users:people,customers:[]},mysqlPool:pool,recoveryRequired:()=>recovery})});
+ register(app,{auth,getContext:()=>({db:{users:people,customers:cachedCustomers},mysqlPool:pool,recoveryRequired:()=>recovery})});
  const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s))});
  const call=async(method,url,body,who='owner')=>{
   const r=await fetch('http://127.0.0.1:'+server.address().port+url,{method,headers:{'Content-Type':'application/json','x-test':who},body:body?JSON.stringify(body):undefined});
@@ -141,6 +148,10 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal((await call('POST',pre+'/assign-batch',{managerId:'m1',amount:999})).status,400);
   assert.equal((await call('POST',pre+'/assign-batch',{managerId:'m1',accountIds:['d']})).status,404);
   recovery=true;assert.equal((await call('POST',pre+'/assign-batch',{managerId:'m1',amount:2})).status,423);recovery=false;
+  for(const id of ['a','f','unverified-phone','conflicting-phone','spanish-phone']){
+   const record=base.find(x=>x.id===id);
+   cachedCustomers.push({id,tenantId:5,assignedTo:'',status:'Lead',phone:id==='conflicting-phone'?'2025550199':record.phone,verificationStatus:id==='unverified-phone'?'Unverified':'Verified',preferredContactLanguage:id==='spanish-phone'?'es':'en'});
+  }
   const first=await call('POST',pre+'/assign-batch',{managerId:'m1',amount:2});
   assert.equal(first.status,200);
   assert.equal(first.data.assigned,2);
@@ -157,6 +168,9 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   const second=await call('POST',pre+'/assign-batch',{managerId:'m2',amount:2});
   assert.equal(second.status,200);assert.equal(second.data.assigned,1);assert.equal(second.data.shortfall,1);
   assert.equal(rows.find(x=>x.id==='f').assigned_to,'m2');
+  for(const id of ['unverified-phone','conflicting-phone','cache-missing-phone','spanish-phone'])assert.equal(rows.find(x=>x.id===id).assigned_to,'','automatic allocation must hold '+id);
+  const explicitResearch=await call('POST',pre+'/assign-batch',{managerId:'m2',accountIds:['missing-phone']});
+  assert.equal(explicitResearch.status,200);assert.equal(rows.find(x=>x.id==='missing-phone').assigned_to,'m2','explicit owner assignment remains possible');
   assert.equal((await call('POST',pre+'/assign-batch',{managerId:'m2',accountIds:['a']})).status,409,'no silent account stealing');
   assert.equal((await call('POST',pre+'/c/transfer',{managerId:'m2',expectedManagerId:'bad',reason:'Owner reassignment after review'})).status,409);
   const tr=await call('POST',pre+'/c/transfer',{managerId:'m2',expectedManagerId:'m1',reason:'Customer requests a new dedicated account manager'});
