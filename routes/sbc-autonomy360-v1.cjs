@@ -9,7 +9,7 @@ const {createRuntime}=require('../enterprise/sbc-autonomy-runtime-v1.cjs');
 const ACADEMY_DIRECTOR=require('../enterprise/sbc-academy-director-v1.cjs');
 const AM_GATES=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const SERVICE_AGENTS=require('../enterprise/sbc-native-service-agents-v1.cjs');
-function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,reconcilePaidOrders,reconcileInquiryTasks,getDb,getJourney,researchHandoffs,scheduledBackup,outboundAllowed=()=>false,sendOutboxEmail,sendOutboxSms,backgroundPressure=()=>null,agentsAllowed=()=>false,routinesAllowed=agentsAllowed,clock=Date.now,backgroundRuntime=process.env.NODE_ENV==='production'&&process.env.SBC_RUNTIME_ROLE==='writer'&&process.env.SBC_AUTONOMY_RUNTIME_ENABLED!=='false'}){
+function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,reconcilePaidOrders,reconcileInquiryTasks,getDb,getJourney,researchHandoffs,scheduledBackup,officeBoxAudit=require('../enterprise/sbc-officebox-sync-audit.cjs').audit,officeBoxAuditEnabled=()=>process.env.SBC_OFFICEBOX_SYNC_AUDIT_ENABLED==='1',outboundAllowed=()=>false,sendOutboxEmail,sendOutboxSms,backgroundPressure=()=>null,agentsAllowed=()=>false,routinesAllowed=agentsAllowed,clock=Date.now,backgroundRuntime=process.env.NODE_ENV==='production'&&process.env.SBC_RUNTIME_ROLE==='writer'&&process.env.SBC_AUTONOMY_RUNTIME_ENABLED!=='false'}){
  const guard=()=>{if(agentsAllowed()!==true)throw Error('AGENT_POLICY_HOLD');};
  const backgroundAllowed=()=>canWrite()===true&&routinesAllowed()===true;
  const outbox=require('../enterprise/sbc-messaging-outbox-v1.cjs');
@@ -40,6 +40,27 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
    return routed;
   },inquiries:reconcileInquiryTasks,delivery:typeof reconcilePaidOrders==='function'?async(tenant,options)=>{const pool=getPool(),allowed=()=>backgroundAllowed()&&getPool()===pool;const result=await reconcilePaidOrders(tenant,options);if(typeof getJourney!=='function')return result;const report=getJourney().recoveryEvidence(tenant);await require('../enterprise/sbc-autonomy-recovery-receipts.cjs').record({pool,tenant,report,canWrite:allowed});return {...result,held:Math.max(result.held,report.held),remaining:Math.max(result.remaining,report.held)};}:undefined,academy:typeof getDb==='function'?(tenant,options)=>{guard();const pool=getPool();return ACADEMY_DIRECTOR.cycle({db:getDb(),pool,tenant,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool,amGates:AM_GATES,clock,limit:options.limit});}:undefined,support:typeof getJourney==='function'?(tenant,options)=>{guard();const pool=getPool();return SERVICE_AGENTS.supportCycle({service:getJourney(),pool,tenant,clock,limit:options.limit,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool});}:undefined,finance:typeof getJourney==='function'?(tenant)=>{guard();const pool=getPool();return SERVICE_AGENTS.financeCycle({pool,tenant,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool});}:undefined,log:e=>console.info('[SBC_AUTONOMY360] '+JSON.stringify(e))});
  if(backgroundRuntime===true)runtime.start();
+ // Separate opt-in owner action: no automatic customer lookup or paid provisioning.
+ let officeAuditBusy=false,officeAuditLast=null;
+ app.post('/api/owner/autonomy360/officebox-sync-audit',auth,ownerOnly,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+   const tenant=tenantOf(req),pool=getPool(),allowed=()=>canWrite()===true&&getPool()===pool&&officeBoxAuditEnabled()===true;
+   if(tenant!==corporateTenant||req.user?.role!=='owner'||req.user?.active===false)return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
+   if(!pool||!allowed())return res.status(423).json({ok:false,error:'SYNC_AUDIT_DISABLED_OR_WRITER_CLOSED'});
+   const cursor=req.body?.cursor??'',limit=req.body?.limit??10;
+   if(typeof cursor!=='string'||(cursor!==''&&!/^[A-Za-z0-9._:-]{6,80}$/.test(cursor))||!Number.isSafeInteger(limit)||limit<1||limit>20)return res.status(422).json({ok:false,error:'SYNC_PAGE_INVALID'});
+   const now=clock();
+   if(officeAuditBusy||(officeAuditLast!==null&&(now<officeAuditLast||now-officeAuditLast<60000)))return res.status(429).json({ok:false,error:'SYNC_AUDIT_RATE_LIMIT'});
+   officeAuditBusy=true;officeAuditLast=now;
+   try{
+    const report=await officeBoxAudit({pool,tenant,cursor,limit,clock,canRead:allowed,origin:process.env.SBC_OFFICE_BOX_PUBLIC_URL||process.env.SBC_OFFICE_BOX_URL,secret:process.env.OFFICE_BOX_WEBHOOK_SECRET||process.env.SBC_WEBHOOK_SECRET});
+    if(!allowed())throw Error('SYNC_GATE_CLOSED');
+    return res.json({ok:true,...report});
+   }finally{officeAuditBusy=false;}
+  }catch(e){return res.status(e?.message==='SYNC_GATE_CLOSED'?423:503).json({ok:false,error:e?.message==='SYNC_GATE_CLOSED'?'SYNC_GATE_CLOSED':'SYNC_AUDIT_UNVERIFIED'});}
+ });
+
  app.post('/api/owner/autonomy360/crm/repair-queue',auth,ownerOnly,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   try{
