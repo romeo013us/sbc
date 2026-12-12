@@ -5,6 +5,7 @@ const {spawnSync,execFileSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
 const suites=[
  'test/sbc-messaging-outbox-v1.test.cjs','test/sbc-autonomy-recovery-receipts.test.cjs',
+ 'test/sbc-outbox-owner-policy.test.cjs',
  'test/sbc-workstation-call-recovery.test.cjs','test/sbc-workstation-watchdog.test.cjs',
  'test/sbc-autonomy-runtime.test.cjs','test/sbc-connected-journey.test.cjs',
  'test/sbc-square-webhook-receipt.test.cjs','test/sbc-automation-scorecard.test.cjs'
