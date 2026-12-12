@@ -247,6 +247,30 @@ async function main(pool){
 
 
 
+ // Wave 8: recurring checkout exceptions are internal reviews, never provider or entitlement changes.
+ const monthly={plan:'business',amount:9900,variation:'variation_fixture',termsVersion:'office-box-monthly-v1',location:'location_fixture',environment:'production',cadence:'MONTHLY',currency:'USD',acceptedAt:'2026-12-01T12:00:00.000Z',customerId:'customer_fixture',requestKey:'fixture-reservation'};
+ const subNotes=(extra={})=>JSON.stringify({officeBoxSku:'OFFICE_BOX_BUSINESS',monthlyCheckout:monthly,...extra});
+ const subOrder=async(id,tenant,status,notes,hours=48)=>pool.query("INSERT INTO sbc_orders VALUES (?,?,?,?,?,UTC_TIMESTAMP()-INTERVAL ? HOUR)",[id,tenant,status,99,notes,hours]);
+ await subOrder('ob-stalled',1,'Pending',subNotes());
+ await subOrder('ob-recent',1,'Pending',subNotes(),1);
+ await subOrder('ob-linked',1,'Pending',subNotes({squareOrderId:'sq-order-1',squarePaymentLinkId:'sq-link-1'}));
+ await subOrder('ob-partial',1,'Pending',subNotes({squareOrderId:'sq-order-2'}));
+ await subOrder('ob-paid',1,'Paid',subNotes({squarePaymentId:'sq-pay-1',squareOrderId:'sq-order-3',squarePaymentStatus:'PAID'}));
+ await subOrder('ob-status-only',1,'Paid',subNotes());
+ await subOrder('ob-legacy',1,'Paid',JSON.stringify({officeBoxSku:'OFFICE_BOX_BUSINESS'}));
+ await subOrder('ob-reversed',1,'Refunded',subNotes({squarePaymentId:'sq-pay-4'}));
+ await subOrder('ob-cancel',1,'Canceled',subNotes({squarePaymentId:'sq-pay-5'}));
+ await subOrder('ob-qa',1,'Paid',subNotes({sbcTest:true}));
+ await subOrder('ob-foreign',2,'Paid',subNotes());
+ const [beforeSubscription]=await pool.query('SELECT * FROM sbc_orders ORDER BY tenant_id,id');
+ let subCreated=0;for(let i=0;i<5;i++)subCreated+=await review.discoverWave8(pool,1,()=>true);
+ assert.equal(subCreated,7);assert.equal(await review.discoverWave8(pool,1,()=>true),0);
+ const [subEvents]=await pool.query("SELECT event_type,entity_id FROM sbc_revenue_event_jobs WHERE tenant_id=1 AND event_type IN ('officebox.checkout.review','officebox.recurring.review','officebox.reversal.review') ORDER BY event_type,entity_id");
+ assert.deepEqual(subEvents.map(x=>[x.event_type,x.entity_id]),[['officebox.checkout.review','ob-partial'],['officebox.checkout.review','ob-stalled'],['officebox.recurring.review','ob-legacy'],['officebox.recurring.review','ob-paid'],['officebox.recurring.review','ob-status-only'],['officebox.reversal.review','ob-cancel'],['officebox.reversal.review','ob-reversed']]);
+ assert.equal((await route()).created,7);
+ assert.deepEqual((await pool.query('SELECT * FROM sbc_orders ORDER BY tenant_id,id'))[0],beforeSubscription);
+ await assert.rejects(review.discoverWave8(pool,1,()=>false),/WRITER_CLOSED/);
+ console.log('PASS Wave 8: monthly reservation, recurring evidence and reversal reviews; source and tenant isolation');
  // Real MySQL checkpoint proof: concurrent workers, one counted page, durable replay and tenant scope.
  const checkpoint=require('../enterprise/sbc-officebox-sync-checkpoint.cjs');
  await pool.query(`CREATE TABLE sbc_agent_memory (
