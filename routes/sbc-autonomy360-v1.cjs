@@ -9,7 +9,7 @@ const {createRuntime}=require('../enterprise/sbc-autonomy-runtime-v1.cjs');
 const ACADEMY_DIRECTOR=require('../enterprise/sbc-academy-director-v1.cjs');
 const AM_GATES=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const SERVICE_AGENTS=require('../enterprise/sbc-native-service-agents-v1.cjs');
-function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,reconcilePaidOrders,reconcileInquiryTasks,getDb,getJourney,researchHandoffs,scheduledBackup,officeBoxAudit=require('../enterprise/sbc-officebox-sync-audit.cjs').audit,officeBoxAuditEnabled=()=>process.env.SBC_OFFICEBOX_SYNC_AUDIT_ENABLED==='1',outboundAllowed=()=>false,sendOutboxEmail,sendOutboxSms,backgroundPressure=()=>null,agentsAllowed=()=>false,routinesAllowed=agentsAllowed,clock=Date.now,backgroundRuntime=process.env.NODE_ENV==='production'&&process.env.SBC_RUNTIME_ROLE==='writer'&&process.env.SBC_AUTONOMY_RUNTIME_ENABLED!=='false'}){
+function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,reconcilePaidOrders,reconcileInquiryTasks,getDb,getJourney,researchHandoffs,scheduledBackup,officeBoxAudit=require('../enterprise/sbc-officebox-sync-audit.cjs').audit,officeBoxCheckpoint=require('../enterprise/sbc-officebox-sync-checkpoint.cjs').advance,officeBoxAuditEnabled=()=>process.env.SBC_OFFICEBOX_SYNC_AUDIT_ENABLED==='1',outboundAllowed=()=>false,sendOutboxEmail,sendOutboxSms,backgroundPressure=()=>null,agentsAllowed=()=>false,routinesAllowed=agentsAllowed,clock=Date.now,backgroundRuntime=process.env.NODE_ENV==='production'&&process.env.SBC_RUNTIME_ROLE==='writer'&&process.env.SBC_AUTONOMY_RUNTIME_ENABLED!=='false'}){
  const guard=()=>{if(agentsAllowed()!==true)throw Error('AGENT_POLICY_HOLD');};
  const backgroundAllowed=()=>canWrite()===true&&routinesAllowed()===true;
  const outbox=require('../enterprise/sbc-messaging-outbox-v1.cjs');
@@ -61,6 +61,31 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
   }catch(e){return res.status(e?.message==='SYNC_GATE_CLOSED'?423:503).json({ok:false,error:e?.message==='SYNC_GATE_CLOSED'?'SYNC_GATE_CLOSED':'SYNC_AUDIT_UNVERIFIED'});}
  });
 
+ // Durable scan pages are separate from the legacy stateless audit.
+ app.post('/api/owner/autonomy360/officebox-sync-checkpoint',auth,ownerOnly,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+   const tenant=tenantOf(req),pool=getPool(),allowed=()=>canWrite()===true&&getPool()===pool&&officeBoxAuditEnabled()===true;
+   if(tenant!==corporateTenant||req.user?.role!=='owner'||req.user?.active===false)return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
+   if(!pool||!allowed())return res.status(423).json({ok:false,error:'SYNC_AUDIT_DISABLED_OR_WRITER_CLOSED'});
+   const {scanId,page}=req.body||{};
+   if(typeof scanId!=='string'||!/^[a-f0-9]{32}$/.test(scanId)||!Number.isSafeInteger(page)||page<0||page>=10000)return res.status(422).json({ok:false,error:'SYNC_CHECKPOINT_INVALID'});
+   if(officeAuditBusy)return res.status(429).json({ok:false,error:'SYNC_CHECKPOINT_BUSY'});
+   officeAuditBusy=true;
+   try{
+    const store=require('../enterprise/sbc-officebox-sync-checkpoint.cjs').createStore(pool,tenant,allowed);
+    const report=await officeBoxCheckpoint({store,audit:officeBoxAudit,tenant,scanId,page,clock,canRead:allowed,origin:process.env.SBC_OFFICE_BOX_PUBLIC_URL||process.env.SBC_OFFICE_BOX_URL,secret:process.env.OFFICE_BOX_WEBHOOK_SECRET||process.env.SBC_WEBHOOK_SECRET});
+    if(!allowed())throw Error('SYNC_GATE_CLOSED');
+    return res.json({ok:true,...report});
+   }finally{officeAuditBusy=false;}
+  }catch(e){
+   const code=e?.message;
+   if(code==='SYNC_GATE_CLOSED'||code==='AUTONOMY_WRITER_CLOSED')return res.status(423).json({ok:false,error:'SYNC_GATE_CLOSED'});
+   if(['SYNC_CHECKPOINT_BUSY','SYNC_CHECKPOINT_RATE_LIMIT'].includes(code))return res.status(429).json({ok:false,error:code});
+   if(['SYNC_CHECKPOINT_ACTIVE','SYNC_CHECKPOINT_STALE','SYNC_CHECKPOINT_PAGE_CONFLICT','SYNC_CHECKPOINT_LEASE_LOST','SYNC_CHECKPOINT_CLOCK_INVALID'].includes(code))return res.status(409).json({ok:false,error:code});
+   return res.status(503).json({ok:false,error:'SYNC_CHECKPOINT_UNVERIFIED'});
+  }
+ });
  app.post('/api/owner/autonomy360/crm/repair-queue',auth,ownerOnly,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   try{
