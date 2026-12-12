@@ -6,6 +6,31 @@ const safety=require('../enterprise/v6672-site-checkout-integrity.cjs');
 const offers=require('../enterprise/sbc-website-checkout-offers.cjs');
 const {createService}=require('../enterprise/sbc-connected-journey.cjs');
 const stage=require('./v6672-site-checkout-stage.cjs');
+const published=offers.publishedPriceBook();
+assert.deepEqual(published.map(p=>[p.name,p.price,p.action]),[
+ ['Business Starter',199,'review'],['Business Custom',499,'review'],['Business Advanced',799,'quote'],
+ ['Business Growth',999,'quote'],['Business Visibility',99,'review'],['Custom Business Platform',null,'quote']
+]);
+for(const p of published.filter(p=>p.action==='review')){
+ assert.equal(offers.offer(p.id).price,p.price);
+ assert.equal(offers.amountMatches(offers.offer(p.id),p.price*100),true);
+ assert.match(p.url,/^https:\/\/sbcmia\.com\/checkout\.php\?package=/);
+}
+for(const p of published.filter(p=>p.action==='quote')){
+ assert.equal(offers.offer(p.id),null);
+ assert.match(p.url,/^https:\/\/sbcmia\.com\/contact\.php\?package=/);
+}
+assert.equal(offers.offer('essentials'),null);
+assert.equal(offers.offer('professional'),null);
+assert.equal(offers.offer('growth'),null);
+assert.ok(published.find(p=>p.id==='quickstart').features.includes('No website included'));
+const client=fs.readFileSync(path.join(__dirname,'../public/app.js'),'utf8');
+assert.equal(client,fs.readFileSync(path.join(__dirname,'../browser_public/app.js'),'utf8'));
+assert.match(client,/function catalog\(\)\{[\s\S]*?publishedPackageCards\(\)/);
+assert.match(client,/function presentation\(\)\{[\s\S]*?publishedPackageCards\(\)/);
+assert.match(client,/function publishedPackageCards\(\)\{[\s\S]*?state\.catalog\?\.publishedPackages/);
+assert.match(client,/Published package list unavailable/);
+
 const raw=fs.readFileSync(path.join(__dirname,'../server.js'),'utf8');
 const compiled=stage.patchServer(raw).source;
 assert.equal(stage.patchServer(compiled).source,compiled,'stage is idempotent');
