@@ -19,6 +19,9 @@ async function ensureSchema(pool,tenant,canWrite){
  gate(tenant,canWrite);await pool.query(DDL);gate(tenant,canWrite);
  const [rows]=await pool.query("SELECT INDEX_NAME AS name,NON_UNIQUE AS nonUnique,GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS cols FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? GROUP BY INDEX_NAME,NON_UNIQUE HAVING COUNT(SUB_PART)=0",[T]);
  if(!Array.isArray(rows)||!rows.some(r=>Number(r.nonUnique)===0&&r.cols==='tenant_id,idempotency_key'))throw Error('OUTBOX_SCHEMA_UNVERIFIED');
+ const [columns]=await pool.query("SELECT c.COLUMN_NAME AS name,t.ENGINE AS engine FROM INFORMATION_SCHEMA.COLUMNS c JOIN INFORMATION_SCHEMA.TABLES t ON t.TABLE_SCHEMA=c.TABLE_SCHEMA AND t.TABLE_NAME=c.TABLE_NAME WHERE c.TABLE_SCHEMA=DATABASE() AND c.TABLE_NAME=?",[T]);
+ const required=['id','tenant_id','idempotency_key','channel','recipient','payload_json','status','attempts','max_attempts','lease_token','lease_expires_at','next_attempt_at','provider_message_id','last_error','created_at','sent_at'];
+ if(!Array.isArray(columns)||!required.every(k=>columns.some(c=>c.name===k&&c.engine==='InnoDB')))throw Error('OUTBOX_SCHEMA_UNVERIFIED');
 }
 function validate(tenant,msg){
  if(!Number.isSafeInteger(tenant)||tenant<1||!msg||!['sms','email'].includes(msg.channel)||typeof msg.idempotencyKey!=='string'||!/^[A-Za-z0-9_.:/-]{1,180}$/.test(msg.idempotencyKey))throw Error('INVALID_OUTBOX_MESSAGE');
@@ -71,6 +74,9 @@ async function processOutboxBatch(pool,tenant,{limit=20,canWrite=()=>false,sendS
    const allowed=await authorize(context);const suppressed=await isSuppressed(context);
    if(suppressed===true)result.code='CONTACT_SUPPRESSED';
    else if(allowed===true&&suppressed===false){
+    gate(tenant,canWrite);
+    const [lease]=await pool.query(`SELECT id FROM ${T} WHERE tenant_id=? AND id=? AND status='LEASED' AND lease_token=? AND lease_expires_at>UTC_TIMESTAMP(3)`,[tenant,row.id,token]);
+    if(lease?.length!==1||lease[0].id!==row.id)throw Error('OUTBOX_LEASE_UNVERIFIED');
     gate(tenant,canWrite);externalCalls++;
     try{
      const receipt=await (row.channel==='sms'?sendSms:sendEmail)(context);
