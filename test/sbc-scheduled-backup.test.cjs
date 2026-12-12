@@ -28,3 +28,23 @@ test('interrupted export is held and not overwritten or silently certified',asyn
  assert.equal((await run(bad)).status,'BACKUP_EXPORT_UNVERIFIED');
  assert.equal((await run(f.opts)).status,'BACKUP_EXPORT_UNVERIFIED');assert.equal(f.exports(),0);
 });
+
+test('low free space holds creation without deleting historical backup or creating incomplete slot',async t=>{
+ const f=await fixture(t),run=createProducer();
+ const good={...f.opts,statCapacity:async()=>({bavail:1000000n,bsize:4096n})};
+ assert.equal((await run(good)).created,1);
+ const first=await fs.readFile(path.join(f.root,'2026-12-12','manifest.json'),'utf8');
+ const m=JSON.parse(first);assert.equal(m.startedAt,new Date(now).toISOString());
+ f.advance();
+ const report=await run({...good,statCapacity:async()=>({bavail:1n,bsize:4096n})});
+ assert.equal(report.status,'BACKUP_STORAGE_CAPACITY_LOW');assert.equal(report.created,0);
+ assert.equal(report.storageCapacityVerified,true);assert.equal(report.availableBytes,4096);
+ assert.deepEqual(await fs.readdir(f.root),['2026-12-12']);
+ assert.equal(await fs.readFile(path.join(f.root,'2026-12-12','manifest.json'),'utf8'),first);
+});
+test('unavailable capacity evidence fails closed before creation',async t=>{
+ const f=await fixture(t),run=createProducer();
+ const report=await run({...f.opts,statCapacity:async()=>{throw Error('disk unavailable');}});
+ assert.equal(report.status,'BACKUP_STORAGE_CAPACITY_UNVERIFIED');
+ assert.equal(f.exports(),0);assert.deepEqual(await fs.readdir(f.root),[]);
+});
