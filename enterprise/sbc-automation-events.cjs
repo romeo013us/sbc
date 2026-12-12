@@ -30,6 +30,9 @@ const topics=Object.freeze({
  'renewal.overdue':['Finance','A recorded non-domain service renewal is past due. Reconcile provider and payment evidence before any collection, suspension or renewal action.'],
  'lead.phone.review':['Research','An assigned lead has no syntactically usable dial number. Recover or independently verify the business contact; do not authorize outreach from formatting alone.'],
  'lead.domain.review':['Research','Two active records share a possible business website host. Check distinct locations, ownership and suppression before any merge.'],
+ 'officebox.checkout.review':['Finance','An aged Office Box monthly checkout has missing link or order evidence. Verify the original reservation with Square before any retry; do not issue a second checkout.'],
+ 'officebox.recurring.review':['Finance','A recorded paid Office Box order requires independent recurring subscription and entitlement reconciliation. Initial payment is not proof of current recurring access.'],
+ 'officebox.reversal.review':['Finance','A recorded Office Box order has a reversal or cancellation status. Reconcile provider and entitlement evidence; do not automatically revoke access or refund.'],
  'vendor.aging':['Fulfillment','A submitted supplier job has been unchanged for over seven days. Check the actual supplier commitment and status; do not resubmit or claim an SLA breach without evidence.']
 });
 function envelope(tenant,type,ref){
