@@ -4,6 +4,8 @@
   "description": "SBC OS V66.0.0: responsive dashboard shell and synchronized release identity; business data and writer safeguards preserved.",
   "main": "sbc-godaddy-flat-entrypoint.cjs",
   "scripts": {
+    "gate:production:readonly": "node scripts/sbc-production-gate.cjs",
+    "test:production:gate": "node --test test/sbc-production-gate.test.cjs",
     "build": "echo build",
     "start": "node sbc-godaddy-flat-entrypoint.cjs",
     "dev": "node server.js",
