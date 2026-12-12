@@ -357,3 +357,35 @@ test('product capture intelligence excludes test and duplicate receipts and does
  assert.deepEqual(r.captureSummary.products,[{product:'Business Custom',orderCount:1,capturedCents:49900}]);
  assert.equal(r.captureSummary.profitVerified,false);
 });
+
+
+test('research-backed website opportunity presents canonical alternatives for scope discovery, not an automatic upsell',()=>{
+ const r=projectActions({customers:[customer('ready'),customer('unknown',{followUp:'2026-11-19',verificationStatus:'Needs Review'}),customer('blocked',{doNotContact:true}),customer('other',{assignedTo:'am2'})],actor:actors.am,tenantId:1,now:base});
+ const ready=r.rows.find(x=>x.customerId==='ready'),unknown=r.rows.find(x=>x.customerId==='unknown');
+ assert.deepEqual(ready.offer.scopeOptions.map(x=>[x.catalogId,x.priceCents]),[['starter',19900],['website-custom',49900]]);
+ assert.equal(ready.offer.scopeOptions.every(x=>x.requiresScopeReview===true),true);
+ assert.equal(ready.offer.discoveryQuestions.length,4);assert.equal(ready.offer.buyingIntentConfirmed,false);assert.equal(ready.offer.profitVerified,false);
+ assert.equal(unknown.offer.scopeOptions,undefined);assert(!r.rows.some(x=>['blocked','other'].includes(x.customerId)));
+ assert.equal(r.safety.automaticOutreach,false);assert.equal(r.safety.paidTransactions,false);
+});
+
+
+test('accepted quotes and uncertain checkout records outrank cold prospecting without granting payment authority',()=>{
+ const customers=['won','uncertain','recent','paid','cold','other','foreign','expired'].map(x=>customer(x));
+ customers.find(x=>x.id==='other').assignedTo='am2';customers.find(x=>x.id==='foreign').tenantId=2;
+ const quotes=[{id:'q-won',tenantId:1,customerId:'won',status:'Won',total:499,createdAt:'2026-11-20T14:00:00Z'},
+ {id:'q-other',tenantId:1,customerId:'other',status:'Won',total:199},
+ {id:'q-expired',tenantId:1,customerId:'expired',status:'Won',total:199,validUntil:'2026-11-19'}];
+ const orders=[
+ {id:'o-uncertain',tenantId:1,customerId:'uncertain',price:199,paymentStatus:'Pending',notes:JSON.stringify({smartCheckoutOwnerApproved:true,checkoutLinkStatus:'RECONCILIATION_REQUIRED'}),createdAt:'2026-11-20T14:30:00Z'},
+ {id:'o-recent',tenantId:1,customerId:'recent',price:199,paymentStatus:'Pending',notes:JSON.stringify({squareOrderId:'sq-recent',squarePaymentLinkId:'link-recent',squarePaymentStatus:'PENDING'}),createdAt:'2026-11-20T14:30:00Z'},
+ {id:'o-paid',tenantId:1,customerId:'paid',price:499,paymentStatus:'Paid',notes:JSON.stringify({squareOrderId:'sq-paid',squarePaymentId:'p-paid',squarePaymentStatus:'PAID',squarePaymentCompletedAt:'2026-11-20T14:00:00Z'})}
+ ];
+ const r=projectActions({customers,quotes,orders,actor:actors.am,tenantId:1,now:base});
+ assert.deepEqual(r.rows.map(x=>[x.customerId,x.type]),[['uncertain','CHECKOUT_RECOVERY'],['won','QUOTE_RECOVERY'],['cold','RESEARCHED_LEAD']]);
+ assert(r.rows[0].nextAction.includes('Never create a second checkout'));
+ assert(r.rows[1].nextAction.includes('owner'));
+ assert(r.rows.slice(0,2).every(x=>x.paymentVerified===false&&x.outboundTriggered===false));
+ assert.equal(r.counts.checkoutRecovery,1);assert.equal(r.counts.quoteRecovery,1);
+ assert.equal(r.safety.paidTransactions,false);
+});

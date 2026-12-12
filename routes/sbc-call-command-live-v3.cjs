@@ -25,11 +25,20 @@ function cachedAccount(ctx,row){
  return (ctx.db?.customers||[]).find(c=>String(c.id)===String(row.id)&&
   Number(c.tenantId??c.tenant_id)===Number(row.tenant_id));
 }
-async function transaction(pool,fn){
- const conn=await pool.getConnection();let active=false;
- try{await conn.beginTransaction();active=true;const out=await fn(conn);await conn.commit();active=false;return out}
- catch(e){if(active)try{await conn.rollback()}catch{}throw e}
- finally{try{conn.release()}catch{}}
+async function transaction(pool,fn,actorLock=null){
+ const conn=await pool.getConnection();let active=false,locked=false,discard=false;
+ try{
+  if(actorLock){
+   try{const [rows]=await conn.query('SELECT GET_LOCK(?,0) AS acquired',[actorLock]);if(Number(rows?.[0]?.acquired)!==1){if(Number(rows?.[0]?.acquired)===0)throw Error('ANOTHER_CALL_SESSION_ACTIVE');throw Error('CALL_SESSION_LOCK_UNAVAILABLE');}locked=true;}
+   catch(e){if(e.message!=='ANOTHER_CALL_SESSION_ACTIVE')discard=true;throw e;}
+  }
+  await conn.beginTransaction();active=true;const out=await fn(conn);await conn.commit();active=false;return out;
+ }catch(e){if(active)try{await conn.rollback()}catch{discard=true;}throw e;}
+ finally{
+  if(locked){try{const [rows]=await conn.query('SELECT RELEASE_LOCK(?) AS released',[actorLock]);if(Number(rows?.[0]?.released)!==1)discard=true;}catch{discard=true;}}
+  // A connection with unknown lock state must not return to the reusable pool.
+  try{if(discard){conn.destroy?.();}else conn.release();}catch{}
+ }
 }
 const sqlAccount='SELECT id,phone,status,assigned_to,account_notes_json,tenant_id FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1';
 async function account(conn,tenant,id,lock=false){
@@ -45,12 +54,27 @@ function currentEvidence(ctx,row){
  const cert=V3.authorizationRecord(notes,row);
  return {notes,cert};
 }
+async function checkCurrentPhoneSuppression(conn,ctx,row,tenant,phone){
+ const canonical='REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone,\' \' ,\'\'),\'-\',\'\'),\'(\',\'\'),\')\',\'\'),\'+\',\'\'),\'.\',\'\')';
+ const digits=phone.replace(/\D/g,'');
+ const candidates=[digits,digits.slice(-10)];
+ const sql='SELECT id,phone,status,assigned_to,account_notes_json,tenant_id FROM sbc_customers '+
+     'WHERE tenant_id=? AND id<>? AND '+canonical+' IN (?,?) LIMIT 501';
+ const [matches]=await conn.query(sql,[tenant,row.id,...candidates]);
+    if(!Array.isArray(matches)||matches.length>500)throw Error('DNC_PHONE_CHECK_INCOMPLETE');
+    if(matches.some(other=>V3.phone(other.phone)===phone&&V3.isSuppressed(other,cachedAccount(ctx,other))))
+      throw Error('DNC_PHONE_SUPPRESSED');
+
+}
 async function authorize(ctx,row,user,tenant,cfg,queryable=ctx.mysqlPool){
  const cache=cachedAccount(ctx,row),ev=currentEvidence(ctx,row);
  const scoped=V3.evaluate({account:row,user,tenantId:tenant,cert:ev.cert,
-  providerReady:cfg.configured,loggingReady:!ctx.recoveryRequired?.(),
+  providerReady:cfg.configured,loggingReady:typeof ctx.recoveryRequired==='function'&&ctx.recoveryRequired()===false,
   enabled:cfg.enabled,now:new Date(),suppressed:V3.isSuppressed(row,cache)});
  const reasons=[...(scoped.reasons||[])];
+ // Recheck the current authoritative tenant CRM even after owner attestation.
+ if(scoped.allowed){try{await checkCurrentPhoneSuppression(queryable,ctx,row,tenant,V3.phone(row.phone));}catch(e){reasons.push(e?.message==='DNC_PHONE_SUPPRESSED'?'DNC_PHONE_SUPPRESSED':'DNC_PHONE_CHECK_INCOMPLETE');}}
+
  // Every Account Manager dial rechecks the current employee's training clearance
  // and tenant-scoped CRM language state, including signed Twilio webhooks. A
  // missing/partially loaded CRM cache must fail closed rather than bypass approval.
@@ -170,15 +194,7 @@ function register(app,{auth,getContext}){
     // Cross-account suppression must be checked against durable tenant CRM,
     // not just the current customer or an optionally hydrated memory cache.
     // Normalize common telephone punctuation inside MySQL for matching.
-    const canonical='REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone,\' \' ,\'\'),\'-\',\'\'),\'(\',\'\'),\')\',\'\'),\'+\',\'\'),\'.\',\'\')';
-    const digits=phone.replace(/\D/g,'');
-    const candidates=[digits,digits.slice(-10)];
-    const sql='SELECT id,phone,status,assigned_to,account_notes_json,tenant_id FROM sbc_customers '+
-     'WHERE tenant_id=? AND id<>? AND '+canonical+' IN (?,?) LIMIT 501';
-    const [matches]=await conn.query(sql,[x.tenant,id,...candidates]);
-    if(!Array.isArray(matches)||matches.length>500)throw Error('DNC_PHONE_CHECK_INCOMPLETE');
-    if(matches.some(other=>V3.phone(other.phone)===phone&&V3.isSuppressed(other,cachedAccount(x.ctx,other))))
-      throw Error('DNC_PHONE_SUPPRESSED');
+    await checkCurrentPhoneSuppression(conn,x.ctx,row,x.tenant,phone);
     const notes=V3.parseNotes(row);if(!notes)throw Error('ACCOUNT_NOTES_UNREADABLE');
     const now=new Date(),approvedAt=now.toISOString();
     const record={id:'cauth_'+randomUUID().replace(/-/g,''),kind:V3.authKind,
@@ -235,20 +251,24 @@ function register(app,{auth,getContext}){
     if(!userAllowed(x.ctx,req,row,x.tenant))throw Error('ACCOUNT_NOT_ASSIGNED');
     const evaluation=await authorize(x.ctx,row,req.user,x.tenant,cfg,conn);
     if(!evaluation.result.allowed)throw Error('CALL_PREFLIGHT_DENIED');
-    // Check all recently prepared sessions for this actor/tenant. One live
-    // preparation per worker, never two overlapping calls.
-    const [recent]=await conn.query("SELECT id,meta_json FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 10 MINUTE) ORDER BY created_at DESC LIMIT 250",
-      [x.tenant,TYPE]);
-    const now=Date.now();
-    for(const item of recent||[]){
-     const m=parseAttempt(item);if(!m||m.actorId!==String(req.user.id))continue;
-     if(m.requestId===requestId&&m.customerId===id&&m.status==='PREPARED'&&
-      Date.parse(m.expiresAt)>now)return {attemptId:item.id,identity,duplicate:true};
-     // A started call remains active until a signed provider completion.
-     // The short PREPARED token TTL must never unlock a DIALING session.
-     if(m.status==='DIALING'||(m.status==='PREPARED'&&
-      Date.parse(m.expiresAt)>now))throw Error('ANOTHER_CALL_SESSION_ACTIVE');
+    // A worker-scoped database lock serializes preparation even across accounts.
+    // DIALING never expires by age; only signed provider completion clears it.
+    const json="CASE WHEN JSON_VALID(meta_json) THEN meta_json ELSE '{}' END";
+    const field=k=>"JSON_UNQUOTE(JSON_EXTRACT("+json+", '$."+k+"'))";
+    const now=Date.now(),expiry=field('expiresAt'),status=field('status');
+    const utcPattern='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$';
+    const [recent]=await conn.query("SELECT id,meta_json FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND "+field('actorId')+"=? AND ("+status+"='DIALING' OR ("+status+"='PREPARED' AND ("+expiry+" IS NULL OR "+expiry+">? OR "+expiry+" NOT REGEXP ?))) ORDER BY created_at DESC LIMIT 251 FOR UPDATE",[x.tenant,TYPE,String(req.user.id),new Date(now).toISOString(),utcPattern]);
+    if(!Array.isArray(recent)||recent.length>250)throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
+    let replay=null;
+    for(const item of recent){
+     const m=parseAttempt(item);if(!m||m.actorId!==String(req.user.id)||Number(m.tenantId)!==x.tenant)throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
+     if(m.status==='DIALING')throw Error('ANOTHER_CALL_SESSION_ACTIVE');
+     if(m.status!=='PREPARED'||!Number.isFinite(Date.parse(m.expiresAt)))throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
+     if(Date.parse(m.expiresAt)<=now)continue;
+     if(m.requestId===requestId&&m.customerId===id&&!replay){replay={attemptId:item.id,identity,duplicate:true};continue;}
+     throw Error('ANOTHER_CALL_SESSION_ACTIVE');
     }
+    if(replay)return replay;
     const attemptId='ccv3_'+randomUUID().replace(/-/g,'');
     const createdAt=new Date().toISOString();
     const meta={customerId:id,tenantId:x.tenant,actorId:String(req.user.id),identity,
@@ -257,7 +277,7 @@ function register(app,{auth,getContext}){
     await conn.query(appendActivitySql(),[attemptId,TYPE,'SBC Call Command manual outbound attempt',
      JSON.stringify(meta),stamp(),x.tenant]);
     return {attemptId,identity,duplicate:false};
-   });
+   },identity);
    // Token returned only AFTER the one-use server record committed.
    const token=V3.voiceToken(cfg,result.identity);
    res.setHeader('Cache-Control','no-store');

@@ -103,9 +103,9 @@ function parseNotes(row){
  catch{return null}
 }
 function isSuppressed(row,cached){
- return ['do not call','do not contact','dnc','opt out','unsubscribe','lost','bad number','wrong number','deleted']
+ return ['do not call','do not contact','dnc','opt out','opt-out','unsubscribe','unsubscribed','lost','bad number','wrong number','invalid number','deleted','archived','duplicate','closed','suppressed','blocked']
   .includes(String(row?.status||'').trim().toLowerCase())||
-  cached?.doNotContact===true||cached?.doNotCall===true||cached?.salesSuppressed===true;
+  cached?.doNotContact===true||cached?.doNotCall===true||cached?.salesSuppressed===true||cached?.isSuppressed===true||cached?.optedOut===true;
 }
 function validateActor(user,row,tenant,staff){
  if(!user||user.active===false||!['owner','account_manager'].includes(user.role)||

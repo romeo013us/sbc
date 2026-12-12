@@ -370,8 +370,15 @@
    const [next,...remaining]=data.rows;
    const labels={PAYMENT_REVIEW:'Payment evidence review',INBOUND_REVIEW:'Inbound customer request',MEETING_REVIEW:'Review past meeting',DUE_CALLBACK:'Due callback',
     MEETING_PREP:'Prepare upcoming meeting',CHECKOUT_RECOVERY:'Pending checkout review',QUOTE_RECOVERY:'Sent quote review',RENEWAL_REVIEW:'Renewal review',RESEARCHED_LEAD:'Research-backed prospect'};
+   const scopeChoices=offer=>{
+    if(offer?.play!=='website'||offer.requiresScopeAndPriceReview!==true||offer.buyingIntentConfirmed!==false||!Array.isArray(offer.scopeOptions)||!Array.isArray(offer.discoveryQuestions))return '';
+    const choices=offer.scopeOptions.filter(x=>['starter','website-custom'].includes(x?.catalogId)&&typeof x.title==='string'&&Number.isSafeInteger(x.priceCents)&&x.priceCents>0&&x.requiresScopeReview===true);
+    if(!choices.length)return '';
+    return '<details><summary>Compare packages and prepare discovery</summary><p>Indicative package prices, not a quote. Confirm the scope and approved terms before presenting.</p><ul>'+choices.map(x=>'<li>'+escapeHtml(x.title)+' · $'+escapeHtml((x.priceCents/100).toFixed(2))+' — '+escapeHtml(x.fit||'Confirm scope.')+'</li>').join('')+'</ul><p><strong>Discovery questions</strong></p><ul>'+offer.discoveryQuestions.filter(x=>typeof x==='string').slice(0,4).map(x=>'<li>'+escapeHtml(x)+'</li>').join('')+'</ul></details>';
+   };
    const renderAction=(row,primary)=>'<article class="timeline-row"><strong>'+escapeHtml(row.businessName)+'</strong> · '+
     escapeHtml(labels[row.type]||row.title)+'<p>'+escapeHtml(row.nextAction)+'</p>'+(['MEETING_PREP','RESEARCHED_LEAD'].includes(row.type)&&row.offer?.play==='website'&&Number.isSafeInteger(row.offer.indicativePriceCents)?'<p><strong>Suggested offer:</strong> '+escapeHtml(row.offer.suggestedPackage)+' · indicative $'+escapeHtml((row.offer.indicativePriceCents/100).toFixed(2))+' · confirm scope and price.</p>':'')+
+    (['MEETING_PREP','RESEARCHED_LEAD'].includes(row.type)?scopeChoices(row.offer):'')+
     (row.demoBrief?.previewVerified===false&&Array.isArray(row.demoBrief.checklist)?'<details><summary>Prepared discovery brief</summary><p>Website preview not verified.</p><ul>'+row.demoBrief.checklist.map(x=>'<li>'+escapeHtml(x)+'</li>').join('')+'</ul></details>':'')+
     '<button type="button" class="button'+(primary?'':' secondary')+'" data-action="open-revenue-account" data-id="'+
     escapeHtml(row.customerId)+'">'+(primary?'Open next opportunity':'Open account')+'</button></article>';
