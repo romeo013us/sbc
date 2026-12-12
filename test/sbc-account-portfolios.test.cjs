@@ -12,12 +12,14 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   {id:'legacy',role:'caller',active:true,tenantId:5}
  ];
  const base=[
-  {id:'a',tenant_id:5,assigned_to:'',status:'Lead',follow_up:null,created_at:'2026-10-01'},
+  {id:'a',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550101',follow_up:null,created_at:'2026-10-01'},
   {id:'b',tenant_id:5,assigned_to:'',status:'Customer',follow_up:null,created_at:'2026-10-02'},
   {id:'c',tenant_id:5,assigned_to:'m1',status:'Customer',follow_up:null,created_at:'2026-10-03',contact_name:'Approved Contact',email:'fixture@example.invalid',website:'https://example.invalid',industry:'Printing'},
   {id:'d',tenant_id:9,assigned_to:'',status:'Lead',follow_up:null,created_at:'2026-10-04'},
   {id:'e',tenant_id:5,assigned_to:'',status:'Do Not Call',follow_up:null,created_at:'2026-10-05'},
-  {id:'f',tenant_id:5,assigned_to:'',status:'Lead',follow_up:null,created_at:'2026-10-06'},
+  {id:'f',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550102',follow_up:null,created_at:'2026-10-06'},
+  {id:'missing-phone',tenant_id:5,assigned_to:'',status:'Lead',phone:'',follow_up:null,created_at:'2026-09-01'},
+  {id:'invalid-phone',tenant_id:5,assigned_to:'',status:'Lead',phone:'123',follow_up:null,created_at:'2026-09-02'},
   {id:'legacy-account',tenant_id:5,assigned_to:'legacy',status:'Customer',follow_up:null,created_at:'2026-10-07'}
  ];
  let rows=structuredClone(base),events=[],writes=0,recovery=false,badAudit=false;
@@ -114,6 +116,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(myFirst.status,200);
   assert.deepEqual(myFirst.data.data.accounts.map(a=>a.id),['c'],'CRM assigned account visible to authenticated manager');
   assert.equal(myFirst.data.data.source,'AUTHORITATIVE_CRM_ASSIGNMENT');
+  assert.equal(myFirst.data.data.accounts[0].phoneStatus,'missing');
   assert.equal((await call('GET',pre+'/mine',null,'other')).status,403);
   const legacyRead=await call('GET',pre+'/mine',null,'legacy');
   assert.equal(legacyRead.status,200);
@@ -132,6 +135,8 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(first.status,200);
   assert.equal(first.data.assigned,2);
   assert.equal(rows.find(x=>x.id==='a').assigned_to,'m1');
+  assert.equal(rows.find(x=>x.id==='missing-phone').assigned_to,'','automatic allocation skips empty phone prospects');
+  assert.equal(rows.find(x=>x.id==='invalid-phone').assigned_to,'','automatic allocation skips malformed phone prospects');
   assert.equal(rows.find(x=>x.id==='b').assigned_to,'m1','existing customers must retain assigned account manager');
   const assignedMine=await call('GET',pre+'/mine',null,'m1');
   assert.equal(assignedMine.status,200);
@@ -140,7 +145,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(rows.find(x=>x.id==='e').assigned_to,'','DNC must never be assigned by auto batch');
   assert.equal(rows.find(x=>x.id==='d').assigned_to,'','no foreign-tenant records touched');
   const second=await call('POST',pre+'/assign-batch',{managerId:'m2',amount:2});
-  assert.equal(second.status,200);assert.equal(second.data.assigned,1);
+  assert.equal(second.status,200);assert.equal(second.data.assigned,1);assert.equal(second.data.shortfall,1);
   assert.equal(rows.find(x=>x.id==='f').assigned_to,'m2');
   assert.equal((await call('POST',pre+'/assign-batch',{managerId:'m2',accountIds:['a']})).status,409,'no silent account stealing');
   assert.equal((await call('POST',pre+'/c/transfer',{managerId:'m2',expectedManagerId:'bad',reason:'Owner reassignment after review'})).status,409);
