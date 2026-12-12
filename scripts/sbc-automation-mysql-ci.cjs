@@ -124,6 +124,7 @@ async function main(pool){
  await pool.query("UPDATE sbc_customers SET email=CONCAT(id,'@fixture.test') WHERE tenant_id=1");
  await pool.query("UPDATE sbc_customers SET phone='+13055550147' WHERE id='acct' AND tenant_id=1");
  await pool.query("CREATE TABLE sbc_renewals (id VARCHAR(80),tenant_id BIGINT,service VARCHAR(255),status VARCHAR(40),due_date DATE,updated_at DATETIME)");
+ await pool.query("CREATE TABLE sbc_orders (id VARCHAR(80),tenant_id BIGINT,status VARCHAR(40),price DECIMAL(12,2),notes TEXT,updated_at DATETIME)");
  assert.equal(await review.discover(pool,1,()=>true),2);
  assert.equal(await review.discover(pool,1,()=>true),0);
  const delivered=await route();
@@ -162,6 +163,29 @@ async function main(pool){
  assert.deepEqual((await pool.query('SELECT * FROM sbc_renewals ORDER BY tenant_id,id'))[0],beforeRenewals);
  await assert.rejects(review.discoverWave2(pool,1,()=>false),/WRITER_CLOSED/);
  console.log('PASS Wave 2: six review topics, tenant isolation, duplicate suppression and unchanged source records');
+ // Wave 4: only actual stored provider states qualify; malformed notes and QA work never become collection instructions.
+ const checkout=(id,state,extra={})=>JSON.stringify({squareOrderId:'sq-'+id,squarePaymentLinkId:'link-'+id,squarePaymentStatus:state,...extra});
+ const seedCheckout=async(id,tenant,status,notes,age=48)=>pool.query('INSERT INTO sbc_orders VALUES (?,?,?,?,?,UTC_TIMESTAMP()-INTERVAL ? HOUR)',[id,tenant,status,199,notes,age]);
+ await seedCheckout('stale-checkout',1,'New',checkout('stale','PENDING'));
+ await seedCheckout('failed-checkout',1,'New',checkout('failed','FAILED'));
+ await seedCheckout('unresolved-checkout',1,'New',checkout('unknown','PENDING',{checkoutLinkStatus:'RECONCILIATION_REQUIRED'}),1);
+ await seedCheckout('recent-checkout',1,'New',checkout('recent','PENDING'),1);
+ await seedCheckout('paid-checkout',1,'Paid',checkout('paid','COMPLETED',{squarePaymentId:'pay-paid'}));
+ await seedCheckout('refunded-checkout',1,'Refunded',checkout('refund','FAILED'));
+ await seedCheckout('foreign-checkout',2,'New',checkout('foreign','FAILED'));
+ await seedCheckout('bad-json',1,'New','{invalid');
+ await seedCheckout('qa-checkout',1,'New',checkout('qa','FAILED',{sbcTest:true}));
+ await seedCheckout('already-captured',1,'New',checkout('captured','PENDING',{squarePaymentId:'pay-existing'}));
+ const [beforeFinanceWave]=await pool.query('SELECT * FROM sbc_orders ORDER BY tenant_id,id');
+ assert.equal(await review.discoverWave4(pool,1,()=>true),3);
+ assert.equal(await review.discoverWave4(pool,1,()=>true),0);
+ const [financeWave]=await pool.query("SELECT event_type,entity_id FROM sbc_revenue_event_jobs WHERE tenant_id=1 AND event_type IN ('checkout.stale','checkout.failed','checkout.reconcile') ORDER BY event_type,entity_id");
+ assert.deepEqual(financeWave.map(x=>[x.event_type,x.entity_id]),[['checkout.failed','failed-checkout'],['checkout.reconcile','unresolved-checkout'],['checkout.stale','stale-checkout']]);
+ assert.equal((await route()).created,3);
+ assert.deepEqual((await pool.query('SELECT * FROM sbc_orders ORDER BY tenant_id,id'))[0],beforeFinanceWave);
+ await assert.rejects(review.discoverWave4(pool,1,()=>false),/WRITER_CLOSED/);
+ console.log('PASS Wave 4: payment exceptions routed once, no source changes, no external collection');
+
 
  console.log('PASS MySQL 8: owner aggregates, strict mode, indexes, tenant exclusion and review status');
  console.log('PASS MySQL 8: eligible leads and proposals escalate once, preserving recent, accepted and foreign records');
