@@ -255,9 +255,132 @@ function register(app,{auth,getContext}){
     // DIALING never expires by age; only signed provider completion clears it.
     const json="CASE WHEN JSON_VALID(meta_json) THEN meta_json ELSE '{}' END";
     const field=k=>"JSON_UNQUOTE(JSON_EXTRACT("+json+", '$."+k+"'))";
-    const [recent]=await conn.query("SELECT id,meta_json FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND "+field('actorId')+"=? AND "+field('status')+" IN ('DIALING','PREPARED') ORDER BY created_at DESC LIMIT 251 FOR UPDATE",[x.tenant,TYPE,String(req.user.id)]);
+    const now=Date.now(),expiry=field('expiresAt'),status=field('status');
+    // Only an unambiguously formatted, expired UTC permit can be excluded.
+    // Unknown expiry evidence is returned and rejected by the verifier below.
+    const [recent]=await conn.query("SELECT id,meta_json FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND "+field('actorId')+"=? AND ("+status+"='DIALING' OR ("+status+"='PREPARED' AND ("+expiry+" IS NULL OR "+expiry+" NOT REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z
+    for(const item of recent){
+     const m=parseAttempt(item);if(!m||m.actorId!==String(req.user.id)||Number(m.tenantId)!==x.tenant)throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
+     if(m.status==='DIALING')throw Error('ANOTHER_CALL_SESSION_ACTIVE');
+     if(m.status!=='PREPARED'||!Number.isFinite(Date.parse(m.expiresAt)))throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
+     if(Date.parse(m.expiresAt)<=now)continue;
+     if(m.requestId===requestId&&m.customerId===id&&!replay){replay={attemptId:item.id,identity,duplicate:true};continue;}
+     throw Error('ANOTHER_CALL_SESSION_ACTIVE');
+    }
+    if(replay)return replay;
+    const attemptId='ccv3_'+randomUUID().replace(/-/g,'');
+    const createdAt=new Date().toISOString();
+    const meta={customerId:id,tenantId:x.tenant,actorId:String(req.user.id),identity,
+     requestId,phone:V3.phone(row.phone),authorizationId:evaluation.cert.id,
+     createdAt,expiresAt:new Date(Date.now()+120000).toISOString(),status:'PREPARED'};
+    await conn.query(appendActivitySql(),[attemptId,TYPE,'SBC Call Command manual outbound attempt',
+     JSON.stringify(meta),stamp(),x.tenant]);
+    return {attemptId,identity,duplicate:false};
+   },identity);
+   // Token returned only AFTER the one-use server record committed.
+   const token=V3.voiceToken(cfg,result.identity);
+   res.setHeader('Cache-Control','no-store');
+   return res.json({ok:true,durable:true,attemptId:result.attemptId,token,expiresIn:300,
+    duplicate:result.duplicate,manualOnly:true});
+  }catch(e){const code=String(e.message||'CALL_PREPARE_FAILED');
+   return fail(res,code==='CALL_PREFLIGHT_DENIED'?403:code==='ANOTHER_CALL_SESSION_ACTIVE'?409:503,code)}
+ });
+ // Twilio signs every callback. This is the ONLY place that may return Dial.
+ app.post(WEB+'/twiml',async(req,res)=>{
+  const cfg=V3.settings();
+  if(!cfg.enabled||!cfg.configured||!signed(req,cfg))return fail(res,403,'VOICE_WEBHOOK_NOT_AUTHORIZED');
+  const attemptId=String(req.body?.AttemptId||''),from=String(req.body?.From||'');
+  if(!validAttemptId(attemptId)||!/^client:sbc-cc-/.test(from)||
+   String(req.body?.AccountSid||'')!==cfg.accountSid)return fail(res,403,'VOICE_ATTEMPT_INVALID');
+  const ctx=getContext();
+  if(!ctx.mysqlPool||!ctx.recoveryRequired||ctx.recoveryRequired())return fail(res,503,'VOICE_WRITER_LOCKED');
+  try{
+   const result=await transaction(ctx.mysqlPool,async conn=>{
+    const [attempts]=await conn.query('SELECT id,meta_json,tenant_id FROM sbc_activities WHERE id=? AND activity_type=? LIMIT 1 FOR UPDATE',[attemptId,TYPE]);
+    if(!Array.isArray(attempts)||attempts.length!==1)throw Error('UNKNOWN_CALL_ATTEMPT');
+    const meta=parseAttempt(attempts[0]);
+    if(!meta||meta.status!=='PREPARED'||Date.parse(meta.expiresAt)<=Date.now()||
+     from!=='client:'+meta.identity||Number(meta.tenantId)!==Number(attempts[0].tenant_id))
+     throw Error('CALL_ATTEMPT_EXPIRED_OR_USED');
+    const row=await account(conn,meta.tenantId,meta.customerId,true);
+    const user=(ctx.db?.users||[]).find(u=>String(u.id)===meta.actorId&&
+      Number(u.tenantId??u.tenant_id)===Number(meta.tenantId));
+    if(!row||!user||!V3.validateActor(user,row,meta.tenantId,ctx.db?.users||[]))
+     throw Error('ACCOUNT_ROLE_CHANGED');
+    const evaluation=await authorize(ctx,row,user,meta.tenantId,cfg,conn);
+    if(!evaluation.result.allowed||V3.phone(row.phone)!==meta.phone||
+     evaluation.cert?.id!==meta.authorizationId)throw Error('CALL_PERMISSION_CHANGED');
+    const parentSid=String(req.body?.CallSid||'');
+    if(!/^CA[a-f0-9]{32}$/i.test(parentSid))throw Error('PROVIDER_CALL_ID_MISSING');
+    meta.status='DIALING';meta.parentCallSid=parentSid;meta.startedAt=new Date().toISOString();
+    const [changed]=await conn.query('UPDATE sbc_activities SET meta_json=? WHERE tenant_id=? AND id=?',
+      [JSON.stringify(meta),meta.tenantId,attemptId]);
+    if(changed?.affectedRows!==1)throw Error('ATTEMPT_NOT_DURABLE');
+    return {phone:meta.phone};
+   });
+   const statusUrl=cfg.origin+WEB+'/status?attempt='+encodeURIComponent(attemptId);
+   return res.status(200).type('text/xml').send(V3.dialXml({phone:result.phone,from:cfg.callerId,statusUrl}));
+  }catch{return res.status(403).type('text/xml').send('<Response><Reject/></Response>')}
+ });
+ // Signed provider events make account history authoritative even if browser exits.
+ app.post(WEB+'/status',async(req,res)=>{
+  const cfg=V3.settings();
+  // Emergency stop disables new calls, not signed status callbacks from calls
+  // already in progress; otherwise active sessions can remain locked forever.
+  if(!cfg.configured||!signed(req,cfg))return fail(res,403,'VOICE_STATUS_NOT_AUTHORIZED');
+  const attemptId=String(req.query?.attempt||''),providerStatus=String(req.body?.CallStatus||'').toLowerCase();
+  const callSid=String(req.body?.CallSid||'');
+  if(!validAttemptId(attemptId)||!['initiated','ringing','in-progress','completed','busy','failed','no-answer','canceled'].includes(providerStatus)||
+    !/^CA[a-f0-9]{32}$/i.test(callSid)||String(req.body?.AccountSid||'')!==cfg.accountSid)
+   return fail(res,400,'VOICE_STATUS_INVALID');
+  const ctx=getContext();
+  if(!ctx.mysqlPool||!ctx.recoveryRequired||ctx.recoveryRequired())return fail(res,503,'VOICE_WRITER_LOCKED');
+  try{
+   await transaction(ctx.mysqlPool,async conn=>{
+    const [r]=await conn.query('SELECT id,meta_json,tenant_id FROM sbc_activities WHERE id=? AND activity_type=? LIMIT 1 FOR UPDATE',[attemptId,TYPE]);
+    if(!Array.isArray(r)||r.length!==1)throw Error('ATTEMPT_NOT_FOUND');
+    const meta=parseAttempt(r[0]);
+    if(!meta||!['DIALING','COMPLETED'].includes(meta.status))throw Error('ATTEMPT_NOT_ACTIVE');
+    if(meta.childCallSid&&meta.childCallSid!==callSid)throw Error('CALL_ID_MISMATCH');
+    if(meta.status==='COMPLETED')return;
+    meta.childCallSid=callSid;meta.providerStatus=providerStatus;
+    meta.lastProviderEventAt=new Date().toISOString();
+    if(['completed','busy','failed','no-answer','canceled'].includes(providerStatus)){
+     meta.status='COMPLETED';meta.endedAt=meta.lastProviderEventAt;
+    }
+    const [updated]=await conn.query('UPDATE sbc_activities SET meta_json=? WHERE tenant_id=? AND id=?',
+      [JSON.stringify(meta),meta.tenantId,attemptId]);
+    if(updated?.affectedRows!==1)throw Error('CALL_STATUS_NOT_DURABLE');
+   });
+   return res.status(200).send('OK');
+  }catch{return fail(res,503,'VOICE_STATUS_SAVE_UNCONFIRMED')}
+ });
+ app.get(ROOT+'/:id/call-history',auth,async(req,res)=>{
+  const x=selectedContext(req,res,getContext);if(!x)return;let conn;
+  try{
+   const id=safeId(req.params.id);
+   conn=await x.ctx.mysqlPool.getConnection();
+   const row=await account(conn,x.tenant,id);
+   if(!row)return fail(res,404,'ACCOUNT_NOT_FOUND');
+   if(!userAllowed(x.ctx,req,row,x.tenant))return fail(res,403,'ACCOUNT_NOT_ASSIGNED');
+   const [events]=await conn.query('SELECT id,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type=? ORDER BY created_at DESC LIMIT 500',
+      [x.tenant,TYPE]);
+   const history=(events||[]).map(e=>({id:e.id,...parseAttempt(e)}))
+    .filter(m=>m.customerId===id&&Number(m.tenantId)===Number(x.tenant))
+    .slice(0,25).map(m=>({attemptId:m.id,status:m.status,providerStatus:m.providerStatus||'',
+     parentCallSid:m.parentCallSid||'',callSid:m.childCallSid||'',
+     startedAt:m.startedAt||m.createdAt,endedAt:m.endedAt||'',
+     actorId:m.actorId}));
+   res.setHeader('Cache-Control','no-store');
+   return res.json({ok:true,accountId:id,history,source:'SIGNED_TWILIO_AND_MYSQL'});
+  }catch{return fail(res,503,'CALL_HISTORY_UNAVAILABLE')}
+  finally{try{conn?.release()}catch{}}
+ });
+}
+module.exports={register};
+ OR "+expiry+">?))) ORDER BY created_at DESC LIMIT 251 FOR UPDATE",[x.tenant,TYPE,String(req.user.id),new Date(now).toISOString()]);
     if(!Array.isArray(recent)||recent.length>250)throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
-    const now=Date.now();let replay=null;
+    let replay=null;
     for(const item of recent){
      const m=parseAttempt(item);if(!m||m.actorId!==String(req.user.id)||Number(m.tenantId)!==x.tenant)throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
      if(m.status==='DIALING')throw Error('ANOTHER_CALL_SESSION_ACTIVE');

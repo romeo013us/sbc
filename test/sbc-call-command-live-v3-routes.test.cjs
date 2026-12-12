@@ -54,7 +54,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
     if(sql==='SELECT RELEASE_LOCK(?) AS released'){assert.equal(activeLock,p[0]);activeLock=null;lockReleases++;return [[{released:1}],[]];}
     if(sql.startsWith('SELECT id,meta_json FROM sbc_activities')){
      let rows=state.events.filter(x=>x.tenant_id===p[0]&&x.activity_type===p[1]);
-     if(sql.includes('$.actorId'))rows=rows.filter(x=>{const m=JSON.parse(x.meta_json);return m.actorId===p[2]&&(m.status==='DIALING'||(m.status==='PREPARED'&&Date.parse(m.expiresAt)>Date.now()));});
+     if(sql.includes('$.actorId')){assert.equal(typeof p[3],'string','expiry filter must be applied before the bounded SQL result');rows=rows.filter(x=>{const m=JSON.parse(x.meta_json);return m.actorId===p[2]&&(m.status==='DIALING'||(m.status==='PREPARED'&&(!Number.isFinite(Date.parse(m.expiresAt))||Date.parse(m.expiresAt)>Date.parse(p[3]))));}).slice(0,251);}
      else if(sql.includes('INTERVAL 10 MINUTE'))rows=rows.filter(x=>Date.parse(x.created_at.replace(' ','T')+'Z')>=Date.now()-600000).slice(0,250);
      return [rows.map(x=>({id:x.id,meta_json:x.meta_json})),[]];
     }
@@ -149,8 +149,12 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   assert.equal((await request('POST',url+'/call-start',{requestId})).status,409,'older unresolved dialing session remains locked');
   state.events.pop();
   assert.equal(activeLock,null);
+  // A large history of abandoned, expired preparations must not consume the active-session limit.
+  const expired=Array.from({length:300},(_,i)=>({...older,id:'expired-'+i,meta_json:JSON.stringify({actorId:'m1',tenantId:7,customerId:'older-customer',status:'PREPARED',expiresAt:'2026-11-30T15:02:00Z'})}));
+  state.events.push(...expired);
   const prepared=await request('POST',url+'/call-start',{requestId});
   assert.equal(prepared.status,200,JSON.stringify(prepared.data));
+  state.events=state.events.filter(e=>!e.id.startsWith('expired-'));
   assert.equal(prepared.data.durable,true);assert.equal(prepared.data.manualOnly,true);assert.equal(activeLock,null);assert(lockRequests>=3);assert(lockReleases>=2);
   const jwt=JSON.parse(Buffer.from(prepared.data.token.split('.')[1],'base64url').toString());
   assert.equal(jwt.grants.voice.outgoing.application_sid,appSid,'dedicated TwiML app only');
