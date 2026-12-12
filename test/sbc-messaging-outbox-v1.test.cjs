@@ -39,6 +39,7 @@ function fixture(){
   queries.push(sql);
   if(sql.includes("last_error='EXPIRED_SEND_LEASE'"))return [{affectedRows:0}];
   if(sql.startsWith('UPDATE')){assert.equal(args[5],1);assert.equal(args[6],row.id);assert.equal(args[7],row.token);row.status=args[0];row.error=args[1];row.receipt=args[2];row.delay=args[3];return [{affectedRows:1}];}
+  if(sql.startsWith('SELECT id FROM'))return [row.status==='LEASED'&&args[2]===row.token?[{id:row.id}]:[]];
   return [row.status==='SENT'?[]:[{status:row.status,total:1}]];
  }};
  const run=(opts={})=>O.processOutboxBatch(pool,1,{limit:1,canWrite:()=>true,authorize:async()=>true,isSuppressed:async()=>false,sendSms:async()=>{assert.equal(commits,1);sends++;return {providerMessageId:'SM-test'};},sendEmail:async()=>{throw Error('unexpected email');},...opts});
