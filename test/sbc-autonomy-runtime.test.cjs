@@ -77,9 +77,50 @@ test('persistent assignment and marketing exceptions remain visible across quiet
 
 test('workstation watchdog runs on every enabled cycle and reports aggregate incidents; master gate stops it',async()=>{
  const pool={};let allowed=true,calls=0;
- const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>allowed,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),workstation:async()=>{calls++;return {created:0,eligible:1,held:2,remaining:0,allMissingPortfolios:1,missingPhones:25,providerBlocked:1,openIncidents:2,pendingRecovery:0,recoveredIncidents:0,ownerReviewCandidates:1,researchCandidates:0,blockedRecords:0};}});
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>allowed,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),workstation:async()=>{calls++;return {created:0,eligible:1,held:2,remaining:0,allMissingPortfolios:1,missingPhones:25,providerBlocked:1,openIncidents:2,pendingRecovery:0,recoveredIncidents:0,ownerReviewCandidates:1,researchCandidates:0,blockedRecords:0,expiredPreparesRecovered:0,staleDialingHolds:0,invalidCallEvidence:0};}});
  await runtime.tick();await runtime.tick();assert.equal(calls,2);
  assert.equal(runtime.status().lanes.workstation.missingPhones,25);assert.equal(runtime.status().lanes.workstation.openIncidents,2);assert.equal(runtime.status().lanes.workstation.ownerReviewCandidates,1);assert.equal(runtime.status().businessOutcome,'review_required');
  allowed=false;await runtime.tick();assert.equal(calls,2);assert.equal(runtime.status().lanes.workstation.status,'blocked');
  allowed=true;await runtime.tick();assert.equal(calls,3);
+});
+
+test('outbox recovery lane cannot conceal held sends or claim a live transport in a no-provider runtime',async()=>{
+ let allowed=true,calls=0;
+ const pool={};
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>allowed,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),outbox:async()=>{calls++;return {created:0,eligible:0,held:2,remaining:0,ambiguous:1,deadLetters:1,dispatchEnabled:false,externalCalls:0};}});
+ await runtime.tick();assert.equal(calls,1);const r=runtime.status();assert.equal(r.businessOutcome,'review_required');assert.equal(r.lanes.outbox.ambiguous,1);assert.equal(r.lanes.outbox.deadLetters,1);assert.equal(r.externalCalls,0);
+ allowed=false;await runtime.tick();assert.equal(calls,1);assert.equal(runtime.status().lanes.outbox.status,'blocked');
+});
+
+test('enabled owner-approved transport reports actual attempts and does not fabricate cost or delivery',async()=>{
+ const pool={};let fail=false;
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),outbox:async()=>{if(fail)throw Error('OUTBOX_ACK_UNVERIFIED');return {created:1,eligible:1,held:0,remaining:0,ambiguous:0,deadLetters:0,dispatchEnabled:true,externalCalls:1};}});
+ await runtime.tick();assert.equal(runtime.status().externalCalls,1);assert.equal(runtime.status().costCents,null);assert.equal(runtime.status().lanes.outbox.dispatchEnabled,true);
+ fail=true;await runtime.tick();assert.equal(runtime.status().externalCalls,null);assert.equal(runtime.status().businessOutcome,'review_required');
+});
+
+test('native phone approval lane executes before workstation scan and preserves pending or held repairs',async()=>{
+ const pool={};let allowed=true;const calls=[];
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>allowed,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),phoneRecovery:async()=>{calls.push('repair');return {created:1,eligible:2,held:1,remaining:0,verifiedTotal:1,externalCalls:0};},workstation:async()=>{calls.push('scan');return {created:0,eligible:0,held:0,remaining:0,allMissingPortfolios:0,missingPhones:0,providerBlocked:0,openIncidents:0,pendingRecovery:0,recoveredIncidents:0,ownerReviewCandidates:0,researchCandidates:0,blockedRecords:0,expiredPreparesRecovered:0,staleDialingHolds:0,invalidCallEvidence:0};}});
+ await runtime.tick();assert.deepEqual(calls,['repair','scan']);assert.equal(runtime.status().lanes.phoneRecovery.verifiedTotal,1);assert.equal(runtime.status().businessOutcome,'review_required');
+ allowed=false;await runtime.tick();assert.deepEqual(calls,['repair','scan']);assert.equal(runtime.status().lanes.phoneRecovery.status,'blocked');
+});
+
+test('research handoff lane preserves system outage holds, and does not execute when automation pauses',async()=>{
+ const pool={};let enabled=true,calls=0;const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>enabled,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),research:async()=>{calls++;return {created:1,eligible:1,held:25,remaining:0,existing:0,systemHeld:25,externalCalls:0};}});
+ await runtime.tick();assert.equal(calls,1);assert.equal(runtime.status().lanes.research.systemHeld,25);assert.equal(runtime.status().businessOutcome,'review_required');assert.equal(runtime.status().externalCalls,0);
+ enabled=false;await runtime.tick();assert.equal(calls,1);assert.equal(runtime.status().lanes.research.status,'blocked');
+});
+
+test('a checksum-verified backup remains a review hold until isolated restore is proved',async()=>{
+ const pool={};let enabled=true,calls=0;
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>enabled,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),backup:async()=>{calls++;return {created:1,eligible:1,held:1,remaining:0,integrityVerified:true,fresh:true,restoreVerified:false,backupStatus:'RESTORE_DRILL_REQUIRED',externalCalls:0};}});
+ await runtime.tick();assert.equal(runtime.status().lanes.backup.integrityVerified,true);assert.equal(runtime.status().lanes.backup.restoreVerified,false);assert.equal(runtime.status().businessOutcome,'review_required');assert.equal(runtime.status().externalCalls,0);
+ enabled=false;await runtime.tick();assert.equal(calls,1);assert.equal(runtime.status().lanes.backup.status,'blocked');
+});
+
+test('scheduled backup producer remains gated and cannot claim a production restore',async()=>{
+ const pool={};let allowed=true,calls=0;
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>allowed,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),backupProducer:async()=>{calls++;return {created:1,eligible:1,held:1,remaining:0,status:'LOCAL_BACKUP_CREATED',localIntegrityVerified:true,restoreVerified:false,offsiteVerified:false,externalCalls:0};}});
+ await runtime.tick();assert.equal(runtime.status().lanes.backupProducer.localIntegrityVerified,true);assert.equal(runtime.status().lanes.backupProducer.restoreVerified,false);assert.equal(runtime.status().businessOutcome,'review_required');allowed=false;await runtime.tick();assert.equal(calls,1);assert.equal(runtime.status().lanes.backupProducer.status,'blocked');
 });

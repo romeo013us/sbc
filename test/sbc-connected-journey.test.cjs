@@ -294,3 +294,14 @@ test('lost active task recovery rolls back on failed persistence and never repai
  f.db.orders[0].paymentStatus='Paid';f.fail();await assert.rejects(f.service.reconcilePaidOrders(1),/NOT_COMMITTED/);
  assert.equal(f.db.tasks.filter(t=>t.journeyTaskKey==='delivery:order1').length,0);
 });
+
+test('paid orphan evidence survives existing checklist and never mutates or authorizes delivery',async()=>{
+ const f=fixture();await f.service.intake(1,lead());const c=f.db.customers[0];f.db.orders.push(paidOrder(c.id));await f.service.reconcilePaidOrders(1);
+ assert.equal(f.service.recoveryEvidence(1).held,0);
+ f.db.customers=[];const before=JSON.stringify(f.db);
+ const e=f.service.recoveryEvidence(1);
+ assert.equal(e.held,1);assert.equal(e.counts.CUSTOMER_LINK_MISSING,1);assert.equal(e.liveProviderVerified,false);assert.equal(JSON.stringify(f.db),before);
+ assert.equal(f.service.recoveryEvidence(2).held,0);
+ f.db.customers=[c];const n=JSON.parse(f.db.orders[0].notes);n.customerJourney.steps=[];f.db.orders[0].notes=JSON.stringify(n);
+ assert.equal(f.service.recoveryEvidence(1).counts.CHECKLIST_INVALID,1);
+});

@@ -107,9 +107,11 @@ test('slow requests reduce non-urgent scan size while normal load and empty wind
  let stamp=now;
  const slo=require('../enterprise/sbc-god-tier-slo-v600.js').createSLORegistry({clock:()=>stamp});
  const scan=async expected=>{
-  const limits=[];
-  await review.discover({async query(sql,args){limits.push(args.at(-1));return [[]];}},1,()=>true,slo.backgroundPressure());
-  assert.deepEqual(limits,[expected,expected,...Array(18).fill(expected===1?1:2)]);
+  const limits=[],topics=[];
+  await review.discover({async query(sql,args){limits.push(args.at(-1));topics.push(args[1]);return [[]];}},1,()=>true,slo.backgroundPressure());
+  assert.deepEqual(limits,[expected,expected,...Array(21).fill(expected===1?1:2)]);
+  assert.equal(new Set(topics).size,23);
+  assert.deepEqual(topics.slice(-3),['officebox.checkout.review','officebox.recurring.review','officebox.reversal.review']);
  };
  await scan(5);
  for(let i=0;i<19;i++)slo.recordApi(200,300);
@@ -127,7 +129,7 @@ test('a record changed between discovery and row lock never schedules a stale al
   beginTransaction:async()=>{},release(){},commit:async()=>{},rollback:async()=>{},
   async query(sql){assert.match(sql,/^SELECT .*FOR UPDATE$/);reads++;return [[]];}
  })};
- assert.equal(await review.discover(pool,1,()=>true),0);assert.equal(reads,20);
+ assert.equal(await review.discover(pool,1,()=>true),0);assert.equal(reads,23);
 });
 
 test('renewal candidate is rechecked against the exact due-date key under the write lock',async()=>{

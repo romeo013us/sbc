@@ -90,6 +90,24 @@
    flags:flags.map(k=>v.checks?.[k]===true?'Observed':v.checks?.[k]===false?'Review':'Unavailable'),
    targets:v.targets.map(t=>[t.label,t.target.toFixed(1)]),at:new Date(at).toISOString()};
  }
+ function reviewEvidence(input,now=Date.now()){
+  const v=ok(input),at=Date.parse(v?.observedAt),finished=Date.parse(v?.lastCompletedAt);
+  const keys=['OPEN','PENDING','CHECKING','CLEARED','ESCALATED','UNVERIFIED'];
+  if(!v||v.readOnly!==true||v.productionCertified!==false||v.externalCalls!==0||!n(v.ruleCount)||
+     n(v.late)===null||!Number.isFinite(at)||at>now+5000||now-at>180000||
+     !Array.isArray(v.priorities)||v.priorities.length>v.ruleCount||keys.some(k=>n(v.counts?.[k])===null))return null;
+  const counts=Object.fromEntries(keys.map(k=>[k,v.counts[k]]));
+  if(v.priorities.some(x=>!['Sales','Research','Finance','Customer Support','Fulfillment'].includes(x?.department)||
+    typeof x.message!=='string'||x.message.length>500||!n(x.active)||n(x.priority)===null||x.priority>x.active)||
+    v.priorities.reduce((n,r)=>n+r.priority,0)!==counts.ESCALATED+counts.UNVERIFIED||
+    v.priorities.reduce((n,r)=>n+r.active,0)!==counts.OPEN+counts.ESCALATED+counts.UNVERIFIED)return null;
+  const checked=v.enabled===true&&v.heartbeat==='FRESH'&&Number.isFinite(finished)&&finished<=at+5000&&at-finished<=300000&&
+    [v.discovery,v.rechecks].every(x=>x?.status==='completed'&&n(x.held)!==null&&n(x.eligible)!==null&&x.externalCalls===0);
+  const status=v.enabled===false?'Paused':v.heartbeat==='RUNNING'?'Running':!checked?'Unverified':
+    v.discovery.held+v.rechecks.held+v.late>0?'Needs review':'Running';
+  return {counts,status,late:v.late,priorities:v.priorities,ruleCount:v.ruleCount,
+   checked:checked?v.rechecks.eligible:null,failed:checked?v.discovery.held+v.rechecks.held:null};
+ }
  function model(input={},now=Date.now()){
   const h=ok(input.health),c=ok(input.commercial)?.result||null,w=ok(input.workforce),s=ok(input.sales),o=ok(input.overview),a=ok(input.automation),e=ok(input.events);
   const health=!h?'Unavailable':h.productionReady===true&&h.writerLeaseReady===true&&h.recoveryEvaluated===true&&h.recoveryRequired===false&&h.database==='connected'?'Ready':'Review required';
@@ -99,7 +117,10 @@
   const bridge=ok(input.officeBox),signedBridge=bridge?.authenticated===true&&bridge.readOnly===true&&bridge.chargeAmount===0&&bridge.ack==='ACTIVATION_NOT_FOUND';
   const officeBox=signedBridge?(bridge.briefingCapability==='advertised_v1'?(bridge.dailyReviewAction==='advertised_owner_confirmed'?(bridge.dailyReviewSchedule==='advertised_opt_in'?'Briefing + opt-in daily review advertised':'Briefing + owner-confirmed task advertised'):'Briefing v1 advertised'):'Signed transport only'):'Unavailable';
   const add=(key,priority,title,detail,route)=>actions.push({key,priority,title,detail,route});
-  const program=automationEvidence(input.program,now);
+  const program=automationEvidence(input.program,now),reviews=reviewEvidence(input.reviews,now);
+  if(reviews&&(reviews.counts.ESCALATED+reviews.counts.UNVERIFIED+reviews.late>0||reviews.status==='Needs review')){
+   add('native-reviews',3,'Check department exceptions',reviews.counts.ESCALATED+' escalated, '+reviews.counts.UNVERIFIED+' unverified and '+reviews.late+' late rechecks.','reviews');
+  }
   if(program){
    const {billing:b,handoffs:h,leads:l,quotes:q,support:t}=program;
    if(!b||b.held+b.failed+b.expired+b.overdue+b.unknownState>0)add('billing-jobs',1,'Reconcile payment jobs',b?
@@ -147,7 +168,7 @@
   if(financeReview.status==='Stored evidence only'&&[financeReview.duplicateEvidence,financeReview.invalidValue,financeReview.statusOnly,financeReview.manualEvidence].some(x=>x>0))add('finance-evidence-review',3,'Review financial reconciliation exceptions','Recorded evidence needs owner review: duplicate provider evidence '+financeReview.duplicateEvidence+' · invalid order values '+financeReview.invalidValue+' · status-only '+financeReview.statusOnly+' · manual evidence '+financeReview.manualEvidence+'. Categories may overlap. No payment changes or bank verification.','sales');
   if(!c)add('commercial',5,'Refresh commercial evidence','Revenue and lead snapshot not available.','sales');
   actions.sort((a,b)=>a.priority-b.priority);
-  return {health,program,workforceMissing,salesMissing,workforceReady:w?.schemaReady===true&&w?.writeReady===true,salesReady:s?.schemaReady===true&&s?.writeReady===true,
+  return {health,program,reviews,workforceMissing,salesMissing,workforceReady:w?.schemaReady===true&&w?.writeReady===true,salesReady:s?.schemaReady===true&&s?.writeReady===true,
    today:n(c?.revenue?.todayCents),target:n(c?.revenue?.dailyTargetCents),gap:n(c?.revenue?.dailyGapCents),credited:n(o?.teamRevenueCents),commission:n(o?.commissionLiabilityCents),profit:o?.profitCoverage?.status==='matched_snapshot'?signed(o.profitCoverage.matchedContributionCents):null,month:o?.month||null,
    eligible:n(c?.leads?.eligibleTotal),unassigned:n(c?.leads?.unassignedPool),assigned:n(c?.leads?.assignedToActiveManagers),due:n(c?.leads?.dueFollowUps),managers:n(c?.workforce?.activeManagers),researchers:n(c?.workforce?.activeResearchers),delivery:n(c?.fulfillment?.capturedOrdersWithoutRecordedDelivery),asOf:c?.asOf||null,automation,runtime,officeBox,leadReview,renewalReview,financeReview,communication:communicationEvidence(input.notifications,now),actions};
  }
@@ -157,7 +178,10 @@
   const money=v=>v===null||v===undefined?'Unavailable':new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(v/100);
   function el(tag,value,cls){const x=d.createElement(tag);if(value!==undefined)x.textContent=String(value);if(cls)x.className=cls;return x;}
   function button(label,fn){const b=el('button',label,'btn small');b.type='button';b.addEventListener('click',fn);return b;}
-  const go=route=>{const map={tasks:'tasks',team:'workforce',followups:'followups',orders:'orders',marketing:'marketing',training:'training',timeclock:'timeclock',pipeline:'crm',recovery:'dashboard'};if(route==='renewals'){win.open('/renewals-center.html','_blank','noopener');return;}if(route==='sales'){win.open('/sbc-sales-command.html','_blank','noopener');return;}if(route==='automation'){const x=d.querySelector('.nav-item[data-view="automation"]')||d.querySelector('.nav-item[data-view="kimautomation"]');if(x){x.click();return;}if(typeof win.sbcNavigate==='function')win.sbcNavigate('kimcenter');return;}if(route==='recovery'){if(typeof win.sbcOpenOwnerAcceptanceDesk==='function')win.sbcOpenOwnerAcceptanceDesk();else win.SBC_COMMAND_FOCUS?.showAll();return;}if(map[route]&&typeof win.sbcNavigate==='function')win.sbcNavigate(map[route]);};
+  const go=route=>{if(route==='reviews'){
+   const review=d.querySelector('.sbc-x360-reviews');
+   if(review){review.closest('details').open=true;review.focus();review.scrollIntoView({block:'center'});}return;
+  }const map={tasks:'tasks',team:'workforce',followups:'followups',orders:'orders',marketing:'marketing',training:'training',timeclock:'timeclock',pipeline:'crm',recovery:'dashboard'};if(route==='renewals'){win.open('/renewals-center.html','_blank','noopener');return;}if(route==='sales'){win.open('/sbc-sales-command.html','_blank','noopener');return;}if(route==='automation'){const x=d.querySelector('.nav-item[data-view="automation"]')||d.querySelector('.nav-item[data-view="kimautomation"]');if(x){x.click();return;}if(typeof win.sbcNavigate==='function')win.sbcNavigate('kimcenter');return;}if(route==='recovery'){if(typeof win.sbcOpenOwnerAcceptanceDesk==='function')win.sbcOpenOwnerAcceptanceDesk();else win.SBC_COMMAND_FOCUS?.showAll();return;}if(map[route]&&typeof win.sbcNavigate==='function')win.sbcNavigate(map[route]);};
   function metric(parent,label,value){const x=el('div',undefined,'sbc-x360-metric');x.append(el('span',label),el('strong',value));parent.append(x);}
   function card(grid,title,items,note){const c=el('article',undefined,'sbc-x360-card');c.append(el('h3',title));items.forEach(([k,v])=>metric(c,k,v));if(note)c.append(el('p',note,'sbc-x360-note'));grid.append(c);return c;}
   function scope(){const s=win.state;return eligible(s)&&s.me.id!=null?String(s.me.id)+'|'+String(s.me.tenantId??s.me.tenant_id??''):null;}
@@ -170,6 +194,33 @@
    const report=el('details',undefined,'sbc-x360-legacy');
    report.open=wasOpen;
    report.append(el('summary','SBC Automation 200 · '+(evidence?.label||'Evidence unavailable')));
+   const review=el('section',undefined,'sbc-x360-card sbc-x360-reviews');review.tabIndex=-1;
+   const r=m.reviews;
+   review.append(el('h3','Automatic rechecks · '+(r?.status||'Unavailable')));
+   if(!r)review.append(el('p','Refresh to check internal handoffs and outstanding work.','sbc-x360-note'));
+   else{
+    const c=r.counts;
+    review.append(el('p',r.ruleCount+' local rules · No paid AI or outbound messages','sbc-x360-note'));
+    const groups=el('div',undefined,'sbc-x360-grid');
+    groups.style.gridTemplateColumns='repeat(auto-fit,minmax(min(100%,240px),1fr))';
+    for(const [title,items] of [['Last recorded status',[['Open',c.OPEN],['Escalated',c.ESCALATED],['Unverified',c.UNVERIFIED]]],
+     ['Verification',[['Awaiting first check',c.PENDING],['Confirming a fix',c.CHECKING],['Cleared',c.CLEARED]]],
+     ['Worker activity',[['Checked last cycle',r.checked],['Held last cycle',r.failed],['Rechecks over 15 min late',r.late]]]]){
+     const block=el('div');block.append(el('strong',title));for(const [label,value] of items)metric(block,label,fmt(value));groups.append(block);
+    }
+    review.append(groups,el('p','Two clean checks clear a flag. A missing record stays under review. A cleared flag confirms only the condition checked.','sbc-x360-note'));
+    if(r.priorities.length){
+     const list=el('details');list.append(el('summary','Department priorities ('+r.priorities.length+')'));
+     for(const row of r.priorities){
+      const line=el('div',undefined,'sbc-x360-action'),copy=el('div');
+      copy.append(el('strong',row.department+' · '+fmt(row.active)+' active · '+fmt(row.priority)+' priority'),el('p',row.message));
+      const route={Sales:'sales',Research:'pipeline',Finance:'orders',Fulfillment:'orders','Customer Support':'renewals'}[row.department];
+      line.append(copy,button('Open',()=>go(route)));list.append(line);
+     }
+     review.append(list);
+    }
+   }
+   report.append(review);
    if(!evidence)report.append(el('p','Refresh the briefing to check payment jobs, service requests and handoffs.'));
    else{
     const {billing:b,handoffs:h,leads:l,quotes:q,support:s,messaging:msg,flags}=evidence;
@@ -212,7 +263,7 @@
    active.busy=true;panel.querySelector('button[data-refresh]').disabled=true;
    const previous=cache?.key===key?cache:null;paint(panel,{...previous,loading:true});
    async function read(path){try{const local=new win.AbortController();const cancel=()=>local.abort();signal.addEventListener('abort',cancel,{once:true});if(signal.aborted)local.abort();const timer=win.setTimeout(cancel,12000);try{const r=await win.fetch(path,{method:'GET',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'},signal:local.signal});if(!r.ok)return null;const v=await r.json();return ok(v);}finally{win.clearTimeout(timer);signal.removeEventListener('abort',cancel);}}catch(_){return null;}}
-   const data={};const entries=[['health','/api/health'],['commercial','/api/owner/sales-command/commercial-execution'],['workforce','/api/owner/sales-command/workforce/readiness'],['sales','/api/owner/sales-command/readiness'],['automation','/api/owner/autonomy360/status'],['events','/api/owner/autonomy360/business-events'],['runtime','/api/owner/autonomy360/runtime'],['program','/api/owner/autonomy360/automation-200'],['financeEvidence','/api/owner/autonomy360/finance-evidence'],['officeBox','/api/owner/officebox/federation-preflight'],['leadReadiness','/api/owner/lead-readiness?limit=0'],['renewals','/api/owner/renewals/overview?summary=1'],['notifications','/api/owner/notifications/status']];
+   const data={};const entries=[['health','/api/health'],['commercial','/api/owner/sales-command/commercial-execution'],['workforce','/api/owner/sales-command/workforce/readiness'],['sales','/api/owner/sales-command/readiness'],['automation','/api/owner/autonomy360/status'],['events','/api/owner/autonomy360/business-events'],['runtime','/api/owner/autonomy360/runtime'],['program','/api/owner/autonomy360/automation-200'],['reviews','/api/owner/autonomy360/reviews'],['financeEvidence','/api/owner/autonomy360/finance-evidence'],['officeBox','/api/owner/officebox/federation-preflight'],['leadReadiness','/api/owner/lead-readiness?limit=0'],['renewals','/api/owner/renewals/overview?summary=1'],['notifications','/api/owner/notifications/status']];
    for(let i=0;i<entries.length&&!signal.aborted;i+=3)await Promise.all(entries.slice(i,i+3).map(async([k,p])=>{data[k]=await read(p);}));
    if(data.sales?.schemaReady===true&&!signal.aborted)data.overview=await read('/api/owner/sales-command/overview');
    let people=team(win.state?.data?.users,win.state?.me);if(!people.length&&Array.isArray(data.overview?.managers))people=data.overview.managers.filter(x=>x.active===true&&typeof x.managerId==='string').slice(0,6).map(x=>({id:x.managerId,name:String(x.name||'Account manager').slice(0,130)}));
@@ -236,5 +287,5 @@
   if(typeof win.MutationObserver==='function')new win.MutationObserver(schedule).observe(d.documentElement,{attributes:true,attributeFilter:['data-sbc-owner-routine']});
   win.addEventListener('sbc:authenticated',schedule);win.addEventListener('sbc:view-rendered',schedule);schedule();
  }
- return Object.freeze({model,team,eligible,install,runtimeEvidence,automationEvidence});
+ return Object.freeze({model,team,eligible,install,runtimeEvidence,automationEvidence,reviewEvidence});
 });

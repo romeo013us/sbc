@@ -73,6 +73,7 @@ async function recordIncidents({pool,tenant,report,canRun,clock=Date.now}){
 }
 async function cycle(options){
  const report=await scan(options),incidents=await recordIncidents({...options,report});
- return {...report,...incidents,held:report.held+incidents.pendingRecovery};
+ const calls=await require('./sbc-workstation-call-recovery.cjs').recover(options);
+ return {...report,...incidents,...calls,created:incidents.created+calls.expiredPreparesRecovered,held:report.held+incidents.pendingRecovery+calls.staleDialingHolds+calls.invalidCallEvidence};
 }
 module.exports={scan,recordIncidents,cycle,planPhoneRecovery};

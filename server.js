@@ -2905,7 +2905,12 @@ function ecosystemOrderSplit(orders=[]){
   return {digital:bucket(false),print:bucket(true)};
 }
 
-const REVENUE_SUPERVISOR = createSupervisor({db,saveData,addActivity,audit,sendEmail,sendSms,createSquarePaymentLinkForOrder,catalog:CATALOG,id,now});
+const SBC_INBOUND_RULES=require('./enterprise/sbc-inbound-rules.cjs');
+const REVENUE_SUPERVISOR = createSupervisor({tenant:TENANT_DEFAULT_ID,serialize:sbcTaskSerialize,
+ getDb:()=>db,verifyInbound:evidence=>SBC_INBOUND_RULES.verify(mysqlPool,evidence),
+ canWrite:()=>SBC_RUNTIME_ROLE==='writer'&&!SBC_RUNTIME_READ_ONLY&&!sbcShutdownStarted&&MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&sbcWriterLeaseReady,
+ routinesAllowed:()=>db.settings?.automationEnabled!==false&&!db.fantastic4?.autonomous?.paused&&!RUNTIME_GATE.blocked('ROUTINE_AUTOMATION'),
+ db,saveData,addActivity,audit,sendEmail,sendSms,createSquarePaymentLinkForOrder,catalog:CATALOG,id,now});
 global.__SBC_REVENUE_SUPERVISOR = REVENUE_SUPERVISOR;
 const EXECUTIVE_MANAGER = createExecutiveManager({db,saveData,audit,runRevenuePlay:runRevenueFirstPlay,revenueSupervisor:REVENUE_SUPERVISOR,megaData});
 const SESSION_STORE=createSessionStore({sessionSecret:SESSION_SECRET,getMysqlPool:()=>sessionMysqlPool||mysqlPool,getRedisClient:()=>redisClient,isRedisReady:()=>redisReady,getUsers:()=>db.users,jwtVerify,tenantDefaultId:TENANT_DEFAULT_ID,logger:console});
@@ -3130,7 +3135,7 @@ require('./routes/sbc-marketing-receipts.cjs').registerMarketingReceipts(app,{
   canWrite:() => !SBC_RUNTIME_READ_ONLY && MYSQL_RECOVERY_EVALUATED && !MYSQL_RECOVERY_REQUIRED && sbcWriterLeaseReady,
   getKey:() => process.env.SBC_WINDSOR_API_KEY
 });
-const SBC_NATIVE_AUTONOMY=require('./routes/sbc-autonomy360-v1.cjs').register(app,{auth,ownerOnly,tenantOf:requireRequestTenant,corporateTenant:TENANT_DEFAULT_ID,getPool:()=>mysqlPool,getDb:()=>db,getJourney:()=>SBC_CUSTOMER_JOURNEY,backgroundPressure:()=>SBC_SLO.backgroundPressure(),routinesAllowed:()=>db.settings?.automationEnabled!==false&&!db.fantastic4?.autonomous?.paused&&!RUNTIME_GATE.blocked('ROUTINE_AUTOMATION'),agentsAllowed:()=>db.settings?.automationEnabled!==false&&!db.fantastic4?.autonomous?.paused&&!RUNTIME_GATE.blocked('AGENT_WORKERS')&&!RUNTIME_GATE.blocked('ROUTINE_AUTOMATION'),canWrite:()=>!SBC_RUNTIME_READ_ONLY&&!sbcShutdownStarted&&MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&sbcWriterLeaseReady,reconcilePaidOrders:(tenant,options)=>SBC_CUSTOMER_JOURNEY.reconcilePaidOrders(tenant,options),reconcileInquiryTasks:(tenant,options)=>SBC_CUSTOMER_JOURNEY.reconcileInquiryTasks(tenant,options)});
+const SBC_NATIVE_AUTONOMY=require('./routes/sbc-autonomy360-v1.cjs').register(app,{auth,ownerOnly,tenantOf:requireRequestTenant,corporateTenant:TENANT_DEFAULT_ID,getPool:()=>mysqlPool,getDb:()=>db,getJourney:()=>SBC_CUSTOMER_JOURNEY,scheduledBackup:require('./enterprise/sbc-scheduled-backup.cjs').createConfiguredProducer({getPool:()=>mysqlPool}),researchHandoffs:(tenant,options)=>require('./enterprise/sbc-phone-research-handoffs.cjs').cycle({pool:mysqlPool,tenant,getDb:()=>db,serialize:sbcTaskSerialize,save:saveData,researcherId:process.env.SBC_PHONE_RESEARCH_ASSIGNEE_ID,...options}),outboundAllowed:()=>SBC_RUNTIME_ROLE==='writer'&&process.env.SBC_MESSAGING_OUTBOX_DISPATCH_ENABLED==='1'&&!RUNTIME_GATE.blocked('AUTONOMOUS_OUTREACH'),sendOutboxEmail:async context=>{const customer=require('./enterprise/sbc-outbox-owner-policy.cjs').currentCustomer(db,context);if(!customer)throw Error('OUTBOX_CUSTOMER_UNAVAILABLE');const result=await sendEmail(customer,context.payload.subject,context.payload.text);return {providerMessageId:result.messageId};},sendOutboxSms:async context=>{const customer=require('./enterprise/sbc-outbox-owner-policy.cjs').currentCustomer(db,context);if(!customer)throw Error('OUTBOX_CUSTOMER_UNAVAILABLE');const result=await sendSms({...customer,smsConsent:true},context.payload.text);return {providerMessageId:result.sid};},backgroundPressure:()=>SBC_SLO.backgroundPressure(),routinesAllowed:()=>db.settings?.automationEnabled!==false&&!db.fantastic4?.autonomous?.paused&&!RUNTIME_GATE.blocked('ROUTINE_AUTOMATION'),agentsAllowed:()=>db.settings?.automationEnabled!==false&&!db.fantastic4?.autonomous?.paused&&!RUNTIME_GATE.blocked('AGENT_WORKERS')&&!RUNTIME_GATE.blocked('ROUTINE_AUTOMATION'),canWrite:()=>!SBC_RUNTIME_READ_ONLY&&!sbcShutdownStarted&&MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&sbcWriterLeaseReady,reconcilePaidOrders:(tenant,options)=>SBC_CUSTOMER_JOURNEY.reconcilePaidOrders(tenant,options),reconcileInquiryTasks:(tenant,options)=>SBC_CUSTOMER_JOURNEY.reconcileInquiryTasks(tenant,options)});
 async function sbcEnsureMarketingHubSchema(){
  if(!mysqlPool)throw Object.assign(new Error('MARKETING_MYSQL_UNAVAILABLE'),{status:503});
  if(SBC_RUNTIME_READ_ONLY||!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!sbcWriterLeaseReady)throw Object.assign(new Error('MARKETING_WRITER_GATE_CLOSED'),{status:423});
@@ -3958,7 +3963,7 @@ async function processRevenueFollowups({tenantId}={}){
     const status=String(c?.status||'').toLowerCase();
     if(['customer','lost','do not contact','do not call','closed','duplicate','not qualified'].includes(status))return false;
     if(c?.salesSuppressed||c?.doNotContact||c?.smsOptOut)return false;
-    const inbound=(db.revenueSupervisor?.inbound||[]).some(x=>String(x.customerId)===String(c.id));
+    const inbound=c.sbcInboundAt||(db.revenueSupervisor?.inbound||[]).some(x=>String(x.customerId)===String(c.id));
     return !inbound;
   }).slice(0,Math.max(1,Math.min(10,Number(process.env.SBC_REVENUE_FOLLOWUP_BATCH||5))));
   for(const c of rows){
@@ -8664,7 +8669,9 @@ app.get('/api/ai/production-snapshot',auth,(req,res)=>res.json(sbcProductionSnap
 app.get('/api/ai/workflow',auth,(req,res)=>{const s=sbcProductionSnapshot(req);res.json({stages:[['Research',s.workflow.research],['Sales Ready',s.workflow.salesReady],['Quoted',s.workflow.quoted],['Won',s.workflow.won],['Fulfillment',s.workflow.fulfillment],['Renewals',s.workflow.renewals30]],attention:s.attention,money:s.money});});
 app.get('/api/ai/scorecards',auth,(req,res)=>{if(!['owner','manager'].includes(req.user.role))return res.status(403).json({error:'Owner or manager access required.'});res.json((db.users||[]).filter(u=>u.active!==false&&u.role!=='owner').map(u=>sbcEmployeeScorecard(req,u.id)).filter(Boolean));});
 app.get('/api/ai/audit',auth,ownerOnly,(req,res)=>res.json((db.auditLog||[]).slice(0,200)));
-app.get('/api/ai/daily-report',auth,async(req,res)=>{const key=process.env.OPENAI_API_KEY;if(RUNTIME_GATE.blocked('AGENT_WORKERS'))return res.status(423).json({error:'AI_AGENT_WORKERS_PAUSED_BY_OWNER'});if(!key)return res.status(503).json({error:'SBC AI is not connected yet.',configured:false});try{await RUNTIME_GATE.recordSpend({tenantId:req.tenantId,provider:'openai',purpose:'daily-report',amountUsd:Number(process.env.SBC_AI_COST_RESERVATION_USD||0.05),idempotencyKey:`daily-report:${req.requestId}`});}catch(e){return res.status(429).json({error:e.message==='AI_DAILY_SPEND_CAP_EXCEEDED'?'SBC AI daily spend cap reached.':'AI spend guard unavailable.'});}const snap=sbcProductionSnapshot(req);const prompt=`Prepare a concise executive daily operating report for ${req.user?.name||'the SBC owner'}. Use only these live facts: ${JSON.stringify(snap)}. Structure: What changed/what matters, risks or blockers, revenue/sales pulse, team/fulfillment pulse, and the top 3 recommended next actions. Do not invent facts. Keep it practical and human.`;try{const r=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({model:'gpt-5.6-terra',instructions:'You are Kim, SBC AI Chief of Staff. Be accurate, direct, warm and common-sense driven.',input:[{role:'user',content:prompt}],reasoning:{effort:aiReasoning},max_output_tokens:900})});const j=await r.json();if(!r.ok)return res.status(r.status).json({error:j?.error?.message||'Report failed.'});const text=(j.output||[]).flatMap(o=>o.content||[]).filter(c=>c.type==='output_text').map(c=>c.text).join('\n').trim();res.json({text,generatedAt:now(),snapshot:snap});}catch(e){res.status(502).json({error:'Could not generate daily report.'});}});
+const SBC_NATIVE_BRIEFING=require('./enterprise/sbc-native-briefing.cjs');
+app.get('/api/operations/briefing',auth,SBC_NATIVE_BRIEFING.handler({getDb:()=>db,tenantOf:requireRequestTenant,daily:true}));
+app.get('/api/ai/daily-report',auth,SBC_NATIVE_BRIEFING.handler({getDb:()=>db,tenantOf:requireRequestTenant,daily:true}));
 
 // ===== SBC AI SUPERPOWER V18.0 — AI CHIEF OF STAFF / OPERATING PARTNER =====
 function sbcAiContext(req){
@@ -8684,45 +8691,6 @@ function sbcAiContext(req){
     liveSnapshot:{customers:(db.customers||[]).slice(0,120).map(c=>({id:c.id,businessName:c.businessName,contactName:c.contactName,phone:c.phone,email:c.email,status:c.status,website:c.website,websiteStatus:c.websiteStatus,industry:c.industry,notes:c.notes,assignedTo:c.assignedTo,followUp:c.followUp})),tasks:(db.tasks||[]).slice(0,120),quotes:(db.quotes||[]).slice(0,80).map(q=>({id:q.id,quoteNumber:q.quoteNumber,customerId:q.customerId,customerName:q.customerName,status:q.status,total:q.total,items:q.items,assignedTo:q.assignedTo})),orders:(db.orders||[]).slice(0,80).map(o=>({id:o.id,customerId:o.customerId,customerName:o.customerName,product:o.product,status:o.status,price:o.price,paymentStatus:o.paymentStatus,fulfillmentStatus:o.fulfillmentStatus,salesRepId:o.salesRepId,assignedTo:o.assignedTo,updatedAt:o.updatedAt})),renewals:(db.renewals||[]).slice(0,80),callReports:(db.callReports||[]).slice(0,100).map(r=>({id:r.id,customerId:r.customerId,callerId:r.callerId,createdAt:r.createdAt,status:r.status,outcome:r.outcome,packageInterest:r.packageInterest,need:r.need,pain:r.pain,callbackAt:r.callbackAt,orderReady:r.orderReady})),team:(db.users||[]).map(u=>({id:u.id,name:u.name,role:u.role,active:u.active!==false})),health:{activeCustomers:(db.customers||[]).filter(c=>!['Customer','Lost'].includes(c.status)).length,openLeads:(db.customers||[]).filter(c=>c.status==='Lead').length,unassignedLeads:(db.customers||[]).filter(c=>c.status==='Lead'&&!c.assignedTo).length,openTasks:(db.tasks||[]).filter(t=>t.status!=='Completed').length,openTickets:(m.tickets||[]).filter(t=>t.status!=='Resolved').length,openOrders:(db.orders||[]).filter(o=>!['Delivered','Cancelled'].includes(o.status)).length,pendingCallReports:(db.callReports||[]).filter(r=>r.status==='Pending').length}}
   };
 }
-function sbcAiRoleProfile(role){
-  const profiles={
-    owner:{title:'Owner / Operator — AI Chief of Staff',mission:'Run the business, protect revenue, remove bottlenecks, coach the team and use the Command Center as the operating system.',focus:['daily business pulse','sales pipeline','follow-ups','team performance','fulfillment issues','renewals'],opening:'Good morning, Romeo. Here is the SBC pulse — what changed, what needs attention, and what I would look at first.'},
-    manager:{title:'Manager',mission:'Keep the team productive, organized and accountable while moving work toward revenue and fulfillment.',focus:['team workload','tasks','sales activity','lead quality','fulfillment blockers'],opening:'Good morning. I have your team pulse ready — here is what needs attention first.'},
-    lead_researcher:{title:'Lead Researcher',mission:'Find, verify and document clean business opportunities for the SBC sales pipeline.',focus:['research queue','verification','decision makers','website gaps','business email gaps','lead handoff'],opening:'Good morning. Let’s knock out the research queue. I’ll help you spot and verify anything questionable before you submit it.'},
-    caller:{title:'Lead Sales Manager',mission:'Turn qualified opportunities into conversations, recommendations and closed sales.',focus:['ready leads','follow-ups','calls','discovery','objections','closing'],opening:'Good morning. You have sales opportunities ready to work. Let’s review the best ones before you start calling.'},
-    fulfillment:{title:'Fulfillment Specialist',mission:'Turn paid sales into accurate, on-time customer delivery with clean handoffs and quality control.',focus:['new orders','customer requirements','open fulfillment work','QC','handoffs','follow-up'],opening:'Good morning. You have fulfillment work waiting. Let’s handle the highest-priority orders first so nothing gets stuck.'}
-  };
-  return profiles[role]||profiles.owner;
-}
-function sbcAiRoleBriefingData(req){
-  const role=req.user?.role||'owner', uid=req.user?.id||'', profile=sbcAiRoleProfile(role);
-  const preferredName=role==='owner'?'Romeo':(req.user?.name||'');
-  const customers=db.customers||[], tasks=db.tasks||[], quotes=db.quotes||[], orders=db.orders||[], callReports=db.callReports||[];
-  const assignedCustomers=customers.filter(c=>c.assignedTo===uid);
-  const myTasks=tasks.filter(t=>t.assignedTo===uid&&t.status!=='Completed');
-  const openOrders=orders.filter(o=>!['Delivered','Cancelled'].includes(o.status));
-  const pendingReports=callReports.filter(r=>r.callerId===uid&&r.status==='Pending');
-  const roleData={
-    owner:{newLeads:customers.filter(c=>c.status==='Lead').length,overdueFollowUps:customers.filter(c=>c.followUp&&c.followUp<today()).length,openTasks:tasks.filter(t=>t.status!=='Completed').length,pendingQuotes:quotes.filter(q=>!['Won','Paid','Lost'].includes(q.status)).length,openOrders:openOrders.length,renewals30:(db.renewals||[]).filter(r=>r.status!=='Paid'&&r.dueDate>=today()&&r.dueDate<=new Date(Date.now()+30*864e5).toISOString().slice(0,10)).length},
-    manager:{team:(db.users||[]).filter(u=>u.active!==false&&u.role!=='owner').length,openTasks:tasks.filter(t=>t.status!=='Completed').length,unassignedLeads:customers.filter(c=>c.status==='Lead'&&!c.assignedTo).length,openOrders:openOrders.length},
-    lead_researcher:{assignedLeads:assignedCustomers.filter(c=>c.status==='Lead').length,myOpenTasks:myTasks.length,unassignedLeads:customers.filter(c=>c.status==='Lead'&&!c.assignedTo).length,missingWebsite:assignedCustomers.filter(c=>!c.website).length,missingEmail:assignedCustomers.filter(c=>!c.email).length},
-    caller:{assignedLeads:assignedCustomers.filter(c=>c.status==='Lead').length,myOpenTasks:myTasks.length,pendingCallReports:pendingReports.length,overdueFollowUps:assignedCustomers.filter(c=>c.followUp&&c.followUp<today()).length},
-    fulfillment:{openOrders:openOrders.length,myOrders:openOrders.filter(o=>o.assignedTo===uid||o.assignedToName===req.user?.name).length,newOrders:openOrders.filter(o=>['New','Paid','Pending'].includes(String(o.status||''))).length,myOpenTasks:myTasks.length}
-  }[role]||{};
-  return {role,title:profile.title,mission:profile.mission,focus:profile.focus,opening:profile.opening,metrics:roleData,preferredName};
-}
-function sbcAiRoleBriefingPrompt(req){
-  const kim=sbcKimIdentity();
-  const ctx=sbcAiContext(req), role=sbcAiRoleBriefingData(req), profile=sbcAiRoleProfile(req.user?.role||'owner');
-  return `You are SBC AI, the role-aware operating partner inside Successful By Choice Command Center.
-The logged-in employee is ${req.user?.name||'SBC team member'} with role ${role.role}: ${profile.title}.
-Mission: ${profile.mission}
-Current role metrics: ${JSON.stringify(role.metrics)}
-Focus areas: ${profile.focus.join(', ')}
-Create a short, useful login briefing (4-7 bullets max). Start with a warm role-specific greeting. Mention only facts supported by the live data. Then give 1-3 concrete next actions. Do not rank employees or invent performance. If a metric is zero, say so plainly rather than pretending there is work. Keep it upbeat, practical and lightly human/funny when appropriate. This is an internal briefing, not customer copy.
-Live SBC context: ${JSON.stringify(ctx)}`;
-}
-
 function sbcAiTools(){
     const portalTools=[
     {type:'function',name:'get_customer_portal',description:'Inspect a customer portal account, services, orders, quotes and messages. Use customerId.',parameters:{type:'object',properties:{customerId:{type:'string'}},required:['customerId'],additionalProperties:false}},
@@ -9232,16 +9200,7 @@ async function kimMasterMechanic(req,name,args={}){
   throw new Error('Unknown Master Mechanic operation.');
 }
 
-app.get('/api/ai/briefing',auth,async(req,res)=>{
-  const key=process.env.OPENAI_API_KEY;
-  if(!key)return res.status(503).json({error:'SBC AI is not connected yet.',configured:false});
-  try{
-    const r=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{'Authorization':`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({model:'gpt-5.6-terra',instructions:sbcAiRoleBriefingPrompt(req),input:[{role:'user',content:'Prepare my login briefing now.'}],reasoning:{effort:aiReasoning},max_output_tokens:900})});
-    const j=await r.json(); if(!r.ok)return res.status(r.status).json({error:j?.error?.message||'Briefing request failed.'});
-    const text=(j.output||[]).flatMap(o=>o.content||[]).filter(c=>c.type==='output_text').map(c=>c.text).join('\n').trim();
-    res.json({ok:true,text,role:req.user?.role,name:req.user?.name,profile:sbcAiRoleProfile(req.user?.role||'owner'),metrics:sbcAiRoleBriefingData(req).metrics});
-  }catch(e){res.status(502).json({error:'Could not generate the SBC AI briefing.'});}
-});
+app.get('/api/ai/briefing',auth,SBC_NATIVE_BRIEFING.handler({getDb:()=>db,tenantOf:requireRequestTenant}));
 app.post('/api/ai/team-meeting',auth,async(req,res)=>{
   const key=process.env.OPENAI_API_KEY; if(!key)return res.status(503).json({error:'SBC AI is not connected yet. Add OPENAI_API_KEY in GoDaddy Secrets.'});
   const meetingType=String(req.body?.meetingType||'Daily SBC Team Meeting').slice(0,120), duration=Number(req.body?.durationMinutes||30), goal=String(req.body?.goal||'Align the team, surface blockers and leave with clear next actions.').slice(0,500);
@@ -9649,7 +9608,7 @@ app.post('/api/v581/agent-os/appointment',ownerOnly,async(req,res)=>{
 
 app.post('/api/webhooks/inbound/email',async(req,res)=>{
   if(!inboundWebhookAuthorized(req)) return res.status(401).json({ok:false,error:'Inbound webhook authentication failed.'});
-  try{const b=req.body||{};const out=await REVENUE_SUPERVISOR.handleInbound({leadId:b.leadId||b.customerId,message:b.text||b.body||b.message,email:b.fromEmail||b.from||b.email,phone:b.phone,channel:'email',externalId:b.messageId||b.id||req.get('x-idempotency-key')||'',metadata:{provider:b.provider||'generic'}});res.status(out.ok===false?202:200).json(out);}catch(e){res.status(400).json({ok:false,error:e.message});}
+  try{const b=req.body||{};const out=await REVENUE_SUPERVISOR.handleInbound({leadId:b.leadId||b.customerId,message:b.text||b.body||b.message,email:b.fromEmail||b.from||b.email,phone:b.phone,channel:'email',externalId:b.messageId||b.id||req.get('x-idempotency-key')||'',metadata:{provider:b.provider||'generic'}});res.status(out.ok===false?202:200).json(out);}catch(e){return SBC_INBOUND_RULES.httpError(res,e);}
 });
 const SBC_TWILIO_WEBHOOKS=require('./routes/sbc-twilio-webhooks-v1.cjs').createTwilioWebhooks(()=>({inboundWebhookAuthorized,REVENUE_SUPERVISOR,ensureRevenueOSSchema,crypto,SBC_APPOINTMENT_RECOVERY,get mysqlPool(){return mysqlPool}}));
 app.post('/api/webhooks/inbound/sms',async(req,res)=>{return SBC_TWILIO_WEBHOOKS.inbound(req,res)});
@@ -10873,7 +10832,7 @@ registerV56131SignatureIntelligence(app,{auth,getContext:()=>({db,mysqlPool,audi
 registerV56131RevenuePipeline(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null,verifyRevenueLeadPool,routeRevenueLead,runRevenueFirstPlay})});
 registerV56131RevenueOS(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null})});
 registerV56131LeadIntake(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null})});
-registerV56131TwilioInbox(app,{getContext:()=>({db,mysqlPool,audit,saveData,user:null}),addActivity,audit});
+registerV56131TwilioInbox(app,{getContext:()=>({REVENUE_SUPERVISOR})});
 registerV56131RevenueAutopilot(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null}),processRevenueFollowups,runGrowthCycle:async({tenantId,limit=100,auto=false}={})=>{const growth=new RevenueGrowthEngine({db,mysqlPool,onRevenuePlay:({limit,reason,tenantId})=>runRevenueFirstPlay({limit,reason,tenantId})});return growth.cycle({tenantId,limit,auto});}});
 registerV56134GodTier(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null}),godKim:GOD_KIM,createFulfillmentJobsForOrder,processReadyFulfillmentJobs,vendorCapabilities,addActivity,audit,saveData});
 registerV56131RevenueLoop(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null})});
@@ -10883,7 +10842,7 @@ registerV56133RevenueSprintOnboarding(app,{auth,ownerOnly,getContext:()=>({db,my
 registerV569Cinematic(app,{auth,ownerOnly});
 registerV569ProductionExpansion(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null})});
 registerV5610Commerce(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null,secretValue,createFulfillmentJobsForOrder,processReadyFulfillmentJobs,vendorCapabilities,fulfillmentAdapterFor,wholesaleGateway:WHOLESALE_FULFILLMENT_GATEWAY})});
-registerV5611Closer(app,{auth,ownerOnly,closer:REVENUE_CLOSER,getContext:()=>({db,mysqlPool,audit,saveData,user:null,sendSms,sendEmail})});
+registerV5611Closer(app,{auth,ownerOnly,closer:REVENUE_CLOSER,getContext:()=>({db,mysqlPool,audit,saveData,user:null,sendSms,sendEmail,REVENUE_SUPERVISOR})});
 registerV56135Consultative(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null,catalog:CATALOG}),createSquarePaymentLinkForOrder,saveData,audit,id,now,getIntelligence:()=>SBC_GLOBAL_BIOS});
 registerV56135Superbrain(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null,catalog:CATALOG}),getIntelligence:()=>SBC_SUPERBRAIN_INTELLIGENCE,refreshIntelligence:async()=>{SBC_SUPERBRAIN_INTELLIGENCE=await SUPERBRAIN_ENGINE.refreshFromMySQL({mysqlPool,db,catalog:CATALOG,tenantId:1});return SBC_SUPERBRAIN_INTELLIGENCE;}});
 registerV56135GlobalBIOS(app,{auth,ownerOnly,getFabric:()=>SBC_GLOBAL_BIOS});

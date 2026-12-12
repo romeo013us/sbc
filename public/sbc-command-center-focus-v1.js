@@ -63,7 +63,7 @@ function wrapDashboardDetails(root){
   group.append(summary,body);node.parentElement.insertBefore(group,node);body.appendChild(node);
  }
  var briefing=root.querySelector('.ai-role-briefing');
- wrap(briefing,'briefing','AI briefing');
+ wrap(briefing,'briefing','Daily briefing');
  // Keep the original shortcut controls, but collapse the duplicate dashboard rail.
  if(root.querySelector('#sbc-owner-daily-home'))wrap(root.querySelector('#sbcOwnerQuickRail'),'shortcuts','System shortcuts');
  var cards=Array.from(root.querySelectorAll('.card'));

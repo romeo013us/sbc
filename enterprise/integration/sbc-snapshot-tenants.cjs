@@ -170,8 +170,8 @@ async function persist(conn, { scope }, { sqlDate, sqlDateTime, now }) {
 
 // Preserve actual call-routing decisions in the existing authoritative snapshot.
 // Never infer language, disposition, ownership, or permission from a missing field.
-const ROUTE_TEXT=['salesQueueState','salesDisposition','salesLastRoutedCallLogId','salesLastRoutedOutcome','salesLastAttemptAt','salesNextAttemptAt','salesCallbackAssignedTo','salesCallbackRequestedAt','salesCallbackPreviousAssignedTo','salesSpanishCallbackNote','salesSpanishCallbackReviewedAt','salesSpanishCallbackReviewedBy','preferredContactLanguage'];
-const ROUTE_BOOL=['doNotContact','doNotCall','salesSuppressed','isSuppressed'];
+const ROUTE_TEXT=['sbcInboundAt','sbcInboundKey','sbcInboundSignature','sbcInboundAction','salesQueueState','salesDisposition','salesLastRoutedCallLogId','salesLastRoutedOutcome','salesLastAttemptAt','salesNextAttemptAt','salesCallbackAssignedTo','salesCallbackRequestedAt','salesCallbackPreviousAssignedTo','salesSpanishCallbackNote','salesSpanishCallbackReviewedAt','salesSpanishCallbackReviewedBy','preferredContactLanguage'];
+const ROUTE_BOOL=['sbcOwnerApprovalRequired','sbcSmsOptOut','smsOptOut','doNotContact','doNotCall','salesSuppressed','isSuppressed'];
 function callIdentity(row){
  const v=row?.tenantId??row?.tenant_id;
  if(!['string','number'].includes(typeof v)||!/^[1-9]\d*$/.test(String(v))||!Number.isSafeInteger(Number(v)))return null;

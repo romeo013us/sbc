@@ -98,10 +98,31 @@ async function main(){
     const decrypted=processNode('mysql-backup.js',['--decrypt',encrypted,recovered],encryptionEnv);
     assert.equal(decrypted.status,0,decrypted.stderr);
     assert.equal(fs.statSync(recovered).mode&0o777,0o600);
-    const restored=processNode('mysql-restore-drill.js',[recovered],restoredEnv);
+    // The scheduled producer's envelope must be authenticated and pinned before SQL is loaded.
+    const slot=path.join(dir,'slot');fs.mkdirSync(slot,{mode:0o700});
+    const artifact=fs.readFileSync(encrypted);
+    fs.writeFileSync(path.join(slot,'backup.sql.enc'),artifact,{mode:0o600});
+    const startedAt=new Date(Date.now()-1000).toISOString(),completedAt=new Date().toISOString();
+    const manifest=JSON.stringify({schema:1,scope:'SBC_MYSQL_FULL_DATABASE',artifact:'backup.sql.enc',bytes:artifact.length,sha256:crypto.createHash('sha256').update(artifact).digest('hex'),startedAt,completedAt,tables:TABLES.length,rows:TABLES.length*fixture.length,encrypted:true})+'\n';
+    fs.writeFileSync(path.join(slot,'manifest.json'),manifest,{mode:0o600});
+    const manifestPin=crypto.createHash('sha256').update(manifest).digest('hex');
+    const drillEnv={...restoredEnv,...encryptionEnv,SBC_BACKUP_MANIFEST_SHA256:manifestPin};
+    assertDenied(processNode('mysql-restore-drill.js',['--encrypted',slot],{...drillEnv,SBC_BACKUP_MANIFEST_SHA256:'0'.repeat(64)}),/RESTORE_EVIDENCE_UNVERIFIED/);
+    assertDenied(processNode('mysql-restore-drill.js',['--encrypted',slot],{...drillEnv,SBC_BACKUP_ENCRYPTION_KEY:crypto.randomBytes(32).toString('base64')}),/BACKUP_AUTHENTICATION_FAILED/);
+    const corrupted=Buffer.from(artifact);corrupted[corrupted.length-1]^=1;
+    fs.writeFileSync(path.join(slot,'backup.sql.enc'),corrupted);
+    assertDenied(processNode('mysql-restore-drill.js',['--encrypted',slot],drillEnv),/RESTORE_EVIDENCE_UNVERIFIED/);
+    fs.writeFileSync(path.join(slot,'backup.sql.enc'),artifact);
+    const restored=processNode('mysql-restore-drill.js',['--encrypted',slot],drillEnv);
     assert.equal(restored.status,0,restored.stderr);
     const report=JSON.parse(restored.stdout);
-    assert.equal(report.status,'PASS_DISPOSABLE_SQL_IMPORT');
+    assert.equal(report.status,'PASS_DISPOSABLE_ENCRYPTED_RESTORE');
+    assert.equal(report.manifestSha256,manifestPin);
+    assert.equal(report.restoreVerified,true);
+    assert.equal(report.productionRestore,false);
+    assert.equal(report.coverageVerified,false);
+    assert.ok(report.drillDurationMs>=0);
+    assert.ok(report.snapshotAgeUpperBoundMs>=0);
     assert.equal(report.tables,TABLES.length);
     assert.equal(report.rows,TABLES.length*fixture.length);
     client=await mysql.createConnection({

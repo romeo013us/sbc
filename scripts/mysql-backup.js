@@ -48,8 +48,9 @@ function decryptBackup(input,out,key){
 // Publish a completed, private logical export exactly once. Never overwrite a
 // previous backup. Repeatable-read snapshot protects transactional InnoDB rows;
 // this is not a substitute for an independent production restore or DDL freeze.
-async function writeBackup(db,out,{escape,encryptionKey}={}){
+async function writeBackup(db,out,{escape,encryptionKey,canRead=()=>true}={}){
  if(typeof escape!=='function')throw Error('BACKUP_SQL_ESCAPE_REQUIRED');
+ const gate=()=>{if(canRead()!==true)throw Error('AUTONOMY_WRITER_CLOSED');};gate();
  const encrypted=encryptionKey!==undefined;
  if(encrypted)checkKey(encryptionKey);
  const iv=encrypted?crypto.randomBytes(IV_BYTES):null;
@@ -72,6 +73,7 @@ async function writeBackup(db,out,{escape,encryptionKey}={}){
   const key=Object.keys(tables[0])[0];
   append('-- SBC logical backup '+new Date().toISOString()+'\nSET FOREIGN_KEY_CHECKS=0;\n');
   for(const row of tables){
+   gate();
    const table=row[key];
    if(typeof table!=='string'||!/^[A-Za-z0-9_]+$/.test(table))throw Error('BACKUP_TABLE_NAME_INVALID');
    const quoted=tick+table+tick;
@@ -81,6 +83,7 @@ async function writeBackup(db,out,{escape,encryptionKey}={}){
    append('\nDROP TABLE IF EXISTS '+quoted+';\n'+ddl+';\n');
    const [records]=await db.query('SELECT * FROM '+quoted);
    for(const record of records){
+    gate();
     const values=Object.values(record).map(v=>v===null?'NULL':escape(v)).join(',');
     append('INSERT INTO '+quoted+' VALUES ('+values+');\n');rows++;
    }
@@ -88,11 +91,11 @@ async function writeBackup(db,out,{escape,encryptionKey}={}){
   }
   append('\nSET FOREIGN_KEY_CHECKS=1;\n');
   if(cipher){raw(cipher.final());raw(cipher.getAuthTag());}
-  await db.commit();transaction=false;
+  gate();await db.commit();transaction=false;gate();
   fs.fsyncSync(fd);fs.closeSync(fd);fd=null;
   // Hard-link creation is atomic and fails if the destination already exists,
   // including a symlink. The temporary file is in the same directory.
-  fs.linkSync(temp,target);
+  gate();fs.linkSync(temp,target);
   return {bytes,tables:tableCount,rows};
  }finally{
   if(transaction)try{await db.rollback()}catch{}
