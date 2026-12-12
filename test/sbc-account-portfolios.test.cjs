@@ -42,6 +42,9 @@ test('owner assigns batches, customer relationship persists, transfers are audit
       return [[...working.filter(c=>c.tenant_id===params[0]&&c.assigned_to===params[1]&&String(c.status).toLowerCase()!=='deleted')
        .map(c=>({id:c.id,business_name:c.business_name||c.id,phone:c.phone||'',status:c.status,assigned_to:c.assigned_to,follow_up:c.follow_up,tenant_id:c.tenant_id}))],[]];
     }
+    if(sql.startsWith('SELECT id,assigned_to,status,follow_up,tenant_id,phone FROM sbc_customers')){
+      return [working.filter(c=>c.tenant_id===params[0]&&!c.assigned_to&&['lead','prospect','contacted','customer'].includes(String(c.status||'').trim().toLowerCase())).sort((a,b)=>a.created_at.localeCompare(b.created_at)).slice(0,params[1]),[]];
+    }
     if(sql.startsWith('SELECT id,assigned_to,status,follow_up,tenant_id FROM sbc_customers')){
       if(sql.includes('id IN ('))return [[...working.filter(c=>c.tenant_id===params[0]&&params.slice(1).includes(c.id))],[]];
       if(sql.includes('AND id=?'))return [[...working.filter(c=>c.tenant_id===params[0]&&c.id===params[1])],[]];
