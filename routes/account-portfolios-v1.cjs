@@ -146,6 +146,8 @@ function register(app,{auth,getContext}){
     [x.tenant,uid]);
    if(!Array.isArray(records)||records.some(row=>Number(row.tenant_id)!==x.tenant||
     String(row.assigned_to||'')!==uid))throw Error('CRM_ACCOUNT_ASSIGNMENT_MISMATCH');
+   const parity=require('../enterprise/sbc-workstation-parity.cjs')({rows:records,customers:Array.isArray(x.ctx.db?.customers)?x.ctx.db.customers:[],tenantId:x.tenant,managerId:uid});
+   const parityById=new Map(parity.accounts.map(a=>[a.id,a.status]));
    const accounts=records.map(row=>{
     const cached=(x.ctx.db?.customers||[]).find(c=>String(c.id)===String(row.id)&&
      Number(c.tenantId??c.tenant_id)===x.tenant);
@@ -153,13 +155,13 @@ function register(app,{auth,getContext}){
      cached?.doNotContact===true||cached?.doNotCall===true||cached?.salesSuppressed===true;
     return {id:String(row.id),businessName:String(row.business_name||'').slice(0,220),
      phone:String(row.phone||'').slice(0,80),phoneStatus:!String(row.phone||'').trim()?'missing':SBCVoicePreflightV2.phone(row.phone)?'recorded':'invalid',status:String(row.status||'').slice(0,60),
-     managerId:uid,followUp:row.follow_up||null,doNotContact,
+     managerId:uid,followUp:row.follow_up||null,doNotContact,phoneReconciliationStatus:parityById.get(String(row.id))||'CACHE_UNAVAILABLE',
      productionFollowups:req.user.role==='account_manager'?ProductionFollowup.forAccount(x.ctx.db?.tasks,x.tenant,String(row.id),uid):[],
      timeline:[]};
    });
    res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,data:{tenantId:x.tenant,accounts,source:'AUTHORITATIVE_CRM_ASSIGNMENT',
-    socialPermissionsNotInferred:true,legacyCallerReadOnly:req.user.role==='caller'}});
+    socialPermissionsNotInferred:true,legacyCallerReadOnly:req.user.role==='caller',phoneHealth:parity.health}});
   }catch{return fail(res,503,'ACCOUNT_PORTFOLIO_MINE_UNAVAILABLE')}
   finally{try{conn?.release()}catch(_){}}
  });
