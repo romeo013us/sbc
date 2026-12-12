@@ -28,3 +28,31 @@ test('expired send lease held without provider call; missing adapters cannot cla
  assert.match(queries[0][0],/AMBIGUOUS_HOLD/);assert.match(queries[0][0],/lease_expires_at/);
  assert.equal(queries.length,2);
 });
+
+function fixture(){
+ const p=O.validate(1,msg),row={id:p.id,tenant_id:1,idempotency_key:p.key,channel:p.channel,recipient:p.recipient,payload_json:p.payloadJson,attempts:0,max_attempts:3,status:'QUEUED'};
+ let sends=0,commits=0;const queries=[];
+ const pool={getConnection:async()=>({beginTransaction:async()=>{},commit:async()=>{commits++;},rollback:async()=>{},release(){},query:async(sql,args)=>{
+  queries.push(sql);if(sql.startsWith('SELECT'))return [row.status==='QUEUED'?[{...row}]:[]];
+  assert.match(sql,/status='LEASED'/);row.status='LEASED';row.attempts++;row.token=args[0];return [{affectedRows:1}];
+ }}),query:async(sql,args)=>{
+  queries.push(sql);
+  if(sql.includes("last_error='EXPIRED_SEND_LEASE'"))return [{affectedRows:0}];
+  if(sql.startsWith('UPDATE')){assert.equal(args[5],1);assert.equal(args[6],row.id);assert.equal(args[7],row.token);row.status=args[0];row.error=args[1];row.receipt=args[2];row.delay=args[3];return [{affectedRows:1}];}
+  return [row.status==='SENT'?[]:[{status:row.status,total:1}]];
+ }};
+ const run=(opts={})=>O.processOutboxBatch(pool,1,{limit:1,canWrite:()=>true,authorize:async()=>true,isSuppressed:async()=>false,sendSms:async()=>{assert.equal(commits,1);sends++;return {providerMessageId:'SM-test'};},sendEmail:async()=>{throw Error('unexpected email');},...opts});
+ return {row,pool,run,queries,sends:()=>sends};
+}
+test('suppressed recipient is dead-lettered without any send, after durable lease',async()=>{
+ const f=fixture(),r=await f.run({isSuppressed:async()=>true});
+ assert.equal(f.sends(),0);assert.equal(r.externalCalls,0);assert.equal(f.row.status,'DEAD_LETTER');assert.equal(f.row.error,'CONTACT_SUPPRESSED');assert.equal(r.deadLetters,1);
+});
+test('accepted send records receipt; ambiguous timeout remains held across subsequent sweeps',async()=>{
+ const f=fixture(),r=await f.run();assert.equal(r.created,1);assert.equal(r.externalCalls,1);assert.equal(f.row.receipt,'SM-test');assert.equal(f.row.status,'SENT');assert.equal(r.deliveryConfirmed,false);
+ const g=fixture();const held=await g.run({sendSms:async()=>{throw Object.assign(Error('network timeout'),{code:'ETIMEDOUT'});}});
+ assert.equal(held.ambiguous,1);assert.equal(g.row.status,'AMBIGUOUS_HOLD');const again=await g.run();assert.equal(again.externalCalls,0);assert.equal(g.sends(),0);
+});
+test('unverified authorization cannot send',async()=>{
+ const f=fixture();const r=await f.run({authorize:async()=>false});assert.equal(r.externalCalls,0);assert.equal(f.row.status,'DEAD_LETTER');
+});
