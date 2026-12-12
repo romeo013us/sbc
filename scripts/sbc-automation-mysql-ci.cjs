@@ -125,6 +125,7 @@ async function main(pool){
  await pool.query("UPDATE sbc_customers SET phone='+13055550147' WHERE id='acct' AND tenant_id=1");
  await pool.query("CREATE TABLE sbc_renewals (id VARCHAR(80),tenant_id BIGINT,service VARCHAR(255),status VARCHAR(40),due_date DATE,updated_at DATETIME)");
  await pool.query("CREATE TABLE sbc_orders (id VARCHAR(80),tenant_id BIGINT,status VARCHAR(40),price DECIMAL(12,2),notes TEXT,updated_at DATETIME)");
+ await pool.query("CREATE TABLE sbc_fulfillment_jobs (id VARCHAR(100),tenant_id BIGINT,order_id VARCHAR(80),vendor VARCHAR(60),status VARCHAR(60),vendor_status VARCHAR(80),vendor_order_number VARCHAR(120),updated_at DATETIME)");
  assert.equal(await review.discover(pool,1,()=>true),2);
  assert.equal(await review.discover(pool,1,()=>true),0);
  const delivered=await route();
@@ -185,6 +186,28 @@ async function main(pool){
  assert.deepEqual((await pool.query('SELECT * FROM sbc_orders ORDER BY tenant_id,id'))[0],beforeFinanceWave);
  await assert.rejects(review.discoverWave4(pool,1,()=>false),/WRITER_CLOSED/);
  console.log('PASS Wave 4: payment exceptions routed once, no source changes, no external collection');
+ // Wave 5: supplier exceptions are reviews, never purchases, deletion or delivery confirmation.
+ const seedJob=(id,tenant,orderId,vendor,status,vstatus,receipt)=>pool.query('INSERT INTO sbc_fulfillment_jobs VALUES (?,?,?,?,?,?,?,UTC_TIMESTAMP())',[id,tenant,orderId,vendor,status,vstatus,receipt]);
+ await seedJob('orphan',1,'missing-order','internal','ready','','');
+ await seedJob('foreign-parent',1,'foreign-checkout','internal','ready','','');
+ await seedJob('backorder',1,'paid-checkout','vistaprint','submitted','backordered','VP12345');
+ await seedJob('missing-receipt',1,'paid-checkout','fouroverfour','submitted','submitted','');
+ await seedJob('delivered-mismatch',1,'paid-checkout','vistaprint','shipped','delivered','VP67890');
+ await seedJob('healthy',1,'paid-checkout','vistaprint','submitted','submitted','VP12346');
+ await seedJob('completed',1,'paid-checkout','vistaprint','completed','delivered','VP12347');
+ await seedJob('cancelled',1,'missing-order','vistaprint','cancelled','backordered','');
+ await seedJob('foreign-job',2,'missing-order','vistaprint','submitted','backordered','');
+ await seedJob('internal-job',1,'paid-checkout','internal','submitted','submitted','');
+ const [beforeVendorWave]=await pool.query('SELECT * FROM sbc_fulfillment_jobs ORDER BY tenant_id,id');
+ assert.equal(await review.discoverWave5(pool,1,()=>true),5);
+ assert.equal(await review.discoverWave5(pool,1,()=>true),0);
+ const [vendorWave]=await pool.query("SELECT event_type,entity_id FROM sbc_revenue_event_jobs WHERE tenant_id=1 AND event_type IN ('fulfillment.orphan','vendor.backorder','vendor.receipt','vendor.delivery') ORDER BY event_type,entity_id");
+ assert.deepEqual(vendorWave.map(x=>[x.event_type,x.entity_id]),[['fulfillment.orphan','foreign-parent'],['fulfillment.orphan','orphan'],['vendor.backorder','backorder'],['vendor.delivery','delivered-mismatch'],['vendor.receipt','missing-receipt']]);
+ assert.equal((await route()).created,5);
+ assert.deepEqual((await pool.query('SELECT * FROM sbc_fulfillment_jobs ORDER BY tenant_id,id'))[0],beforeVendorWave);
+ await assert.rejects(review.discoverWave5(pool,1,()=>false),/WRITER_CLOSED/);
+ console.log('PASS Wave 5: orphan, supplier backorder, missing receipt and delivery mismatch reviews');
+
 
 
  console.log('PASS MySQL 8: owner aggregates, strict mode, indexes, tenant exclusion and review status');
