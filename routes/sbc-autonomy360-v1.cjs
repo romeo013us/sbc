@@ -14,6 +14,7 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
  const backgroundAllowed=()=>canWrite()===true&&routinesAllowed()===true;
  const outbox=require('../enterprise/sbc-messaging-outbox-v1.cjs');
  const outboxSchema=new WeakSet();
+ const Backup=require('../enterprise/sbc-backup-integrity.cjs'),verifyBackup=Backup.createVerifier();
  const phoneQueue=require('../enterprise/sbc-crm-phone-repair-queue.cjs'),phoneQueueSchema=new WeakSet();
  const ensurePhoneQueue=async(pool,tenant,allowed)=>{if(!phoneQueueSchema.has(pool)){await phoneQueue.ensureSchema(pool,tenant,allowed);phoneQueueSchema.add(pool);}};
  const outboxPolicy=require('../enterprise/sbc-outbox-owner-policy.cjs');
@@ -25,6 +26,7 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
    if(!dispatchReady())return outbox.processOutboxBatch(pool,tenant,{limit,canWrite:allowed});
    return outbox.processOutboxBatch(pool,tenant,{limit,canWrite:()=>allowed()&&dispatchReady(),...transport()});
   },
+  backup:async tenant=>{const pool=getPool();return Backup.cycle({pool,tenant,canWrite:()=>backgroundAllowed()&&getPool()===pool,clock,verifyBackup,root:process.env.SBC_BACKUP_VERIFICATION_ROOT,manifestSha256:process.env.SBC_BACKUP_MANIFEST_SHA256});},
   research:typeof researchHandoffs==='function'?(tenant,options)=>{const pool=getPool();return researchHandoffs(tenant,{...options,canWrite:()=>backgroundAllowed()&&getPool()===pool});}:undefined,
   phoneRecovery:typeof getDb==='function'?async(tenant,{limit})=>{const pool=getPool(),allowed=()=>backgroundAllowed()&&getPool()===pool;await ensurePhoneQueue(pool,tenant,allowed);return phoneQueue.cycle({pool,tenant,getDb,canWrite:allowed,clock,limit});}:undefined,
   workstation:typeof getDb==='function'?async tenant=>{const pool=getPool(),db=getDb();return require('../enterprise/sbc-workstation-watchdog.cjs').cycle({pool,tenant,users:db?.users,customers:db?.customers,clock,config:require('../enterprise/sbc-call-command-live-v3.cjs').settings(),canRun:()=>backgroundAllowed()&&getPool()===pool});}:undefined,
@@ -109,6 +111,7 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
  mount('get','/api/owner/autonomy360/automation-200',async(_store,tenant)=>Scorecard.read({
   pool:getPool(),tenant,db:getDb?.(),now:clock(),writerReady:canWrite(),heartbeat:runtime.status().heartbeatState
  }));
+ mount('get','/api/owner/autonomy360/backup-evidence',async(_store,tenant)=>{const [rows]=await getPool().query("SELECT value_json,updated_at FROM sbc_agent_memory WHERE tenant_id=? AND scope_type='backup_integrity' AND scope_id='system' AND memory_key='evidence_v1' LIMIT 1",[tenant]);if(!Array.isArray(rows)||rows.length>1)throw Error('BACKUP_EVIDENCE_UNAVAILABLE');const r=rows[0];return {readOnly:true,report:r?(typeof r.value_json==='string'?JSON.parse(r.value_json):r.value_json):null,updatedAt:r?.updated_at??null,restoreVerified:false,productionCertified:false};});
  mount('get','/api/owner/autonomy360/finance-evidence',async(_store,tenant)=>{const [rows]=await getPool().query("SELECT value_json,updated_at FROM sbc_agent_memory WHERE tenant_id=? AND scope_type='finance_operations' AND scope_id='orders' AND memory_key='order_evidence_v1' LIMIT 1",[tenant]);const r=rows[0];return {report:r?(typeof r.value_json==='string'?JSON.parse(r.value_json):r.value_json):null,updatedAt:r?.updated_at??null,liveProviderVerified:false};});
  mount('get','/api/owner/autonomy360/status',async(store,tenant,day)=>({jobs:await store.summary(tenant,day),coverageComplete:false,score:null,externalCalls:0,publicationPerformed:false,runtime:runtime.status()}));
  mount('post','/api/owner/autonomy360/reconcile',async(store,tenant,day)=>store.cycle(tenant,day));
