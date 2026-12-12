@@ -279,3 +279,25 @@ test('every workforce role can use the internal directory without cross-tenant o
   for(const to of [actor.id,'foreign','inactive'])assert.throws(()=>P.validate({...message,to},actor,team),/RECIPIENT_UNAVAILABLE/);
  }
 });
+
+
+test('renewal and research alerts distinguish restricted and retired CRM accounts from ordinary work',async()=>{
+ const {collect}=require('../enterprise/sbc-connect-revenue-alerts.cjs');
+ const renewal={tenant_id:1,assigned_to:'am',due_date:'2026-12-04',status:'Upcoming',customer_id:'c1'};
+ const handoff={tenant_id:1,status:'ASSIGNED',manager_id:'am',assigned_to:'am',ownership_manager:'am'};
+ const pool={query:async(sql)=>{
+  if(sql.includes('FROM sbc_renewals')){
+   assert(sql.includes('c.status AS customer_status'));
+   return [[{...renewal,id:'ordinary',customer_status:'Customer'},{...renewal,id:'restricted',customer_status:'Do Not Contact'},{...renewal,id:'retired',customer_status:'Archived'},{...renewal,id:'invalid',customer_status:'Customer',due_date:'2026-02-30'}]];
+  }
+  assert(sql.includes('c.status AS customer_status'));
+  return [[{...handoff,id:'good',customer_status:'Lead'},{...handoff,id:'blocked',customer_status:'DNC'},{...handoff,id:'deleted',customer_status:'Deleted'}]];
+ }};
+ const am=await collect({pool,tenant:1,actor:{id:'am',role:'account_manager'},today:'2026-11-30'});
+ assert.deepEqual(am.alerts.map(x=>x.ref),['ordinary','restricted','invalid','good']);
+ assert.match(am.alerts.find(x=>x.ref==='restricted').label,/Internal review only/);
+ assert.match(am.alerts.find(x=>x.ref==='invalid').label,/date requires verification/);
+ const owner=await collect({pool,tenant:1,actor:{id:'owner',role:'owner'},today:'2026-11-30'});
+ assert(owner.alerts.some(x=>x.ref==='retired'&&x.kind==='renewal_review'));
+ assert(owner.alerts.some(x=>x.ref==='blocked'&&x.kind==='research_review'));
+});

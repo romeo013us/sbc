@@ -246,3 +246,19 @@ test('incomplete delivery evidence or previous production follow-up prevents dup
  set({steps:steps.map(x=>({...x,at:'2026-09-01T12:00:00Z'}))});assert.equal((await f.service.reconcilePaidOrders(1)).created,0);
  set({});f.db.tasks.push({id:'prior',tenantId:1,customerId:c.id,status:'Completed',productionFollowUp:{orderId:'order1'}});assert.equal((await f.service.reconcilePaidOrders(1)).created,0);
 });
+
+
+test('overdue post-delivery reviews remain visible to automation until completed',async()=>{
+ const f=fixture();await f.service.intake(1,lead());const c=f.db.customers[0];
+ const o=paidOrder(c.id),notes=JSON.parse(o.notes);
+ const past=new Date(Date.parse(stamp)-10*86400000).toISOString();
+ o.notes=JSON.stringify({...notes,customerJourney:{status:'Delivered',playbook:'website',steps:['intake','build','qa','approval','release','delivery'].map(key=>({key,completed:true,at:past})),deliveryUrl:'https://example.invalid/final'}});
+ f.db.orders.push(o);
+ const first=await f.service.reconcilePaidOrders(1);assert.equal(first.created,1);
+ const task=f.db.tasks.find(t=>t.journeyTaskKey==='handoff:order1');assert(task);
+ const again=await f.service.reconcilePaidOrders(1);
+ assert.equal(again.created,0);assert.equal(again.eligible,1);assert.equal(again.held,1);assert.equal(again.remaining,1);
+ assert.equal(f.db.tasks.filter(t=>t.journeyTaskKey==='handoff:order1').length,1);
+ task.status='Completed';
+ const done=await f.service.reconcilePaidOrders(1);assert.equal(done.held,0);assert.equal(done.remaining,0);
+});
