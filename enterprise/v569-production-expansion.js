@@ -87,10 +87,10 @@ function releaseTenant(tenantId){const id=String(tenantId);runtime.set(id,{tenan
 function tenantHealth(tenantId){return runtime.get(String(tenantId))||{tenantId:Number(tenantId),quarantined:false};}
 
 function financialLock({action,amount,tenantId,resourceId,metadata={}}={}){
-  const value=Number(amount||0); const locked=value>=OWNER_THRESHOLD; const id=crypto.randomUUID(); const rec={id,action:clean(action,120),amount:value,tenantId:Number(__sbcRequireTenantId(tenantId)),resourceId:clean(resourceId,160),status:locked?'OWNER_LOCKED':'AUTONOMOUS_ALLOWED',ownerRequired:locked,automationAllowed:!locked,createdAt:now(),metadata}; thresholdLocks.set(id,rec); return rec;
+  const value=financialAmountCents(amount)/100; const locked=value>=OWNER_THRESHOLD; const id=crypto.randomUUID(); const rec={id,action:clean(action,120),amount:value,tenantId:Number(__sbcRequireTenantId(tenantId)),resourceId:clean(resourceId,160),status:locked?'OWNER_LOCKED':'AUTONOMOUS_ALLOWED',ownerRequired:locked,automationAllowed:!locked,createdAt:now(),metadata}; thresholdLocks.set(id,rec); return rec;
 }
 function authorizeFinancialExecution(lockId,ownerId){const rec=thresholdLocks.get(String(lockId));if(!rec)throw new Error('FINANCIAL_LOCK_NOT_FOUND');if(rec.amount<OWNER_THRESHOLD)return {...rec,status:'AUTHORIZED',automationAllowed:true};if(!ownerId)throw new Error('OWNER_APPROVAL_REQUIRED');rec.status='OWNER_AUTHORIZED';rec.ownerAuthorizedBy=String(ownerId);rec.ownerAuthorizedAt=now();rec.automationAllowed=true;return {...rec};}
-function assertFinancialExecution({amount,ownerClearanceAt,ownerId,action='financial_action',tenantId,resourceId}={}){const value=Number(amount||0);if(value<OWNER_THRESHOLD)return {ok:true,locked:false,amount:value,threshold:OWNER_THRESHOLD};if(!ownerClearanceAt||!ownerId)throw new Error(`OWNER_HARD_BREAKPOINT:${action}`);return {ok:true,locked:true,authorized:true,amount:value,threshold:OWNER_THRESHOLD,ownerId:String(ownerId),ownerClearanceAt};}
+function assertFinancialExecution({amount,ownerClearanceAt,ownerId,action='financial_action',tenantId,resourceId}={}){const value=financialAmountCents(amount)/100;if(value<OWNER_THRESHOLD)return {ok:true,locked:false,amount:value,threshold:OWNER_THRESHOLD};if(!ownerClearanceAt||!ownerId)throw new Error(`OWNER_HARD_BREAKPOINT:${action}`);return {ok:true,locked:true,authorized:true,amount:value,threshold:OWNER_THRESHOLD,ownerId:String(ownerId),ownerClearanceAt};}
 function financialStatus(){return {threshold:OWNER_THRESHOLD,openLocks:[...thresholdLocks.values()].filter(x=>x.status==='OWNER_LOCKED').map(x=>({...x})).slice(-100),activeLocks:thresholdLocks.size};}
 
 async function persistFinancialLock(pool,lock){
@@ -140,6 +140,8 @@ async function financialStatusPersistent(pool,tenantId){
 // SBC_V6682_FINANCIAL_LOCK_BINDING: exact durable approval scope; never
 // use a tenant-level approval to authorize a different job, action, or amount.
 function financialAmountCents(amount){
+  if(typeof amount!=='number'&&!(typeof amount==='string'&&/^\d+(?:\.\d{1,2})?$/.test(amount)))
+    throw new Error('FINANCIAL_AMOUNT_INVALID');
   const value=Number(amount);
   if(amount===null||amount===undefined||typeof amount==='boolean'||(typeof amount==='string'&&!amount.trim())||!Number.isFinite(value)||value<0||!Number.isSafeInteger(Math.round(value*100))||Math.abs(value*100-Math.round(value*100))>0.000001)
     throw new Error('FINANCIAL_AMOUNT_INVALID');

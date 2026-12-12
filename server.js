@@ -1107,7 +1107,11 @@ async function sendBig3OfficeBoxHandoff(order, {reason='paid-order', force=false
   }catch(e){return {ok:false,configured:true,reason:'OFFICE_BOX_UNREACHABLE',error:e.message};}
 }
 
-async function handleSquarePaymentEvent(event,baseOverride='',writerGuard=null){
+async function handleSquarePaymentEvent(event,baseOverride=''){
+  // Legacy/manual reconciliation passes a URL. Queue calls also carry a
+  // live writer check that must still pass after the provider round trip.
+  const writerGuard=typeof baseOverride==='object'?baseOverride?.writerGuard:null;
+  if(writerGuard)baseOverride=baseOverride.baseUrl;
   let payment=event?.data?.object?.payment||event?.data?.object||{};
   const squarePaymentId=String(payment.id||''); const squareOrderId=String(payment.order_id||''); const status=String(payment.status||'').toUpperCase();
   if(!squarePaymentId && !squareOrderId)return {ignored:true,reason:'No payment/order id'};
@@ -7321,7 +7325,7 @@ require('./routes/sbc-call-command-live-v3.cjs').register(app,{
  auth,
  getContext:()=>({
   db,mysqlPool,
-  recoveryRequired:()=>SBC_RUNTIME_READ_ONLY||MYSQL_RECOVERY_REQUIRED||!MYSQL_RECOVERY_EVALUATED,
+  recoveryRequired:()=>!sbcTaskWriterReady(),
   academyCleared:(u,queryable)=>u?SBC_AM_ACADEMY_GATES.hasCurrentClearance(db,u.id,queryable||mysqlPool):false
  })
 });
@@ -9255,7 +9259,10 @@ const sbcTwilioWebhookOriginsV6619=()=>[process.env.SBC_PUBLIC_URL,process.env.S
 const sbcSignedTwimlV6619=createSbcSignedVoiceGuardV6619({getToken:sbcTwilioWebhookTokenV6619,getOrigins:sbcTwilioWebhookOriginsV6619,validateRequest:require('twilio').validateRequest});
 const SBC_V6699_OUTBOUND_AUTH=require('./enterprise/v6699-outbound-authorization.cjs');
 // SBC_V6699_SIGNED_VOICE_SUPPRESSION: signed Twilio callback performs fresh role, assignment and DNC validation.
-app.post('/api/voice/twiml',sbcSignedTwimlV6619,(req,res)=>{const verdict=SBC_V6699_OUTBOUND_AUTH.authorize({from:req.body?.From,to:req.body?.To||req.body?.to,users:db.users||[],customers:db.customers||[],canLiveCall:v9CanLiveCall,badCallLogs:db.callLogs||[]});if(!verdict.allowed){console.warn('[SBC VOICE] blocked outbound request',verdict.code);return res.status(403).type('text/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response><Say>This call is not permitted.</Say></Response>');}return SBC_TWILIO_VOICE_HANDLERS.authorizedTwiml({body:req.body,verdict},res)});
+app.post('/api/voice/twiml',sbcSignedTwimlV6619,(req,res)=>{const verdict=SBC_V6699_OUTBOUND_AUTH.authorize({from:req.body?.From,to:req.body?.To||req.body?.to,users:db.users||[],customers:db.customers||[],canLiveCall:v9CanLiveCall,badCallLogs:db.callLogs||[]});if(!verdict.allowed){console.warn('[SBC VOICE] blocked outbound request',verdict.code);return res.status(403).type('text/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response><Say>This call is not permitted.</Say></Response>');}return require('./enterprise/sbc-voice-dial-policy.cjs').reserveLegacy({
+  pool:mysqlPool,writerReady:sbcTaskWriterReady,verdict,callSid:req.body?.CallSid
+ }).then(()=>SBC_TWILIO_VOICE_HANDLERS.authorizedTwiml({body:req.body,verdict},res),
+  ()=>res.status(403).type('text/xml').send('<Response><Reject/></Response>'))});
 // SBC_V6614_VOICE_CALL_LOG_INTEGRITY: verified tenant scoping + terminal-status timestamp checks.
 app.get('/api/voice/logs',auth,(req,res)=>{/* SBC_V6690_VOICE_ROLE_GATE */const role=String(req.user?.role||'').trim().toLowerCase();if(!['owner','manager','caller'].includes(role))return res.status(403).json({ok:false,error:'VOICE_CALLER_ROLE_REQUIRED'});try{const tenantId=requireRequestTenant(req);/* SBC_V6696_MANUAL_DIAL_LOG */const customerId=String(req.query.customerId||'').trim().slice(0,120);const manualMode=String(req.query.manual||'')==='1'&&!customerId;if(!customerId&&!manualMode)return res.status(400).json({ok:false,error:'customerId is required.'});const customer=manualMode?null:(db.customers||[]).find(c=>String(c.id)===customerId&&Number(c.tenantId??c.tenant_id)===Number(tenantId));if(!manualMode&&!customer)return res.status(404).json({ok:false,error:'Customer not found in this workspace.'});const canReviewAll=['owner','manager'].includes(String(req.user?.role||''));const rows=(db.callLogs||[]).filter(x=>(manualMode?x.manualDial===true:String(x.customerId)===customerId)&&Number(x.tenantId||0)===Number(tenantId)&&(canReviewAll||String(x.userId)===String(req.user.id))).sort((a,b)=>new Date(b.endedAt||b.startedAt||b.createdAt||0)-new Date(a.endedAt||a.startedAt||a.createdAt||0)).slice(0,25).map(x=>({id:x.id,userName:x.userName||'',customerId:x.customerId,manualDial:x.manualDial===true,status:x.status,direction:x.direction,to:x.to,callSid:x.callSid,durationSec:Number(x.durationSec||0),startedAt:x.startedAt,endedAt:x.endedAt,createdAt:x.createdAt,notes:String(x.notes||''),outcome:String(x.outcome||''),nextAction:String(x.nextAction||''),followUpAt:String(x.followUpAt||'')}));res.json({ok:true,rows})}catch(e){res.status(503).json({ok:false,error:e.message||'Call history is temporarily unavailable.'})}});
 const SBC_CALL_ARCHIVE=require('./enterprise/sbc-call-archive-v1.cjs');
@@ -9576,7 +9583,7 @@ app.post('/api/webhooks/vistaprint',express.raw({type:'*/*',limit:'1mb'}),async(
 const SBC_SQUARE_DISPATCH=require('./enterprise/sbc-square-dispatch.cjs').createDispatch({
  getPool:()=>mysqlPool,writerReady:sbcTaskWriterReady,records:squareWebhookRecords,
  receiptPending:rec=>SBC_SQUARE_WEBHOOK.receiptPending(rec),queue:MONETIZATION_QUEUE,
- processPayment:(event,guard)=>handleSquarePaymentEvent(event,process.env.SBC_PUBLIC_URL||'',guard),
+ processPayment:(event,guard)=>handleSquarePaymentEvent(event,{baseUrl:process.env.SBC_PUBLIC_URL||'',writerGuard:guard}),
  save:saveData,now
 });
 async function processPendingSquareWebhooks(){
