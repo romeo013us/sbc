@@ -37,6 +37,7 @@ const RE={
   new RegExp('^/api/sbc/design-briefs/customer/'+VALID_ID+'$')
  ],
  POST:[
+  /^\/api\/v6606\/crm\/call-command\/manual\/(?:readiness|start|history)$/,
   /^\/api\/sbc\/academy-am\/v1\/window\/start$/,
   /^\/api\/sbc\/academy-am\/v1\/(?:skill-profile|kim-simulator|field-readiness|guided-practicum)$/,
   /^\/api\/sbc\/academy-am\/v1\/practice-ai$/,
