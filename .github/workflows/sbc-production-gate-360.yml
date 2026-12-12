@@ -1,0 +1,25 @@
+name: SBC Production Gate 360
+on:
+  pull_request:
+    branches: [a-sbc-master]
+permissions:
+  contents: read
+jobs:
+  readonly-gate-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm run test:production:gate
+      - name: Missing evidence must block certification
+        shell: bash
+        run: |
+          set +e
+          npm run --silent gate:production:readonly > gate-result.json
+          result=$?
+          set -e
+          test "$result" -eq 1
+          node -e "const r=require('./gate-result.json'); if(r.readyForProduction!==false || r.productionCertified!==false || r.mode!=='READ_ONLY') process.exit(1)"
