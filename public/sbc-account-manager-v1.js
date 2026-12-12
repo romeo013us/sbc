@@ -989,14 +989,16 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
  const manualNumber=$('sbcAmManualNumber'),manualStatus=$('sbcAmManualStatus');
  const manualSay=s=>{if(manualStatus)manualStatus.textContent=s;};
  if(manualNumber&&manualStatus){
+  function invalidateManualReview(){if($('sbcAmIndependentPhoneHost')?.children.length&&!window.SBCCallCommandLiveV3?.isBusy()){window.SBCCallCommandLiveV3?.close();manualSay('Number changed. Review it before calling.');}}
+  manualNumber.addEventListener('input',invalidateManualReview);
   $('sbcAmManualKeys').addEventListener('click',e=>{
    const b=e.target.closest('[data-am-dial-key]');if(!b)return;
    const k=b.dataset.amDialKey;
    if(k==='⌫')manualNumber.value=manualNumber.value.slice(0,-1);
    else if(manualNumber.value.length<24&&(k!=='+'||!manualNumber.value))manualNumber.value+=k;
-   manualNumber.focus();
+   invalidateManualReview();manualNumber.focus();
   });
-  $('sbcAmManualClear').onclick=()=>{manualNumber.value='';manualNumber.focus();manualSay('Enter a callback number.');};
+  $('sbcAmManualClear').onclick=()=>{manualNumber.value='';invalidateManualReview();manualNumber.focus();manualSay('Enter a phone number.');};
   $('sbcAmManualReview').onclick=()=>{
    if(window.SBCCallCommandLiveV3?.isBusy())return manualSay('End the active call first.');
    if(!['account_manager','owner'].includes(state.role))return manualSay('Complete training and verify your session first.');
