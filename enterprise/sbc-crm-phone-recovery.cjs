@@ -32,7 +32,8 @@ async function restore({pool,db,tenant,actor,body,canWrite}){
   return c;
  };
  return transaction(pool,canWrite,async tx=>{
-  gate();const c=source();
+  gate();const c=source(),sourcePhone=String(c.phone),sourceStatus=status(c.status);
+  if(sourcePhone.length>80)throw Error('SOURCE_CHANGED');
   const [rows]=await tx.query('SELECT id,tenant_id,assigned_to,status,phone FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 2 FOR UPDATE',[tenant,customerId]);
   const r=rows?.[0];if(rows?.length!==1||String(r.id)!==customerId||Number(r.tenant_id)!==tenant||String(r.assigned_to)!==managerId||status(r.status)!==status(c.status))throw Error('SOURCE_CHANGED');
   if(restricted(r,c))throw Error('CONTACT_RESTRICTED');
@@ -48,7 +49,7 @@ async function restore({pool,db,tenant,actor,body,canWrite}){
   const [touch]=await tx.query("SELECT suppressed FROM sbc_revenue_touch_suppression WHERE tenant_id=? AND contact_id IN (?,?) AND suppressed<>0 LIMIT 1 FOR UPDATE",[tenant,customerId,expectedPhone]);
   const [consent]=await tx.query("SELECT suppressed FROM sbc_lead_consent_registry WHERE tenant_id=? AND (contact_id=? OR REGEXP_REPLACE(phone,'[^0-9]','') IN (?,?)) AND suppressed<>0 LIMIT 1 FOR UPDATE",[tenant,customerId,digits,local]);
   if(touch.length||consent.length)throw Error('CONTACT_RESTRICTED');
-  gate();const latest=source();if(status(latest.status)!==status(r.status)||String(latest.phone)!==String(c.phone))throw Error('SOURCE_CHANGED');
+  gate();const latest=source();if(status(latest.status)!==sourceStatus||sourceStatus!==status(r.status)||String(latest.phone)!==sourcePhone)throw Error('SOURCE_CHANGED');
   const [ack]=await tx.query("UPDATE sbc_customers SET phone=?,updated_at=UTC_TIMESTAMP() WHERE tenant_id=? AND id=? AND assigned_to=? AND TRIM(COALESCE(phone,''))='' ",[String(latest.phone),tenant,customerId,managerId]);
   if(ack?.affectedRows!==1)throw Error('PHONE_REPAIR_WRITE_UNVERIFIED');
   const [insert]=await tx.query("INSERT INTO sbc_activities (id,activity_type,message,meta_json,created_at,tenant_id) VALUES (?,'sbc_crm_phone_repair','Owner-confirmed blank CRM phone restored; calling authorization unchanged',?,UTC_TIMESTAMP(),?)",[receiptId,JSON.stringify({fingerprint,customerId,managerId,ownerId:actorId,source:'OWNER_CONFIRMED_CURRENT_CRM',evidence:body.evidence.trim(),callingAuthorized:false,phoneVerified:false}),tenant]);
