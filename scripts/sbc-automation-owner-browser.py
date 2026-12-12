@@ -1,5 +1,6 @@
 """Exercise the actual owner script at phone and desktop widths, with offline data."""
 from pathlib import Path
+from re import findall
 from playwright.sync_api import sync_playwright
 
 OUTPUT = Path("test-results/offline-visual")
@@ -65,8 +66,14 @@ with sync_playwright() as pw:
             briefing = browser.new_page(viewport={"width": width, "height": 920}, offline=True)
             briefing.set_default_timeout(5000)
             briefing.on("pageerror", lambda error: errors.append(str(error)))
-            briefing.set_content('<!doctype html><html><body><div class="ai-role-briefing" id="sbcRoleBriefing"></div></body></html>')
-            briefing.add_style_tag(path="public/styles.css")
+            code = Path("public/app.js").read_text()
+            start = code.index('<div class="card section ai-role-briefing"')
+            shell = code[start:code.index('<div class="grid stats" data-sbc-owner-legacy-daily', start)]
+            briefing.set_content('<!doctype html><html><body data-theme="light"><div id="app"><main id="content" class="content">' + shell + '</main></div></body></html>')
+            css = findall(r'<link[^>]+href="/([^"?]+[.]css)', Path("public/index.html").read_text())
+            assert len(css) == 5
+            for filename in css:
+                briefing.add_style_tag(path="public/" + filename)
             briefing.evaluate("""() => {
               window.state={view:'dashboard',me:{id:'viewer',role:'owner',tenantId:7},data:{}};
               window.$=q=>document.querySelector(q);
@@ -81,7 +88,6 @@ with sync_playwright() as pw:
                   snapshot:{day:'2026-12-12',actions:['Review overdue items in Tasks.']}};
               };
             }""")
-            code = Path("public/app.js").read_text()
             briefing.add_script_tag(content=code[code.index("let sbcBriefingSlot="):code.index("// V55.10.1 KIM CLIENT")])
             briefing.evaluate("() => Promise.all([loadRoleBriefing(),loadRoleBriefing()])")
             assert briefing.evaluate("() => reads") == ["/api/operations/briefing"]
@@ -89,7 +95,29 @@ with sync_playwright() as pw:
             panel = briefing.locator("#sbcRoleBriefing")
             assert "Open tasks" in panel.inner_text()
             assert panel.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
-            panel.screenshot(path=str(OUTPUT / f"briefing-{width}.png"))
+            for theme in ("light", "dark"):
+                briefing.evaluate("value => document.body.dataset.theme=value", theme)
+                # Finish any theme transition before measuring the actual computed colors.
+                briefing.evaluate("() => {document.body.offsetWidth; for(const anim of document.getAnimations()) if(Number.isFinite(anim.effect.getTiming().iterations)) anim.finish()}")
+                ratios = panel.evaluate("""root=>{
+                  function luminance(color){
+                    const a=color.match(/[0-9.]+/g).slice(0,3).map(v=>Number(v)/255)
+                      .map(c=>c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4));
+                    return a[0]*0.2126+a[1]*0.7152+a[2]*0.0722;
+                  }
+                  const shell=getComputedStyle(root.parentElement);
+                  if(shell.backgroundImage!=='none')throw Error('Unexpected briefing gradient');
+                  const bg=luminance(shell.backgroundColor);
+                  return ['h3','.mini','li','summary','.grid>div'].map(selector=>{
+                    const fg=luminance(getComputedStyle(root.querySelector(selector)).color);
+                    return (Math.max(bg,fg)+0.05)/(Math.min(bg,fg)+0.05);
+                  });
+                }""")
+                assert min(ratios) >= 4.5, (theme, width, ratios)
+                assert panel.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+                briefing.locator(".ai-role-briefing").screenshot(path=str(OUTPUT / f"briefing-{theme}-{width}.png"))
+                print(f"PASS {width}px {theme} briefing minimum contrast {min(ratios):.2f}")
+
             briefing.get_by_role("button", name="Refresh counts").click()
             briefing.get_by_text("Work counts could not be verified.", exact=True).wait_for()
             assert briefing.evaluate("() => reads") == ["/api/operations/briefing"] * 2

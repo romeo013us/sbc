@@ -202,6 +202,7 @@
     const c=r.counts;
     review.append(el('p',r.ruleCount+' local rules · No paid AI or outbound messages','sbc-x360-note'));
     const groups=el('div',undefined,'sbc-x360-grid');
+    groups.style.gridTemplateColumns='repeat(auto-fit,minmax(min(100%,240px),1fr))';
     for(const [title,items] of [['Last recorded status',[['Open',c.OPEN],['Escalated',c.ESCALATED],['Unverified',c.UNVERIFIED]]],
      ['Verification',[['Awaiting first check',c.PENDING],['Confirming a fix',c.CHECKING],['Cleared',c.CLEARED]]],
      ['Worker activity',[['Checked last cycle',r.checked],['Held last cycle',r.failed],['Rechecks over 15 min late',r.late]]]]){
