@@ -14,6 +14,8 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
  const backgroundAllowed=()=>canWrite()===true&&routinesAllowed()===true;
  const outbox=require('../enterprise/sbc-messaging-outbox-v1.cjs');
  const outboxSchema=new WeakSet();
+ const phoneQueue=require('../enterprise/sbc-crm-phone-repair-queue.cjs'),phoneQueueSchema=new WeakSet();
+ const ensurePhoneQueue=async(pool,tenant,allowed)=>{if(!phoneQueueSchema.has(pool)){await phoneQueue.ensureSchema(pool,tenant,allowed);phoneQueueSchema.add(pool);}};
  const outboxPolicy=require('../enterprise/sbc-outbox-owner-policy.cjs');
  const dispatchReady=()=>outboundAllowed()===true&&typeof getDb==='function'&&typeof sendOutboxEmail==='function'&&typeof sendOutboxSms==='function';
  const transport=()=>({authorize:context=>outboxPolicy.authorize({pool:getPool(),db:getDb(),context}),isSuppressed:async context=>!(await outboxPolicy.authorize({pool:getPool(),db:getDb(),context})),sendEmail:sendOutboxEmail,sendSms:sendOutboxSms});
@@ -23,6 +25,7 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
    if(!dispatchReady())return outbox.processOutboxBatch(pool,tenant,{limit,canWrite:allowed});
    return outbox.processOutboxBatch(pool,tenant,{limit,canWrite:()=>allowed()&&dispatchReady(),...transport()});
   },
+  phoneRecovery:typeof getDb==='function'?async(tenant,{limit})=>{const pool=getPool(),allowed=()=>backgroundAllowed()&&getPool()===pool;await ensurePhoneQueue(pool,tenant,allowed);return phoneQueue.cycle({pool,tenant,getDb,canWrite:allowed,clock,limit});}:undefined,
   workstation:typeof getDb==='function'?async tenant=>{const pool=getPool(),db=getDb();return require('../enterprise/sbc-workstation-watchdog.cjs').cycle({pool,tenant,users:db?.users,customers:db?.customers,clock,config:require('../enterprise/sbc-call-command-live-v3.cjs').settings(),canRun:()=>backgroundAllowed()&&getPool()===pool});}:undefined,
   handoffs:async(tenant,{limit})=>{
    const pool=getPool();
@@ -33,6 +36,24 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
    return routed;
   },inquiries:reconcileInquiryTasks,delivery:typeof reconcilePaidOrders==='function'?async(tenant,options)=>{const pool=getPool(),allowed=()=>backgroundAllowed()&&getPool()===pool;const result=await reconcilePaidOrders(tenant,options);if(typeof getJourney!=='function')return result;const report=getJourney().recoveryEvidence(tenant);await require('../enterprise/sbc-autonomy-recovery-receipts.cjs').record({pool,tenant,report,canWrite:allowed});return {...result,held:Math.max(result.held,report.held),remaining:Math.max(result.remaining,report.held)};}:undefined,academy:typeof getDb==='function'?(tenant,options)=>{guard();const pool=getPool();return ACADEMY_DIRECTOR.cycle({db:getDb(),pool,tenant,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool,amGates:AM_GATES,clock,limit:options.limit});}:undefined,support:typeof getJourney==='function'?(tenant,options)=>{guard();const pool=getPool();return SERVICE_AGENTS.supportCycle({service:getJourney(),pool,tenant,clock,limit:options.limit,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool});}:undefined,finance:typeof getJourney==='function'?(tenant)=>{guard();const pool=getPool();return SERVICE_AGENTS.financeCycle({pool,tenant,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool});}:undefined,log:e=>console.info('[SBC_AUTONOMY360] '+JSON.stringify(e))});
  if(backgroundRuntime===true)runtime.start();
+ app.post('/api/owner/autonomy360/crm/repair-queue',auth,ownerOnly,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+   const tenant=tenantOf(req),pool=getPool(),allowed=()=>canWrite()===true&&getPool()===pool;
+   if(tenant!==corporateTenant||req.user?.role!=='owner'||req.user?.active===false)return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
+   if(!pool||!allowed())return res.status(423).json({ok:false,error:'AUTONOMY_WRITER_CLOSED'});
+   await ensurePhoneQueue(pool,tenant,allowed);
+   const result=await phoneQueue.enqueue({pool,db:getDb(),tenant,actor:{...req.user,tenantId:req.user.tenantId??tenant},body:req.body,canWrite:allowed});
+   return res.status(202).json({ok:true,...result,automationEnabled:routinesAllowed()===true});
+  }catch(e){const code=e?.message;return res.status(code==='OWNER_REQUIRED'?403:code==='INVALID_PHONE_REPAIR'?422:code==='APPROVAL_CONFLICT'?409:503).json({ok:false,error:['OWNER_REQUIRED','INVALID_PHONE_REPAIR','APPROVAL_CONFLICT'].includes(code)?code:'REPAIR_QUEUE_UNVERIFIED'});}
+ });
+ app.get('/api/owner/autonomy360/crm/repair-queue',auth,ownerOnly,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{const tenant=tenantOf(req),pool=getPool();if(tenant!==corporateTenant||req.user?.role!=='owner'||req.user?.active===false)return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
+   if(!pool)return res.status(503).json({ok:false,error:'REPAIR_QUEUE_UNAVAILABLE'});
+   return res.json({ok:true,...await phoneQueue.recent({pool,db:getDb(),tenant,actor:{...req.user,tenantId:req.user.tenantId??tenant}}),automationEnabled:routinesAllowed()===true});
+  }catch(e){return res.status(e?.message==='OWNER_REQUIRED'?403:503).json({ok:false,error:e?.message==='OWNER_REQUIRED'?'OWNER_REQUIRED':'REPAIR_QUEUE_UNAVAILABLE'});}
+ });
  // Explicit owner confirmation is required before any phone data correction.
  app.post('/api/owner/autonomy360/crm/restore-phone',auth,ownerOnly,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
