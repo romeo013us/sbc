@@ -357,3 +357,14 @@ test('product capture intelligence excludes test and duplicate receipts and does
  assert.deepEqual(r.captureSummary.products,[{product:'Business Custom',orderCount:1,capturedCents:49900}]);
  assert.equal(r.captureSummary.profitVerified,false);
 });
+
+
+test('research-backed website opportunity presents canonical alternatives for scope discovery, not an automatic upsell',()=>{
+ const r=projectActions({customers:[customer('ready'),customer('unknown',{followUp:'2026-11-19',verificationStatus:'Needs Review'}),customer('blocked',{doNotContact:true}),customer('other',{assignedTo:'am2'})],actor:actors.am,tenantId:1,now:base});
+ const ready=r.rows.find(x=>x.customerId==='ready'),unknown=r.rows.find(x=>x.customerId==='unknown');
+ assert.deepEqual(ready.offer.scopeOptions.map(x=>[x.catalogId,x.priceCents]),[['starter',19900],['website-custom',49900]]);
+ assert.equal(ready.offer.scopeOptions.every(x=>x.requiresScopeReview===true),true);
+ assert.equal(ready.offer.discoveryQuestions.length,4);assert.equal(ready.offer.buyingIntentConfirmed,false);assert.equal(ready.offer.profitVerified,false);
+ assert.equal(unknown.offer.scopeOptions,undefined);assert(!r.rows.some(x=>['blocked','other'].includes(x.customerId)));
+ assert.equal(r.safety.automaticOutreach,false);assert.equal(r.safety.paidTransactions,false);
+});
