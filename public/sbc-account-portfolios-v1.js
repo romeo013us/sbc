@@ -57,7 +57,7 @@ function open(accountId){
    '<div id="sbcManagerReadinessResults"></div>'+
   '</section>'+
 
-  '<section aria-label="Workstation Integrity 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Workstation Integrity 360</h3><p>Compare an employee\'s assigned database records with the owner CRM application data. No changes or calling permissions are granted.</p><label>Account manager<select id="sbcParityManager">'+options+'</select></label><button id="sbcParityRun" type="button" class="btn">Compare owner vs. employee CRM</button><div id="sbcParityResults" role="status" aria-live="polite">Not checked.</div></section>'+ 
+  '<section aria-label="Workstation Integrity 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Workstation Integrity 360</h3><p>Compare an employee\'s assigned database records with the owner CRM application data. No changes or calling permissions are granted.</p><label>Account manager<select id="sbcParityManager">'+options+'</select></label><button id="sbcParityRun" type="button" class="btn">Compare owner vs. employee CRM</button><button id="sbcCallSystemCheck" type="button" class="btn">Check phone service</button><div id="sbcCallSystemResults" role="status" aria-live="polite">Phone service not checked.</div><div id="sbcParityResults" role="status" aria-live="polite">Not checked.</div></section>'+ 
   '<section aria-label="Intelligent allocation preview" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Intelligent allocation preview</h3><p>Review verified unowned opportunities and relative workload. Spanish callbacks stay in their dedicated workflow.</p><label>Maximum suggestions<input id="sbcAllocationLimit" type="number" min="1" max="100" value="25"></label><button id="sbcAllocationPreview" type="button" class="btn">Prepare allocation plan</button><div id="sbcAllocationResults" aria-live="polite">No preview prepared.</div></section>'+
   '<form id="sbcPortfolioBatch" style="padding:15px;border:1px solid #d7e1ea;border-radius:12px;margin:18px 0">'+
    '<h3>Assign a batch of business accounts</h3>'+
@@ -94,6 +94,18 @@ function open(accountId){
    allocationResults.innerHTML=allocationPanel(r.plan);
   }catch(e){if(allocationResults.isConnected)allocationResults.textContent='Allocation preview unavailable. No changes made. '+String(e.message||e);}
   finally{allocationButton.disabled=false;}
+ });
+ const serviceButton=document.getElementById('sbcCallSystemCheck'),serviceResults=document.getElementById('sbcCallSystemResults');
+ serviceButton?.addEventListener('click',async()=>{
+  if(!owner()||!serviceResults||serviceButton.disabled)return;
+  const actor=String(window.state.me.id||'');serviceButton.disabled=true;serviceResults.textContent='Checking phone infrastructure…';
+  try{
+   const r=await request('/call-system-readiness'),d=r.data;
+   if(!owner()||String(window.state.me.id||'')!==actor||!serviceResults.isConnected)return;
+   if(d?.readOnly!==true||d.callingAuthorized!==false||d.liveProviderVerified!==false||!Array.isArray(d.holds)||!Array.isArray(d.missingSettings))throw Error('PHONE_SYSTEM_RECEIPT_INVALID');
+   serviceResults.innerHTML='<p><strong>'+esc(d.status==='CONFIGURATION_READY'?'Configuration checks passed':'Calling infrastructure blocked')+'</strong></p><p>Database query: '+(d.databaseReady?'passed':'not verified')+' · Voice SDK: '+(d.sdkReady?'loaded':'unavailable')+' · Recovery gate: '+(d.loggingReady?'open':'not ready')+'</p>'+d.holds.map(h=>'<p>'+esc(h)+'</p>').join('')+(d.missingSettings.length?'<p>Missing or invalid settings: '+d.missingSettings.map(esc).join(', ')+'</p>':'')+'<p>Configuration only. Live provider connectivity and individual calling authorization still require verification.</p>';
+  }catch(e){if(serviceResults.isConnected)serviceResults.textContent='Phone infrastructure check unavailable: '+String(e.message||e);}
+  finally{serviceButton.disabled=false;}
  });
  const parityButton=document.getElementById('sbcParityRun'),parityResults=document.getElementById('sbcParityResults');
  parityButton?.addEventListener('click',async()=>{
