@@ -251,7 +251,14 @@ function createService({db,id,now=()=>new Date().toISOString(),save,writerReady=
      deliveredAt=Date.parse(p.steps.find(s=>s.key==='delivery').at);
      const age=Date.parse(now())-deliveredAt;
      if(!Number.isFinite(age)||age<0||age>30*86400000)continue;
-     if((db.tasks||[]).some(t=>sameTenant(t,tid)&&(t.journeyTaskKey==='handoff:'+o.id||String(t.productionFollowUp?.orderId||'')===String(o.id))))continue;
+     const reviews=(db.tasks||[]).filter(t=>sameTenant(t,tid)&&(t.journeyTaskKey==='handoff:'+o.id||String(t.productionFollowUp?.orderId||'')===String(o.id)));
+     if(reviews.length){
+      // Task creation is not customer satisfaction. Overdue or ambiguous open
+      // reviews stay visible in the native delivery lane, without reopening work.
+      const unresolved=reviews.some(t=>String(t.status||'').trim().toLowerCase()!=='completed');
+      if(unresolved&&(reviews.length!==1||reviews.some(t=>String(t.status||'').trim().toLowerCase()!=='completed'&&(!Number.isFinite(Date.parse(t.dueAt))||Date.parse(t.dueAt)<=Date.parse(now()))))){eligible++;held++;}
+      continue;
+     }
     }
     eligible++;
     if(created>=limit)continue;
