@@ -109,6 +109,25 @@ function register(app,{auth,getContext}){
   return {ctx,tenant};
  };
 
+ // Owner-only diagnostic; never modifies CRM or grants calling rights.
+ app.get('/api/v6606/crm/account-portfolios/workstation-parity/:managerId',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const x=context(req,res);if(x.denied)return;
+  if(req.user.role!=='owner'||req.user.active===false)return fail(res,403,'OWNER_REQUIRED');
+  let uid;
+  try{uid=safeId(req.params.managerId);manager(x.ctx,uid,x.tenant)}catch{return fail(res,403,'MANAGER_SCOPE_DENIED')}
+  let conn;
+  try{
+   conn=await x.ctx.mysqlPool.getConnection();
+   const [rows]=await conn.query(
+    "SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=? AND assigned_to=? AND COALESCE(status,'') <> 'Deleted' ORDER BY created_at DESC,id ASC LIMIT 500",
+    [x.tenant,uid]);
+   const audit=require('../enterprise/sbc-workstation-parity.cjs');
+   return res.json({ok:true,data:audit({rows,customers:x.ctx.db?.customers,tenantId:x.tenant,managerId:uid})});
+  }catch{return fail(res,503,'WORKSTATION_PARITY_UNAVAILABLE')}
+  finally{try{conn?.release()}catch(_){}}
+ });
+
  // Authoritative CRM ownership view for Account Manager workstations.
  // It deliberately does not grant Social Studio or telephony privileges.
  app.get('/api/v6606/crm/account-portfolios/mine',auth,async(req,res)=>{
