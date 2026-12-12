@@ -5,13 +5,25 @@ const rules=[
  {type:'lead.stale',source:'sbc_customers',alias:'c',condition:"c.status='New' AND c.updated_at<UTC_TIMESTAMP()-INTERVAL 4 HOUR"},
  {type:'quote.stalled',source:'sbc_quotes',alias:'q',condition:"q.status IN ('Sent','Proposal Sent') AND q.updated_at<UTC_TIMESTAMP()-INTERVAL 5 DAY"}
 ];
-async function discover(pool,tenant,canWrite,pressure){
- const batch=pressure?.throttled===true?1:5;
+// Wave 2: all conditions are fixed server-side SQL, never user-generated.
+const activeLead="c.status IN ('New','Lead','Prospect','Qualified','Contacted')";
+const canonicalPhone=a=>`CASE WHEN REGEXP_REPLACE(COALESCE(${a}.phone,''),'[^0-9]','') REGEXP '^[2-9][0-9]{2}[2-9][0-9]{6}$' THEN CONCAT('1',REGEXP_REPLACE(${a}.phone,'[^0-9]','')) ELSE REGEXP_REPLACE(COALESCE(${a}.phone,''),'[^0-9]','') END`;
+const validPhone=a=>`(${canonicalPhone(a)} REGEXP '^1[2-9][0-9]{2}[2-9][0-9]{6}$' OR (TRIM(${a}.phone) LIKE '+%' AND ${canonicalPhone(a)} REGEXP '^[1-9][0-9]{7,14}$'))`;
+const validEmail=a=>`LOWER(TRIM(COALESCE(${a}.email,''))) REGEXP '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'`;
+const wave2Rules=[
+ {type:'lead.normalize',source:'sbc_customers',alias:'c',condition:`${activeLead} AND ((${validPhone('c')} AND BINARY c.phone<>BINARY CONCAT('+',${canonicalPhone('c')})) OR (${validEmail('c')} AND BINARY c.email<>BINARY TRIM(c.email)))`},
+ {type:'lead.duplicate',source:'sbc_customers',alias:'c',condition:`${activeLead} AND EXISTS (SELECT 1 FROM sbc_customers d WHERE d.tenant_id=c.tenant_id AND d.id<>c.id AND d.status IN ('New','Lead','Prospect','Qualified','Contacted','Customer') AND ((${validPhone('c')} AND ${validPhone('d')} AND ${canonicalPhone('c')}=${canonicalPhone('d')}) OR (${validEmail('c')} AND ${validEmail('d')} AND LOWER(TRIM(c.email))=LOWER(TRIM(d.email)))))`},
+ {type:'lead.source',source:'sbc_customers',alias:'c',condition:activeLead+" AND TRIM(COALESCE(c.source,''))=''"},
+ {type:'lead.followup',source:'sbc_customers',alias:'c',condition:activeLead+" AND c.follow_up<UTC_DATE()"},
+ {type:'quote.expired',source:'sbc_quotes',alias:'q',condition:"q.status IN ('Sent','Proposal Sent') AND q.valid_until<UTC_DATE()"},
+ {type:'domain.renewal',source:'sbc_renewals',alias:'r',condition:"r.status IN ('Upcoming','Due','Overdue') AND LOWER(r.service) REGEXP '(^|[^a-z])domains?([^a-z]|$)' AND r.due_date<=UTC_DATE()+INTERVAL 30 DAY"}
+];
+async function scanRules(pool,tenant,canWrite,selected,batch){
  if(!Number.isSafeInteger(tenant)||tenant<1||canWrite()!==true)throw Error('AUTONOMY_WRITER_CLOSED');
  // One alert per record per topic. The source record is rechecked and locked
  // just before append, so a customer change during a sweep cancels stale work.
  let created=0;
- for(const {type,source,alias,condition} of rules){
+ for(const {type,source,alias,condition} of selected){
   const from=source+' '+alias;
   const where=alias+'.tenant_id=? AND '+condition;
   if(!canWrite())throw Error('AUTONOMY_WRITER_CLOSED');
@@ -31,6 +43,13 @@ async function discover(pool,tenant,canWrite,pressure){
   }
  }
  return created;
+}
+async function discoverWave2(pool,tenant,canWrite,pressure){
+ return scanRules(pool,tenant,canWrite,wave2Rules,pressure?.throttled===true?1:2);
+}
+async function discover(pool,tenant,canWrite,pressure){
+ const created=await scanRules(pool,tenant,canWrite,rules,pressure?.throttled===true?1:5);
+ return created+await discoverWave2(pool,tenant,canWrite,pressure);
 }
 function supportDepartment(body){
  const text=String(body||'').slice(0,6000);
@@ -66,4 +85,4 @@ function supportSummary(db,tenant,now){
  }
  return counts;
 }
-module.exports={discover,supportDepartment,supportSummary};
+module.exports={discover,discoverWave2,supportDepartment,supportSummary};
