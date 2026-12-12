@@ -25,7 +25,9 @@ const topics=Object.freeze({
  'fulfillment.orphan':['Fulfillment','An active fulfillment job has no matching order in this tenant. Recover or reconcile the order before processing; do not delete or resubmit.'],
  'vendor.backorder':['Fulfillment','Supplier status records a backorder. Confirm stock, customer requirements and owner approval before proposing substitutions.'],
  'vendor.receipt':['Fulfillment','Submitted supplier work has no recorded order reference. Check the supplier portal before retrying or placing a duplicate order.'],
- 'vendor.delivery':['Fulfillment','Supplier delivery status differs from the local fulfillment state. Verify proof of delivery before updating the order or contacting the customer.']
+ 'vendor.delivery':['Fulfillment','Supplier delivery status differs from the local fulfillment state. Verify proof of delivery before updating the order or contacting the customer.'],
+ 'renewal.upcoming':['Customer Support','A recorded non-domain service renewal is due within seven days. Confirm service continuity, terms and provider status before contacting the customer.'],
+ 'renewal.overdue':['Finance','A recorded non-domain service renewal is past due. Reconcile provider and payment evidence before any collection, suspension or renewal action.']
 });
 function envelope(tenant,type,ref){
  if(!Number.isSafeInteger(tenant)||tenant<1||!Object.hasOwn(topics,type)||

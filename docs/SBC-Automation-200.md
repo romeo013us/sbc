@@ -10,8 +10,8 @@ The engineering target is **9.88 / 10** across ten equally weighted categories. 
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Lead Intake & CRM Routing | 15 | 2 | 9 | 0 | 4 |
 | Sales Pipeline & Dialer Operations | 15 | 2 | 4 | 0 | 9 |
-| Order Fulfillment & Provisioning | 20 | 1 | 3 | 1 | 15 |
-| Billing & Financial Controls | 15 | 0 | 7 | 1 | 7 |
+| Order Fulfillment & Provisioning | 20 | 1 | 4 | 1 | 14 |
+| Billing & Financial Controls | 15 | 0 | 8 | 1 | 6 |
 | Messaging 360 & Communications | 15 | 1 | 9 | 0 | 5 |
 | System Reliability & Governance | 20 | 1 | 10 | 0 | 9 |
 | Call Command & Voice Authorization | 15 | 1 | 3 | 3 | 8 |
@@ -20,7 +20,7 @@ The engineering target is **9.88 / 10** across ten equally weighted categories. 
 | Lead Enrichment & Data Hygiene | 15 | 1 | 2 | 1 | 11 |
 | Client Portal, Retention & Academy | 15 | 0 | 1 | 1 | 13 |
 | Enterprise Security & Self-Healing | 25 | 2 | 10 | 0 | 13 |
-| **Program** | **200** | **12** | **64** | **9** | **115** |
+| **Program** | **200** | **12** | **66** | **9** | **113** |
 
 Wave 2 adds six rule-based review topics to the minute worker, bounded to two candidates per topic (one under backpressure). Source records are rechecked under transaction lock; each internal handoff is deduplicated by tenant, topic and record. This is candidate source scope, not a passing CI or production claim.
 
@@ -29,6 +29,8 @@ Wave 3 adds owner CSV schema and classification rules, canonical contact formatt
 Wave 4 adds three internal checkout exception review topics (failed, stale pending, and unresolved reconciliation) mapped to two partial requirements. Stored provider evidence must be checked before any payment or outreach action. Candidate only.
 
 Wave 5 adds four bounded supplier and fulfillment exception review topics. The worker does not place supplier orders, change fulfillment states, authorize substitutions or contact customers. Coverage is partial pending supplier integration and production validation.
+
+Wave 6 adds upcoming and overdue non-domain renewal review rules keyed by record and due date. A corrected or advanced due date has a new identity, and the exact date is rechecked under lock. It also maps the existing seven-day post-delivery review coverage. No renewal, payment, price increase or customer message is executed automatically.
 
 ## Operating the five foundations
 
@@ -106,7 +108,7 @@ Wave 5 adds four bounded supplier and fulfillment exception review topics. The w
 | 042 | Client Approval Timer | Deferred | Keep explicit client approval before publishing. | — |
 | 043 | Go-Live DNS Cutover Checklist | Unassessed | — | — |
 | 044 | Post-Launch Handoff Receipt | Partial | Existing native paid-order reconciliation restores missing post-delivery review tasks from complete delivery evidence without duplicate contact or refunded-order work. | [test](../test/sbc-connected-journey.test.cjs) |
-| 045 | 7-Day Post-Launch Check-In | Unassessed | — | — |
+| 045 | 7-Day Post-Launch Check-In | Partial | Existing paid-order journey schedules an internal seven-day delivery follow-up and reconstructs missing reviews from recorded delivery evidence; customer contact is not automatic. | [test](../test/sbc-connected-journey.test.cjs) |
 | 046 | Asset Deduplication Hash | Unassessed | — | — |
 | 047 | Image Compression Pipeline | Unassessed | — | — |
 | 048 | Scope-Creep Blocker | Unassessed | — | — |
@@ -129,7 +131,7 @@ Wave 5 adds four bounded supplier and fulfillment exception review topics. The w
 | 060 | Invoice PDF Receipting | Unassessed | — | — |
 | 061 | Zero-Spend API Quota Guard | Partial | Tests the owner AI budget. Routine scans use local rules. Other paid providers need separate caps. | [test](../scripts/v66-owner-openai-budget.test.cjs) |
 | 062 | Vendor Payout Reconciliation | Partial | Tests the vendor claim lock in MySQL. Bank and payout matching remain open. | [test](../scripts/v6682-mysql-concurrency-ci.test.cjs) |
-| 063 | Annual Renewal Uplift Notice | Unassessed | — | — |
+| 063 | Annual Renewal Uplift Notice | Partial | Internal seven-day and overdue service renewal reviews use due-date cycle keys. No annual price uplift, notice delivery or automatic billing. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 064 | Abandoned Checkout Recovery | Partial | A 24-hour stale pending checkout or explicit reconciliation hold generates one internal Finance review, excluding recorded captures and known test flags. No new payment link or outreach. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 065 | Daily Bank-to-Ledger Variance Check | Unassessed | — | — |
 

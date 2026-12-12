@@ -43,25 +43,35 @@ const wave5Rules=[
  {type:'vendor.receipt',source:'sbc_fulfillment_jobs',alias:'j',condition:vendorActive+" AND LOWER(TRIM(COALESCE(j.status,''))) IN ('submitted','in_production','processing','shipped','dispatched') AND (TRIM(COALESCE(j.vendor_order_number,''))='' OR LOWER(TRIM(j.vendor_order_number)) REGEXP '^(test|demo|fake|pending|unknown|none|n/a|tbd|manual|placeholder)([-_:].*)?$')"},
  {type:'vendor.delivery',source:'sbc_fulfillment_jobs',alias:'j',condition:vendorActive+" AND LOWER(TRIM(COALESCE(j.vendor_status,'')))='delivered'"}
 ];
+// Wave 6: recurrence keys include the recorded due date, not a mutable timestamp.
+const renewalBase="LOWER(TRIM(COALESCE(r.status,''))) IN ('upcoming','due','overdue','contacted','upcoming_owner_review','needs_approval','follow_up') AND TRIM(COALESCE(r.service,''))<>'' AND LOWER(r.service) NOT REGEXP '(^|[^a-z])domains?([^a-z]|$)'";
+const renewalRef="CONCAT(r.id,':',DATE_FORMAT(r.due_date,'%Y-%m-%d'))";
+const wave6Rules=[
+ {type:'renewal.upcoming',source:'sbc_renewals',alias:'r',refExpression:renewalRef,condition:renewalBase+" AND r.due_date>=UTC_DATE() AND r.due_date<=UTC_DATE()+INTERVAL 7 DAY"},
+ {type:'renewal.overdue',source:'sbc_renewals',alias:'r',refExpression:renewalRef,condition:renewalBase+" AND r.due_date<UTC_DATE()"}
+];
 async function scanRules(pool,tenant,canWrite,selected,batch){
  if(!Number.isSafeInteger(tenant)||tenant<1||canWrite()!==true)throw Error('AUTONOMY_WRITER_CLOSED');
  // One alert per record per topic. The source record is rechecked and locked
  // just before append, so a customer change during a sweep cancels stale work.
  let created=0;
- for(const {type,source,alias,condition} of selected){
+ for(const {type,source,alias,condition,refExpression} of selected){
+  const refSql=refExpression||alias+'.id';
   const from=source+' '+alias;
   const where=alias+'.tenant_id=? AND '+condition;
   if(!canWrite())throw Error('AUTONOMY_WRITER_CLOSED');
-  const [candidates]=await pool.query(`SELECT ${alias}.id FROM ${from}
+  const [candidates]=await pool.query(`SELECT ${alias}.id${refExpression?', '+refSql+' AS event_ref':''} FROM ${from}
    WHERE ${where} AND ${alias}.id REGEXP '^[A-Za-z0-9_.:/-]{1,80}$'
     AND NOT EXISTS (SELECT 1 FROM sbc_revenue_event_jobs e WHERE e.tenant_id=${alias}.tenant_id
-    AND e.event_type=? AND e.entity_id=${alias}.id)
+    AND e.event_type=? AND e.entity_id=${refSql})
    ORDER BY ${alias}.updated_at,${alias}.id LIMIT ?`,[tenant,type,batch]);
-  for(const {id} of candidates){
+  for(const {id,event_ref} of candidates){
+   const ref=refExpression?event_ref:id;
+   if(typeof ref!=='string'||!/^[A-Za-z0-9_:.\/-]{1,120}$/.test(ref))continue;
    const added=await events.transaction(pool,canWrite,async tx=>{
-    const [current]=await tx.query(`SELECT ${alias}.id FROM ${from} WHERE ${where} AND ${alias}.id=? FOR UPDATE`,[tenant,id]);
+    const [current]=await tx.query(`SELECT ${alias}.id FROM ${from} WHERE ${where} AND ${alias}.id=?${refExpression?' AND BINARY '+refSql+'=?':''} FOR UPDATE`,refExpression?[tenant,id,ref]:[tenant,id]);
     if(current.length!==1||current[0].id!==id)return false;
-    await events.append(tx,tenant,type,id);
+    await events.append(tx,tenant,type,ref);
     return true;
    });
    if(added)created++;
@@ -78,9 +88,12 @@ async function discoverWave4(pool,tenant,canWrite,pressure){
 async function discoverWave5(pool,tenant,canWrite,pressure){
  return scanRules(pool,tenant,canWrite,wave5Rules,pressure?.throttled===true?1:2);
 }
+async function discoverWave6(pool,tenant,canWrite,pressure){
+ return scanRules(pool,tenant,canWrite,wave6Rules,pressure?.throttled===true?1:2);
+}
 async function discover(pool,tenant,canWrite,pressure){
  const created=await scanRules(pool,tenant,canWrite,rules,pressure?.throttled===true?1:5);
- return created+await discoverWave2(pool,tenant,canWrite,pressure)+await discoverWave4(pool,tenant,canWrite,pressure)+await discoverWave5(pool,tenant,canWrite,pressure);
+ return created+await discoverWave2(pool,tenant,canWrite,pressure)+await discoverWave4(pool,tenant,canWrite,pressure)+await discoverWave5(pool,tenant,canWrite,pressure)+await discoverWave6(pool,tenant,canWrite,pressure);
 }
 function supportDepartment(body){
  const text=String(body||'').slice(0,6000);
@@ -116,4 +129,4 @@ function supportSummary(db,tenant,now){
  }
  return counts;
 }
-module.exports={discover,discoverWave2,discoverWave4,discoverWave5,supportDepartment,supportSummary};
+module.exports={discover,discoverWave2,discoverWave4,discoverWave5,discoverWave6,supportDepartment,supportSummary};

@@ -109,7 +109,7 @@ test('slow requests reduce non-urgent scan size while normal load and empty wind
  const scan=async expected=>{
   const limits=[];
   await review.discover({async query(sql,args){limits.push(args.at(-1));return [[]];}},1,()=>true,slo.backgroundPressure());
-  assert.deepEqual(limits,[expected,expected,...Array(13).fill(expected===1?1:2)]);
+  assert.deepEqual(limits,[expected,expected,...Array(15).fill(expected===1?1:2)]);
  };
  await scan(5);
  for(let i=0;i<19;i++)slo.recordApi(200,300);
@@ -123,9 +123,18 @@ test('slow requests reduce non-urgent scan size while normal load and empty wind
 });
 test('a record changed between discovery and row lock never schedules a stale alert',async()=>{
  let reads=0;
- const pool={query:async()=>[[{id:'changed'}]],getConnection:async()=>({
+ const pool={query:async()=>[[{id:'changed',event_ref:'changed:2026-12-11'}]],getConnection:async()=>({
   beginTransaction:async()=>{},release(){},commit:async()=>{},rollback:async()=>{},
   async query(sql){assert.match(sql,/^SELECT .*FOR UPDATE$/);reads++;return [[]];}
  })};
- assert.equal(await review.discover(pool,1,()=>true),0);assert.equal(reads,15);
+ assert.equal(await review.discover(pool,1,()=>true),0);assert.equal(reads,17);
+});
+
+test('renewal candidate is rechecked against the exact due-date key under the write lock',async()=>{
+ const calls=[];
+ const pool={query:async()=>[[{id:'r1',event_ref:'r1:2026-12-18'}]],getConnection:async()=>({
+  beginTransaction:async()=>{},release(){},commit:async()=>{},rollback:async()=>{},
+  async query(sql,args){assert.match(sql,/BINARY CONCAT\(r\.id.*FOR UPDATE$/);assert.deepEqual(args,[1,'r1','r1:2026-12-18']);calls.push(sql);return [[]];}
+ })};
+ assert.equal(await review.discoverWave6(pool,1,()=>true),0);assert.equal(calls.length,2);
 });
