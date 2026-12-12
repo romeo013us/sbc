@@ -9,18 +9,18 @@ The engineering target is **9.88 / 10** across ten equally weighted categories. 
 | Division | Total | Candidate | Partial | Deferred | Unassessed |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Lead Intake & CRM Routing | 15 | 2 | 9 | 0 | 4 |
-| Sales Pipeline & Dialer Operations | 15 | 2 | 4 | 0 | 9 |
+| Sales Pipeline & Dialer Operations | 15 | 2 | 5 | 0 | 8 |
 | Order Fulfillment & Provisioning | 20 | 1 | 4 | 1 | 14 |
-| Billing & Financial Controls | 15 | 0 | 8 | 1 | 6 |
+| Billing & Financial Controls | 15 | 0 | 10 | 1 | 4 |
 | Messaging 360 & Communications | 15 | 1 | 9 | 0 | 5 |
 | System Reliability & Governance | 20 | 1 | 10 | 0 | 9 |
 | Call Command & Voice Authorization | 15 | 1 | 3 | 3 | 8 |
 | Print, Reseller & Vendor Fulfillment | 15 | 1 | 5 | 0 | 9 |
-| Financial Fortress | 15 | 0 | 2 | 2 | 11 |
+| Financial Fortress | 15 | 1 | 3 | 2 | 9 |
 | Lead Enrichment & Data Hygiene | 15 | 1 | 3 | 1 | 10 |
 | Client Portal, Retention & Academy | 15 | 0 | 1 | 1 | 13 |
 | Enterprise Security & Self-Healing | 25 | 2 | 10 | 0 | 13 |
-| **Program** | **200** | **12** | **68** | **9** | **111** |
+| **Program** | **200** | **13** | **72** | **9** | **106** |
 
 Wave 2 adds six rule-based review topics to the minute worker, bounded to two candidates per topic (one under backpressure). Source records are rechecked under transaction lock; each internal handoff is deduplicated by tenant, topic and record. This is candidate source scope, not a passing CI or production claim.
 
@@ -60,7 +60,7 @@ Wave 6 adds upcoming and overdue non-domain renewal review rules keyed by record
 | 004 | Vertical Auto-Tagging | Partial | Owner CSV imports classify a single recognizable business-name vertical, preserve explicit industry, and leave ambiguous names unclassified; other intake paths not changed. | [test](../scripts/v66164-owner-csv-1000.test.cjs) |
 | 005 | Round-Robin / Rule Assignment | Partial | Checks assignment ownership against CRM before the Sales handoff. No new reassignment algorithm. | [test](../test/sbc-autonomy-business-events.test.cjs) |
 | 006 | Instant SMS/Email Acknowledgment | Unassessed | — | — |
-| 007 | Bad-Data Quarantine | Partial | Counts records with neither usable phone nor email; also routes assigned active leads missing syntactically usable dial numbers to Research. No automatic quarantine or verification. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
+| 007 | Bad-Data Quarantine | Partial | Counts records with neither usable phone nor email. No quarantine moves. | [test](../test/sbc-automation-scorecard.test.cjs) |
 | 008 | Lead Source Attribution | Partial | Flags missing lead source for Research. Does not invent attribution. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 009 | Stale Lead Re-Queue | Candidate | Queue one Research review per new lead unchanged over four hours. Recheck under lock. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 010 | Timezone Lookup by Area Code | Unassessed | — | — |
@@ -81,7 +81,7 @@ Wave 6 adds upcoming and overdue non-domain renewal review rules keyed by record
 | 020 | Quote Expiration Timer | Candidate | A sent quote past its recorded validity date generates one internal Sales review; no automatic price or status changes. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 021 | Proposal Viewed Alert | Unassessed | — | — |
 | 022 | Deposit-to-Deal Won | Unassessed | — | — |
-| 023 | Commission Ledger Entry | Unassessed | — | — |
+| 023 | Commission Ledger Entry | Partial | Existing owner-attested credit ledger and signed monthly terms; statement close, approval and external payment attestation now recheck exact capture time, unique provider order/payment/link identities and reversal status. No automatic credits or payouts. | [test](../scripts/sbc-sales-approval-recheck.test.cjs) |
 | 024 | Pipeline Bottleneck Alert | Candidate | Queue one Sales review for a sent proposal unchanged over five days. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 025 | Academy 360 Gate | Partial | Checks the phone permission certificate and revocation. Inbound claiming is separate. | [test](../test/sbc-call-command-live-v3.test.cjs) |
 | 026 | Daily Call Quota Counter | Unassessed | — | — |
@@ -125,8 +125,8 @@ Wave 6 adds upcoming and overdue non-domain renewal review rules keyed by record
 | 054 | Grace-Period Suspension | Deferred | Require an approved collections policy before changing customer access. | — |
 | 055 | Auto-Reactivation on Payment | Unassessed | — | — |
 | 056 | Chargeback Freeze & Evidence Pack | Partial | Excludes disputed and reversed orders from current capture totals. No freeze or evidence export. | [test](../test/sbc-native-service-agents.test.cjs) |
-| 057 | Monthly MRR & Cash-Collected Rollup | Unassessed | — | — |
-| 058 | Refund Approval Gate | Unassessed | — | — |
+| 057 | Monthly MRR & Cash-Collected Rollup | Partial | Native Finance worker records UTC month-to-date order values from reconciled stored Square capture metadata. MRR and bank cash collected remain explicitly unavailable. | [test](../test/sbc-native-service-agents.test.cjs) |
+| 058 | Refund Approval Gate | Partial | Both legacy refund decision endpoints use a shared owner-only tenant-bound review gate, validate positive cent amounts, require approval notes and prevent terminal decision changes. Legacy unscoped requests require reconciliation; provider execution and durable concurrent approval proof remain open. | [test](../test/sbc-automation-finance.test.cjs) |
 | 059 | Tax Jurisdiction Tagging | Unassessed | — | — |
 | 060 | Invoice PDF Receipting | Unassessed | — | — |
 | 061 | Zero-Spend API Quota Guard | Partial | Tests the owner AI budget. Routine scans use local rules. Other paid providers need separate caps. | [test](../scripts/v66-owner-openai-budget.test.cjs) |
@@ -234,10 +234,10 @@ Wave 6 adds upcoming and overdue non-domain renewal review rules keyed by record
 | 138 | ACH / Wire Clearance Hold | Unassessed | — | — |
 | 139 | Expense Receipt Auto-Tagging | Unassessed | — | — |
 | 140 | Profit-First Sweep Calculation | Unassessed | — | — |
-| 141 | Duplicate Invoice Prevention | Unassessed | — | — |
+| 141 | Duplicate Invoice Prevention | Partial | Native Finance reconciliation flags reused stored checkout link identities and duplicate local order IDs, including pending checkouts; excludes conflicting records from captured-value projections. No invoice-creation gate or payment retry. | [test](../test/sbc-native-service-agents.test.cjs) |
 | 142 | Payment Link Geo/Velocity Check | Unassessed | — | — |
 | 143 | Automated W-9 / Contractor Gate | Unassessed | — | — |
-| 144 | Trailing 24-Hour Revenue Delta | Unassessed | — | — |
+| 144 | Trailing 24-Hour Revenue Delta | Candidate | Native Finance worker compares the last 24 hours with the preceding 24 hours at a stable UTC hourly cutoff; excludes duplicated evidence, reversed, synthetic and other-tenant orders. Reports order values, not bank settlement. | [test](../test/sbc-native-service-agents.test.cjs) |
 | 145 | Zero-Balance API Fail-Safe | Unassessed | — | — |
 
 ### 10. Lead Enrichment & Data Hygiene
