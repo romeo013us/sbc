@@ -18,3 +18,29 @@ test('provider setup failure is a distinct system hold even without staff',async
  const r=await scan({pool:{query:async()=>[[]]},tenant:1,users:[],config:{configured:false,enabled:false},canRun:()=>true});
  assert.equal(r.providerBlocked,1);assert.equal(r.held,1);assert.equal(r.allMissingPortfolios,0);
 });
+
+test('durable incidents are deduplicated and require two distinct clean minute checks before recovery',async()=>{
+ const {recordIncidents}=require('../enterprise/sbc-workstation-watchdog.cjs');
+ let stored=null,writes=0,now=Date.parse('2026-12-12T06:00:00Z');
+ const pool={query:async(sql,args)=>{
+  if(sql.startsWith('SELECT')){assert.deepEqual(args,[1]);return [stored===null?[]:[{value_json:stored}]];}
+  assert.match(sql,/INSERT INTO sbc_agent_memory/);assert.equal(args[1],1);stored=args[2];writes++;return [{affectedRows:1}];
+ }};
+ const run=(missingPhones,providerBlocked=0)=>recordIncidents({pool,tenant:1,report:{missingPhones,providerBlocked},canRun:()=>true,clock:()=>now});
+ assert.equal((await run(25,1)).openIncidents,2);assert.equal(writes,1);
+ now+=60000;assert.equal((await run(25,1)).created,0);assert.equal(writes,1);
+ now+=60000;let r=await run(0,0);assert.equal(r.pendingRecovery,2);assert.equal(r.openIncidents,0);
+ assert.equal((await run(0,0)).pendingRecovery,2,'same minute cannot verify recovery');
+ now+=60000;r=await run(0,0);assert.equal(r.pendingRecovery,0);assert.equal(r.recoveredIncidents,2);
+ assert.equal(JSON.parse(stored).incidents.PHONE_FIELDS_MISSING.state,'RECOVERED');
+ assert.equal((await run(0,0)).created,0);
+ now+=60000;assert.equal((await run(1)).openIncidents,1);
+});
+test('incident evidence is not reported as committed if persistence or policy fails',async()=>{
+ const {recordIncidents}=require('../enterprise/sbc-workstation-watchdog.cjs');
+ const report={missingPhones:2,providerBlocked:0};let calls=0;
+ const pool={query:async()=>{calls++;return [[]];}};
+ await assert.rejects(recordIncidents({pool,tenant:1,report,canRun:()=>false}),/AGENT_POLICY_HOLD/);
+ assert.equal(calls,0);
+ await assert.rejects(recordIncidents({pool,tenant:1,report,canRun:()=>true}),/WATCHDOG_READBACK_FAILED/);
+});
