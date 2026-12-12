@@ -16,7 +16,7 @@ function payload(body){
  if(!body||Object.keys(body).some(k=>!['customerId','managerId','expectedPhone','evidence','requestId','approve'].includes(k))||typeof body.customerId!=='string'||!id.test(body.customerId)||typeof body.managerId!=='string'||!id.test(body.managerId)||typeof body.expectedPhone!=='string'||!/^\+[1-9]\d{7,14}$/.test(body.expectedPhone)||typeof body.requestId!=='string'||!uuid.test(body.requestId)||body.approve!==true||typeof body.evidence!=='string'||body.evidence.trim().length<24||body.evidence.length>1200)throw Error('INVALID_PHONE_REPAIR');
  return {customerId:body.customerId,managerId:body.managerId,expectedPhone:body.expectedPhone,evidence:body.evidence.trim(),requestId:body.requestId,approve:true};
 }
-async function ensureSchema(pool,tenant,canWrite){gate(tenant,canWrite);await pool.query(DDL);gate(tenant,canWrite);const [rows]=await pool.query("SELECT c.COLUMN_NAME AS name,t.ENGINE AS engine FROM INFORMATION_SCHEMA.COLUMNS c JOIN INFORMATION_SCHEMA.TABLES t ON c.TABLE_SCHEMA=t.TABLE_SCHEMA AND c.TABLE_NAME=t.TABLE_NAME WHERE c.TABLE_SCHEMA=DATABASE() AND c.TABLE_NAME=?",[T]);if(!['id','tenant_id','owner_id','payload_json','fingerprint','status','attempts','last_error','receipt_id','created_at','expires_at','updated_at'].every(k=>rows.some(r=>r.name===k&&r.engine==='InnoDB')))throw Error('REPAIR_QUEUE_SCHEMA_UNVERIFIED');}
+async function ensureSchema(pool,tenant,canWrite){gate(tenant,canWrite);await pool.query(DDL);gate(tenant,canWrite);const [rows]=await pool.query("SELECT c.COLUMN_NAME AS name,t.ENGINE AS engine FROM INFORMATION_SCHEMA.COLUMNS c JOIN INFORMATION_SCHEMA.TABLES t ON c.TABLE_SCHEMA=t.TABLE_SCHEMA AND c.TABLE_NAME=t.TABLE_NAME WHERE c.TABLE_SCHEMA=DATABASE() AND c.TABLE_NAME=?",[T]);if(!['id','tenant_id','owner_id','payload_json','fingerprint','status','attempts','last_error','receipt_id','created_at','expires_at','updated_at'].every(k=>rows.some(r=>r.name===k&&r.engine==='InnoDB')))throw Error('REPAIR_QUEUE_SCHEMA_UNVERIFIED');gate(tenant,canWrite);const [indexes]=await pool.query("SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS cols FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND INDEX_NAME='PRIMARY' GROUP BY INDEX_NAME",[T]);if(indexes?.length!==1||indexes[0].cols!=='id')throw Error('REPAIR_QUEUE_SCHEMA_UNVERIFIED');}
 const cols="id,tenant_id,owner_id,payload_json,fingerprint,status,attempts,last_error,receipt_id,ROUND(UNIX_TIMESTAMP(expires_at)*1000) AS expires_ms";
 async function enqueue({pool,db,tenant,actor,body,canWrite}){
  gate(tenant,canWrite);const ownerId=String(actor?.id||'');
@@ -24,7 +24,7 @@ async function enqueue({pool,db,tenant,actor,body,canWrite}){
  const p=payload(body),key=hash([tenant,ownerId,p.requestId]),fingerprint=hash(p);
  await pool.query("INSERT INTO "+T+" (id,tenant_id,owner_id,payload_json,fingerprint,status,created_at,expires_at,updated_at) VALUES (?,?,?,?,?,'QUEUED',UTC_TIMESTAMP(3),DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 24 HOUR),UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE id=id",[key,tenant,ownerId,JSON.stringify(p),fingerprint]);
  gate(tenant,canWrite);const [rows]=await pool.query("SELECT "+cols+" FROM "+T+" WHERE tenant_id=? AND id=? LIMIT 2",[tenant,key]);const r=rows?.[0];
- if(rows?.length!==1||r.id!==key||Number(r.tenant_id)!==tenant||r.owner_id!==ownerId||r.fingerprint!==fingerprint||!['QUEUED','VERIFIED','HELD'].includes(r.status))throw Error('APPROVAL_CONFLICT');
+ if(rows?.length!==1||r.id!==key||Number(r.tenant_id)!==tenant||r.owner_id!==ownerId||r.fingerprint!==fingerprint||hash(payload(typeof r.payload_json==='string'?JSON.parse(r.payload_json):r.payload_json))!==fingerprint||!['QUEUED','VERIFIED','HELD'].includes(r.status))throw Error('APPROVAL_CONFLICT');
  return {id:key,status:r.status,stored:true,restored:r.status==='VERIFIED',callingAuthorized:false,phoneVerified:false};
 }
 const terminal=new Set(['OWNER_REQUIRED','SOURCE_CHANGED','CONTACT_RESTRICTED','DUPLICATE_PHONE','PHONE_NOT_BLANK','INVALID_PHONE_REPAIR','PHONE_REPAIR_REPLAY_CONFLICT','APPROVAL_EXPIRED','APPROVAL_CONFLICT']);
@@ -61,4 +61,11 @@ async function cycle({pool,tenant,getDb,canWrite,clock=Date.now,limit=20,restore
  for(const r of counts){const n=Number(r.total);if(!Object.hasOwn(totals,r.status)||!Number.isSafeInteger(n)||n<0)throw Error('AGENT_EVIDENCE_UNVERIFIED');totals[r.status]=n;}
  return {created,eligible:rows.length,held:totals.HELD,remaining:totals.QUEUED,verifiedTotal:totals.VERIFIED,externalCalls:0};
 }
-module.exports={ensureSchema,enqueue,cycle};
+async function recent({pool,db,tenant,actor}){
+ const ownerId=String(actor?.id||'');
+ if(!Number.isSafeInteger(tenant)||tenant<1||!scope(actor,tenant)||!active(actor)||!owner(db,tenant,ownerId))throw Error('OWNER_REQUIRED');
+ const [rows]=await pool.query("SELECT id,tenant_id,owner_id,status,attempts,last_error,receipt_id,created_at,updated_at,JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.customerId')) AS customer_id FROM "+T+" WHERE tenant_id=? AND owner_id=? ORDER BY created_at DESC,id LIMIT 50",[tenant,ownerId]);
+ if(!Array.isArray(rows)||rows.length>50||rows.some(r=>Number(r.tenant_id)!==tenant||r.owner_id!==ownerId||!/^[a-f0-9]{64}$/.test(r.id)||!['QUEUED','VERIFIED','HELD'].includes(r.status)||!Number.isSafeInteger(r.attempts)||r.attempts<0||r.attempts>3||!id.test(r.customer_id||'')||(r.status==='VERIFIED'&&!/^phone_repair_[a-f0-9]{64}$/.test(r.receipt_id||''))))throw Error('AGENT_EVIDENCE_UNVERIFIED');
+ return {readOnly:true,callingAuthorized:false,repairs:rows.map(r=>({id:r.id,customerId:r.customer_id,status:r.status,attempts:r.attempts,lastError:terminal.has(r.last_error)||['REPAIR_RETRY_LIMIT','REPAIR_OUTCOME_UNVERIFIED'].includes(r.last_error)?r.last_error:null,receiptId:r.status==='VERIFIED'?r.receipt_id:null,createdAt:r.created_at,updatedAt:r.updated_at}))};
+}
+module.exports={ensureSchema,enqueue,cycle,recent};
