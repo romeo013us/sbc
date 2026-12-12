@@ -244,8 +244,17 @@ function createService({db,id,now=()=>new Date().toISOString(),save,writerReady=
    for(const o of db.orders||[]){
     if(!sameTenant(o,tid)||!paid.has(o)||parsed(o).sbcLaunchQa)continue;
     const p=parsed(o).customerJourney;
-    let deliveredAt=null;
-    if(p){
+    let deliveredAt=null,activePlanRecovery=false;
+    if(p&&p.status!=='Delivered'){
+     // Deterministic task repair from existing paid-order proof. Never reset a plan
+     // or reopen a closed task. Invalid/mismatched evidence remains an exception.
+     const valid=['Needs information','In progress','Awaiting customer approval','Awaiting owner release','Changes requested'].includes(p.status)&&p.version===1&&Number.isSafeInteger(p.revision)&&p.revision>0&&Object.hasOwn(PLAYS,p.playbook)&&Array.isArray(p.steps)&&p.steps.length===PLAYS[p.playbook].length&&PLAYS[p.playbook].every((key,i)=>p.steps[i]?.key===key&&typeof p.steps[i].completed==='boolean'&&(!p.steps[i].completed||Number.isFinite(Date.parse(p.steps[i].at))))&&p.steps.at(-1).completed===false&&!p.deliveryUrl;
+     const existing=(db.tasks||[]).filter(t=>sameTenant(t,tid)&&t.journeyTaskKey==='delivery:'+o.id);
+     if(!valid||existing.length>1||(existing.length===1&&(String(existing[0].customerId)!==String(o.customerId)||['completed','cancelled','canceled','closed'].includes(String(existing[0].status||'').trim().toLowerCase())))){eligible++;held++;continue;}
+     if(existing.length===1)continue;
+     activePlanRecovery=true;
+    }
+    if(p&&!activePlanRecovery){
      if(p.status!=='Delivered'||!safeUrl(p.deliveryUrl)||!Object.hasOwn(PLAYS,p.playbook)||!Array.isArray(p.steps))continue;
      if(!PLAYS[p.playbook].every(key=>p.steps.filter(s=>s?.key===key).length===1&&p.steps.some(s=>s?.key===key&&s.completed===true&&Number.isFinite(Date.parse(s.at)))))continue;
      deliveredAt=Date.parse(p.steps.find(s=>s.key==='delivery').at);
@@ -265,7 +274,10 @@ function createService({db,id,now=()=>new Date().toISOString(),save,writerReady=
     const matches=(db.customers||[]).filter(c=>sameTenant(c,tid)&&String(c.id)===String(o.customerId));
     const c=matches.length===1?matches[0]:null;
     if(!c||!ownerFor(c)||c._recoveryProjection||/^(?:archived|deleted|duplicate|quarantined)$/i.test(c.status||'')){held++;continue;}
-    if(p){
+    if(activePlanRecovery){
+     const t=task(c,'Resume paid order fulfillment','delivery:'+o.id,'Recovered missing internal task from the existing paid order and checklist. Preserve previous approvals and review current requirements; no outreach, provider purchase or delivery is authorized.');
+     t.contactAuthorized=false;t.deliveryRecovery=true;created++;
+    }else if(p){
      const blocked=suppressed(c)||c.optedOut===true||/\b(?:do not contact|do not call|unsubscribe|opt[ -]?out)\b/i.test([c.notes,c.accountNotes,c.followUp].filter(v=>typeof v==='string').join(' '));
      const t=task(c,blocked?'Review delivered order and contact restrictions':'Review delivered order and customer satisfaction','handoff:'+o.id,'Recovered internal review from a recorded paid delivery checklist. Check outstanding issues and current contact permissions. No outreach or sale is authorized.');
      t.dueAt=new Date(deliveredAt+7*86400000).toISOString();
