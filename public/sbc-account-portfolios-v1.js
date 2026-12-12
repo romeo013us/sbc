@@ -38,6 +38,53 @@ function allocationPanel(plan){
  '<h4>Excluded from this plan</h4>'+Object.entries(plan.holds||{}).map(([k,v])=>'<p>'+esc(labels[k]||'Owner review')+' · '+esc(v)+'</p>').join('')+
  '<p>'+esc(plan.limitation)+'</p><p>No assignments have been saved. Use the existing owner-controlled assignment process after reviewing the evidence.</p>';
 }
+function phoneRepairCandidates(p,customers,uid,tenant){
+ if(!Number.isSafeInteger(Number(tenant))||Number(tenant)<1||!uid||p?.readOnly!==true||p.callingAuthorized!==false||p.managerId!==uid||!Array.isArray(p.accounts)||p.accounts.length!==p.total||!Array.isArray(customers)||new Set(p.accounts.map(a=>String(a.id))).size!==p.accounts.length)return [];
+ const result=[];
+ for(const a of p.accounts){
+  if(a.status!=='SQL_PHONE_MISSING')continue;
+  const rows=customers.filter(c=>String(c.id)===String(a.id)&&Number(c.tenantId??c.tenant_id)===Number(tenant)&&!(c.tenantId!=null&&c.tenant_id!=null&&Number(c.tenantId)!==Number(c.tenant_id)));
+  if(rows.length!==1)continue;
+  const c=rows[0];if(String(c.assignedTo??c.assigned_to??'')!==uid||c.doNotContact===true||c.doNotCall===true||c.salesSuppressed===true||c.isSuppressed===true||c.optedOut===true||c.smsOptOut===true||c.sbcSmsOptOut===true||c._recoveryProjection||c.test===true||c.isTestRecord===true||!['lead','prospect','contacted','qualified','new','customer'].includes(String(c.status||'').trim().toLowerCase()))continue;
+  let phone=String(c.phone??'').trim().replace(/[().\s-]/g,'');if(/^\d{10}$/.test(phone))phone='+1'+phone;else if(/^1\d{10}$/.test(phone))phone='+'+phone;
+  if(!/^\+[1-9]\d{7,14}$/.test(phone))continue;
+  result.push({id:String(a.id),name:String(c.businessName||c.id),phone});
+ }
+ return result;
+}
+function phoneRepairPanel(candidates){
+ if(!candidates.length)return '<p>No locally matching repair candidates. Review the source records before changing any phone fields.</p>';
+ return '<form id="sbcPhoneRepairForm" style="border-top:1px solid #aebdcc;padding-top:14px;margin-top:14px"><h4>Restore a missing database phone</h4><p>Review the original business contact source independently. These candidates are not verified phone numbers. Conflicts, restrictions and stale records are rejected by the server.</p><label>Account and proposed phone<select name="customerId" required><option value="">Choose an account</option>'+candidates.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc(c.phone)+'</option>').join('')+'</select></label><label>Source confirmation<textarea name="evidence" rows="3" minlength="24" maxlength="1200" required placeholder="Record the original source and how you confirmed the number."></textarea></label><label><input type="checkbox" name="approve" required> I confirmed the current business contact source and authorize restoration of the blank CRM field only.</label><p>No call, message or calling authorization is created.</p><button class="btn primary" type="submit">Restore confirmed phone</button><p role="status" aria-live="polite" id="sbcPhoneRepairStatus"></p></form>';
+}
+function bindPhoneRepair(candidates,uid,actor,tenant,parityButton){
+ const form=document.getElementById('sbcPhoneRepairForm'),message=document.getElementById('sbcPhoneRepairStatus');
+ if(!form||!message)return;
+ let pending=null;
+ form.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const active=()=>owner()&&String(window.state.me.id||'')===actor&&Number(window.state.me.tenantId??window.state.me.tenant_id)===Number(tenant)&&form.isConnected&&String(document.getElementById('sbcParityManager')?.value||'')===uid;
+  const b=form.querySelector('button[type=submit]');
+  if(!active()||!b||b.disabled)return;
+  const data=new FormData(form),candidate=candidates.find(c=>c.id===String(data.get('customerId')||'')),evidence=String(data.get('evidence')||'').trim();
+  if(!candidate||evidence.length<24||evidence.length>1200||data.get('approve')!=='on'){message.textContent='Select an account, document the source and confirm the restoration.';return;}
+  if(typeof window.crypto?.randomUUID!=='function'){message.textContent='Secure request identity unavailable. No changes made.';return;}
+  const body={customerId:candidate.id,managerId:uid,expectedPhone:candidate.phone,evidence,approve:true};
+  const signature=JSON.stringify(body);
+  if(pending&&pending.signature!==signature){message.textContent='The previous request may be unresolved. Re-run the comparison before submitting a changed request.';return;}
+  if(!pending)pending={signature,requestId:window.crypto.randomUUID()};
+  b.disabled=true;message.textContent='Restoring only the confirmed blank field…';
+  try{
+   const response=await fetch('/api/owner/autonomy360/crm/restore-phone',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({...body,requestId:pending.requestId})});
+   const result=await response.json().catch(()=>({}));
+   if(!response.ok||result.ok!==true||result.restored!==true||result.callingAuthorized!==false||result.phoneVerified!==false||typeof result.receiptId!=='string'||!/^phone_repair_[a-f0-9]{64}$/.test(result.receiptId))throw Error(result.error||'PHONE_REPAIR_UNVERIFIED');
+   if(!active())return;
+   pending=null;message.textContent='Database repair verified. Calling authorization unchanged. Re-run comparison to see current CRM data.';
+   b.textContent='Restored — refresh comparison';b.disabled=true;
+   return;
+  }catch(e){if(form.isConnected)message.textContent='Repair not confirmed: '+String(e.message||e)+'. Retry the same request or re-run comparison; do not assume the database is unchanged.';}
+  finally{if(form.isConnected&&pending)b.disabled=false;}
+ });
+}
 function open(accountId){
  if(!owner())return;
  const db=window.state?.data||{},people=(db.users||[]).filter(u=>u.active!==false&&u.role==='account_manager');
@@ -57,7 +104,7 @@ function open(accountId){
    '<div id="sbcManagerReadinessResults"></div>'+
   '</section>'+
 
-  '<section aria-label="Workstation Integrity 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Workstation Integrity 360</h3><p>Compare an employee\'s assigned database records with the owner CRM application data. No changes or calling permissions are granted.</p><label>Account manager<select id="sbcParityManager">'+options+'</select></label><button id="sbcParityRun" type="button" class="btn">Compare owner vs. employee CRM</button><button id="sbcCallSystemCheck" type="button" class="btn">Check phone service</button><div id="sbcCallSystemResults" role="status" aria-live="polite">Phone service not checked.</div><div id="sbcParityResults" role="status" aria-live="polite">Not checked.</div></section>'+ 
+  '<section aria-label="Workstation Integrity 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Workstation Integrity 360</h3><p>Compare an employee\'s assigned database records with the owner CRM application data. Comparison is read-only. Confirmed blank fields may be restored separately; no calling permissions are granted.</p><label>Account manager<select id="sbcParityManager">'+options+'</select></label><button id="sbcParityRun" type="button" class="btn">Compare owner vs. employee CRM</button><button id="sbcCallSystemCheck" type="button" class="btn">Check phone service</button><div id="sbcCallSystemResults" role="status" aria-live="polite">Phone service not checked.</div><div id="sbcParityResults" role="status" aria-live="polite">Not checked.</div></section>'+ 
   '<section aria-label="Intelligent allocation preview" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Intelligent allocation preview</h3><p>Review verified unowned opportunities and relative workload. Spanish callbacks stay in their dedicated workflow.</p><label>Maximum suggestions<input id="sbcAllocationLimit" type="number" min="1" max="100" value="25"></label><button id="sbcAllocationPreview" type="button" class="btn">Prepare allocation plan</button><div id="sbcAllocationResults" aria-live="polite">No preview prepared.</div></section>'+
   '<form id="sbcPortfolioBatch" style="padding:15px;border:1px solid #d7e1ea;border-radius:12px;margin:18px 0">'+
    '<h3>Assign a batch of business accounts</h3>'+
@@ -110,16 +157,19 @@ function open(accountId){
  const parityButton=document.getElementById('sbcParityRun'),parityResults=document.getElementById('sbcParityResults');
  parityButton?.addEventListener('click',async()=>{
   if(!owner()||!parityResults||parityButton.disabled)return;
-  const uid=String(document.getElementById('sbcParityManager')?.value||''),actor=String(window.state.me.id||'');
+  const uid=String(document.getElementById('sbcParityManager')?.value||''),actor=String(window.state.me.id||''),tenant=Number(window.state.me.tenantId??window.state.me.tenant_id);
   if(!uid){parityResults.textContent='Choose an active Account Manager.';return;}
   parityButton.disabled=true;parityResults.textContent='Comparing assigned CRM records…';
   try{
    const r=await request('/workstation-parity/'+encodeURIComponent(uid)),p=r.data;
-   if(!owner()||String(window.state.me.id||'')!==actor||!parityResults.isConnected)return;
+   if(!owner()||String(window.state.me.id||'')!==actor||!parityResults.isConnected||String(document.getElementById('sbcParityManager')?.value||'')!==uid)return;
    if(p?.readOnly!==true||p.callingAuthorized!==false||p.managerId!==uid||!Array.isArray(p.accounts)||p.total!==p.accounts.length)throw Error('PARITY_RECEIPT_NOT_VERIFIED');
    const labels={MATCH:'Phone values agree',SQL_PHONE_MISSING:'Phone missing from database; reconcile',CACHE_PHONE_MISSING:'Phone missing from application data',BOTH_EMPTY:'Both sources empty; research may be needed',PHONE_CONFLICT:'Conflicting phone values; review',ASSIGNMENT_MISMATCH:'Account assignment mismatch',CACHE_UNAVAILABLE:'Application record unavailable',CACHE_AMBIGUOUS:'Duplicate application records',SQL_PHONE_INVALID:'Database phone invalid',CACHE_PHONE_INVALID:'Application phone invalid'};
    const names=new Map((window.state.data?.customers||[]).filter(c=>String(c.assignedTo??c.assigned_to??'')===uid).map(c=>[String(c.id),c.businessName||c.id]));
    parityResults.innerHTML='<p><strong>'+esc(p.total)+' accounts checked</strong> · '+esc(p.counts?.MATCH||0)+' matching · '+esc(p.total-(p.counts?.MATCH||0))+' require review.</p>'+(p.potentiallyTruncated?'<p>500-record limit reached; coverage may be incomplete.</p>':'')+(!p.total?'<p>No assigned accounts returned; verify coverage.</p>':'')+'<div class="table-wrap"><table class="table"><thead><tr><th>Account</th><th>Result</th></tr></thead><tbody>'+p.accounts.map(a=>'<tr><td>'+esc(names.get(String(a.id))||a.id)+'</td><td>'+esc(labels[a.status]||'Unknown result; review')+'</td></tr>').join('')+'</tbody></table></div><p>Phone agreement is not proof of calling permission or production readiness.</p>';
+   const candidates=phoneRepairCandidates(p,window.state.data?.customers,uid,tenant);
+   parityResults.insertAdjacentHTML('beforeend',phoneRepairPanel(candidates));
+   bindPhoneRepair(candidates,uid,actor,tenant,parityButton);
   }catch(e){if(parityResults.isConnected)parityResults.textContent='Diagnostic unavailable: '+String(e.message||e)+'. No changes made.';}
   finally{parityButton.disabled=false;}
  });
