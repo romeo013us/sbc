@@ -24,3 +24,19 @@ test('foreign tenant data never supplies a phone and invalid SQL scope fails clo
  assert.throws(()=>run([{...row('a'),tenant_id:2}],[]),/PARITY_SCOPE/);
  assert.throws(()=>run([{...row('a'),assigned_to:'other'}],[]),/PARITY_SCOPE/);
 });
+
+test('entire assigned portfolio with missing SQL phones escalates a possible system incident, not mass research',()=>{
+ const rows=Array.from({length:25},(_,i)=>row('lead'+i));
+ const data=run(rows,rows.map(r=>cache(r.id,'3055550101')));
+ assert.equal(data.health.status,'OWNER_RECONCILIATION_REQUIRED');
+ assert.equal(data.health.allPhonesUnavailable,true);
+ assert.equal(data.health.phoneFieldsMissingOrInvalid,25);
+ assert.equal(data.health.ownerReviewCount,25);
+ assert.equal(data.health.researchCandidates,0);
+});
+test('matching records with isolated genuinely blank phones can be reviewed for research',()=>{
+ const data=run([row('a','3055550101'),row('b')],[cache('a','3055550101'),cache('b')]);
+ assert.equal(data.health.status,'CONTACT_REVIEW_REQUIRED');
+ assert.equal(data.health.researchCandidates,1);
+ assert.equal(data.health.ownerReviewCount,0);
+});
