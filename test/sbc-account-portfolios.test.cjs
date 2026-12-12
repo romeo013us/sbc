@@ -357,3 +357,13 @@ test('Supervisor status endpoint rejects nonowners before SQL and isolates owner
  const owner=res();await runWithTenantContext({tenantId:5},()=>handler({user:{role:'owner',active:true,tenantId:5}},owner));
  assert.equal(owner.code,200);assert.equal(owner.body.audioAvailable,false);assert.equal(owner.body.supervisionMode,'STATUS_ONLY');assert.equal(owner.headers['Cache-Control'],'no-store');assert.equal(queries,1);
 });
+
+test('owner workstation parity panel uses read-only comparison and preserves mirrored assets',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const ui=fs.readFileSync(path.join(__dirname,'../public/sbc-account-portfolios-v1.js'),'utf8');
+ assert.equal(ui,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-portfolios-v1.js'),'utf8'));
+ assert.match(ui,/Workstation Integrity 360/);
+ assert.match(ui,/request\('\/workstation-parity\/'\+encodeURIComponent\(uid\)\)/);
+ assert.match(ui,/p\.callingAuthorized!==false/);
+ assert.match(ui,/SQL_PHONE_MISSING/);
+});
