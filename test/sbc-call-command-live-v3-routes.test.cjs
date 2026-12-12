@@ -144,13 +144,13 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   const locked=await request('POST',url+'/call-start',{requestId});
   assert.equal(locked.status,409);assert.equal(state.events.filter(e=>e.activity_type==='sbc_call_command_v3').length,0);
   denyLock=false;
-  const older={id:'ccv3_'+'e'.repeat(32),tenant_id:7,activity_type:'sbc_call_command_v3',created_at:'2026-11-30 15:00:00',meta_json:JSON.stringify({actorId:'m1',tenantId:7,customerId:'older-customer',status:'DIALING',expiresAt:'2026-11-30T15:02:00Z'})};
+  const older={id:'ccv3_'+'e'.repeat(32),tenant_id:7,activity_type:'sbc_call_command_v3',created_at:'2026-11-30 15:00:00',meta_json:JSON.stringify({actorId:'m1',tenantId:7,customerId:'older-customer',status:'DIALING',expiresAt:'2026-11-30T15:02:00.000Z'})};
   state.events.push(older);
   assert.equal((await request('POST',url+'/call-start',{requestId})).status,409,'older unresolved dialing session remains locked');
   state.events.pop();
   assert.equal(activeLock,null);
   // A large history of abandoned, expired preparations must not consume the active-session limit.
-  const expired=Array.from({length:300},(_,i)=>({...older,id:'expired-'+i,meta_json:JSON.stringify({actorId:'m1',tenantId:7,customerId:'older-customer',status:'PREPARED',expiresAt:'2026-11-30T15:02:00Z'})}));
+  const expired=Array.from({length:300},(_,i)=>({...older,id:'expired-'+i,meta_json:JSON.stringify({actorId:'m1',tenantId:7,customerId:'older-customer',status:'PREPARED',expiresAt:'2026-11-30T15:02:00.000Z'})}));
   state.events.push(...expired);
   const prepared=await request('POST',url+'/call-start',{requestId});
   assert.equal(prepared.status,200,JSON.stringify(prepared.data));
