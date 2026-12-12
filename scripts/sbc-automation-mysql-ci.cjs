@@ -117,7 +117,7 @@ async function main(pool){
  await assert.rejects(reserve('f'),/PHONE_24H_LIMIT/);
  await pool.query("UPDATE sbc_activities SET created_at=UTC_TIMESTAMP()-INTERVAL 26 HOUR WHERE activity_type='sbc_legacy_voice_permit' AND tenant_id=1");
  await reserve('f');
- await pool.query("ALTER TABLE sbc_customers ADD COLUMN updated_at DATETIME, ADD COLUMN email VARCHAR(255) DEFAULT 'valid@fixture.test', ADD COLUMN source VARCHAR(100) DEFAULT 'Research', ADD COLUMN industry VARCHAR(120) DEFAULT 'Retail', ADD COLUMN follow_up DATE NULL");
+ await pool.query("ALTER TABLE sbc_customers ADD COLUMN updated_at DATETIME, ADD COLUMN email VARCHAR(255) DEFAULT 'valid@fixture.test', ADD COLUMN source VARCHAR(100) DEFAULT 'Research', ADD COLUMN industry VARCHAR(120) DEFAULT 'Retail', ADD COLUMN follow_up DATE NULL, ADD COLUMN website VARCHAR(500) DEFAULT ''");
  await pool.query('CREATE TABLE sbc_quotes (id VARCHAR(80),tenant_id BIGINT,status VARCHAR(40),updated_at DATETIME,valid_until DATE NULL)');
  await pool.query("INSERT INTO sbc_customers (id,tenant_id,status,updated_at) VALUES ('stale',1,'New',UTC_TIMESTAMP()-INTERVAL 5 HOUR),('recent',1,'New',UTC_TIMESTAMP()),('other',2,'New',UTC_TIMESTAMP()-INTERVAL 8 HOUR)");
  await pool.query("INSERT INTO sbc_quotes (id,tenant_id,status,updated_at) VALUES ('old',1,'Sent',UTC_TIMESTAMP()-INTERVAL 6 DAY),('won',1,'Accepted',UTC_TIMESTAMP()-INTERVAL 8 DAY)");
@@ -223,6 +223,26 @@ async function main(pool){
  assert.equal((await route()).created,1);
  await assert.rejects(review.discoverWave6(pool,1,()=>false),/WRITER_CLOSED/);
  console.log('PASS Wave 6: renewal stages and repeat billing-cycle identity, no billing changes');
+ // Wave 7: missing assigned dial numbers, possible company-domain duplicates, and aged supplier jobs.
+ await pool.query("INSERT INTO sbc_customers (id,tenant_id,status,phone,email,source,industry,assigned_to,website,updated_at) VALUES ('no-dial',1,'Lead','','owner@dial.test','Research','Retail','rep','',UTC_TIMESTAMP()),('bad-dial',1,'Lead','123','bad@dial.test','Research','Retail','rep','',UTC_TIMESTAMP()),('unassigned-no-dial',1,'Lead','','unassigned@dial.test','Research','Retail','','',UTC_TIMESTAMP()),('blocked-no-dial',1,'DNC','','blocked@dial.test','Research','Retail','rep','',UTC_TIMESTAMP()),('foreign-no-dial',2,'Lead','','foreign@dial.test','Research','Retail','rep','',UTC_TIMESTAMP()),('domain-a',1,'Lead','+13055550121','a@domain.test','Research','Retail','','https://www.business.test/contact',UTC_TIMESTAMP()),('domain-b',1,'Lead','+13055550122','b@domain.test','Research','Retail','','http://business.test/',UTC_TIMESTAMP()),('foreign-domain',2,'Lead','+13055550123','f@domain.test','Research','Retail','','https://business.test',UTC_TIMESTAMP()),('shared-a',1,'Lead','+13055550124','s1@domain.test','Research','Retail','','https://facebook.com/a',UTC_TIMESTAMP()),('shared-b',1,'Lead','+13055550125','s2@domain.test','Research','Retail','','https://facebook.com/b',UTC_TIMESTAMP()),('malformed-domain',1,'Lead','+13055550126','m@domain.test','Research','Retail','','https://business.test@other.test',UTC_TIMESTAMP())");
+ await seedJob('supplier-aging',1,'paid-checkout','vistaprint','submitted','submitted','VP-AGING');
+ await seedJob('supplier-recent',1,'paid-checkout','vistaprint','submitted','submitted','VP-RECENT');
+ await seedJob('supplier-aged-canceled',1,'paid-checkout','vistaprint','cancelled','submitted','VP-CANCEL');
+ await seedJob('supplier-aged-foreign',2,'foreign-checkout','vistaprint','submitted','submitted','VP-FOREIGN');
+ await seedJob('supplier-aged-backorder',1,'paid-checkout','vistaprint','submitted','backordered','VP-BACKORDER');
+ await pool.query("UPDATE sbc_fulfillment_jobs SET updated_at=UTC_TIMESTAMP()-INTERVAL 8 DAY WHERE id IN ('supplier-aging','supplier-aged-canceled','supplier-aged-foreign','supplier-aged-backorder')");
+ const [beforeLead7]=await pool.query('SELECT * FROM sbc_customers ORDER BY tenant_id,id');
+ const [beforeVendor7]=await pool.query('SELECT * FROM sbc_fulfillment_jobs ORDER BY tenant_id,id');
+ assert.equal(await review.discoverWave7(pool,1,()=>true),5);
+ assert.equal(await review.discoverWave7(pool,1,()=>true),0);
+ const [wave7]=await pool.query("SELECT event_type,entity_id FROM sbc_revenue_event_jobs WHERE tenant_id=1 AND event_type IN ('lead.phone.review','lead.domain.review','vendor.aging') ORDER BY event_type,entity_id");
+ assert.deepEqual(wave7.map(x=>[x.event_type,x.entity_id]),[['lead.domain.review','domain-a'],['lead.domain.review','domain-b'],['lead.phone.review','bad-dial'],['lead.phone.review','no-dial'],['vendor.aging','supplier-aging']]);
+ assert.equal((await route()).created,5);
+ assert.deepEqual((await pool.query('SELECT * FROM sbc_customers ORDER BY tenant_id,id'))[0],beforeLead7);
+ assert.deepEqual((await pool.query('SELECT * FROM sbc_fulfillment_jobs ORDER BY tenant_id,id'))[0],beforeVendor7);
+ await assert.rejects(review.discoverWave7(pool,1,()=>false),/WRITER_CLOSED/);
+ console.log('PASS Wave 7: assigned phone readiness, duplicate company domains, supplier aging and tenant fences');
+
 
 
 

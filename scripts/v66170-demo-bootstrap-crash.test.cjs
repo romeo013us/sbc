@@ -18,7 +18,7 @@ test('demo-role bootstrap responds from isolated synthetic data, without a Refer
     app:{get(_path,_auth,fn){handler=fn}},auth:()=>{},
     CATALOG:{packages:[]},CALL_SCRIPTS:{},storageMode:'TEST',BUILD_VERSION:'66.0.0',
     MYSQL_RECOVERY_REQUIRED:false,SBC_ROLE_PERMISSIONS:{demo:['dashboard']},
-    require(name){assert.equal(name,'./enterprise/sbc-demo-bootstrap.cjs');return require(path.join(root,'enterprise/sbc-demo-bootstrap.cjs'))}
+    require(name){assert.ok(['./enterprise/sbc-demo-bootstrap.cjs','./enterprise/sbc-website-checkout-offers.cjs'].includes(name),'unexpected bootstrap dependency');return require(path.join(root,name))}
   };
   const load=(source.includes(bootstrapImport)?bootstrapImport+'\n':'')+source.slice(start,end)+'\n});';
   vm.runInNewContext(load,context,{filename:'server-demo-bootstrap-excerpt.js',timeout:2000});
@@ -28,6 +28,7 @@ test('demo-role bootstrap responds from isolated synthetic data, without a Refer
   assert.equal(output.headers['Cache-Control'],'no-store');
   assert.equal(output.body.user.role,'demo');
   assert.equal(output.body.settings.office,'DEMO MODE');
+  assert.deepEqual(JSON.parse(JSON.stringify(output.body.catalog.publishedPackages)),require('../enterprise/sbc-website-checkout-offers.cjs').publishedPriceBook());
   for(const field of ['customers','activities','callReports','quotes','orders','renewals','appointments','sequences','sequenceEnrollments','emailTemplates','tasks','portalAccounts','portalMessages']){
     assert(Array.isArray(output.body[field]),field+' must be an array');
   }

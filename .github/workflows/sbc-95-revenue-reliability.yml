@@ -65,7 +65,8 @@ jobs:
           node scripts/v6631-legacy-journey-contract.test.cjs
           node scripts/v6670-quote-order-journey.test.cjs
           node scripts/v6671-square-webhook-readback.test.cjs
-          node --test test/sbc-square-webhook-receipt.test.cjs test/sbc-automation-finance.test.cjs test/sbc-monetization-queue-recovery.test.cjs test/sbc-autonomy-business-events.test.cjs test/sbc-autonomy-runtime.test.cjs test/sbc-autonomy-ledger.test.cjs
+          node --test test/sbc-square-webhook-receipt.test.cjs test/sbc-automation-finance.test.cjs test/sbc-monetization-queue-recovery.test.cjs test/sbc-autonomy-business-events.test.cjs test/sbc-autonomy-runtime.test.cjs test/sbc-autonomy-ledger.test.cjs test/sbc-workstation-watchdog.test.cjs
+          node --test scripts/sbc-sales-approval-recheck.test.cjs
           node --test test/sbc-automation-scorecard.test.cjs test/sbc-owner-executive-360.test.cjs test/sbc-native-service-agents.test.cjs test/sbc-promotion-ci.test.cjs test/sbc-automation-acceptance.test.cjs
           node --test scripts/v66164-owner-csv-1000.test.cjs test/sbc-sales-p0p1.test.cjs test/sbc-connected-journey.test.cjs
           node scripts/v6672-site-checkout.test.cjs

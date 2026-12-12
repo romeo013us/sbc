@@ -26,6 +26,8 @@ const expected = [
   'GET /api/v6606/crm/account-portfolios/launch-readiness',
   'GET /api/v6606/crm/account-portfolios/allocation-preview',
   'GET /api/v6606/crm/account-portfolios/summary',
+  'GET /api/v6606/crm/account-portfolios/call-system-readiness',
+  'GET /api/v6606/crm/account-portfolios/workstation-parity/:managerId',
   'POST /api/v6606/crm/account-portfolios/assign-batch',
   'POST /api/v6606/crm/account-portfolios/:id/transfer',
   'POST /api/v6606/crm/account-portfolios/:id/follow-up',
@@ -95,6 +97,19 @@ async function main() {
   await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>supervisorRoute({user:{role:'account_manager',active:true,tenantId:1}},deniedSupervisor));
   assert.equal(deniedSupervisor.statusCode,403,'supervisor status is owner only');
   assert.equal(recoveryConnections,0,'unauthorized supervisor must never connect to SQL');
+
+  // Explicit allowlist expansion for the two read-only owner diagnostics.
+  for(const endpoint of ['/api/v6606/crm/account-portfolios/call-system-readiness','/api/v6606/crm/account-portfolios/workstation-parity/:managerId']){
+    const handler=findHandler(bootApp,'GET',endpoint);
+    const denied=mockResponse();
+    await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>handler({user:{role:'account_manager',active:true,tenantId:1},params:{managerId:'manager'}},denied));
+    assert.equal(denied.statusCode,403,'diagnostic is owner only: '+endpoint);
+    assert.equal(recoveryConnections,0,'staff diagnostic must never connect to SQL');
+    const missing=mockResponse();
+    await handler({user:{role:'owner',active:true,tenantId:1},params:{managerId:'manager'}},missing);
+    assert.equal(missing.statusCode,403,'diagnostic requires tenant context: '+endpoint);
+    assert.equal(recoveryConnections,0,'unscoped diagnostic must never connect to SQL');
+  }
 
   const lockedRes = mockResponse();
   await findHandler(bootApp, 'POST', '/api/v65110/crm/leads')({ user: { role: 'owner', username: 'owner' }, tenantId: 1, body: { businessName: 'Locked Test Lead' } }, lockedRes);

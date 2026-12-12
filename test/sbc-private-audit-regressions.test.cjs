@@ -43,6 +43,7 @@ test('actual MySQL hydration retains relational address, routing and staff appro
 
 test('actual session and bootstrap responses expose read-only Preview to client write guards',async()=>{
  let handler;const context={app:{get:(_path,_auth,fn)=>{handler=fn}},auth:()=>{},ADMIN_PASSWORD:false,BUILD_VERSION:'66.0.0',SBC_RUNTIME_READ_ONLY:true,MYSQL_RECOVERY_REQUIRED:false,
+  require(name){assert.equal(name,'./enterprise/sbc-website-checkout-offers.cjs');return require('../enterprise/sbc-website-checkout-offers.cjs');},
   CATALOG:{packages:[]},CALL_SCRIPTS:{},SBC_ROLE_PERMISSIONS:{account_manager:[]},storageMode:'mysql-relational-read-only',db:{settings:{},customers:[],activities:[],orders:[]},
   squareConfigured:()=>false,squareWebhookConfigured:()=>false,squareEnvironment:()=> 'sandbox',squarePaymentRecords:()=>[],ecosystemOrderSplit:()=>({}),opsOverview:()=>({counts:{},pipeline:{}}),isLornaLeadAccount:()=>false};
  const req={user:{id:'am1',name:'Synthetic Manager',role:'account_manager',active:true}};
@@ -51,6 +52,7 @@ test('actual session and bootstrap responses expose read-only Preview to client 
  vm.runInNewContext(source.slice(start,end),context);let res=response();await handler(req,res);assert.equal(res.body.readOnly,true);
  start=source.indexOf("app.get('/api/bootstrap'");end=source.indexOf('res.json(base)});',start)+'res.json(base)});'.length;
  vm.runInNewContext(source.slice(start,end),context);res=response();await handler(req,res);assert.equal(res.body.readOnly,true);
+ assert.deepEqual(JSON.parse(JSON.stringify(res.body.catalog.publishedPackages)),require('../enterprise/sbc-website-checkout-offers.cjs').publishedPriceBook());
  context.SBC_RUNTIME_READ_ONLY=false;res=response();await handler(req,res);assert.equal(res.body.readOnly,false);
 });
 

@@ -94,3 +94,25 @@ test('call authorization cannot override closed, archived or duplicate account r
   assert.equal(v3.evaluate({...opt,account:row}).allowed,false,status);
  }
 });
+
+test('call console distinguishes system configuration from contact review and hides setup keys from staff',()=>{
+ const ui=require('../public/sbc-call-command-live-v3.js');
+ const payload={ok:true,liveCallAvailable:false,reasons:['PHONE_INVALID','PHONE_NOT_VERIFIED','DNC_SCREENING_REQUIRED','OUTREACH_AUTHORIZATION_REQUIRED','CALLING_BASIS_UNVERIFIED','PROSPECT_TIME_ZONE_UNVERIFIED','VOICE_PROVIDER_NOT_READY','CALL_COMMAND_NOT_ENABLED'],activationState:'PROVIDER_SETUP_REQUIRED',missingSettings:['TWILIO_API_KEY_SID','SBC_CALL_COMMAND_TWIML_APP_SID']};
+ const owner=ui.statusText(payload,'owner'),staff=ui.statusText(payload,'account_manager');
+ assert.match(owner,/TWILIO_API_KEY_SID/);assert.match(owner,/SBC_CALL_COMMAND_TWIML_APP_SID/);
+ assert.match(owner,/Contact review/);assert.match(staff,/Owner action/);
+ assert.doesNotMatch(staff,/TWILIO_API_KEY_SID|SBC_CALL_COMMAND_TWIML_APP_SID/);
+ assert.doesNotMatch(owner,/\.\./);assert.doesNotMatch(staff,/\.\./);
+ assert.match(ui.statusText({ok:true,liveCallAvailable:false,reasons:['CALL_COMMAND_NOT_ENABLED'],activationState:'PAUSED_BY_OWNER'},'owner'),/paused by owner/i);
+});
+
+test('owner system snapshot fails closed and never returns credentials or grants calling',()=>{
+ const cfg=v3.settings({SBC_PUBLIC_URL:'https://sbc.example',TWILIO_ACCOUNT_SID:'AC'+'1'.repeat(32),TWILIO_API_KEY_SID:'SK'+'2'.repeat(32),TWILIO_API_KEY_SECRET:'test-secret',SBC_CALL_COMMAND_TWIML_APP_SID:'AP'+'3'.repeat(32),TWILIO_PHONE_NUMBER:'+13055550199',TWILIO_AUTH_TOKEN:'test-token'});
+ const ready=v3.systemReadiness({cfg,databaseReady:true,sdkReady:true,loggingReady:true});
+ assert.equal(ready.status,'CONFIGURATION_READY');assert.equal(ready.liveProviderVerified,false);assert.equal(ready.callingAuthorized,false);
+ assert.doesNotMatch(JSON.stringify(ready),/test-secret|test-token|13055550199|AC1{32}/);
+ const blocked=v3.systemReadiness({cfg,databaseReady:true,sdkReady:false,loggingReady:false});
+ assert.equal(blocked.status,'BLOCKED');assert.deepEqual(blocked.holds,['VOICE_SDK_UNAVAILABLE','CALL_LOG_NOT_READY']);
+ const missing=v3.systemReadiness({cfg:v3.settings({}),databaseReady:false,sdkReady:true,loggingReady:false});
+ assert.equal(missing.status,'BLOCKED');assert.ok(missing.missingSettings.includes('TWILIO_ACCOUNT_SID'));assert.ok(missing.holds.includes('MYSQL_UNAVAILABLE'));
+});

@@ -28,3 +28,23 @@ test('all 200 IDs retain their division sizes and every scoped claim links to a 
  assert.throws(()=>gate.catalog(doc,' '),/UNBOUND/);
  assert.throws(()=>gate.catalog(doc.replace(/\| 200 .*/,''),workflow),/INCOMPLETE/);
 });
+
+test('completion reports exact unfinished IDs and never equates partial coverage with completion',()=>{
+ const progress=gate.completion(doc,workflow);
+ assert.equal(progress.total,200);
+ assert.equal(progress.fullCandidateCount,gate.catalog(doc,workflow).Candidate);
+ assert.equal(progress.remaining,200-progress.fullCandidateCount);
+ assert.equal(progress.incomplete.length,progress.remaining);
+ assert.equal(progress.fullCandidateCoverage,progress.remaining===0);
+ assert.equal(progress.productionCertified,false);
+ if(progress.remaining)assert.throws(()=>gate.requireComplete(doc,workflow),/AUTOMATION_200_INCOMPLETE/);
+ else assert.equal(gate.requireComplete(doc,workflow).fullCandidateCoverage,true);
+});
+test('parallel release merges cannot silently misstate division or program totals',()=>{
+ const line=doc.split('\n').find(l=>l.startsWith('| **Program** |'));
+ const cells=line.split('|');cells[3]=' 200 ';const tampered=doc.replace(line,cells.join('|'));
+ assert.throws(()=>gate.catalog(tampered,workflow),/AUTOMATION_SUMMARY_MISMATCH/);
+ const division=doc.split('\n').find(l=>l.startsWith('| Lead Intake & CRM Routing |'));
+ const fields=division.split('|');fields[3]=' 15 ';
+ assert.throws(()=>gate.catalog(doc.replace(division,fields.join('|')),workflow),/AUTOMATION_SUMMARY_MISMATCH/);
+});
