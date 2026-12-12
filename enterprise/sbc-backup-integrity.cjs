@@ -61,4 +61,19 @@ async function cycle({pool,tenant,canWrite,verifyBackup=verify,...options}){
  }
  return {created,eligible:1,held:1,remaining:0,integrityVerified:report.integrityVerified,fresh:report.fresh,restoreVerified:false,backupStatus:report.status,externalCalls:0};
 }
-module.exports={verify,cycle};
+// Bound full-file I/O to once per 15 minutes per configured evidence pin.
+function createVerifier({interval=900000,verifyBackup=verify}={}){
+ if(!Number.isSafeInteger(interval)||interval<60000||interval>900000)throw Error('INVALID_BACKUP_INTERVAL');
+ let last=null;
+ return async options=>{
+  const clock=options.clock||Date.now,now=clock(),key=JSON.stringify([options.root,options.manifestSha256]);
+  if(options.canRead&&options.canRead()!==true)throw Error('AUTONOMY_WRITER_CLOSED');
+  if(!Number.isSafeInteger(now)||now<0)throw Error('INVALID_BACKUP_CLOCK');
+  if(!last||last.key!==key||now<last.at||now-last.at>=interval){
+   const report=await verifyBackup(options);last={key,at:now,report};
+  }
+  const report=last.report,expired=report.fresh===true&&now-Date.parse(report.completedAt)>DAY;
+  return {...report,...(expired?{fresh:false,status:'BACKUP_STALE'}:{}),checkedAt:new Date(last.at).toISOString()};
+ };
+}
+module.exports={verify,cycle,createVerifier};
