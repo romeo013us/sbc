@@ -327,7 +327,7 @@
  function page(view){
   if(!document.getElementById('view-'+view))return;
   if(view!==state.view&&window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before switching workspace tabs.',true);return;}
-  const wasCalls=state.view==='calls';state.view=view;document.body.dataset.sbcAmPhoneFirst=String(view==='calls');
+  const wasCalls=state.view==='calls';if(wasCalls&&view!=='calls'&&$('sbcAmIndependentPhoneHost')?.children.length)window.SBCCallCommandLiveV3?.close();state.view=view;document.body.dataset.sbcAmPhoneFirst=String(view==='calls');
   const more=$('sbcApexMoreTools');if(more&&more.querySelector('[data-view="'+view+'"]'))more.open=true;
   const content=$('sbcAmPortfolioContent'),host=$(view==='calls'?'sbcAmCallsHost':'sbcAmPortfolioHome');
   if(content&&host&&content.parentElement!==host)host.appendChild(content);
@@ -571,7 +571,7 @@ async function load(){
  workspaceLoad=loadWorkspace().finally(()=>{workspaceLoad=null;});
  return workspaceLoad;
 }
-async function loadWorkspace(){message('');state.portfolioStatus='pending';++revenueActionsRequest;++handoffRead;++socialRead;apexRows=null;apexIndex=0;renderApexStart();renderProfessionalWorkspace();try{
+async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return message('End the active call before refreshing.',true);if($('sbcAmIndependentPhoneHost')?.children.length)window.SBCCallCommandLiveV3?.close();message('');state.portfolioStatus='pending';++revenueActionsRequest;++handoffRead;++socialRead;apexRows=null;apexIndex=0;renderApexStart();renderProfessionalWorkspace();try{
   const me=await fetch('/api/me',{credentials:'same-origin',headers:{Accept:'application/json'}});
   const identity=await me.json().catch(()=>({}));
   if(!me.ok||identity.ok!==true||!['owner','account_manager'].includes(identity.user?.role)||identity.user.active===false)throw Error('ACCOUNT_MANAGER_AUTHORIZATION_REQUIRED');
@@ -659,7 +659,7 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
   updatePlay();
  }
 
- function openAccount(id){if(state.selected&&state.selected!==id&&window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before opening another account.',true);return;}const a=state.accounts.find(x=>x.id===id);if(!a)return;state.selected=id;
+ function openAccount(id){if(window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before opening another account.',true);return;}const a=state.accounts.find(x=>x.id===id);if(!a)return;state.selected=id;
   $('accountDetail').hidden=false;$('detailTitle').textContent=a.businessName;const advanced=$('sbcAmAdvancedAccount');if(advanced)advanced.open=false;
   $('accountFacts').innerHTML=`<p class="muted">${escapeHtml(a.status)} · ${escapeHtml(a.phone||'Phone not recorded')}${a.doNotContact?' · Contact restricted':''}</p>`+productionReview(a)+
    '<button type="button" class="button secondary" data-action="generate-website" data-id="'+escapeHtml(a.id)+'">✨ Generate website · ChatGPT + Website ZIP</button>';
@@ -1003,7 +1003,8 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
    const phone=window.SBCCallCommand?.cleanPhone(manualNumber.value);
    if(!phone)return manualSay('Enter a valid phone number, including country code when needed.');
    const matches=state.accounts.filter(a=>window.SBCCallCommand?.cleanPhone(a.phone)===phone&&!blockedAccount(a));
-   if(matches.length!==1)return manualSay(matches.length?'Multiple matching accounts. Choose the correct account from the lead list.':'This number is not in your assigned contacts. Independent dialing is not available in this release.');
+   if(matches.length>1)return manualSay('Multiple matching accounts. Choose the correct contact.');
+   if(matches.length===0){window.SBCCallCommand?.clear();state.selected=null;$('accountDetail').hidden=true;window.SBCCallCommandLiveV3?.openManual({phone,role:state.role,lang:state.lang});return manualSay('Independent number · review call readiness below. No CRM record is required.');}
    openAccount(matches[0].id);
    manualSay('Matched '+String(matches[0].businessName||'assigned account')+'. Review server call readiness below and press Call Now when permitted.');
   };
