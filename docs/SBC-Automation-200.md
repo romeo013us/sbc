@@ -15,12 +15,12 @@ The engineering target is **9.88 / 10** across ten equally weighted categories. 
 | Messaging 360 & Communications | 15 | 1 | 9 | 0 | 5 |
 | System Reliability & Governance | 20 | 1 | 10 | 0 | 9 |
 | Call Command & Voice Authorization | 15 | 1 | 3 | 3 | 8 |
-| Print, Reseller & Vendor Fulfillment | 15 | 1 | 4 | 0 | 10 |
+| Print, Reseller & Vendor Fulfillment | 15 | 1 | 5 | 0 | 9 |
 | Financial Fortress | 15 | 0 | 2 | 2 | 11 |
-| Lead Enrichment & Data Hygiene | 15 | 1 | 2 | 1 | 11 |
+| Lead Enrichment & Data Hygiene | 15 | 1 | 3 | 1 | 10 |
 | Client Portal, Retention & Academy | 15 | 0 | 1 | 1 | 13 |
 | Enterprise Security & Self-Healing | 25 | 2 | 10 | 0 | 13 |
-| **Program** | **200** | **12** | **66** | **9** | **113** |
+| **Program** | **200** | **12** | **68** | **9** | **111** |
 
 Wave 2 adds six rule-based review topics to the minute worker, bounded to two candidates per topic (one under backpressure). Source records are rechecked under transaction lock; each internal handoff is deduplicated by tenant, topic and record. This is candidate source scope, not a passing CI or production claim.
 
@@ -60,7 +60,7 @@ Wave 6 adds upcoming and overdue non-domain renewal review rules keyed by record
 | 004 | Vertical Auto-Tagging | Partial | Owner CSV imports classify a single recognizable business-name vertical, preserve explicit industry, and leave ambiguous names unclassified; other intake paths not changed. | [test](../scripts/v66164-owner-csv-1000.test.cjs) |
 | 005 | Round-Robin / Rule Assignment | Partial | Checks assignment ownership against CRM before the Sales handoff. No new reassignment algorithm. | [test](../test/sbc-autonomy-business-events.test.cjs) |
 | 006 | Instant SMS/Email Acknowledgment | Unassessed | — | — |
-| 007 | Bad-Data Quarantine | Partial | Counts records with neither usable phone nor email. No quarantine moves. | [test](../test/sbc-automation-scorecard.test.cjs) |
+| 007 | Bad-Data Quarantine | Partial | Counts records with neither usable phone nor email; also routes assigned active leads missing syntactically usable dial numbers to Research. No automatic quarantine or verification. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 008 | Lead Source Attribution | Partial | Flags missing lead source for Research. Does not invent attribution. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 009 | Stale Lead Re-Queue | Candidate | Queue one Research review per new lead unchanged over four hours. Recheck under lock. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 010 | Timezone Lookup by Area Code | Unassessed | — | — |
@@ -218,7 +218,7 @@ Wave 6 adds upcoming and overdue non-domain renewal review rules keyed by record
 | 127 | Notary & Compliance Document Timestamping | Unassessed | — | — |
 | 128 | Physical Mail Return-to-Sender Handler | Unassessed | — | — |
 | 129 | Multi-Vendor Split Router | Unassessed | — | — |
-| 130 | Vendor SLA Breach Escalation | Unassessed | — | — |
+| 130 | Vendor SLA Breach Escalation | Partial | Flags open submitted supplier jobs with known order references unchanged for over seven days. An internal review threshold, not a contractual SLA or confirmed breach. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 
 ### 9. Financial Fortress
 
@@ -248,7 +248,7 @@ Wave 6 adds upcoming and overdue non-domain renewal review rules keyed by record
 | 147 | Website Live-Status Probe | Unassessed | — | — |
 | 148 | Google Business Profile (GBP) Gap Detector | Unassessed | — | — |
 | 149 | SIC / NAICS Vertical Mapper | Unassessed | — | — |
-| 150 | Duplicate Company Domain Merger | Unassessed | — | — |
+| 150 | Duplicate Company Domain Merger | Partial | Flags possible same-tenant duplicates with matching explicit HTTP(S) business website hosts; excludes common shared social/hosting domains. No automatic merge. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 151 | Lorna Upload Quarantine Diff | Partial | Owner CSV preview reports per-row duplicates, classification basis and malformed contact flags without writes; no automatic quarantine or Lorna-specific upload mutation. | [test](../scripts/v66164-owner-csv-1000.test.cjs) |
 | 152 | Area-Code Geographic Tagging | Unassessed | — | — |
 | 153 | Competitor Tech-Stack Fingerprinter | Unassessed | — | — |
