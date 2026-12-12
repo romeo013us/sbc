@@ -2,7 +2,7 @@
 // Authenticated SBC account workflow + signed Twilio callback, no schema changes.
 // Calls are NEVER placed by this module; only a human click from Voice SDK
 // may request a one-time permit. MySQL is authoritative for all permits.
-const {randomUUID}=require('node:crypto');
+const {randomUUID,createHash}=require('node:crypto');
 const {requireTenantContext}=require('../enterprise/tenant-context.cjs');
 const {positiveTenantId}=require('../enterprise/repositories/customer-repository.cjs');
 const V3=require('../enterprise/sbc-call-command-live-v3.cjs');
@@ -117,6 +117,96 @@ function signed(req,cfg){
   origins:[cfg.origin],validateRequest:getTwilio()?.validateRequest});
 }
 function appendActivitySql(){return 'INSERT INTO sbc_activities (id,activity_type,message,meta_json,created_at,tenant_id) VALUES (?,?,?,?,?,?)'}
+// Independent number permissions are tenant-scoped activity records, not customer records.
+const MANUAL_TYPE='sbc_manual_number_permission_v1';
+const manualEnabled=()=>process.env.SBC_CALL_COMMAND_MANUAL_ENABLED==='1';
+const manualId=(tenant,phone)=>'manual_'+createHash('sha256').update(String(tenant)+':'+phone).digest('hex').slice(0,40);
+async function manualRecord(conn,tenant,phone,lock=false){
+ const id=manualId(tenant,phone);
+ const [rows]=await conn.query('SELECT id,meta_json,tenant_id FROM sbc_activities WHERE id=? AND activity_type=? LIMIT 1'+(lock?' FOR UPDATE':''),[id,MANUAL_TYPE]);
+ if(!Array.isArray(rows)||rows.length>1)throw Error('MANUAL_PERMISSION_UNAVAILABLE');
+ if(!rows.length)return null;
+ const m=parseAttempt(rows[0]);
+ if(!m||Number(rows[0].tenant_id)!==tenant||Number(m.tenantId)!==tenant||m.phone!==phone||rows[0].id!==id)throw Error('MANUAL_PERMISSION_UNAVAILABLE');
+ return m;
+}
+async function checkManualNumber(conn,ctx,tenant,phone){
+ const canonical="REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone,' ',''),'-',''),'(',''),')',''),'+',''),'.','')";
+ const digits=phone.replace(/\D/g,'');
+ const [rows]=await conn.query('SELECT id,phone,status,assigned_to,account_notes_json,tenant_id FROM sbc_customers WHERE tenant_id=? AND id<>? AND '+canonical+' IN (?,?) LIMIT 501',[tenant,'',digits,digits.slice(-10)]);
+ if(!Array.isArray(rows)||rows.length>500)throw Error('DNC_PHONE_CHECK_INCOMPLETE');
+ const matches=rows.filter(r=>V3.phone(r.phone)===phone);
+ if(matches.some(r=>V3.isSuppressed(r,cachedAccount(ctx,r))))throw Error('DNC_PHONE_SUPPRESSED');
+ if(matches.length)throw Error('USE_EXISTING_CONTACT');
+}
+async function manualAuthorize(ctx,conn,user,tenant,phone,cfg,dialing=false){
+ const m=await manualRecord(conn,tenant,phone,true);
+ const row={tenant_id:tenant,assigned_to:String(user?.id||''),phone,status:'Lead'};
+ const cert=m?.revoked===false?m.cert:null;
+ const scoped=V3.evaluate({account:row,user,tenantId:tenant,cert,providerReady:cfg.configured,loggingReady:typeof ctx.recoveryRequired==='function'&&ctx.recoveryRequired()===false,enabled:cfg.enabled&&manualEnabled(),now:new Date()});
+ const reasons=[...scoped.reasons];
+ const expiry=user?.expiresAt;
+ if(expiry&&(!Number.isFinite(Date.parse(expiry))||Date.parse(expiry)<=Date.now()))reasons.push('CALLER_NOT_AUTHORIZED');
+ if(user?.role==='account_manager'){
+  const worker=(ctx.db?.users||[]).find(u=>String(u.id)===String(user.id)&&Number(u.tenantId??u.tenant_id)===tenant&&u.role==='account_manager'&&u.active!==false);
+  if(!worker)reasons.push('ACCOUNT_MANAGER_NOT_ACTIVE');
+  let cleared=false;try{cleared=!!worker&&typeof ctx.academyCleared==='function'&&(await ctx.academyCleared(worker,conn))===true}catch{}
+  if(!cleared)reasons.push('ACADEMY_CERTIFICATION_REQUIRED');
+  if((ctx.db?.settings?.v9?.timeEntries||[]).some(e=>String(e.userId)===String(user.id)&&!e.clockOut&&e.activeBreak))reasons.push('ACCOUNT_MANAGER_ON_BREAK');
+ }
+ try{await checkManualNumber(conn,ctx,tenant,phone)}catch(e){reasons.push(e.message==='USE_EXISTING_CONTACT'||e.message==='DNC_PHONE_SUPPRESSED'?e.message:'DNC_PHONE_CHECK_INCOMPLETE')}
+ if(!reasons.length){
+  try{await policy.check(conn,tenant,phone,{lock:dialing});}
+  catch(e){reasons.push(['PHONE_24H_LIMIT','OUTBOUND_PAUSED','DNC_PHONE_SUPPRESSED'].includes(e.message)?e.message:'DNC_PHONE_CHECK_INCOMPLETE');}
+ }
+ return {allowed:reasons.length===0,reasons,cert};
+}
+async function writeManualPermission(ctx,tenant,phone,record){
+ return transaction(ctx.mysqlPool,async conn=>{
+  const prior=await manualRecord(conn,tenant,phone,true);
+  const id=manualId(tenant,phone);
+  if(!record.revoked)await checkManualNumber(conn,ctx,tenant,phone);
+  if(prior){
+   const [out]=await conn.query('UPDATE sbc_activities SET meta_json=? WHERE tenant_id=? AND id=?',[JSON.stringify(record),tenant,id]);
+   if(out?.affectedRows!==1)throw Error('MANUAL_PERMISSION_NOT_DURABLE');
+  }else{
+   const [out]=await conn.query(appendActivitySql(),[id,MANUAL_TYPE,'SBC manual number permission',JSON.stringify(record),stamp(),tenant]);
+   if(out?.affectedRows!==1)throw Error('MANUAL_PERMISSION_NOT_DURABLE');
+  }
+  const [audit]=await conn.query(appendActivitySql(),['act_'+randomUUID().replace(/-/g,''),'sbc_manual_permission_audit_v1','SBC manual number permission review',JSON.stringify(record),stamp(),tenant]);
+  if(audit?.affectedRows!==1)throw Error('MANUAL_PERMISSION_AUDIT_FAILED');
+  return record;
+ });
+}
+async function prepareAttempt(conn,x,user,identity,requestId,id,phone,authorizationId,manual=false){
+    // A worker-scoped database lock serializes preparation even across accounts.
+    // DIALING never expires by age; only signed provider completion clears it.
+    const json="CASE WHEN JSON_VALID(meta_json) THEN meta_json ELSE '{}' END";
+    const field=k=>"JSON_UNQUOTE(JSON_EXTRACT("+json+", '$."+k+"'))";
+    const now=Date.now(),expiry=field('expiresAt'),status=field('status');
+    const utcPattern='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$';
+    const [recent]=await conn.query("SELECT id,meta_json FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND "+field('actorId')+"=? AND ("+status+"='DIALING' OR ("+status+"='PREPARED' AND ("+expiry+" IS NULL OR "+expiry+">? OR "+expiry+" NOT REGEXP ?))) ORDER BY created_at DESC LIMIT 251 FOR UPDATE",[x.tenant,TYPE,String(user.id),new Date(now).toISOString(),utcPattern]);
+    if(!Array.isArray(recent)||recent.length>250)throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
+    let replay=null;
+    for(const item of recent){
+     const m=parseAttempt(item);if(!m||m.actorId!==String(user.id)||Number(m.tenantId)!==x.tenant)throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
+     if(m.status==='DIALING')throw Error('ANOTHER_CALL_SESSION_ACTIVE');
+     if(m.status!=='PREPARED'||!Number.isFinite(Date.parse(m.expiresAt)))throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
+     if(Date.parse(m.expiresAt)<=now)continue;
+     if(m.requestId===requestId&&m.customerId===id&&m.phone===phone&&Boolean(m.manual)===manual&&!replay){replay={attemptId:item.id,identity,duplicate:true};continue;}
+     throw Error('ANOTHER_CALL_SESSION_ACTIVE');
+    }
+    if(replay)return replay;
+    const attemptId='ccv3_'+randomUUID().replace(/-/g,'');
+    const createdAt=new Date().toISOString();
+    const meta={customerId:id,tenantId:x.tenant,actorId:String(user.id),identity,
+     requestId,phone,authorizationId,manual,
+     createdAt,expiresAt:new Date(Date.now()+120000).toISOString(),status:'PREPARED'};
+    await conn.query(appendActivitySql(),[attemptId,TYPE,'SBC Call Command manual outbound attempt',
+     JSON.stringify(meta),stamp(),x.tenant]);
+    return {attemptId,identity,duplicate:false};
+
+}
 function register(app,{auth,getContext}){
  // Supervisor 360 phase 1: read-only owner status from existing durable attempts.
  // No new provider calls or audio access. Provider lookup is read-only and bounded.
@@ -243,32 +333,7 @@ function register(app,{auth,getContext}){
     if(!userAllowed(x.ctx,req,row,x.tenant))throw Error('ACCOUNT_NOT_ASSIGNED');
     const evaluation=await authorize(x.ctx,row,req.user,x.tenant,cfg,conn);
     if(!evaluation.result.allowed)throw Error('CALL_PREFLIGHT_DENIED');
-    // A worker-scoped database lock serializes preparation even across accounts.
-    // DIALING never expires by age; only signed provider completion clears it.
-    const json="CASE WHEN JSON_VALID(meta_json) THEN meta_json ELSE '{}' END";
-    const field=k=>"JSON_UNQUOTE(JSON_EXTRACT("+json+", '$."+k+"'))";
-    const now=Date.now(),expiry=field('expiresAt'),status=field('status');
-    const utcPattern='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$';
-    const [recent]=await conn.query("SELECT id,meta_json FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND "+field('actorId')+"=? AND ("+status+"='DIALING' OR ("+status+"='PREPARED' AND ("+expiry+" IS NULL OR "+expiry+">? OR "+expiry+" NOT REGEXP ?))) ORDER BY created_at DESC LIMIT 251 FOR UPDATE",[x.tenant,TYPE,String(req.user.id),new Date(now).toISOString(),utcPattern]);
-    if(!Array.isArray(recent)||recent.length>250)throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
-    let replay=null;
-    for(const item of recent){
-     const m=parseAttempt(item);if(!m||m.actorId!==String(req.user.id)||Number(m.tenantId)!==x.tenant)throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
-     if(m.status==='DIALING')throw Error('ANOTHER_CALL_SESSION_ACTIVE');
-     if(m.status!=='PREPARED'||!Number.isFinite(Date.parse(m.expiresAt)))throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
-     if(Date.parse(m.expiresAt)<=now)continue;
-     if(m.requestId===requestId&&m.customerId===id&&!replay){replay={attemptId:item.id,identity,duplicate:true};continue;}
-     throw Error('ANOTHER_CALL_SESSION_ACTIVE');
-    }
-    if(replay)return replay;
-    const attemptId='ccv3_'+randomUUID().replace(/-/g,'');
-    const createdAt=new Date().toISOString();
-    const meta={customerId:id,tenantId:x.tenant,actorId:String(req.user.id),identity,
-     requestId,phone:V3.phone(row.phone),authorizationId:evaluation.cert.id,
-     createdAt,expiresAt:new Date(Date.now()+120000).toISOString(),status:'PREPARED'};
-    await conn.query(appendActivitySql(),[attemptId,TYPE,'SBC Call Command manual outbound attempt',
-     JSON.stringify(meta),stamp(),x.tenant]);
-    return {attemptId,identity,duplicate:false};
+    return prepareAttempt(conn,x,req.user,identity,requestId,id,V3.phone(row.phone),evaluation.cert.id);
    },identity);
    // Token returned only AFTER the one-use server record committed.
    const token=V3.voiceToken(cfg,result.identity);
@@ -277,6 +342,56 @@ function register(app,{auth,getContext}){
     duplicate:result.duplicate,manualOnly:true});
   }catch(e){const code=String(e.message||'CALL_PREPARE_FAILED');
    return fail(res,code==='CALL_PREFLIGHT_DENIED'?403:code==='ANOTHER_CALL_SESSION_ACTIVE'?409:503,code)}
+ });
+ // Number-only calling has no dependency on account assignment or CRM creation.
+ app.post(WEB+'/manual/readiness',auth,async(req,res)=>{
+  const x=selectedContext(req,res,getContext);if(!x)return;
+  const phone=V3.phone(req.body?.phone);if(!phone)return fail(res,400,'PHONE_INVALID');
+  let conn;try{conn=await x.ctx.mysqlPool.getConnection();const cfg=V3.settings();
+   const a=await manualAuthorize(x.ctx,conn,req.user,x.tenant,phone,cfg);
+   res.setHeader('Cache-Control','no-store');return res.json({ok:true,liveCallAvailable:a.allowed,reasons:a.reasons,manualOnly:true});
+  }catch{return fail(res,503,'MANUAL_READINESS_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
+ });
+ app.post(WEB+'/manual/authorization',auth,async(req,res)=>{
+  const x=selectedContext(req,res,getContext,true);if(!x)return;
+  if(req.user.role!=='owner')return fail(res,403,'OWNER_REQUIRED');
+  const b=req.body||{},phone=V3.phone(b.phone),evidence=String(b.evidence||'').trim(),timezone=String(b.prospectTimeZone||'');
+  let tzOk=false;try{new Intl.DateTimeFormat('en-US',{timeZone:timezone}).format();tzOk=timezone.length<=65}catch{}
+  if(!phone||!tzOk||evidence.length<24||evidence.length>1200||!['phoneVerified','dncChecked','callingAuthorized','consentOrLegalBasisVerified','policyReviewed'].every(k=>b[k]===true))return fail(res,400,'CALL_AUTHORIZATION_EVIDENCE_REQUIRED');
+  const now=Date.now(),cert={id:'mauth_'+randomUUID().replace(/-/g,''),kind:V3.authKind,phone,authorizedAt:new Date(now).toISOString(),expiresAt:new Date(now+7*86400000).toISOString(),verifiedBy:String(req.user.id),phoneVerified:true,dncChecked:true,callingAuthorized:true,consentOrLegalBasisVerified:true,policyReviewed:true,prospectTimeZone:timezone,evidence};
+  try{await writeManualPermission(x.ctx,x.tenant,phone,{tenantId:x.tenant,phone,revoked:false,cert,actorId:String(req.user.id),at:cert.authorizedAt});return res.json({ok:true,durable:true,expiresAt:cert.expiresAt})}
+  catch(e){return fail(res,['USE_EXISTING_CONTACT','DNC_PHONE_SUPPRESSED'].includes(e.message)?409:503,e.message)}
+ });
+ app.post(WEB+'/manual/revoke',auth,async(req,res)=>{
+  const x=selectedContext(req,res,getContext,true);if(!x)return;
+  if(req.user.role!=='owner')return fail(res,403,'OWNER_REQUIRED');
+  const phone=V3.phone(req.body?.phone);if(!phone)return fail(res,400,'PHONE_INVALID');
+  try{await writeManualPermission(x.ctx,x.tenant,phone,{tenantId:x.tenant,phone,revoked:true,cert:null,actorId:String(req.user.id),at:new Date().toISOString()});return res.json({ok:true,durable:true,revoked:true})}catch{return fail(res,503,'REVOCATION_NOT_DURABLE')}
+ });
+ app.post(WEB+'/manual/start',auth,async(req,res)=>{
+  const x=selectedContext(req,res,getContext,true);if(!x)return;
+  const phone=V3.phone(req.body?.phone),requestId=String(req.body?.requestId||'');
+  if(!phone||!/^[a-f0-9]{32}$/.test(requestId))return fail(res,400,'INVALID_MANUAL_REQUEST');
+  const cfg=V3.settings();if(!cfg.enabled||!cfg.configured||!manualEnabled())return fail(res,423,'MANUAL_CALLING_NOT_ENABLED');
+  const identity=V3.identityFor(x.tenant,req.user.id);
+  try{
+   const result=await transaction(x.ctx.mysqlPool,async conn=>{
+    const a=await manualAuthorize(x.ctx,conn,req.user,x.tenant,phone,cfg);
+    if(!a.allowed)throw Error('CALL_PREFLIGHT_DENIED');
+    return prepareAttempt(conn,x,req.user,identity,requestId,null,phone,a.cert.id,true);
+   },identity);
+   const token=V3.voiceToken(cfg,result.identity);res.setHeader('Cache-Control','no-store');
+   return res.json({ok:true,durable:true,attemptId:result.attemptId,token,expiresIn:300,duplicate:result.duplicate,manualOnly:true});
+  }catch(e){return fail(res,e.message==='CALL_PREFLIGHT_DENIED'?403:e.message==='ANOTHER_CALL_SESSION_ACTIVE'?409:503,e.message)}
+ });
+ app.post(WEB+'/manual/history',auth,async(req,res)=>{
+  const x=selectedContext(req,res,getContext);if(!x)return;
+  const phone=V3.phone(req.body?.phone);if(!phone)return fail(res,400,'PHONE_INVALID');
+  let conn;try{conn=await x.ctx.mysqlPool.getConnection();
+   const [events]=await conn.query('SELECT id,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type=? ORDER BY created_at DESC LIMIT 500',[x.tenant,TYPE]);
+   const history=(events||[]).map(e=>({id:e.id,...parseAttempt(e)})).filter(m=>m.manual===true&&m.phone===phone&&Number(m.tenantId)===x.tenant&&(req.user.role==='owner'||m.actorId===String(req.user.id))).slice(0,25).map(m=>({attemptId:m.id,status:m.status,providerStatus:m.providerStatus||'',callSid:m.childCallSid||'',startedAt:m.startedAt||m.createdAt,endedAt:m.endedAt||''}));
+   res.setHeader('Cache-Control','no-store');return res.json({ok:true,history,source:'SIGNED_TWILIO_AND_MYSQL'});
+  }catch{return fail(res,503,'CALL_HISTORY_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
  });
  // Twilio signs every callback. This is the ONLY place that may return Dial.
  app.post(WEB+'/twiml',async(req,res)=>{
@@ -290,6 +405,7 @@ function register(app,{auth,getContext}){
   try{
    const lockForAttempt=async conn=>{
     const [rows]=await conn.query('SELECT id,meta_json,tenant_id FROM sbc_activities WHERE id=? AND activity_type=? LIMIT 1',[attemptId,TYPE]);
+    if(!Array.isArray(rows)||rows.length!==1)throw Error('UNKNOWN_CALL_ATTEMPT');
     const m=parseAttempt(rows[0]);return policy.lockName(Number(rows[0].tenant_id),m?.phone);
    };
    const result=await transaction(ctx.mysqlPool,async (conn,lockKey)=>{
@@ -300,14 +416,20 @@ function register(app,{auth,getContext}){
      policy.lockName(Number(meta.tenantId),meta.phone)!==lockKey||
      from!=='client:'+meta.identity||Number(meta.tenantId)!==Number(attempts[0].tenant_id))
      throw Error('CALL_ATTEMPT_EXPIRED_OR_USED');
-    const row=await account(conn,meta.tenantId,meta.customerId,true);
     const user=(ctx.db?.users||[]).find(u=>String(u.id)===meta.actorId&&
       Number(u.tenantId??u.tenant_id)===Number(meta.tenantId));
-    if(!row||!user||!V3.validateActor(user,row,meta.tenantId,ctx.db?.users||[]))
-     throw Error('ACCOUNT_ROLE_CHANGED');
-    const evaluation=await authorize(ctx,row,user,meta.tenantId,cfg,conn,true);
-    if(ctx.recoveryRequired()||Date.parse(meta.expiresAt)<=Date.now()||!evaluation.result.allowed||V3.phone(row.phone)!==meta.phone||
-     evaluation.cert?.id!==meta.authorizationId)throw Error('CALL_PERMISSION_CHANGED');
+    if(!user||user.active===false||!['owner','account_manager'].includes(user.role))throw Error('ACCOUNT_ROLE_CHANGED');
+    if(meta.manual===true){
+     if(meta.customerId!==null||!V3.phone(meta.phone))throw Error('CALL_PERMISSION_CHANGED');
+     const a=await manualAuthorize(ctx,conn,user,Number(meta.tenantId),meta.phone,cfg,true);
+     if(!a.allowed||a.cert?.id!==meta.authorizationId)throw Error('CALL_PERMISSION_CHANGED');
+    }else{
+     const row=await account(conn,meta.tenantId,meta.customerId,true);
+     if(!row||!V3.validateActor(user,row,meta.tenantId,ctx.db?.users||[]))throw Error('ACCOUNT_ROLE_CHANGED');
+     const evaluation=await authorize(ctx,row,user,meta.tenantId,cfg,conn,true);
+     if(!evaluation.result.allowed||V3.phone(row.phone)!==meta.phone||evaluation.cert?.id!==meta.authorizationId)throw Error('CALL_PERMISSION_CHANGED');
+    }
+    if(ctx.recoveryRequired()||Date.parse(meta.expiresAt)<=Date.now())throw Error('CALL_PERMISSION_CHANGED');
     const parentSid=String(req.body?.CallSid||'');
     if(!/^CA[a-f0-9]{32}$/i.test(parentSid))throw Error('PROVIDER_CALL_ID_MISSING');
     meta.status='DIALING';meta.parentCallSid=parentSid;meta.startedAt=new Date().toISOString();
