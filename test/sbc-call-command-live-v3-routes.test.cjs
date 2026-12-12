@@ -16,10 +16,10 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
  // Pin the offline fixture to a known permitted local time; real policy remains unchanged.
  t.mock.timers.enable({apis:['Date'],now:new Date('2026-11-30T17:00:00Z')});
  const env=process.env,snapshot={};
- for(const name of ['SBC_CALL_COMMAND_V3_ENABLED','SBC_PUBLIC_URL','SBC_APP_URL','TWILIO_ACCOUNT_SID',
+ for(const name of ['SBC_CALL_COMMAND_V3_ENABLED','SBC_CALL_COMMAND_MANUAL_ENABLED','SBC_PUBLIC_URL','SBC_APP_URL','TWILIO_ACCOUNT_SID',
   'TWILIO_API_KEY_SID','TWILIO_API_KEY_SECRET','SBC_CALL_COMMAND_TWIML_APP_SID',
   'TWILIO_PHONE_NUMBER','TWILIO_AUTH_TOKEN'])snapshot[name]=env[name];
- Object.assign(env,{SBC_CALL_COMMAND_V3_ENABLED:'1',SBC_PUBLIC_URL:'https://sbc.test',
+ Object.assign(env,{SBC_CALL_COMMAND_V3_ENABLED:'1',SBC_CALL_COMMAND_MANUAL_ENABLED:'1',SBC_PUBLIC_URL:'https://sbc.test',
   SBC_APP_URL:'',TWILIO_ACCOUNT_SID:sid,TWILIO_API_KEY_SID:keySid,
   TWILIO_API_KEY_SECRET:['offline','synthetic','voice','secret'].join('-'),
   SBC_CALL_COMMAND_TWIML_APP_SID:appSid,TWILIO_PHONE_NUMBER:'+13055550199',
@@ -35,7 +35,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
    async commit(){snapshot=null},release(){},
    async query(sql,p){
     if(sql.startsWith('SELECT global_kill,'))return [paused?[{global_kill:1,outbound_kill:0,sales_kill:0}]:[]];
-    if(sql.startsWith('SELECT id,phone,status,assigned_to,tenant_id FROM sbc_customers'))return [state.customers.filter(x=>x.tenant_id===p[0])];
+    if(sql.startsWith('SELECT id,phone,status,assigned_to,tenant_id FROM sbc_customers'))return [state.customers.filter(x=>x.tenant_id===p[0]&&[p[1],p[2]].includes(String(x.phone||'').replace(/\D/g,'')))];
     if(sql.includes('FROM sbc_lead_consent_registry'))return [registryBlocked?[{id:1}]:[]];
     if(sql.includes('FROM sbc_revenue_touch_suppression'))return [[]];
     if(sql.startsWith('SELECT id AS dial_id'))return [Array.from({length:priorDials},(_,i)=>({dial_id:i}))];
@@ -82,7 +82,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
  const ctx={db:{users,customers:[cached]},mysqlPool:pool,recoveryRequired:()=>false,academyCleared:()=>true};
  const app=express();app.use(express.urlencoded({extended:false}));app.use(express.json());
  app.use((req,res,next)=>{
-  if(req.path.startsWith('/api/v6606/crm/call-command/'))return next();
+  if(['/api/v6606/crm/call-command/twiml','/api/v6606/crm/call-command/status'].includes(req.path))return next();
   const who=req.get('x-person')||'manager';
   req.user=who==='owner'?{id:'owner',role:'owner',active:true,tenantId:7}:
    who==='outsider'?{id:'other',role:'account_manager',active:true,tenantId:7}:users[0];
@@ -98,6 +98,19 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
     ...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json()};
   }
   const url='/api/v6606/crm/account-portfolios/cust-1';
+  const manual='/api/v6606/crm/call-command/manual',number='+12025550123';
+  const manualApproval={phone:number,phoneVerified:true,dncChecked:true,callingAuthorized:true,
+   consentOrLegalBasisVerified:true,policyReviewed:true,prospectTimeZone:goodZone(),
+   evidence:'Owner checked lawful calling basis and current suppression evidence for synthetic internal test destination.'};
+  assert.equal((await request('POST',manual+'/readiness',{phone:number})).data.liveCallAvailable,false);
+  assert.equal((await request('POST',manual+'/authorization',manualApproval)).status,403);
+  assert.equal((await request('POST',manual+'/authorization',manualApproval,'owner')).status,200);
+  assert.equal((await request('POST',manual+'/readiness',{phone:number})).data.liveCallAvailable,true);
+  assert.equal(state.customers.length,1,'manual permission never creates a CRM record');
+  assert.equal((await request('POST',manual+'/start',{phone:'+12025550124',requestId:'8'.repeat(32)})).status,403);
+  assert.equal((await request('POST',manual+'/revoke',{phone:number},'owner')).status,200);
+  assert.equal((await request('POST',manual+'/readiness',{phone:number})).data.liveCallAvailable,false);
+
   let ready=await request('GET',url+'/call-readiness');
   assert.equal(ready.status,200);assert.equal(ready.data.liveCallAvailable,false);
   const invalid=await request('POST',url+'/call-authorization',{evidence:'too short'},'owner');
@@ -187,6 +200,8 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   state.customers.push({id:'after-permit',tenant_id:7,phone:'305-555-0147',status:'Do Not Call'});
   assert.equal((await twilioPost(web,params)).status,403,'suppression added after permit must block signed dial');
   state.customers.pop();
+  assert.equal((await request('POST',manual+'/authorization',manualApproval,'owner')).status,200);
+  assert.equal((await request('POST',manual+'/start',{phone:number,requestId:'7'.repeat(32)})).status,409,'CRM and manual calls share worker lock');
   registryBlocked=true;
   assert.equal((await twilioPost(web,params)).status,403,'fresh consent registry suppression wins');
   registryBlocked=false;paused=true;
@@ -225,6 +240,34 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   state.customers.push({id:'dnc-copy',tenant_id:7,phone:'(305) 555-0147',status:'DNC'});
   assert.equal((await request('POST',url+'/call-authorization',approval,'owner')).status,409,
    'another account with the same suppressed phone must block owner approval');
+  assert.equal((await request('POST',manual+'/readiness',{phone:number})).data.liveCallAvailable,true);
+  registryBlocked=true;
+  assert.equal((await request('POST',manual+'/readiness',{phone:number})).data.liveCallAvailable,false,'manual path respects consent registry');
+  registryBlocked=false;paused=true;
+  assert.equal((await request('POST',manual+'/start',{phone:number,requestId:'2'.repeat(32)})).status,403,'manual path respects owner pause');
+  paused=false;priorDials=2;
+  assert((await request('POST',manual+'/readiness',{phone:number})).data.reasons.includes('PHONE_24H_LIMIT'));
+  priorDials=0;
+  const free=await request('POST',manual+'/start',{phone:number,requestId:'6'.repeat(32)});
+  assert.equal(free.status,200,JSON.stringify(free.data));
+  assert.equal(state.customers.length,2,'manual call has not created a customer');
+  const freeParams={AttemptId:free.data.attemptId,From:'client:'+V3.identityFor(7,'m1'),AccountSid:sid,CallSid:'CA'+'6'.repeat(32),To:'+19998887777'};
+  state.customers.push({id:'manual-dnc',tenant_id:7,phone:number,status:'DNC'});
+  assert.equal((await twilioPost(web,freeParams)).status,403,'new suppression blocks an already prepared manual call');
+  state.customers.pop();
+  const freeDial=await twilioPost(web,freeParams);
+  assert.equal(freeDial.status,200,freeDial.text);assert(freeDial.text.includes(number));assert(!freeDial.text.includes(freeParams.To));
+  assert.equal((await twilioPost(web,freeParams)).status,403);
+  const freeStatus='/api/v6606/crm/call-command/status?attempt='+free.data.attemptId;
+  assert.equal((await twilioPost(freeStatus,{AccountSid:sid,CallSid:'CA'+'7'.repeat(32),CallStatus:'completed'})).status,200);
+  const freeHistory=await request('POST',manual+'/history',{phone:number});
+  assert.equal(freeHistory.data.history[0].status,'COMPLETED');
+  assert.equal((await request('POST',manual+'/history',{phone:number},'outsider')).data.history.length,0);
+  const secondManual=await request('POST',manual+'/start',{phone:number,requestId:'5'.repeat(32)});
+  assert.equal(secondManual.status,200);
+  assert.equal((await request('POST',manual+'/revoke',{phone:number},'owner')).status,200);
+  assert.equal((await twilioPost(web,{...freeParams,AttemptId:secondManual.data.attemptId})).status,403,'revocation invalidates prepared manual permit');
+
  }finally{
   if(server)await new Promise(resolve=>server.close(resolve));
   for(const [k,v] of Object.entries(snapshot)){if(v===undefined)delete env[k];else env[k]=v}

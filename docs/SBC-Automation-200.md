@@ -8,21 +8,23 @@ The engineering target is **9.88 / 10** across ten equally weighted categories. 
 
 | Division | Total | Candidate | Partial | Deferred | Unassessed |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Lead Intake & CRM Routing | 15 | 2 | 6 | 0 | 7 |
-| Sales Pipeline & Dialer Operations | 15 | 1 | 4 | 0 | 10 |
-| Order Fulfillment & Provisioning | 20 | 0 | 3 | 1 | 16 |
+| Lead Intake & CRM Routing | 15 | 2 | 9 | 0 | 4 |
+| Sales Pipeline & Dialer Operations | 15 | 2 | 4 | 0 | 9 |
+| Order Fulfillment & Provisioning | 20 | 1 | 3 | 1 | 15 |
 | Billing & Financial Controls | 15 | 0 | 5 | 1 | 9 |
 | Messaging 360 & Communications | 15 | 1 | 9 | 0 | 5 |
 | System Reliability & Governance | 20 | 1 | 9 | 0 | 10 |
-| Call Command & Voice Authorization | 15 | 1 | 2 | 3 | 9 |
+| Call Command & Voice Authorization | 15 | 1 | 3 | 3 | 8 |
 | Print, Reseller & Vendor Fulfillment | 15 | 1 | 1 | 0 | 13 |
 | Financial Fortress | 15 | 0 | 2 | 2 | 11 |
 | Lead Enrichment & Data Hygiene | 15 | 1 | 2 | 1 | 11 |
 | Client Portal, Retention & Academy | 15 | 0 | 1 | 1 | 13 |
 | Enterprise Security & Self-Healing | 25 | 2 | 10 | 0 | 13 |
-| **Program** | **200** | **10** | **54** | **9** | **127** |
+| **Program** | **200** | **12** | **58** | **9** | **121** |
 
-Wave 3 (independent of Wave 2) adds owner CSV schema and classification rules, canonical contact formatting and duplicate review, and maps five existing sales, delivery and portal behaviors to their actual test evidence. A preview is not permission to contact. These counts reflect this branch only; combine scope with Wave 2 after integration and revalidation.
+Wave 2 adds six rule-based review topics to the minute worker, bounded to two candidates per topic (one under backpressure). Source records are rechecked under transaction lock; each internal handoff is deduplicated by tenant, topic and record. This is candidate source scope, not a passing CI or production claim.
+
+Wave 3 adds owner CSV schema and classification rules, canonical contact formatting and duplicate review, and maps five existing sales, delivery and portal behaviors to their specific test evidence. A preview is not permission to contact. Wave 2 and Wave 3 scope is combined here; live acceptance remains separate.
 
 ## Operating the five foundations
 
@@ -47,13 +49,13 @@ Wave 3 (independent of Wave 2) adds owner CSV schema and classification rules, c
 | ID | Automation | Scope | What the check covers | Evidence |
 | --- | --- | --- | --- | --- |
 | 001 | Webhook Signature Verification | Partial | Square receipt and signature path. Other providers need separate checks. | [test](../test/sbc-square-webhook-receipt.test.cjs) |
-| 002 | Phone & Email Normalization | Unassessed | — | — |
-| 003 | Instant Deduplication | Unassessed | — | — |
+| 002 | Phone & Email Normalization | Partial | Detects noncanonical phone formatting and surrounding email whitespace; queues Research review, does not rewrite contact or consent data. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
+| 003 | Instant Deduplication | Partial | Detects potential duplicate tenant-scoped normalized phone or email matches and queues review. No automatic merge. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 004 | Vertical Auto-Tagging | Partial | Owner CSV imports classify a single recognizable business-name vertical, preserve explicit industry, and leave ambiguous names unclassified; other intake paths not changed. | [test](../scripts/v66164-owner-csv-1000.test.cjs) |
 | 005 | Round-Robin / Rule Assignment | Partial | Checks assignment ownership against CRM before the Sales handoff. No new reassignment algorithm. | [test](../test/sbc-autonomy-business-events.test.cjs) |
 | 006 | Instant SMS/Email Acknowledgment | Unassessed | — | — |
 | 007 | Bad-Data Quarantine | Partial | Counts records with neither usable phone nor email. No quarantine moves. | [test](../test/sbc-automation-scorecard.test.cjs) |
-| 008 | Lead Source Attribution | Unassessed | — | — |
+| 008 | Lead Source Attribution | Partial | Flags missing lead source for Research. Does not invent attribution. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 009 | Stale Lead Re-Queue | Candidate | Queue one Research review per new lead unchanged over four hours. Recheck under lock. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 010 | Timezone Lookup by Area Code | Unassessed | — | — |
 | 011 | Do-Not-Call (DNC) Auto-Suppression | Partial | Blocks matching suppression records before dialing. Does not add a STOP ingestion service. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
@@ -70,7 +72,7 @@ Wave 3 (independent of Wave 2) adds owner CSV schema and classification rules, c
 | 017 | Call Disposition Triggers | Partial | A signed completion triggers internal Sales review. No callback or SMS sends. | [test](../test/sbc-call-command-live-v3-routes.test.cjs) |
 | 018 | 3-Strike Cadence Engine | Unassessed | — | — |
 | 019 | Calendar No-Show Recovery | Partial | Existing daily action queue flags elapsed meetings for staff review; does not infer a no-show or automatically contact the customer. | [test](../test/sbc-sales-p0p1.test.cjs) |
-| 020 | Quote Expiration Timer | Unassessed | — | — |
+| 020 | Quote Expiration Timer | Candidate | A sent quote past its recorded validity date generates one internal Sales review; no automatic price or status changes. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 021 | Proposal Viewed Alert | Unassessed | — | — |
 | 022 | Deposit-to-Deal Won | Unassessed | — | — |
 | 023 | Commission Ledger Entry | Unassessed | — | — |
@@ -105,7 +107,7 @@ Wave 3 (independent of Wave 2) adds owner CSV schema and classification rules, c
 | 047 | Image Compression Pipeline | Unassessed | — | — |
 | 048 | Scope-Creep Blocker | Unassessed | — | — |
 | 049 | Template Version Tracking | Unassessed | — | — |
-| 050 | Domain Expiration Monitor | Unassessed | — | — |
+| 050 | Domain Expiration Monitor | Candidate | Flags upcoming or overdue domain renewals within 30 days using stored renewal due dates. Provider expiry verification remains separate. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 
 ### 4. Billing & Financial Controls
 
@@ -188,7 +190,7 @@ Wave 3 (independent of Wave 2) adds owner CSV schema and classification rules, c
 | 110 | Missed-Call Instant Text-Back | Unassessed | — | — |
 | 111 | Twilio Webhook Latency Monitor | Unassessed | — | — |
 | 112 | Concurrent Line Cap Guard | Partial | One-use call permission and concurrent session checks. No carrier-wide trunk cap. | [test](../test/sbc-call-command-live-v3-routes.test.cjs) |
-| 113 | Auto-Callback Queue | Unassessed | — | — |
+| 113 | Auto-Callback Queue | Partial | Queues internal Sales review when an active lead follow-up date passes. Does not place calls or send messages. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 114 | Silent Whisper Coaching Mode | Deferred | No hidden monitoring or bridging. | — |
 | 115 | Carrier Spam-Score Watchdog | Deferred | Flag number reputation for human review before any number changes. | — |
 

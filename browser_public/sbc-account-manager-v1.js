@@ -327,7 +327,7 @@
  function page(view){
   if(!document.getElementById('view-'+view))return;
   if(view!==state.view&&window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before switching workspace tabs.',true);return;}
-  const wasCalls=state.view==='calls';state.view=view;
+  const wasCalls=state.view==='calls';if(wasCalls&&view!=='calls'&&$('sbcAmIndependentPhoneHost')?.children.length)window.SBCCallCommandLiveV3?.close();state.view=view;document.body.dataset.sbcAmPhoneFirst=String(view==='calls');
   const more=$('sbcApexMoreTools');if(more&&more.querySelector('[data-view="'+view+'"]'))more.open=true;
   const content=$('sbcAmPortfolioContent'),host=$(view==='calls'?'sbcAmCallsHost':'sbcAmPortfolioHome');
   if(content&&host&&content.parentElement!==host)host.appendChild(content);
@@ -488,7 +488,7 @@
     (spanish?'Mostrando '+shown.length+' de '+count+' cuentas. Busque para encontrar otra empresa.':'Showing '+shown.length+' of '+count+' accounts. Search to find another business.'):
     (spanish?count+' cuentas asignadas.':count+' assigned accounts.'));
   if(!shown.length){
-   if(state.view==='calls'&&!term){$('sbcAccountCount').textContent='No assigned leads with usable phone numbers for review.';$('accountGrid').innerHTML='<p class="empty">No reviewable leads. Ask the owner to assign verified leads. Calling still requires server authorization.</p>';return;}
+   if(state.view==='calls'&&!term){$('sbcAccountCount').textContent='No assigned leads with usable phone numbers for review.';$('accountGrid').innerHTML='<p class="empty">No usable numbers in this queue. Open Contacts to review or request research.</p>';return;}
    $('accountGrid').innerHTML='<p class="empty">'+(spanish?
     'No se encontraron cuentas asignadas con esa búsqueda.':'No matching assigned accounts. Try a business name, phone or CRM ID.')+'</p>';
    return;
@@ -496,8 +496,8 @@
   $('accountGrid').innerHTML=shown.map(a=>
    '<article class="account-card"><span class="status">'+escapeHtml(a.status||'Account')+'</span>'+
    '<h3>'+escapeHtml(a.businessName||'Business name not recorded')+'</h3>'+
-   '<div class="meta">Account: '+escapeHtml(a.id)+'</div>'+
-   '<div class="meta">'+escapeHtml(a.phone||'No verified phone')+'</div>'+productionReview(a)+
+   
+   '<div class="meta">'+escapeHtml(a.phoneStatus==='invalid'?'Invalid phone · needs research':a.phone||'Phone not recorded')+'</div>'+productionReview(a)+
    '<button class="button secondary" data-action="open-account" data-id="'+escapeHtml(a.id)+'">'+(state.view==='calls'?'Open call console':'Open account')+'</button></article>'
   ).join('');
  }
@@ -571,7 +571,7 @@ async function load(){
  workspaceLoad=loadWorkspace().finally(()=>{workspaceLoad=null;});
  return workspaceLoad;
 }
-async function loadWorkspace(){message('');state.portfolioStatus='pending';++revenueActionsRequest;++handoffRead;++socialRead;apexRows=null;apexIndex=0;renderApexStart();renderProfessionalWorkspace();try{
+async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return message('End the active call before refreshing.',true);if($('sbcAmIndependentPhoneHost')?.children.length)window.SBCCallCommandLiveV3?.close();message('');state.portfolioStatus='pending';++revenueActionsRequest;++handoffRead;++socialRead;apexRows=null;apexIndex=0;renderApexStart();renderProfessionalWorkspace();try{
   const me=await fetch('/api/me',{credentials:'same-origin',headers:{Accept:'application/json'}});
   const identity=await me.json().catch(()=>({}));
   if(!me.ok||identity.ok!==true||!['owner','account_manager'].includes(identity.user?.role)||identity.user.active===false)throw Error('ACCOUNT_MANAGER_AUTHORIZATION_REQUIRED');
@@ -586,7 +586,7 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
   // Social Studio maintains separate permissions; its queue cannot hide valid CRM accounts.
   state.handoffs=[];state.handoffStatus='pending';
   $('rolePill').textContent=(state.role==='owner'?'OWNER':'ACCOUNT MANAGER')+' · TENANT '+p.tenantId;
-  $('metrics').innerHTML=[['Managed accounts',state.accounts.length],['Research handoffs','Check handoffs tab'],['DNC / suppressions',state.accounts.filter(x=>x.doNotContact).length],['Connected channels','Verify in Social Studio']].map(([label,v])=>`<div class="metric"><strong>${escapeHtml(v)}</strong><small>${escapeHtml(label)}</small></div>`).join('');
+  $('metrics').innerHTML=[['Contacts',state.accounts.length],['Numbers on file',state.accounts.filter(x=>x.phoneStatus==='recorded'||(!x.phoneStatus&&window.SBCCallCommand?.cleanPhone(x.phone))).length],['Need phone research',state.accounts.filter(x=>x.phoneStatus==='missing'||x.phoneStatus==='invalid'||(!x.phoneStatus&&!window.SBCCallCommand?.cleanPhone(x.phone))).length],['Contact restricted',state.accounts.filter(x=>x.doNotContact).length]].map(([label,v])=>`<div class="metric"><strong>${escapeHtml(v)}</strong><small>${escapeHtml(label)}</small></div>`).join('');
   renderAccountGrid();void loadRevenueActions();
   $('socialCustomer').innerHTML=accountOptions();renderHandoffs();if(state.selected)openAccount(state.selected);void loadHandoffs();if(state.view==='social')void socialLoad().catch(showSocialUnavailable);
  }catch(e){
@@ -659,9 +659,9 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
   updatePlay();
  }
 
- function openAccount(id){if(state.selected&&state.selected!==id&&window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before opening another account.',true);return;}const a=state.accounts.find(x=>x.id===id);if(!a)return;state.selected=id;
-  $('accountDetail').hidden=false;$('detailTitle').textContent=a.businessName;
-  $('accountFacts').innerHTML=`<p class="muted">Manager: ${escapeHtml(a.managerId)} · CRM status: ${escapeHtml(a.status)} · ${a.doNotContact?'CONTACT SUPPRESSED':'Follow your documented consent and outreach policies'}</p>`+productionReview(a)+
+ function openAccount(id){if(window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before opening another account.',true);return;}const a=state.accounts.find(x=>x.id===id);if(!a)return;state.selected=id;
+  $('accountDetail').hidden=false;$('detailTitle').textContent=a.businessName;const advanced=$('sbcAmAdvancedAccount');if(advanced)advanced.open=false;
+  $('accountFacts').innerHTML=`<p class="muted">${escapeHtml(a.status)} · ${escapeHtml(a.phone||'Phone not recorded')}${a.doNotContact?' · Contact restricted':''}</p>`+productionReview(a)+
    '<button type="button" class="button secondary" data-action="generate-website" data-id="'+escapeHtml(a.id)+'">✨ Generate website · ChatGPT + Website ZIP</button>';
   $('timeline').innerHTML=(a.timeline||[]).length?a.timeline.map(x=>`<div class="timeline-row"><span class="tag">${escapeHtml(x.kind)}</span> ${escapeHtml(x.summary)}<div class="muted">${escapeHtml(x.createdAt)}</div></div>`).join(''):'<p class="empty">No recorded account interactions yet.</p>';
   renderAccountActions(a);
@@ -791,9 +791,10 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
   const seq=++closeDeskEpoch,role=state.role,id=String(account.id);
   const facts=$('accountFacts');
   if(!facts||!['owner','account_manager'].includes(role))return;
-  const old=$('sbcAMCloseDesk');if(old)old.remove();
+  const old=$('sbcAMCloseDeskDisclosure');if(old)old.remove();
+  const disclosure=document.createElement('details');disclosure.id='sbcAMCloseDeskDisclosure';disclosure.className='panel';const summary=document.createElement('summary');summary.textContent='Quotes, checkout & delivery';disclosure.append(summary);
   const host=document.createElement('section');host.id='sbcAMCloseDesk';host.className='account-card';
-  host.setAttribute('aria-live','polite');facts.appendChild(host);
+  host.setAttribute('aria-live','polite');disclosure.append(host);facts.appendChild(disclosure);
   if(blockedAccount(account)){host.textContent='Close desk: contact restricted. Internal review only.';return;}
   host.textContent='Checking existing customer inquiries and order payment evidence…';
   const current=()=>seq===closeDeskEpoch&&state.role===role&&String(state.selected)===id&&host.isConnected&&!blockedAccount(account);
@@ -988,21 +989,24 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
  const manualNumber=$('sbcAmManualNumber'),manualStatus=$('sbcAmManualStatus');
  const manualSay=s=>{if(manualStatus)manualStatus.textContent=s;};
  if(manualNumber&&manualStatus){
+  function invalidateManualReview(){if($('sbcAmIndependentPhoneHost')?.children.length&&!window.SBCCallCommandLiveV3?.isBusy()){window.SBCCallCommandLiveV3?.close();manualSay('Number changed. Review it before calling.');}}
+  manualNumber.addEventListener('input',invalidateManualReview);
   $('sbcAmManualKeys').addEventListener('click',e=>{
    const b=e.target.closest('[data-am-dial-key]');if(!b)return;
    const k=b.dataset.amDialKey;
    if(k==='⌫')manualNumber.value=manualNumber.value.slice(0,-1);
    else if(manualNumber.value.length<24&&(k!=='+'||!manualNumber.value))manualNumber.value+=k;
-   manualNumber.focus();
+   invalidateManualReview();manualNumber.focus();
   });
-  $('sbcAmManualClear').onclick=()=>{manualNumber.value='';manualNumber.focus();manualSay('Enter a callback number.');};
+  $('sbcAmManualClear').onclick=()=>{manualNumber.value='';invalidateManualReview();manualNumber.focus();manualSay('Enter a phone number.');};
   $('sbcAmManualReview').onclick=()=>{
    if(window.SBCCallCommandLiveV3?.isBusy())return manualSay('End the active call first.');
    if(!['account_manager','owner'].includes(state.role))return manualSay('Complete training and verify your session first.');
    const phone=window.SBCCallCommand?.cleanPhone(manualNumber.value);
    if(!phone)return manualSay('Enter a valid phone number, including country code when needed.');
    const matches=state.accounts.filter(a=>window.SBCCallCommand?.cleanPhone(a.phone)===phone&&!blockedAccount(a));
-   if(matches.length!==1)return manualSay(matches.length?'Multiple matching accounts. Choose the correct account from the lead list.':'No eligible assigned account matches this number. Request alternate-number verification before calling.');
+   if(matches.length>1)return manualSay('Multiple matching accounts. Choose the correct contact.');
+   if(matches.length===0){window.SBCCallCommand?.clear();state.selected=null;$('accountDetail').hidden=true;window.SBCCallCommandLiveV3?.openManual({phone,role:state.role,lang:state.lang});return manualSay('Independent number · review call readiness below. No CRM record is required.');}
    openAccount(matches[0].id);
    manualSay('Matched '+String(matches[0].businessName||'assigned account')+'. Review server call readiness below and press Call Now when permitted.');
   };

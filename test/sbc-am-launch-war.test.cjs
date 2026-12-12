@@ -34,14 +34,16 @@ test('published workstation source mirror is identical',()=>assert.equal(source,
 const phoneSource=fs.readFileSync(path.join(__dirname,'../public/sbc-call-command-live-v3.js'),'utf8');
 function phoneFixture(){
  const nodes=new Map(),pending=[],devices=[];
- function node(){return {dataset:{},hidden:false,disabled:false,textContent:'',innerHTML:'',appendChild(){},replaceChildren(){},querySelector(){return null},addEventListener(){},querySelectorAll(){return []}};}
+ function node(){return {dataset:{},hidden:false,disabled:false,textContent:'',innerHTML:'',appendChild(){},replaceChildren(){},remove(){},querySelector(){return null},addEventListener(){},querySelectorAll(){return []}};}
  const host=node(),root=node();nodes.set('sbcCallCommandLiveV3',host);nodes.set('sbcCallCommandV1',root);
  for(const id of ['sbcCcV3Status','sbcCcV3Call','sbcCcV3End','sbcCcV3Mute','sbcCcV3Timer','sbcCcV3Pill','sbcCcV3HistoryRows'])nodes.set(id,node());
  const W={isSecureContext:true,crypto:{randomUUID:()=> '00000000-0000-4000-8000-000000000001'},document:{getElementById:id=>nodes.get(id)||null,removeEventListener(){}},
  fetch:async(url)=>{if(url.endsWith('/call-start'))return new Promise(resolve=>pending.push(data=>resolve({ok:true,json:async()=>data})));return {ok:true,json:async()=>({ok:true,liveCallAvailable:true,history:[]})}},
  Twilio:{Device:class {constructor(token){this.token=token;devices.push(this)}async connect(){this.connected=true;return {disconnect(){},on(){}}}destroy(){this.destroyed=true}}}};
  const mod={exports:{}};
- const instrumented=phoneSource.replace('return Object.freeze({open,close,isBusy,render,statusText,readableReason});','return Object.freeze({open,close,isBusy,render,statusText,readableReason,start,end,refresh});');
+ const exportContract='return Object.freeze({open,openManual,close,isBusy,render,statusText,readableReason});';
+ assert(phoneSource.includes(exportContract),'phone fixture must instrument the actual exported console contract');
+ const instrumented=phoneSource.replace(exportContract,'return Object.freeze({open,openManual,close,isBusy,render,statusText,readableReason,start,end,refresh});');
  new Function('window','module','setInterval','clearInterval',instrumented)(W,mod,()=>1,()=>{});
  const dialer=mod.exports;dialer.open({account:{id:'a'},role:'account_manager'});
  return {dialer,pending,devices,nodes};
