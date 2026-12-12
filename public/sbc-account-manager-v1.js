@@ -327,14 +327,14 @@
  function page(view){
   if(!document.getElementById('view-'+view))return;
   if(view!==state.view&&window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before switching workspace tabs.',true);return;}
-  const wasCalls=state.view==='calls';state.view=view;
+  const wasCalls=state.view==='calls';state.view=view;document.body.dataset.sbcAmPhoneFirst=String(view==='calls');
   const more=$('sbcApexMoreTools');if(more&&more.querySelector('[data-view="'+view+'"]'))more.open=true;
   const content=$('sbcAmPortfolioContent'),host=$(view==='calls'?'sbcAmCallsHost':'sbcAmPortfolioHome');
   if(content&&host&&content.parentElement!==host)host.appendChild(content);
   $('metrics').hidden=!['accounts','calls'].includes(view);
   if(wasCalls!==(view==='calls')){if(typeof apexIndex!=='undefined')apexIndex=0;renderAccountGrid();}document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===view);b.setAttribute('aria-current',b.dataset.view===view?'page':'false')});
   document.querySelectorAll('main .view').forEach(el=>el.hidden=el.id!==`view-${view}`);$('pageTitle').textContent=document.querySelector(`[data-view="${view}"] span`)?.textContent||view;
-  const guide=$('sbcPolicyGuide');if(guide){if(view==='resources')guide.open=true;else guide.open=false;}
+  const guide=$('sbcPolicyGuide');if(guide)guide.open=false;
   if(view==='social'&&state.portfolioStatus==='verified')socialLoad().catch(showSocialUnavailable);if(view==='handoffs'&&state.portfolioStatus==='verified')void loadHandoffs();if(['today','pipeline','followups'].includes(view))renderProfessionalWorkspace();if(view==='playbook')renderProductPlaybook();
  }
  function accountOptions(){return state.accounts.map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(a.businessName)}</option>`).join('');}
@@ -496,8 +496,8 @@
   $('accountGrid').innerHTML=shown.map(a=>
    '<article class="account-card"><span class="status">'+escapeHtml(a.status||'Account')+'</span>'+
    '<h3>'+escapeHtml(a.businessName||'Business name not recorded')+'</h3>'+
-   '<div class="meta">Account: '+escapeHtml(a.id)+'</div>'+
-   '<div class="meta">'+escapeHtml(a.phone||'No verified phone')+'</div>'+productionReview(a)+
+   
+   '<div class="meta">'+escapeHtml(a.phone||'Phone not recorded')+'</div>'+productionReview(a)+
    '<button class="button secondary" data-action="open-account" data-id="'+escapeHtml(a.id)+'">'+(state.view==='calls'?'Open call console':'Open account')+'</button></article>'
   ).join('');
  }
@@ -660,8 +660,8 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
  }
 
  function openAccount(id){if(state.selected&&state.selected!==id&&window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before opening another account.',true);return;}const a=state.accounts.find(x=>x.id===id);if(!a)return;state.selected=id;
-  $('accountDetail').hidden=false;$('detailTitle').textContent=a.businessName;
-  $('accountFacts').innerHTML=`<p class="muted">Manager: ${escapeHtml(a.managerId)} · CRM status: ${escapeHtml(a.status)} · ${a.doNotContact?'CONTACT SUPPRESSED':'Follow your documented consent and outreach policies'}</p>`+productionReview(a)+
+  $('accountDetail').hidden=false;$('detailTitle').textContent=a.businessName;const advanced=$('sbcAmAdvancedAccount');if(advanced)advanced.open=false;
+  $('accountFacts').innerHTML=`<p class="muted">${escapeHtml(a.status)} · ${escapeHtml(a.phone||'Phone not recorded')}${a.doNotContact?' · Contact restricted':''}</p>`+productionReview(a)+
    '<button type="button" class="button secondary" data-action="generate-website" data-id="'+escapeHtml(a.id)+'">✨ Generate website · ChatGPT + Website ZIP</button>';
   $('timeline').innerHTML=(a.timeline||[]).length?a.timeline.map(x=>`<div class="timeline-row"><span class="tag">${escapeHtml(x.kind)}</span> ${escapeHtml(x.summary)}<div class="muted">${escapeHtml(x.createdAt)}</div></div>`).join(''):'<p class="empty">No recorded account interactions yet.</p>';
   renderAccountActions(a);
@@ -793,7 +793,7 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
   if(!facts||!['owner','account_manager'].includes(role))return;
   const old=$('sbcAMCloseDesk');if(old)old.remove();
   const host=document.createElement('section');host.id='sbcAMCloseDesk';host.className='account-card';
-  host.setAttribute('aria-live','polite');facts.appendChild(host);
+  host.setAttribute('aria-live','polite');($('sbcAmAdvancedAccount')||facts).appendChild(host);
   if(blockedAccount(account)){host.textContent='Close desk: contact restricted. Internal review only.';return;}
   host.textContent='Checking existing customer inquiries and order payment evidence…';
   const current=()=>seq===closeDeskEpoch&&state.role===role&&String(state.selected)===id&&host.isConnected&&!blockedAccount(account);
