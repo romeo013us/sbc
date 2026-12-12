@@ -18,7 +18,10 @@ const topics=Object.freeze({
  'lead.source':['Research','Lead source is missing. Verify provenance before outreach.'],
  'lead.followup':['Sales','An assigned follow-up date has passed. Review next action and current contact permissions.'],
  'quote.expired':['Sales','A sent quote is past its validity date. Review pricing and customer next steps before reissuing.'],
- 'domain.renewal':['Fulfillment','A domain renewal is due within 30 days or overdue. Verify provider records and customer authorization.']
+ 'domain.renewal':['Fulfillment','A domain renewal is due within 30 days or overdue. Verify provider records and customer authorization.'],
+ 'checkout.stale':['Finance','A recorded pending Square checkout has not changed for 24 hours. Verify current provider status before any customer follow-up.'],
+ 'checkout.failed':['Finance','Stored provider evidence records a failed checkout. Verify balance and settlement; do not retry or charge automatically.'],
+ 'checkout.reconcile':['Finance','An existing checkout is marked reconciliation required. Resolve provider evidence before issuing a new checkout.']
 });
 function envelope(tenant,type,ref){
  if(!Number.isSafeInteger(tenant)||tenant<1||!Object.hasOwn(topics,type)||
