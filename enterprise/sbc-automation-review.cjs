@@ -57,7 +57,7 @@ const siteValid=a=>`LOWER(TRIM(COALESCE(${a}.website,''))) REGEXP '^https?://([a
 const sharedHost=a=>`${siteHost(a)} REGEXP '(^|[.])(facebook[.]com|instagram[.]com|linkedin[.]com|yelp[.]com|google[.]com|linktr[.]ee|wixsite[.]com|wordpress[.]com|square[.]site|myshopify[.]com|godaddysites[.]com)$'`;
 const comparableSite=a=>`(${siteValid(a)} AND NOT (${sharedHost(a)}))`;
 const wave7Rules=[
- {type:'lead.phone.review',source:'sbc_customers',alias:'c',condition:activeLead+" AND TRIM(COALESCE(c.assigned_to,''))<>'' AND NOT COALESCE("+dialShape('c')+",FALSE)},
+ {type:'lead.phone.review',source:'sbc_customers',alias:'c',condition:activeLead+" AND TRIM(COALESCE(c.assigned_to,''))<>'' AND NOT COALESCE("+dialShape('c')+",FALSE)"},
  {type:'lead.domain.review',source:'sbc_customers',alias:'c',condition:`${activeLead} AND ${comparableSite('c')} AND EXISTS (SELECT 1 FROM sbc_customers d WHERE d.tenant_id=c.tenant_id AND d.id<>c.id AND d.status IN ('New','Lead','Prospect','Qualified','Contacted','Customer') AND ${comparableSite('d')} AND ${siteHost('c')}=${siteHost('d')})`},
  {type:'vendor.aging',source:'sbc_fulfillment_jobs',alias:'j',condition:vendorActive+" AND LOWER(TRIM(COALESCE(j.status,''))) IN ('submitted','in_production','processing') AND LOWER(TRIM(COALESCE(j.vendor_status,''))) IN ('submitted','in_production','processing') AND TRIM(COALESCE(j.vendor_order_number,''))<>'' AND LOWER(TRIM(j.vendor_order_number)) NOT REGEXP '^(test|demo|fake|pending|unknown|none|n/a|tbd|manual|placeholder)([-_:].*)?$' AND j.updated_at<UTC_TIMESTAMP()-INTERVAL 7 DAY"}
 ];
