@@ -34,3 +34,17 @@ test('bounded pages cannot certify the remaining inventory',async()=>{
  const f=fixture([row('order_001'),row('order_002')],ack);const r=await audit({...f,limit:1});
  assert.equal(r.completePage,false);assert.equal(r.nextCursor,'order_001');assert.equal(r.externalCalls,1);assert.equal(r.inventoryVerified,false);
 });
+
+test('owner route is opt-in, corporate scoped and refuses concurrent or excessive requests',async()=>{
+ const {register}=require('../routes/sbc-autonomy360-v1.cjs');
+ const routes=new Map(),auth=()=>{},ownerOnly=()=>{};
+ const app={get:(p,...h)=>routes.set('GET '+p,h),post:(p,...h)=>routes.set('POST '+p,h)};
+ let enabled=false,atMs=at,allowed=true,resolve,started=0;
+ const pool={};
+ register(app,{auth,ownerOnly,tenantOf:req=>req.tenant,corporateTenant:7,getPool:()=>pool,canWrite:()=>allowed,backgroundRuntime:false,clock:()=>atMs,officeBoxAuditEnabled:()=>enabled,officeBoxAudit:async(opts)=>{started++;assert.equal(opts.tenant,7);assert.equal(opts.limit,10);await new Promise(r=>resolve=r);return {readOnly:true,held:0};}});
+ const handlers=routes.get('POST /api/owner/autonomy360/officebox-sync-audit');assert.equal(handlers[0],auth);assert.equal(handlers[1],ownerOnly);
+ const call=async(tenant=7,user={role:'owner',active:true},body={})=>{let code=200,data;await handlers[2]({tenant,user,body},{setHeader(){},status(n){code=n;return this;},json(d){data=d;return this;}});return {code,data};};
+ assert.equal((await call(8)).code,403);assert.equal((await call(7,{role:'staff'})).code,403);assert.equal((await call()).code,423);
+ enabled=true;const p=call();await Promise.resolve();assert.equal(started,1);assert.equal((await call()).code,429);resolve();assert.equal((await p).code,200);
+ assert.equal((await call()).code,429);atMs+=60000;allowed=false;assert.equal((await call()).code,423);assert.equal(started,1);
+});
