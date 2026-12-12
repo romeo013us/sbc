@@ -57,6 +57,7 @@ function open(accountId){
    '<div id="sbcManagerReadinessResults"></div>'+
   '</section>'+
 
+  '<section aria-label="Workstation Integrity 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Workstation Integrity 360</h3><p>Compare an employee\'s assigned database records with the owner CRM application data. No changes or calling permissions are granted.</p><label>Account manager<select id="sbcParityManager">'+options+'</select></label><button id="sbcParityRun" type="button" class="btn">Compare owner vs. employee CRM</button><div id="sbcParityResults" role="status" aria-live="polite">Not checked.</div></section>'+ 
   '<section aria-label="Intelligent allocation preview" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Intelligent allocation preview</h3><p>Review verified unowned opportunities and relative workload. Spanish callbacks stay in their dedicated workflow.</p><label>Maximum suggestions<input id="sbcAllocationLimit" type="number" min="1" max="100" value="25"></label><button id="sbcAllocationPreview" type="button" class="btn">Prepare allocation plan</button><div id="sbcAllocationResults" aria-live="polite">No preview prepared.</div></section>'+
   '<form id="sbcPortfolioBatch" style="padding:15px;border:1px solid #d7e1ea;border-radius:12px;margin:18px 0">'+
    '<h3>Assign a batch of business accounts</h3>'+
@@ -93,6 +94,22 @@ function open(accountId){
    allocationResults.innerHTML=allocationPanel(r.plan);
   }catch(e){if(allocationResults.isConnected)allocationResults.textContent='Allocation preview unavailable. No changes made. '+String(e.message||e);}
   finally{allocationButton.disabled=false;}
+ });
+ const parityButton=document.getElementById('sbcParityRun'),parityResults=document.getElementById('sbcParityResults');
+ parityButton?.addEventListener('click',async()=>{
+  if(!owner()||!parityResults||parityButton.disabled)return;
+  const uid=String(document.getElementById('sbcParityManager')?.value||''),actor=String(window.state.me.id||'');
+  if(!uid){parityResults.textContent='Choose an active Account Manager.';return;}
+  parityButton.disabled=true;parityResults.textContent='Comparing assigned CRM records…';
+  try{
+   const r=await request('/workstation-parity/'+encodeURIComponent(uid)),p=r.data;
+   if(!owner()||String(window.state.me.id||'')!==actor||!parityResults.isConnected)return;
+   if(p?.readOnly!==true||p.callingAuthorized!==false||p.managerId!==uid||!Array.isArray(p.accounts)||p.total!==p.accounts.length)throw Error('PARITY_RECEIPT_NOT_VERIFIED');
+   const labels={MATCH:'Phone values agree',SQL_PHONE_MISSING:'Phone missing from database; reconcile',CACHE_PHONE_MISSING:'Phone missing from application data',BOTH_EMPTY:'Both sources empty; research may be needed',PHONE_CONFLICT:'Conflicting phone values; review',ASSIGNMENT_MISMATCH:'Account assignment mismatch',CACHE_UNAVAILABLE:'Application record unavailable',CACHE_AMBIGUOUS:'Duplicate application records',SQL_PHONE_INVALID:'Database phone invalid',CACHE_PHONE_INVALID:'Application phone invalid'};
+   const names=new Map((window.state.data?.customers||[]).filter(c=>String(c.assignedTo??c.assigned_to??'')===uid).map(c=>[String(c.id),c.businessName||c.id]));
+   parityResults.innerHTML='<p><strong>'+esc(p.total)+' accounts checked</strong> · '+esc(p.counts?.MATCH||0)+' matching · '+esc(p.total-(p.counts?.MATCH||0))+' require review.</p>'+(p.potentiallyTruncated?'<p>500-record limit reached; coverage may be incomplete.</p>':'')+(!p.total?'<p>No assigned accounts returned; verify coverage.</p>':'')+'<div class="table-wrap"><table class="table"><thead><tr><th>Account</th><th>Result</th></tr></thead><tbody>'+p.accounts.map(a=>'<tr><td>'+esc(names.get(String(a.id))||a.id)+'</td><td>'+esc(labels[a.status]||'Unknown result; review')+'</td></tr>').join('')+'</tbody></table></div><p>Phone agreement is not proof of calling permission or production readiness.</p>';
+  }catch(e){if(parityResults.isConnected)parityResults.textContent='Diagnostic unavailable: '+String(e.message||e)+'. No changes made.';}
+  finally{parityButton.disabled=false;}
  });
  const batch=document.getElementById('sbcPortfolioBatch');
  batch?.addEventListener('submit',async event=>{
