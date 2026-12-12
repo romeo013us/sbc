@@ -262,3 +262,35 @@ test('overdue post-delivery reviews remain visible to automation until completed
  task.status='Completed';
  const done=await f.service.reconcilePaidOrders(1);assert.equal(done.held,0);assert.equal(done.remaining,0);
 });
+
+
+test('deterministic paid-order recovery restores a lost active fulfillment task without resetting the checklist',async()=>{
+ const f=fixture();await f.service.intake(1,lead());const c=f.db.customers[0];c.assignedTo='am';
+ f.db.orders.push(paidOrder(c.id));await f.service.reconcilePaidOrders(1);
+ const act=(step,extra={})=>f.service.progress('order1',owner,1,{step,expectedRevision:f.service.detail(c.id,owner,1).orders[0].revision,...extra});
+ await act('intake');await act('build');await act('preview',{previewUrl:'https://example.invalid/proof'});
+ const originalNotes=f.db.orders[0].notes;
+ f.db.tasks=f.db.tasks.filter(t=>t.journeyTaskKey!=='delivery:order1');
+ const recovered=await f.service.reconcilePaidOrders(1);
+ assert.equal(recovered.created,1);assert.equal(recovered.externalCalls,0);assert.equal(recovered.costCents,0);
+ assert.equal(f.db.orders[0].notes,originalNotes);
+ const task=f.db.tasks.find(t=>t.journeyTaskKey==='delivery:order1');assert(task);assert.equal(task.assignedTo,'am');assert.equal(task.contactAuthorized,false);
+ assert.equal((await f.service.reconcilePaidOrders(1)).created,0);
+ task.status='Completed';
+ const held=await f.service.reconcilePaidOrders(1);assert.equal(held.created,0);assert.equal(held.held,1);
+ assert.equal(f.db.tasks.filter(t=>t.journeyTaskKey==='delivery:order1').length,1);
+});
+test('damaged active fulfillment evidence stays on review hold rather than recreating work',async()=>{
+ const f=fixture();await f.service.intake(1,lead());const c=f.db.customers[0];f.db.orders.push(paidOrder(c.id));await f.service.reconcilePaidOrders(1);
+ const notes=JSON.parse(f.db.orders[0].notes);notes.customerJourney.steps=notes.customerJourney.steps.filter(s=>s.key!=='approval');f.db.orders[0].notes=JSON.stringify(notes);
+ f.db.tasks=f.db.tasks.filter(t=>t.journeyTaskKey!=='delivery:order1');
+ const r=await f.service.reconcilePaidOrders(1);assert.equal(r.created,0);assert.equal(r.held,1);assert.equal(r.remaining,1);
+ assert.equal(f.db.tasks.filter(t=>t.journeyTaskKey==='delivery:order1').length,0);
+});
+test('lost active task recovery rolls back on failed persistence and never repairs unpaid or refunded orders',async()=>{
+ const f=fixture();await f.service.intake(1,lead());const c=f.db.customers[0];f.db.orders.push(paidOrder(c.id));await f.service.reconcilePaidOrders(1);
+ f.db.tasks=f.db.tasks.filter(t=>t.journeyTaskKey!=='delivery:order1');
+ f.db.orders[0].paymentStatus='Refunded';assert.equal((await f.service.reconcilePaidOrders(1)).created,0);
+ f.db.orders[0].paymentStatus='Paid';f.fail();await assert.rejects(f.service.reconcilePaidOrders(1),/NOT_COMMITTED/);
+ assert.equal(f.db.tasks.filter(t=>t.journeyTaskKey==='delivery:order1').length,0);
+});
