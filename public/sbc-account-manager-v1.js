@@ -488,7 +488,7 @@
     (spanish?'Mostrando '+shown.length+' de '+count+' cuentas. Busque para encontrar otra empresa.':'Showing '+shown.length+' of '+count+' accounts. Search to find another business.'):
     (spanish?count+' cuentas asignadas.':count+' assigned accounts.'));
   if(!shown.length){
-   if(state.view==='calls'&&!term){$('sbcAccountCount').textContent='No assigned leads with usable phone numbers for review.';$('accountGrid').innerHTML='<p class="empty">No reviewable leads. Ask the owner to assign verified leads. Calling still requires server authorization.</p>';return;}
+   if(state.view==='calls'&&!term){$('sbcAccountCount').textContent='No assigned leads with usable phone numbers for review.';$('accountGrid').innerHTML='<p class="empty">No usable numbers in this queue. Open Contacts to review or request research.</p>';return;}
    $('accountGrid').innerHTML='<p class="empty">'+(spanish?
     'No se encontraron cuentas asignadas con esa búsqueda.':'No matching assigned accounts. Try a business name, phone or CRM ID.')+'</p>';
    return;
@@ -497,7 +497,7 @@
    '<article class="account-card"><span class="status">'+escapeHtml(a.status||'Account')+'</span>'+
    '<h3>'+escapeHtml(a.businessName||'Business name not recorded')+'</h3>'+
    
-   '<div class="meta">'+escapeHtml(a.phone||'Phone not recorded')+'</div>'+productionReview(a)+
+   '<div class="meta">'+escapeHtml(a.phoneStatus==='invalid'?'Invalid phone · needs research':a.phone||'Phone not recorded')+'</div>'+productionReview(a)+
    '<button class="button secondary" data-action="open-account" data-id="'+escapeHtml(a.id)+'">'+(state.view==='calls'?'Open call console':'Open account')+'</button></article>'
   ).join('');
  }
@@ -586,7 +586,7 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
   // Social Studio maintains separate permissions; its queue cannot hide valid CRM accounts.
   state.handoffs=[];state.handoffStatus='pending';
   $('rolePill').textContent=(state.role==='owner'?'OWNER':'ACCOUNT MANAGER')+' · TENANT '+p.tenantId;
-  $('metrics').innerHTML=[['Managed accounts',state.accounts.length],['Research handoffs','Check handoffs tab'],['DNC / suppressions',state.accounts.filter(x=>x.doNotContact).length],['Connected channels','Verify in Social Studio']].map(([label,v])=>`<div class="metric"><strong>${escapeHtml(v)}</strong><small>${escapeHtml(label)}</small></div>`).join('');
+  $('metrics').innerHTML=[['Contacts',state.accounts.length],['Numbers on file',state.accounts.filter(x=>x.phoneStatus==='recorded'||(!x.phoneStatus&&window.SBCCallCommand?.cleanPhone(x.phone))).length],['Need phone research',state.accounts.filter(x=>x.phoneStatus==='missing'||x.phoneStatus==='invalid'||(!x.phoneStatus&&!window.SBCCallCommand?.cleanPhone(x.phone))).length],['Contact restricted',state.accounts.filter(x=>x.doNotContact).length]].map(([label,v])=>`<div class="metric"><strong>${escapeHtml(v)}</strong><small>${escapeHtml(label)}</small></div>`).join('');
   renderAccountGrid();void loadRevenueActions();
   $('socialCustomer').innerHTML=accountOptions();renderHandoffs();if(state.selected)openAccount(state.selected);void loadHandoffs();if(state.view==='social')void socialLoad().catch(showSocialUnavailable);
  }catch(e){
@@ -1003,7 +1003,7 @@ async function loadWorkspace(){message('');state.portfolioStatus='pending';++rev
    const phone=window.SBCCallCommand?.cleanPhone(manualNumber.value);
    if(!phone)return manualSay('Enter a valid phone number, including country code when needed.');
    const matches=state.accounts.filter(a=>window.SBCCallCommand?.cleanPhone(a.phone)===phone&&!blockedAccount(a));
-   if(matches.length!==1)return manualSay(matches.length?'Multiple matching accounts. Choose the correct account from the lead list.':'No eligible assigned account matches this number. Request alternate-number verification before calling.');
+   if(matches.length!==1)return manualSay(matches.length?'Multiple matching accounts. Choose the correct account from the lead list.':'This number is not in your assigned contacts. Independent dialing is not available in this release.');
    openAccount(matches[0].id);
    manualSay('Matched '+String(matches[0].businessName||'assigned account')+'. Review server call readiness below and press Call Now when permitted.');
   };
