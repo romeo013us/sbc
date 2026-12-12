@@ -91,3 +91,32 @@ test('finance rollup is stable within an hour, refreshes at the next cutoff and 
  clock+=40*60000;assert.equal((await financeCycle(opts)).created,1);
  assert.equal(writes,2);
 });
+
+test('finance flags shared checkout links and duplicated local order identities before recognizing captured order values',()=>{
+ const withLink=(id,link,patch={})=>order(id,{notes:JSON.stringify({squareOrderId:'sq-'+id,squarePaymentId:'pay-'+id,squarePaymentStatus:'COMPLETED',squarePaymentCompletedAt:'2026-12-08T13:00:00Z',squarePaymentLinkId:link}),...patch});
+ const pending=(id,link)=>order(id,{notes:JSON.stringify({squareOrderId:'sq-'+id,squarePaymentStatus:'PENDING',squarePaymentLinkId:link})});
+ const r=financeReport([withLink('captured','shared-link'),pending('pending','shared-link'),
+  pending('p1','pending-link'),pending('p2','pending-link'),
+  withLink('local-duplicate','link-a'),withLink('local-duplicate','link-b'),
+  withLink('valid','valid-link'),withLink('other','valid-link',{tenant_id:2}),
+  withLink('qa','valid-link',{customer_name:'SBC SYSTEM TEST — DO NOT SERVICE'}),
+  withLink('refund-local','refund-link',{status:'Refunded'})],1,now);
+ assert.equal(r.recordedCaptureCount,1);
+ assert.equal(r.recordedOrderValueCents,19900);
+ assert.equal(r.checkoutIdentityReviewCount,6);
+ assert.equal(r.sharedCheckoutLinkCount,2);
+ assert.equal(r.duplicateLocalOrderIdCount,1);
+ assert.equal(r.exceptions.filter(e=>e.reason==='CHECKOUT_IDENTITY_CONFLICT').length,6);
+ assert.equal(r.exceptions.some(e=>JSON.stringify(e).includes('shared-link')),false);
+ assert.equal(r.recordedValueWindows.last24h.orderValueCents,19900);
+ assert.equal(r.ledgerChanged,false);
+});
+test('finance review lane retains pending checkout identity conflicts without invoking payment or outreach',async()=>{
+ const p=id=>order(id,{notes:JSON.stringify({squareOrderId:'sq-'+id,squarePaymentStatus:'PENDING',squarePaymentLinkId:'same'})});
+ let stored=null;
+ const pool={query:async(sql,args)=>{if(sql.includes('FROM sbc_orders'))return [[p('a'),p('b')]];if(sql.startsWith('SELECT'))return [stored?[{value_json:stored}]:[]];if(!sql.includes('INSERT INTO sbc_agent_memory'))throw Error('Unexpected write');stored=args[3];return [{affectedRows:1}];}};
+ const result=await financeCycle({pool,tenant:1,canWrite:()=>true,clock:()=>now});
+ assert.equal(result.held,2);
+ assert.equal(JSON.parse(stored).checkoutIdentityReviewCount,2);
+ assert.equal(JSON.parse(stored).recordedCaptureCount,0);
+});
