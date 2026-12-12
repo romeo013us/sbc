@@ -34,3 +34,44 @@ test('read-only SQL check requires MySQL 8, strict mode, correct schema and exac
   assert.equal(x.checks.mysql.status,'FAIL');
  }
 });
+
+const {inspectOperational,backupObservation}=require('../scripts/sbc-production-gate-evidence.cjs');
+const now=Date.parse('2026-12-12T20:00:00Z');
+function dbFixture({hold=0,stale=false,lock=12}={}){
+ return {query:async(sql,args)=>{
+  assert.match(sql,/^SELECT /);
+  if(sql.includes('IS_USED_LOCK'))return [[{owner:lock}]];
+  if(sql.includes('INFORMATION_SCHEMA.STATISTICS'))return [[{name:'uq_tenant_idem',nonUnique:0,cols:'tenant_id,idempotency_key'},{name:'idx_ready',nonUnique:1,cols:'tenant_id,status,next_attempt_at'},{name:'idx_lease',nonUnique:1,cols:'tenant_id,status,lease_expires_at'}]];
+  if(sql.includes('INFORMATION_SCHEMA.COLUMNS'))return [['id','tenant_id','idempotency_key','channel','recipient','payload_json','status','attempts','max_attempts','lease_token','lease_expires_at','next_attempt_at','provider_message_id','last_error','created_at','sent_at'].map(name=>({name,engine:'InnoDB'}))];
+  if(sql.includes('sbc_messaging_outbox_v1')){assert.deepEqual(args,[7]);return [[{ambiguous:hold,deadLetters:0,expiredLeases:0}]];}
+  if(sql.includes('sbc_agent_memory')){assert.equal(args[0],7);return [[{value_json:JSON.stringify({schema:1,observedAt:now-(stale?400000:1000),mode:'OBSERVED',cycleAt:now-(stale?400000:2000),incidents:{}})}]];}
+  assert.fail('unexpected query');
+ }};
+}
+test('real watchdog contract and scoped outbox observations are read-only; lock ownership alone is not writer authorization',async()=>{
+ const r=await inspectOperational(dbFixture(),7,()=>now);
+ assert.equal(r.watchdog.status,'PASS');
+ assert.equal(r.outboxHolds.status,'PASS');
+ assert.equal(r.outboxSchema.status,'PASS');
+ assert.equal(r.writerLock.status,'PASS');
+ assert.equal(r.writer.status,'UNVERIFIED');
+});
+test('stale watchdog, ambiguous hold and absent lock block their respective checks',async()=>{
+ const r=await inspectOperational(dbFixture({hold:2,stale:true,lock:null}),7,()=>now);
+ for(const k of ['watchdog','outboxHolds','writerLock'])assert.equal(r[k].status,'FAIL');
+});
+test('a missing tenant cannot read operational data',async()=>{
+ const r=await inspectOperational({query:()=>assert.fail()},undefined,()=>now);
+ assert.equal(r.watchdog.status,'UNVERIFIED');
+ assert.equal(r.outboxHolds.status,'UNVERIFIED');
+});
+test('fresh pinned backup bytes are not restore certification',async()=>{
+ const r=await backupObservation({root:'/private/backup',manifestSha256:'a'.repeat(64),verify:async()=>({integrityVerified:true,fresh:true,restoreVerified:false})});
+ assert.equal(r.backupIntegrity.status,'PASS');
+ assert.equal(r.backupRestore.status,'UNVERIFIED');
+});
+test('tampered or stale backup evidence fails closed and does not leak paths',async()=>{
+ const r=await backupObservation({root:'/private/secret',manifestSha256:'a'.repeat(64),verify:async()=>{throw Error('/private/secret')}});
+ assert.equal(r.backupIntegrity.status,'FAIL');
+ assert.doesNotMatch(JSON.stringify(r),/private/);
+});
