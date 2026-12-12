@@ -83,3 +83,11 @@ test('workstation watchdog runs on every enabled cycle and reports aggregate inc
  allowed=false;await runtime.tick();assert.equal(calls,2);assert.equal(runtime.status().lanes.workstation.status,'blocked');
  allowed=true;await runtime.tick();assert.equal(calls,3);
 });
+
+test('outbox recovery lane cannot conceal held sends or claim a live transport in a no-provider runtime',async()=>{
+ let allowed=true,calls=0;
+ const pool={};
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>allowed,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),outbox:async()=>{calls++;return {created:0,eligible:0,held:2,remaining:0,ambiguous:1,deadLetters:1,dispatchEnabled:false,externalCalls:0};}});
+ await runtime.tick();assert.equal(calls,1);const r=runtime.status();assert.equal(r.businessOutcome,'review_required');assert.equal(r.lanes.outbox.ambiguous,1);assert.equal(r.lanes.outbox.deadLetters,1);assert.equal(r.externalCalls,0);
+ allowed=false;await runtime.tick();assert.equal(calls,1);assert.equal(runtime.status().lanes.outbox.status,'blocked');
+});
