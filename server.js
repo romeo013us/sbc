@@ -9566,7 +9566,7 @@ app.post('/api/webhooks/vistaprint',express.raw({type:'*/*',limit:'1mb'}),async(
 // Public Square webhook endpoint. It does not use SBC session auth; authenticity is enforced with Square HMAC.
 async function processPendingSquareWebhooks(){
   const events=squareWebhookRecords();
-  const pending=events.filter(x=>(x.status==='RECEIVED'||x.status==='RETRY')&&!x.processedAt&&Number(x.attempts||0)<10).slice(0,25);
+  const pending=events.filter(x=>!SBC_SQUARE_WEBHOOK.receiptPending(x)&&(x.status==='RECEIVED'||x.status==='RETRY')&&!x.processedAt&&Number(x.attempts||0)<10).slice(0,25);
   for(const rec of pending){
     try{
       const event=rec.payload&&typeof rec.payload==='object'?rec.payload:null;
@@ -9640,7 +9640,7 @@ app.post('/api/webhooks/twilio/status',async(req,res)=>{return SBC_TWILIO_WEBHOO
 // Public Square webhook endpoint. HMAC is checked first. A verified receipt is
 // durably persisted before the 200 response; payment processing is then retried
 // from the stored queue so a restart cannot silently erase a payment event.
-const SBC_SQUARE_WEBHOOK=require('./routes/sbc-square-webhook-v1.cjs').createSquareWebhook(()=>({squareSignatureValid,safeJsonParse,squareWebhookRecords,processPendingSquareWebhooks,now,saveData,MONETIZATION_QUEUE,get mysqlPool(){return mysqlPool}}));
+const SBC_SQUARE_WEBHOOK=require('./routes/sbc-square-webhook-v1.cjs').createSquareWebhook(()=>({squareSignatureValid,safeJsonParse,squareWebhookRecords,processPendingSquareWebhooks,now,saveData,MONETIZATION_QUEUE,writerReady:sbcTaskWriterReady,get mysqlPool(){return mysqlPool}}));
 app.post('/api/webhooks/square',async(req,res)=>{return SBC_SQUARE_WEBHOOK(req,res)});
 
 async function runEnterpriseSandbox(){
