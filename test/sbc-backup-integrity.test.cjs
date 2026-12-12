@@ -33,3 +33,13 @@ test('manifest path traversal and symbolic links are not accepted',async t=>{
 test('disabled supervisor performs no verification or storage',async()=>{
  let touched=0;await assert.rejects(V.cycle({canWrite:()=>false,verifyBackup:async()=>{touched++;}}),/WRITER_CLOSED/);assert.equal(touched,0);
 });
+
+test('full backup hashing is throttled but expiry and pin changes cannot be concealed',async()=>{
+ let at=now,calls=0;
+ const check=V.createVerifier({verifyBackup:async()=>{calls++;return {status:'RESTORE_DRILL_REQUIRED',fresh:true,completedAt:new Date(now-86400000+60000).toISOString()};}});
+ const options={root:'/synthetic',manifestSha256:'a'.repeat(64),clock:()=>at,canRead:()=>true};
+ assert.equal((await check(options)).fresh,true);at+=120000;
+ const cached=await check(options);assert.equal(cached.fresh,false);assert.equal(cached.status,'BACKUP_STALE');assert.equal(calls,1);
+ await check({...options,manifestSha256:'b'.repeat(64)});assert.equal(calls,2);
+ await assert.rejects(check({...options,canRead:()=>false}),/WRITER_CLOSED/);assert.equal(calls,2);
+});
