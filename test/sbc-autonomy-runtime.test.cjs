@@ -59,3 +59,18 @@ test('missing or invalid aggregate agent evidence cannot become a completed lane
  const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,receiptStore:()=>({cycle:async()=>({observedSlots:24,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),support:async()=>({created:0,eligible:1,held:null,remaining:0}),finance:async()=>{finance++;return {created:0,eligible:0,held:0,remaining:0}}});
  await runtime.tick();const r=runtime.status();assert.equal(finance,1);assert.equal(r.lanes.support.status,'blocked');assert.equal(r.lanes.support.reason,'AGENT_EVIDENCE_UNVERIFIED');assert.equal(r.businessOutcome,'review_required');
 });
+
+
+test('persistent assignment and marketing exceptions remain visible across quiet cycles and clear only after ledger evidence changes',async()=>{
+ const pool={};let marketing={DEAD_LETTER:2,QUEUED:1},assignment={RECONCILE:1},now=Date.parse('2026-12-11T16:00:00Z'),events=[];
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,clock:()=>now,schedule:()=>1,cancel:()=>{},log:e=>events.push(e),
+ receiptStore:()=>({cycle:async()=>({observedSlots:24,outcomes:[],recovered:0}),backlog:async t=>{assert.equal(t,1);return marketing;}}),
+ assignments:async()=>({processed:0,outcomes:{}}),assignmentSummary:async(p,t)=>{assert.equal(p,pool);assert.equal(t,1);return assignment;}});
+ runtime.start();await runtime.tick();
+ let r=runtime.status();assert.equal(r.businessOutcome,'review_required');assert.deepEqual(r.lanes.receipts.backlog,{pending:1,exceptions:2});assert.deepEqual(r.lanes.assignments.backlog,{pending:0,exceptions:1});
+ now+=60000;await runtime.tick();assert.equal(runtime.status().businessOutcome,'review_required');
+ assignment={RECONCILE:2};now+=60000;await runtime.tick();assert.equal(events.length,2,'changed backlog is logged even when no new jobs are processed');
+ marketing={VERIFIED:3};assignment={VERIFIED:2};now+=60000;await runtime.tick();assert.equal(runtime.status().businessOutcome,'local_cycle_only');
+ marketing={DEAD_LETTER:-1};now+=60000;await runtime.tick();r=runtime.status();assert.equal(r.businessOutcome,'review_required');assert.equal(r.lanes.receipts.backlogStatus,'unavailable');assert.equal(r.lanes.receipts.backlog,null);
+ runtime.stop();
+});
