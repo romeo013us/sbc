@@ -207,6 +207,23 @@ async function main(pool){
  assert.deepEqual((await pool.query('SELECT * FROM sbc_fulfillment_jobs ORDER BY tenant_id,id'))[0],beforeVendorWave);
  await assert.rejects(review.discoverWave5(pool,1,()=>false),/WRITER_CLOSED/);
  console.log('PASS Wave 5: orphan, supplier backorder, missing receipt and delivery mismatch reviews');
+ // Wave 6: a renewal reused for a new billing period must not inherit the old review key.
+ await pool.query("INSERT INTO sbc_renewals VALUES ('hosting-due',1,'Managed hosting','Upcoming',UTC_DATE()+INTERVAL 5 DAY,UTC_TIMESTAMP()),('care-overdue',1,'Website care','Overdue',UTC_DATE()-INTERVAL 1 DAY,UTC_TIMESTAMP()),('care-future',1,'Website care','Upcoming',UTC_DATE()+INTERVAL 45 DAY,UTC_TIMESTAMP()),('care-renewed',1,'Website care','Renewed',UTC_DATE()-INTERVAL 1 DAY,UTC_TIMESTAMP()),('foreign-care',2,'Website care','Overdue',UTC_DATE()-INTERVAL 1 DAY,UTC_TIMESTAMP())");
+ const [beforeRetention]=await pool.query('SELECT * FROM sbc_renewals ORDER BY tenant_id,id');
+ assert.equal(await review.discoverWave6(pool,1,()=>true),2);
+ assert.equal(await review.discoverWave6(pool,1,()=>true),0);
+ const [retention]=await pool.query("SELECT event_type,entity_id FROM sbc_revenue_event_jobs WHERE tenant_id=1 AND event_type IN ('renewal.upcoming','renewal.overdue') ORDER BY event_type,entity_id");
+ const [[days]]=await pool.query("SELECT DATE_FORMAT(UTC_DATE()+INTERVAL 5 DAY,'%Y-%m-%d') upcoming,DATE_FORMAT(UTC_DATE()-INTERVAL 1 DAY,'%Y-%m-%d') overdue");
+ assert.deepEqual(retention.map(x=>[x.event_type,x.entity_id]),[['renewal.overdue','care-overdue:'+days.overdue],['renewal.upcoming','hosting-due:'+days.upcoming]]);
+ assert.equal((await route()).created,2);
+ assert.deepEqual((await pool.query('SELECT * FROM sbc_renewals ORDER BY tenant_id,id'))[0],beforeRetention);
+ await pool.query("UPDATE sbc_renewals SET due_date=UTC_DATE()+INTERVAL 6 DAY WHERE tenant_id=1 AND id='hosting-due'");
+ assert.equal(await review.discoverWave6(pool,1,()=>true),1,'new due date receives a distinct review');
+ assert.equal(await review.discoverWave6(pool,1,()=>true),0);
+ assert.equal((await route()).created,1);
+ await assert.rejects(review.discoverWave6(pool,1,()=>false),/WRITER_CLOSED/);
+ console.log('PASS Wave 6: renewal stages and repeat billing-cycle identity, no billing changes');
+
 
 
 
