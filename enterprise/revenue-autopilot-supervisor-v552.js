@@ -8,15 +8,16 @@
 const crypto = require('crypto');
 
 const RETRYABLE_HTTP = new Set([408,409,425,429,500,502,503,504]);
-const INTENTS = new Set(['PURCHASE_INTENT','NEGOTIATION','PRICING_QUESTION','CALLBACK_REQUEST','GENERAL_QUESTION','REJECTION','OPT_OUT','UNCLEAR']);
-
+const inboundRules=require('./sbc-inbound-rules.cjs');
+const {isSuppressed}=require('./sbc-call-command-live-v3.cjs');
+const {scoped}=require('./sbc-native-briefing.cjs');
 function clean(v,max=4000){ return String(v ?? '').replace(/\u0000/g,'').trim().slice(0,max); }
 function timingEqual(a,b){
   try { const aa=Buffer.from(String(a||''),'utf8'), bb=Buffer.from(String(b||''),'utf8'); return aa.length===bb.length&&aa.length>0&&crypto.timingSafeEqual(aa,bb); } catch { return false; }
 }
 function verifySecret(provided,expected){ return Boolean(expected && timingEqual(provided,expected)); }
 
-function createSupervisor({db, saveData, addActivity, audit, sendEmail, sendSms, createSquarePaymentLinkForOrder, catalog, id, now, logger=console}={}){
+function createSupervisor({db, saveData, addActivity, audit, sendEmail, sendSms, createSquarePaymentLinkForOrder, catalog, id, now, logger=console, tenant, serialize, canWrite=()=>false, routinesAllowed=()=>false}={}){
   if(!db) throw new Error('Supervisor requires db.');
   const state = db.revenueSupervisor = db.revenueSupervisor || {version:'55.4.0',events:[],inbound:[],failures:[],provider:{},lastCycleAt:'',lastCycleResult:null};
   state.version='55.4.0'; state.events = Array.isArray(state.events)?state.events:[];
@@ -58,38 +59,7 @@ function createSupervisor({db, saveData, addActivity, audit, sendEmail, sendSms,
     throw last;
   }
 
-  function findCustomer(leadId,email,phone){
-    const idv=String(leadId||''); const em=String(email||'').trim().toLowerCase(); const ph=String(phone||'').replace(/\D/g,'');
-    return (db.customers||[]).find(c=>idv&&String(c.id)===idv) || (em && (db.customers||[]).find(c=>String(c.email||'').trim().toLowerCase()===em)) || (ph && (db.customers||[]).find(c=>String(c.phone||'').replace(/\D/g,'')===ph)) || null;
-  }
-
-  async function classify(message, context={}){
-    const text=clean(message,8000); if(!text) return {intent:'UNCLEAR',confidence:0,packageId:null,reason:'empty'};
-    if(/\b(stop|unsubscribe|remove me|do not contact|don't contact)\b/i.test(text)) return {intent:'OPT_OUT',confidence:.99,packageId:null,reason:'explicit opt-out'};
-    const key=process.env.OPENAI_API_KEY;
-    if(!key) return fallback(text);
-    const model=process.env.SBC_KIM_INBOUND_MODEL||process.env.SBC_KIM_MASTER_MODEL||'gpt-5.6-terra';
-    const prompt=`Classify this inbound SBC sales reply. Return JSON only with keys intent, confidence, packageId, reason. intent must be one of PURCHASE_INTENT, NEGOTIATION, PRICING_QUESTION, CALLBACK_REQUEST, GENERAL_QUESTION, REJECTION, OPT_OUT, UNCLEAR. packageId may be one of quickstart, starter, essentials, professional, growth or null. Never invent a package. PURCHASE_INTENT means the person is clearly asking to buy/start/pay, not merely interested. NEGOTIATION means custom price/terms/scope request. OPT_OUT is any request to stop contact. Context: ${JSON.stringify({businessName:context.businessName||'',lastOfferPackageId:context.lastOfferPackageId||''})}`;
-    try{
-      const r=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({model,temperature:0,response_format:{type:'json_object'},messages:[{role:'system',content:prompt},{role:'user',content:text}]}) ,signal:AbortSignal.timeout(15000)});
-      const j=await r.json(); if(!r.ok) throw new Error(j?.error?.message||`OpenAI classifier ${r.status}`);
-      const parsed=JSON.parse(j?.choices?.[0]?.message?.content||'{}');
-      const intent=INTENTS.has(parsed.intent)?parsed.intent:'UNCLEAR';
-      const packageId=['quickstart','starter','essentials','professional','growth'].includes(parsed.packageId)?parsed.packageId:null;
-      return {intent,confidence:Math.max(0,Math.min(1,Number(parsed.confidence)||0)),packageId,reason:clean(parsed.reason,500),model};
-    }catch(e){
-      failure('openai-inbound',e.message,{leadId:context.id||'',fallback:true});
-      return {...fallback(text),fallback:true,error:clean(e.message,300)};
-    }
-  }
-
-  function fallback(text){
-    if(/\b(buy|purchase|pay|checkout|sign me up|let's do it|lets do it|ready to start|send me the link)\b/i.test(text)) return {intent:'PURCHASE_INTENT',confidence:.82,packageId:null,reason:'deterministic purchase signal'};
-    if(/\b(price|pricing|cost|how much|quote)\b/i.test(text)) return {intent:'PRICING_QUESTION',confidence:.78,packageId:null,reason:'pricing question'};
-    if(/\b(call|calling|talk|phone|tomorrow|later)\b/i.test(text)) return {intent:'CALLBACK_REQUEST',confidence:.72,packageId:null,reason:'callback signal'};
-    if(/\b(no thanks|not interested|already have|pass)\b/i.test(text)) return {intent:'REJECTION',confidence:.82,packageId:null,reason:'rejection signal'};
-    return {intent:'UNCLEAR',confidence:.45,packageId:null,reason:'requires review'};
-  }
+  async function classify(message){return inboundRules.classify(message);}
 
   // SBC_V6529_OPEN_READINESS: checkout requires explicit tenant provenance.
   async function createCheckoutForCustomer(c,packageId){
@@ -129,42 +99,53 @@ Because Why Not?`].filter(Boolean).join('\n');
     return {sent:false,reason:'no_eligible_delivery_channel'};
   }
 
-  async function handleInbound({leadId,message,email,phone,channel='email',externalId='',metadata={}}={}){
-    const text=clean(message,10000); if(!text) throw new Error('Inbound message is empty.');
-    const c=findCustomer(leadId,email,phone);
-    if(!c) return {ok:false,status:'UNMATCHED',action:'OWNER_REVIEW',reason:'No matching CRM lead/customer.'};
-    const duplicate=externalId && state.inbound.find(x=>x.externalId===String(externalId));
-    if(duplicate) return {ok:true,duplicate:true,record:duplicate};
-    const classification=await classify(text,{...c,id:c.id,lastOfferPackageId:c.sbcRevenueOfferPackageId||''});
-    const rec={id:id('inbound'),externalId:String(externalId||''),customerId:c.id,channel:String(channel),message:text,intent:classification.intent,confidence:classification.confidence,receivedAt:now(),status:'PROCESSED'};
-    state.inbound.unshift(rec);state.inbound=state.inbound.slice(0,500);
-    addActivity?.('inbound_reply',`Inbound ${channel} classified as ${classification.intent} for ${c.businessName||c.contactName||c.id}`,{customerId:c.id,intent:classification.intent,confidence:classification.confidence,externalId:externalId||''});
-    if(classification.intent==='OPT_OUT'){
-      c.status='Do Not Contact';c.salesSuppressed=true;c.salesSuppressionReason='Inbound opt-out';c.updatedAt=now();rec.action='SUPPRESS';
-    } else if(classification.intent==='REJECTION'){
-      c.pipelineStage='Closed - Not Interested';c.updatedAt=now();rec.action='CLOSE';
-    } else if(classification.intent==='NEGOTIATION'){
-      c.pipelineStage='Negotiation';c.sbcOwnerApprovalRequired=true;c.sbcOwnerApprovalReason=text.slice(0,1000);c.updatedAt=now();rec.action='OWNER_APPROVAL';
-      db.tasks=db.tasks||[];db.tasks.unshift({id:id('task'),customerId:c.id,customerName:c.businessName||c.contactName||'',title:`Owner review — negotiation with ${c.businessName||c.contactName||'lead'}`,dueAt:now(),type:'Owner Approval',priority:'High',status:'Open',notes:text.slice(0,2000),assignedTo:'',assignedToName:'Romeo',createdBy:'revenue-supervisor',createdAt:now(),updatedAt:now()});
-    } else if(classification.intent==='PURCHASE_INTENT'){
-      try{
-        const checkout=await createCheckoutForCustomer(c,classification.packageId);
-        rec.action='CHECKOUT_SENT';rec.orderId=checkout.order.id;rec.checkoutUrl=checkout.url;
-        const delivery=await sendCheckout(c,checkout,'purchase-intent'); rec.deliveryChannel=delivery.channel||'';
-        if(!delivery.sent) rec.deliveryBlocked=delivery.reason||'delivery_failed';
-      }catch(e){
-        rec.action='CHECKOUT_PENDING';rec.error=clean(e.message,1000);c.pipelineStage='Checkout Pending';c.sbcOwnerApprovalRequired=false;c.sbcCheckoutRecovery=true;c.updatedAt=now();
-        db.tasks=db.tasks||[];db.tasks.unshift({id:id('task'),customerId:c.id,customerName:c.businessName||c.contactName||'',title:`Checkout recovery — ${c.businessName||c.contactName||'lead'}`,dueAt:now(),type:'Revenue Recovery',priority:'High',status:'Open',notes:`Purchase intent received but checkout could not complete automatically: ${clean(e.message,1500)}`,assignedTo:'',assignedToName:'Romeo',createdBy:'revenue-supervisor',createdAt:now(),updatedAt:now()});
-        event('revenue_recovery',`Purchase intent preserved for ${c.businessName||c.contactName||c.id}; checkout needs recovery`,{customerId:c.id,error:e.message});
+  async function handleInbound({leadId,message,email,phone,channel='email',externalId=''}={}){
+    const text=clean(message,10000);
+    if(!text)throw Error('INBOUND_MESSAGE_REQUIRED');
+    if(typeof serialize!=='function')throw Error('INBOUND_WRITER_REQUIRED');
+    return serialize(async()=>{
+      const gate=()=>{if(canWrite()!==true)throw Error('INBOUND_WRITER_REQUIRED');};
+      gate();
+      const plan=inboundRules.plan({tenant,db,leadId,email,phone,channel,externalId,text});
+      if(!plan)return {ok:false,status:'UNMATCHED',action:'OWNER_REVIEW'};
+      const {c,key,signature,classification,action,task}=plan;
+      const existing=state.inbound.find(x=>x.key===key);
+      if(existing&&existing.signature!==signature)return {ok:false,status:'EVENT_CONFLICT',action:'OWNER_REVIEW'};
+      if(existing&&existing.persisted!==false)return {ok:true,duplicate:true,action:existing.action};
+      if(action!=='SUPPRESS'&&routinesAllowed()!==true)throw Error('INBOUND_ROUTINES_PAUSED');
+      if(!Array.isArray(db.tasks))throw Error('INBOUND_TASKS_UNAVAILABLE');
+      const prior=db.tasks.find(t=>t.id==='reply_'+key);
+      if(prior&&(!scoped(prior,tenant)||prior.customerId!==c.id||prior.createdBy!=='revenue-supervisor'||
+         prior.inboundSignature!==signature))return {ok:false,status:'EVENT_CONFLICT',action:'OWNER_REVIEW'};
+      if(prior&&!existing)return {ok:true,duplicate:true,action:'REVIEW_QUEUE'};
+      const at=now(),intent=classification.intent;
+      const rec=existing||{id:id('inbound'),tenantId:tenant,key,signature,externalId:String(externalId||'').slice(0,250),
+        customerId:c.id,channel,message:text,intent,action,mode:'local_rules',receivedAt:at,status:'PROCESSED'};
+      if(!existing){
+        state.inbound.unshift(rec);state.inbound=state.inbound.slice(0,500);
+        if(action==='SUPPRESS'){
+          c.status='Do Not Contact';c.salesSuppressed=true;c.doNotContact=true;
+          c.salesSuppressionReason='Inbound opt-out';c.updatedAt=at;
+        }else if(action==='CLOSE'){
+          if(['new','lead','prospect','qualified','contacted'].includes(String(c.status||'').toLowerCase())){
+            c.pipelineStage='Closed - Not Interested';c.updatedAt=at;
+          }
+        }else if(task){
+          if(action==='OWNER_APPROVAL'){c.sbcOwnerApprovalRequired=true;c.sbcOwnerApprovalReason=task.notes;c.updatedAt=at;}
+          db.tasks.unshift({...task,inboundSignature:signature,createdAt:at,updatedAt:at,dueAt:at});
+        }
       }
-    } else if(classification.intent==='CALLBACK_REQUEST'){
-      c.pipelineStage='Callback Requested';c.updatedAt=now();rec.action='CALLBACK_QUEUE';db.tasks=db.tasks||[];db.tasks.unshift({id:id('task'),customerId:c.id,customerName:c.businessName||c.contactName||'',title:`Callback requested — ${c.businessName||c.contactName||'lead'}`,dueAt:now(),type:'Sales Callback',priority:'High',status:'Open',notes:text.slice(0,1500),assignedTo:c.assignedTo||'',assignedToName:c.assignedToName||'Sales',createdBy:'revenue-supervisor',createdAt:now(),updatedAt:now()});
-    } else if(classification.intent==='PRICING_QUESTION' || classification.intent==='GENERAL_QUESTION'){
-      c.pipelineStage=classification.intent==='PRICING_QUESTION'?'Pricing Question':'Needs Response';c.sbcOwnerApprovalRequired=true;c.updatedAt=now();rec.action='REVIEW_QUEUE';db.tasks=db.tasks||[];db.tasks.unshift({id:id('task'),customerId:c.id,customerName:c.businessName||c.contactName||'',title:`Inbound response — ${c.businessName||c.contactName||'lead'}`,dueAt:now(),type:'Inbound Sales Review',priority:'Normal',status:'Open',notes:text.slice(0,2000),assignedTo:'',assignedToName:'Romeo',createdBy:'revenue-supervisor',createdAt:now(),updatedAt:now()});
-    } else { c.pipelineStage='Inbound Review';c.updatedAt=now();rec.action='REVIEW_QUEUE'; }
-    await saveData();
-    try{audit?.({id:'system',name:'Kim Revenue Supervisor',role:'system'},'inbound_revenue_routing',`Inbound ${classification.intent} routed for ${c.businessName||c.contactName||c.id}`,{customerId:c.id,intent:classification.intent,action:rec.action});}catch{}
-    return {ok:true,record:rec,classification,customerId:c.id};
+      // A failed/uncertain workspace save can be retried with the same key.
+      // No invoice, external message or checkout is generated from free text.
+      try{
+        gate();delete rec.persisted;
+        const saved=await saveData();
+        if(saved?.ok===false||saved?.persisted===false||saved?.skipped===true)throw Error('INBOUND_SAVE_UNVERIFIED');
+      }catch{rec.persisted=false;throw Error('INBOUND_SAVE_UNVERIFIED');}
+      try{audit?.({id:'system',name:'Revenue Supervisor',role:'system'},'inbound_revenue_routing',
+       'Inbound reply routed by local rules',{tenantId:tenant,intent,action});}catch{}
+      return {ok:true,record:{id:rec.id,intent:rec.intent,action:rec.action},classification,customerId:c.id};
+    });
   }
 
   async function providerHealth(){
@@ -190,9 +171,10 @@ Because Why Not?`].filter(Boolean).join('\n');
     // Safe payment recovery notices: never retry a charge or mutate payment state locally.
     for(const o of (db.orders||[])){
       if(String(o.paymentStatus||'').toLowerCase()!=='failed' || !o.paymentUrl) continue;
-      const c=(db.customers||[]).find(x=>String(x.id)===String(o.customerId)); if(!c) continue;
-      const parsed=orderParsedSafe(o), last=Number(parsed.dunningLastAt||0), attempts=Number(parsed.dunningAttempts||0);
-      if(attempts>=3 || (last && nowMs-last<24*3600000)) continue;
+      const c=(db.customers||[]).find(x=>String(x.id)===String(o.customerId)&&scoped(x,tenant));
+      if(!c||!scoped(o,tenant)||isSuppressed(c,c)||c.smsOptOut||c.sbcSmsOptOut||c.emailOptOut||!canWrite()||!routinesAllowed())continue;
+      const parsed=orderParsedSafe(o), last=parsed.dunningLastAt?(Number(parsed.dunningLastAt)||Date.parse(parsed.dunningLastAt)):0, attempts=Number(parsed.dunningAttempts||0);
+      if(!Number.isFinite(last)||!Number.isSafeInteger(attempts)||attempts<0||attempts>=3 || (last && nowMs-last<24*3600000)) continue;
       try{
         const msg=`Your SBC payment could not be completed. If you still want to continue, you can securely retry here: ${o.paymentUrl}`;
         if(c.email) await withRetry('email',()=>sendEmail(c,'SBC payment needs attention',`Hi ${c.contactName||'there'},\n\n${msg}\n\nSuccessful By Choice`),{attempts:2});

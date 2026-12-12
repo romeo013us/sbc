@@ -4,7 +4,7 @@ const {createHash}=require('node:crypto');
 const {isDeepStrictEqual}=require('node:util');
 const {transaction}=require('./sbc-automation-events.cjs');
 const INTERVAL=60000,STALE=300000;
-const names=['receipts','assignments','inquiries','delivery','academy','support','finance','handoffs','phoneRecovery','research','workstation','outbox','backupProducer','backup'];
+const names=['receipts','assignments','inquiries','delivery','academy','support','finance','handoffs','lifecycle','reviews','phoneRecovery','research','workstation','outbox','backupProducer','backup'];
 const reasons=['HANDLER_BLOCKED','EVIDENCE_MISSING','BACKLOG_EXCEPTIONS','BACKLOG_PENDING','MISSING_RECEIPTS','WORK_HELD','WORK_REMAINING'];
 const validKeys=new Set(['runtime:HEARTBEAT_STALE','runtime:NOT_RUN',...names.flatMap(n=>reasons.map(r=>n+':'+r))]);
 const count=n=>Number.isSafeInteger(n)&&n>=0;

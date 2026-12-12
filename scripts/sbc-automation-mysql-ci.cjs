@@ -271,6 +271,43 @@ async function main(pool){
  assert.deepEqual((await pool.query('SELECT * FROM sbc_orders ORDER BY tenant_id,id'))[0],beforeSubscription);
  await assert.rejects(review.discoverWave8(pool,1,()=>false),/WRITER_CLOSED/);
  console.log('PASS Wave 8: monthly reservation, recurring evidence and reversal reviews; source and tenant isolation');
+ // Exercise all ten lifecycle predicates and all 33 rechecks using the real broker.
+ const lifecycle=require('../enterprise/sbc-lifecycle-automation.cjs');
+ const follow=require('../enterprise/sbc-review-follow-through.cjs');
+ await pool.query("ALTER TABLE sbc_quotes ADD COLUMN customer_id VARCHAR(80) DEFAULT 'acct'");
+ await pool.query("ALTER TABLE sbc_orders ADD COLUMN customer_id VARCHAR(80) DEFAULT 'acct'");
+ await pool.query("ALTER TABLE sbc_renewals ADD COLUMN customer_id VARCHAR(80) DEFAULT 'acct', ADD COLUMN amount DECIMAL(12,2) DEFAULT 49");
+ await pool.query("ALTER TABLE sbc_fulfillment_jobs ADD COLUMN lease_until DATETIME NULL");
+ await pool.query("INSERT INTO sbc_customers (tenant_id,id,phone,email,status,industry,updated_at) VALUES (1,'fixme','','','Lead','',UTC_TIMESTAMP()-INTERVAL 2 HOUR),(2,'fixme','','','Lead','',UTC_TIMESTAMP()-INTERVAL 3 HOUR)");
+ await pool.query("INSERT INTO sbc_quotes (tenant_id,id,status,customer_id,updated_at) VALUES (1,'missing-client','Sent','other',UTC_TIMESTAMP())");
+ await pool.query("INSERT INTO sbc_orders (tenant_id,id,status,customer_id,price,updated_at) VALUES (1,'unlinked','Paid','other',0,UTC_TIMESTAMP())");
+ await pool.query("INSERT INTO sbc_renewals (tenant_id,id,service,status,customer_id,amount,due_date,updated_at) VALUES (1,'repair','Hosting','Due','other',0,UTC_DATE(),UTC_TIMESTAMP())");
+ await pool.query("INSERT INTO sbc_fulfillment_jobs (tenant_id,id,status,lease_until,updated_at) VALUES (1,'expired','processing',UTC_TIMESTAMP()-INTERVAL 1 MINUTE,UTC_TIMESTAMP())");
+ const sweep=lifecycle.createSweep();
+ for(let n=0;n<6;n++)assert.equal((await sweep(pool,1,()=>true,{})).held,0);
+ const [detected]=await pool.query("SELECT tenant_id,event_type,entity_id FROM sbc_revenue_event_jobs WHERE event_type LIKE 'lifecycle.%'");
+ assert.equal(new Set(detected.map(r=>r.event_type)).size,10);assert(detected.every(r=>Number(r.tenant_id)===1));
+ for(let i=0;i<8;i++)if(!(await route()).remaining)break;
+ const runReviews=async()=>{
+  const run=follow.createCycle();
+  for(let i=0;i<5;i++)assert.equal((await run({pool,tenant:1,canWrite:()=>true})).held,0,'one of the bounded SQL rechecks failed');
+ };
+ const kind='lifecycle.lead.no_contact';
+ const one=" WHERE tenant_id=1 AND entity_type='sbc_automation' AND event_type=? AND entity_id='fixme'";
+ const current=async()=>JSON.parse((await pool.query('SELECT payload_json FROM sbc_revenue_event_jobs'+one,[kind]))[0][0].payload_json).review;
+ const advance=async()=>pool.query("UPDATE sbc_revenue_event_jobs SET next_attempt_at=UTC_TIMESTAMP()-INTERVAL 1 SECOND, payload_json=JSON_SET(payload_json,'$.review.checked',TIMESTAMPDIFF(SECOND,'1970-01-01',UTC_TIMESTAMP())-150)"+one,[kind]);
+ await pool.query("UPDATE sbc_revenue_event_jobs SET created_at=UTC_TIMESTAMP()-INTERVAL 2 DAY"+one,[kind]);
+ await runReviews();assert.equal((await current()).state,'ESCALATED');
+ assert.equal((await follow.summary(pool,2)).priorities.length,0);
+ assert((await follow.summary(pool,1)).counts.ESCALATED>=1);
+ await pool.query("UPDATE sbc_customers SET email='recovered@example.test' WHERE tenant_id=1 AND id='fixme'");
+ await advance();await runReviews();assert.equal((await current()).state,'CHECKING');
+ await advance();await runReviews();assert.equal((await current()).state,'CLEARED');
+ await pool.query("UPDATE sbc_customers SET email='' WHERE tenant_id=1 AND id='fixme'");
+ await advance();await runReviews();assert.equal((await current()).state,'OPEN');
+ const [unique]=await pool.query('SELECT id FROM sbc_revenue_event_jobs'+one,[kind]);assert.equal(unique.length,1);
+ assert.equal((await pool.query("SELECT email FROM sbc_customers WHERE tenant_id=2 AND id='fixme'"))[0][0].email,'');
+ console.log('PASS MySQL 8: ten lifecycle checks, 33 rechecks, priority, verified clearing, recurrence and tenant scope');
  // Real MySQL checkpoint proof: concurrent workers, one counted page, durable replay and tenant scope.
  const checkpoint=require('../enterprise/sbc-officebox-sync-checkpoint.cjs');
  await pool.query(`CREATE TABLE sbc_agent_memory (

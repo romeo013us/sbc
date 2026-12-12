@@ -4,6 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {spawnSync,execFileSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
 const suites=[
+ 'test/sbc-lifecycle-automation.test.cjs','test/sbc-review-follow-through.test.cjs','test/sbc-native-operations.test.cjs',
  'test/sbc-messaging-outbox-v1.test.cjs','test/sbc-autonomy-recovery-receipts.test.cjs',
  'test/sbc-outbox-owner-policy.test.cjs','test/sbc-billing-deadlock-recovery.test.cjs',
  'test/sbc-crm-phone-recovery.test.cjs','test/sbc-crm-phone-repair-queue.test.cjs','test/sbc-phone-research-handoffs.test.cjs','test/sbc-backup-integrity.test.cjs','test/sbc-scheduled-backup.test.cjs','test/sbc-backup-offsite.test.cjs',

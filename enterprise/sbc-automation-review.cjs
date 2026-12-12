@@ -155,4 +155,6 @@ function supportSummary(db,tenant,now){
  }
  return counts;
 }
-module.exports={scanRules,discover,discoverWave2,discoverWave4,discoverWave5,discoverWave6,discoverWave7,discoverWave8,supportDepartment,supportSummary};
+// Share exactly the same predicates between discovery and rechecks.
+const reviewRules=Object.freeze([...rules,...wave2Rules,...wave4Rules,...wave5Rules,...wave6Rules,...wave7Rules,...wave8Rules].map(Object.freeze));
+module.exports={reviewRules,scanRules,discover,discoverWave2,discoverWave4,discoverWave5,discoverWave6,discoverWave7,discoverWave8,supportDepartment,supportSummary};

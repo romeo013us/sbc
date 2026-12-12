@@ -6,6 +6,8 @@ const AutomationEvents=require('../enterprise/sbc-automation-events.cjs');
 const EVENTS=require('../enterprise/sbc-autonomy-business-events-v1.cjs');
 const {businessDate,validDay}=require('../enterprise/sbc-marketing-readback.cjs');
 const {createRuntime}=require('../enterprise/sbc-autonomy-runtime-v1.cjs');
+const FollowThrough=require('../enterprise/sbc-review-follow-through.cjs');
+const {createSweep}=require('../enterprise/sbc-lifecycle-automation.cjs');
 const Watchdog=require('../enterprise/sbc-enterprise-watchdog.cjs');
 const ACADEMY_DIRECTOR=require('../enterprise/sbc-academy-director-v1.cjs');
 const AM_GATES=require('../enterprise/sbc-am-academy-gates-v1.cjs');
@@ -21,6 +23,7 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
  const outboxPolicy=require('../enterprise/sbc-outbox-owner-policy.cjs');
  const dispatchReady=()=>outboundAllowed()===true&&typeof getDb==='function'&&typeof sendOutboxEmail==='function'&&typeof sendOutboxSms==='function';
  const transport=()=>({authorize:context=>outboxPolicy.authorize({pool:getPool(),db:getDb(),context}),isSuppressed:async context=>!(await outboxPolicy.authorize({pool:getPool(),db:getDb(),context})),sendEmail:sendOutboxEmail,sendSms:sendOutboxSms});
+ const sweep=createSweep(),followThrough=FollowThrough.createCycle();
  const runtime=createRuntime({tenant:corporateTenant,getPool,canWrite:backgroundAllowed,clock,
   outbox:async(tenant,{limit})=>{const pool=getPool(),allowed=()=>backgroundAllowed()&&getPool()===pool;
    if(!outboxSchema.has(pool)){await outbox.ensureSchema(pool,tenant,allowed);outboxSchema.add(pool);}
@@ -32,6 +35,14 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
   research:typeof researchHandoffs==='function'?(tenant,options)=>{const pool=getPool();return researchHandoffs(tenant,{...options,canWrite:()=>backgroundAllowed()&&getPool()===pool});}:undefined,
   phoneRecovery:typeof getDb==='function'?async(tenant,{limit})=>{const pool=getPool(),allowed=()=>backgroundAllowed()&&getPool()===pool;await ensurePhoneQueue(pool,tenant,allowed);return phoneQueue.cycle({pool,tenant,getDb,canWrite:allowed,clock,limit});}:undefined,
   workstation:typeof getDb==='function'?async tenant=>{const pool=getPool(),db=getDb();return require('../enterprise/sbc-workstation-watchdog.cjs').cycle({pool,tenant,users:db?.users,customers:db?.customers,clock,config:require('../enterprise/sbc-call-command-live-v3.cjs').settings(),canRun:()=>backgroundAllowed()&&getPool()===pool});}:undefined,
+  lifecycle:async tenant=>{
+   const pool=getPool();
+   return sweep(pool,tenant,()=>backgroundAllowed()&&getPool()===pool,backgroundPressure());
+  },
+  reviews:async tenant=>{
+   const pool=getPool();
+   return followThrough({pool,tenant,canWrite:()=>backgroundAllowed()&&getPool()===pool,pressure:backgroundPressure()});
+  },
   handoffs:async(tenant,{limit})=>{
    const pool=getPool();
    const allowed=()=>canWrite()===true&&getPool()===pool&&routinesAllowed()===true;
@@ -43,6 +54,21 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
  // Independent timer can observe a stalled awaited handler without replaying it.
  const watchdog=Watchdog.createWatchdog({tenant:corporateTenant,getPool,canWrite:backgroundAllowed,routinesAllowed,getStatus:runtime.status,expectedLanes:Object.keys(runtime.status().lanes),clock,log:code=>console.warn('[SBC_ENTERPRISE_WATCHDOG] '+code)});
  if(backgroundRuntime===true){runtime.start();watchdog.start();}
+ app.get('/api/owner/autonomy360/reviews',auth,ownerOnly,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+   const tenant=tenantOf(req);
+   if(tenant!==corporateTenant||req.user?.role!=='owner'||req.user.active===false)return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
+   const pool=getPool();
+   if(!pool)throw Error('REVIEW_UNAVAILABLE');
+   const data=await FollowThrough.summary(pool,tenant);
+   if(getPool()!==pool)throw Error('REVIEW_UNAVAILABLE');
+   const status=runtime.status();
+   return res.json({ok:true,...data,observedAt:new Date(clock()).toISOString(),heartbeat:status.heartbeatState,
+    enabled:backgroundRuntime===true&&backgroundAllowed(),lastCompletedAt:status.lastCompletedAt,
+    rechecks:status.lanes.reviews,discovery:status.lanes.lifecycle});
+  }catch{return res.status(503).json({ok:false,error:'REVIEW_UNAVAILABLE'});}
+ });
  app.get('/api/owner/autonomy360/enterprise-watchdog',auth,ownerOnly,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   try{

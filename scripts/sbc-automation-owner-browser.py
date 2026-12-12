@@ -28,7 +28,13 @@ with sync_playwright() as pw:
                 handoffs:{pending:0,held:0,logged:4},leads:{stale:1,roleInbox:1,checkContact:1},quotes:{stalled:1},
                 support:{overdue:2,billing:1,technical:1,other:0},messaging:{unread:1,actionRequired:0},
                 checks:{schema:true,strict:true,writer:true,worker:true,billing:false,handoffs:true,leads:false,quotes:false,support:false,messaging:true}};
-              window.fetch=async path=>({ok:true,json:async()=>path.endsWith('automation-200')?sample:{ok:false}});
+              const cycle={status:'completed',held:0,eligible:12,externalCalls:0};
+              const reviews={ok:true,observedAt:sample.observedAt,lastCompletedAt:sample.observedAt,
+                enabled:true,heartbeat:'FRESH',rechecks:cycle,discovery:cycle,ruleCount:33,late:0,
+                readOnly:true,productionCertified:false,externalCalls:0,
+                counts:{PENDING:1,OPEN:2,CHECKING:1,ESCALATED:2,UNVERIFIED:0,CLEARED:15},
+                priorities:[{department:'Research',message:'Verify missing business phone numbers.',priority:2,active:4}]};
+              window.fetch=async path=>({ok:true,json:async()=>path.endsWith('automation-200')?sample:path.endsWith('/reviews')?reviews:{ok:false}});
               window.sbcNavigate=x=>window.nav=x;
             }""")
             page.add_script_tag(path="public/sbc-owner-executive-360-v1.js")
@@ -36,6 +42,13 @@ with sync_playwright() as pw:
             page.get_by_text("SBC Automation 200 · Review needed", exact=True).click()
             assert "Engineering targets · 9.88" in details.inner_text()
             assert details.locator("article").count() == 5
+            assert details.evaluate("x=>x.scrollWidth <= x.clientWidth + 1")
+            assert "Automatic rechecks · Running" in details.inner_text()
+            assert "33 local rules" in details.inner_text()
+            details.get_by_text("Department priorities (1)", exact=True).click()
+            assert "Research · 4 active · 2 priority" in details.inner_text()
+            details.get_by_role("button", name="Open", exact=True).click()
+            assert page.evaluate("() => window.nav") == "crm"
             assert details.evaluate("x=>x.scrollWidth <= x.clientWidth + 1")
             details.screenshot(path=str(OUTPUT / f"automation-{width}.png"))
             page.get_by_text("Refresh briefing", exact=True).click()
