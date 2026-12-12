@@ -91,3 +91,10 @@ test('outbox recovery lane cannot conceal held sends or claim a live transport i
  await runtime.tick();assert.equal(calls,1);const r=runtime.status();assert.equal(r.businessOutcome,'review_required');assert.equal(r.lanes.outbox.ambiguous,1);assert.equal(r.lanes.outbox.deadLetters,1);assert.equal(r.externalCalls,0);
  allowed=false;await runtime.tick();assert.equal(calls,1);assert.equal(runtime.status().lanes.outbox.status,'blocked');
 });
+
+test('enabled owner-approved transport reports actual attempts and does not fabricate cost or delivery',async()=>{
+ const pool={};let fail=false;
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),outbox:async()=>{if(fail)throw Error('OUTBOX_ACK_UNVERIFIED');return {created:1,eligible:1,held:0,remaining:0,ambiguous:0,deadLetters:0,dispatchEnabled:true,externalCalls:1};}});
+ await runtime.tick();assert.equal(runtime.status().externalCalls,1);assert.equal(runtime.status().costCents,null);assert.equal(runtime.status().lanes.outbox.dispatchEnabled,true);
+ fail=true;await runtime.tick();assert.equal(runtime.status().externalCalls,null);assert.equal(runtime.status().businessOutcome,'review_required');
+});
