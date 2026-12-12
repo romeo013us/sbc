@@ -54,7 +54,7 @@ test('owner repair form offers only unique blank SQL phone candidates and never 
  assert.equal(out[0].phone,'+13055550199');
  assert.equal(candidates({...p,callingAuthorized:true},list,'jm',1).length,0);
  assert.equal(candidates(p,list,'jm',null).length,0);
- assert.match(ui,/\/api\/owner\/autonomy360\/crm\/restore-phone/);
+ assert.match(ui,/\/api\/owner\/autonomy360\/crm\/repair-queue/);assert.match(ui,/Approval stored, not yet restored/);assert.match(ui,/Refresh repair queue history/);
  assert.match(ui,/result\.callingAuthorized!==false/);
  assert.match(ui,/result\.phoneVerified!==false/);
 });
