@@ -15,12 +15,12 @@ The engineering target is **9.88 / 10** across ten equally weighted categories. 
 | Messaging 360 & Communications | 15 | 1 | 9 | 0 | 5 |
 | System Reliability & Governance | 20 | 1 | 10 | 0 | 9 |
 | Call Command & Voice Authorization | 15 | 1 | 3 | 3 | 8 |
-| Print, Reseller & Vendor Fulfillment | 15 | 1 | 4 | 0 | 10 |
+| Print, Reseller & Vendor Fulfillment | 15 | 1 | 5 | 0 | 9 |
 | Financial Fortress | 15 | 1 | 3 | 2 | 9 |
-| Lead Enrichment & Data Hygiene | 15 | 1 | 2 | 1 | 11 |
+| Lead Enrichment & Data Hygiene | 15 | 1 | 3 | 1 | 10 |
 | Client Portal, Retention & Academy | 15 | 0 | 1 | 1 | 13 |
 | Enterprise Security & Self-Healing | 25 | 2 | 10 | 0 | 13 |
-| **Program** | **200** | **13** | **70** | **9** | **108** |
+| **Program** | **200** | **13** | **72** | **9** | **106** |
 
 Wave 2 adds six rule-based review topics to the minute worker, bounded to two candidates per topic (one under backpressure). Source records are rechecked under transaction lock; each internal handoff is deduplicated by tenant, topic and record. This is candidate source scope, not a passing CI or production claim.
 
@@ -218,7 +218,7 @@ Wave 6 adds upcoming and overdue non-domain renewal review rules keyed by record
 | 127 | Notary & Compliance Document Timestamping | Unassessed | — | — |
 | 128 | Physical Mail Return-to-Sender Handler | Unassessed | — | — |
 | 129 | Multi-Vendor Split Router | Unassessed | — | — |
-| 130 | Vendor SLA Breach Escalation | Unassessed | — | — |
+| 130 | Vendor SLA Breach Escalation | Partial | Flags open submitted supplier jobs with known order references unchanged for over seven days. An internal review threshold, not a contractual SLA or confirmed breach. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 
 ### 9. Financial Fortress
 
@@ -248,7 +248,7 @@ Wave 6 adds upcoming and overdue non-domain renewal review rules keyed by record
 | 147 | Website Live-Status Probe | Unassessed | — | — |
 | 148 | Google Business Profile (GBP) Gap Detector | Unassessed | — | — |
 | 149 | SIC / NAICS Vertical Mapper | Unassessed | — | — |
-| 150 | Duplicate Company Domain Merger | Unassessed | — | — |
+| 150 | Duplicate Company Domain Merger | Partial | Flags possible same-tenant duplicates with matching explicit HTTP(S) business website hosts; excludes common shared social/hosting domains. No automatic merge. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 151 | Lorna Upload Quarantine Diff | Partial | Owner CSV preview reports per-row duplicates, classification basis and malformed contact flags without writes; no automatic quarantine or Lorna-specific upload mutation. | [test](../scripts/v66164-owner-csv-1000.test.cjs) |
 | 152 | Area-Code Geographic Tagging | Unassessed | — | — |
 | 153 | Competitor Tech-Stack Fingerprinter | Unassessed | — | — |

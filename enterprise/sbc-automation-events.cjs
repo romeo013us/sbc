@@ -27,7 +27,10 @@ const topics=Object.freeze({
  'vendor.receipt':['Fulfillment','Submitted supplier work has no recorded order reference. Check the supplier portal before retrying or placing a duplicate order.'],
  'vendor.delivery':['Fulfillment','Supplier delivery status differs from the local fulfillment state. Verify proof of delivery before updating the order or contacting the customer.'],
  'renewal.upcoming':['Customer Support','A recorded non-domain service renewal is due within seven days. Confirm service continuity, terms and provider status before contacting the customer.'],
- 'renewal.overdue':['Finance','A recorded non-domain service renewal is past due. Reconcile provider and payment evidence before any collection, suspension or renewal action.']
+ 'renewal.overdue':['Finance','A recorded non-domain service renewal is past due. Reconcile provider and payment evidence before any collection, suspension or renewal action.'],
+ 'lead.phone.review':['Research','An assigned lead has no syntactically usable dial number. Recover or independently verify the business contact; do not authorize outreach from formatting alone.'],
+ 'lead.domain.review':['Research','Two active records share a possible business website host. Check distinct locations, ownership and suppression before any merge.'],
+ 'vendor.aging':['Fulfillment','A submitted supplier job has been unchanged for over seven days. Check the actual supplier commitment and status; do not resubmit or claim an SLA breach without evidence.']
 });
 function envelope(tenant,type,ref){
  if(!Number.isSafeInteger(tenant)||tenant<1||!Object.hasOwn(topics,type)||
