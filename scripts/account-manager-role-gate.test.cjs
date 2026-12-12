@@ -137,3 +137,11 @@ test('authorized account managers can read their own priority queue but trainees
  assert.equal(role.allowAccountManager({...user,expiresAt:'2020-01-01T00:00:00Z'},'GET',endpoint),false);
  assert.equal(role.allowAccountManager({...user,role:'caller'},'GET',endpoint),false);
 });
+
+test('independent number dialer allows employees to review and call, never approve or revoke',()=>{
+ const {allowAccountManager}=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
+ const user={role:'account_manager',active:true},base='/api/v6606/crm/call-command/manual/';
+ for(const op of ['readiness','start','history'])assert.equal(allowAccountManager(user,'POST',base+op),true);
+ for(const op of ['authorization','revoke','unknown'])assert.equal(allowAccountManager(user,'POST',base+op),false);
+ assert.equal(allowAccountManager({...user,active:false},'POST',base+'start'),false);
+});
