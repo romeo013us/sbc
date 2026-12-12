@@ -77,8 +77,8 @@ async function cycle({pool,tenant,getDb,canWrite,serialize,save,researcherId,clo
    // Recheck live relational and cached state immediately before committing workspace tasks.
    const [freshRows]=await pool.query("SELECT id,tenant_id,assigned_to,status,phone FROM sbc_customers WHERE tenant_id=? AND TRIM(COALESCE(assigned_to,''))<>'' AND COALESCE(status,'')<>'Deleted' ORDER BY id LIMIT 5001",[tenant]);
    const fresh=plan({tenant,rows:freshRows,customers:db.customers,users:db.users,researcherId,now:clock()});
-   const valid=new Map(fresh.candidates.map(x=>[x.id,x])),currentTasks=uniqueById(db.tasks);
-   if(getDb()!==db||fresh.assignee?.id!==p.assignee.id||created.some(t=>valid.get(t.customerId)?.name!==t.customerName||currentTasks.has(t.id)))throw Error('RESEARCH_SOURCE_CHANGED');
+   const valid=new Map(fresh.candidates.map(x=>[x.id,x])),original=new Map(p.candidates.map(x=>[x.id,x])),currentTasks=uniqueById(db.tasks);
+   if(getDb()!==db||fresh.assignee?.id!==p.assignee.id||created.some(t=>valid.get(t.customerId)?.name!==t.customerName||valid.get(t.customerId)?.managerId!==original.get(t.customerId)?.managerId||currentTasks.has(t.id)))throw Error('RESEARCH_SOURCE_CHANGED');
    gate();db.tasks.unshift(...created);
    try{
     const result=await save();if(result?.skipped===true||result?.ok===false||result?.persisted===false)throw Error('RESEARCH_TASK_SAVE_UNVERIFIED');

@@ -299,7 +299,12 @@ function register(app,{auth,getContext}){
      const [candidates]=await conn.query("SELECT id,assigned_to,status,follow_up,tenant_id,phone FROM sbc_customers WHERE tenant_id=? AND (assigned_to IS NULL OR assigned_to='') AND LOWER(TRIM(status)) IN ('lead','prospect','contacted','customer') ORDER BY created_at ASC,id ASC LIMIT ? FOR UPDATE",[x.tenant,1000]);
      if(!Array.isArray(candidates)||candidates.some(c=>Number(c.tenant_id)!==x.tenant||String(c.assigned_to||'')!==''))throw Error('ACCOUNT_DB_READ_FAILED');
      const suppressed=new Set((x.ctx.db?.customers||[]).filter(c=>Number(c.tenantId??c.tenant_id)===x.tenant&&(c.doNotContact===true||c.doNotCall===true||c.salesSuppressed===true||Routing.hasDnc(c))).map(c=>String(c.id)));
-     selected=candidates.filter(c=>!suppressed.has(String(c.id))&&(['lead','prospect','contacted','customer'].includes(String(c.status||'').trim().toLowerCase()))&&(String(c.status||'').trim().toLowerCase()==='customer'||Boolean(SBCVoicePreflightV2.phone(c.phone)))).slice(0,amount);
+     // Use the same evidence and routing predicates as the owner's allocation preview.
+     // Relationship ownership for existing customers remains distinct from sales readiness.
+     const db=x.ctx.db||{};
+     const plan=planAllocation({rows:candidates,customers:db.customers||[],users:[target],callLogs:db.callLogs||[],tenantId:x.tenant,limit:100});
+     const ready=new Set(plan.managers.flatMap(m=>m.accountIds));
+     selected=candidates.filter(c=>!suppressed.has(String(c.id))&&(String(c.status||'').trim().toLowerCase()==='customer'||ready.has(String(c.id)))).slice(0,amount);
     }
     if(!Array.isArray(selected))throw Error('ACCOUNT_DB_READ_FAILED');
     if(selected.some(c=>String(c.assigned_to||'')!==''))return {status:409,code:'ACCOUNT_ALREADY_ASSIGNED'};

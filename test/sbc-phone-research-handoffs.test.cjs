@@ -69,3 +69,15 @@ test('ambiguous assignment, restrictions and changed evidence block automatic re
  await assert.rejects(R.cycle({pool,tenant:1,getDb:()=>db,canWrite:()=>true,serialize:fn=>fn(),save:async()=>assert.fail()}),/SOURCE_CHANGED/);
  assert.equal(db.tasks.length,0);
 });
+
+test('research handoff holds when the account manager changes between two otherwise eligible snapshots',async()=>{
+ const db={users:[...staff(),user('second','account_manager')],customers:[customer('a',''),customer('b','3055550199'),customer('c','3055550188',{assignedTo:'second'})],tasks:[]};
+ let reads=0,writes=0;
+ const pool={query:async sql=>{
+  if(!sql.includes('sbc_customers'))return [[{tasks:[]}]];
+  if(++reads===2)db.customers[0].assignedTo='second';
+  return [db.customers.map(row)];
+ }};
+ await assert.rejects(R.cycle({pool,tenant:1,getDb:()=>db,canWrite:()=>true,serialize:fn=>fn(),save:async()=>{writes++;}}),/RESEARCH_SOURCE_CHANGED/);
+ assert.equal(writes,0);assert.equal(db.tasks.length,0);
+});
