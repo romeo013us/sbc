@@ -1107,7 +1107,7 @@ async function sendBig3OfficeBoxHandoff(order, {reason='paid-order', force=false
   }catch(e){return {ok:false,configured:true,reason:'OFFICE_BOX_UNREACHABLE',error:e.message};}
 }
 
-async function handleSquarePaymentEvent(event,baseOverride=''){
+async function handleSquarePaymentEvent(event,baseOverride='',writerGuard=null){
   let payment=event?.data?.object?.payment||event?.data?.object||{};
   const squarePaymentId=String(payment.id||''); const squareOrderId=String(payment.order_id||''); const status=String(payment.status||'').toUpperCase();
   if(!squarePaymentId && !squareOrderId)return {ignored:true,reason:'No payment/order id'};
@@ -1119,13 +1119,22 @@ async function handleSquarePaymentEvent(event,baseOverride=''){
   if(!order)return status==='COMPLETED'
     ?{ok:false,status:'RECONCILIATION_REQUIRED',code:'SQUARE_COMPLETED_PAYMENT_UNMATCHED',squareOrderId,squarePaymentId}
     :{ignored:true,reason:'No matching SBC order',squareOrderId,squarePaymentId};
+  if(writerGuard&&(Number(order.tenantId??order.tenant_id)!==1||!writerGuard()))
+    return {ok:false,status:'RECONCILIATION_REQUIRED',code:'SQUARE_ORDER_SCOPE_UNCONFIRMED'};
   // A signed webhook is only a notification. Read Square's authoritative Payment
   // before recognizing paid revenue; transient provider errors propagate to retry.
   if(status==='COMPLETED'){
-    const provider=await squareApi('/v2/payments/'+encodeURIComponent(squarePaymentId));
-    const checked=SBC_V6671_SQUARE_WEBHOOK.verifyReadback(payment,provider?.payment);
-    if(!checked.ok)return {ok:false,orderId:order.id,status:'RECONCILIATION_REQUIRED',code:checked.code};
-    payment=provider.payment;
+    try{
+      const provider=await squareApi('/v2/payments/'+encodeURIComponent(squarePaymentId));
+      if(writerGuard&&!writerGuard())throw Error('BILLING_WRITER_UNAVAILABLE');
+      const checked=SBC_V6671_SQUARE_WEBHOOK.verifyReadback(payment,provider?.payment);
+      if(!checked.ok)return {ok:false,orderId:order.id,status:'RECONCILIATION_REQUIRED',code:checked.code};
+      payment=provider.payment;
+    }catch(err){
+      if(writerGuard&&([408,429].includes(err.status)||err.status>=500||['TimeoutError','AbortError','TypeError'].includes(err.name)))
+        return {ok:false,retryableRead:true,code:'SQUARE_READ_UNAVAILABLE'};
+      throw err;
+    }
   }
   // Validate Square order, location, payment ID, amount and currency before modifying anything.
   if(status==='COMPLETED'){
@@ -8193,7 +8202,7 @@ async function kimRunControlPlane(reason='scheduled'){
     try{await syncAllSalesQueues();actions.push('Reconciled active sales queues.')}catch(e){actions.push(`Sales queue reconciliation deferred: ${e.message}`);}
     try{processMegaAutomation();actions.push('Ran stale-lead, quote, appointment and renewal automation.')}catch(e){actions.push(`Mega automation deferred: ${e.message}`);}
     try{await kimRunAutonomousOperations(`control-plane:${reason}`);actions.push('Ran Kim autonomous production operations.')}catch(e){actions.push(`Kim production cycle deferred: ${e.message}`);}
-    try{await processPendingSquareWebhooks();actions.push('Processed pending verified Square webhook receipts.')}catch(e){actions.push(`Square recovery deferred: ${e.message}`);}
+    try{await processPendingSquareWebhooks();actions.push('Checked pending Square receipts for queue admission.')}catch(e){actions.push(`Square recovery deferred: ${e.message}`);}
     const health=kimControlHealth();
     let websites=null; try{websites=await kimWebsiteDiagnostics(); actions.push('Checked live public website endpoints.')}catch(e){actions.push(`Website health check deferred: ${e.message}`);}
     let steward=null; try{steward=KIM_STEWARD.inspect(__dirname); actions.push(`System Steward inspected ${steward.scan.fileCount} application files (${steward.scan.findings.length} findings).`);}catch(e){actions.push(`System Steward inspection deferred: ${e.message}`);}
@@ -9564,36 +9573,18 @@ app.post('/api/webhooks/4over4',express.raw({type:'*/*',limit:'1mb'}),async(req,
 app.post('/api/webhooks/vistaprint',express.raw({type:'*/*',limit:'1mb'}),async(req,res)=>{const raw=Buffer.isBuffer(req.body)?req.body:Buffer.from(String(req.body||''));const sig=req.get('x-sbc-signature')||req.get('x-vistaprint-signature')||'';if(!vendorWebhookValid('vistaprint',raw,sig))return res.status(403).json({error:'Invalid VistaPrint webhook signature.'});try{const result=await handleVendorTrackingWebhook('vistaprint',raw);res.status(result.ok?200:409).json(result);}catch(e){res.status(500).json({error:e.message});}});
 
 // Public Square webhook endpoint. It does not use SBC session auth; authenticity is enforced with Square HMAC.
+const SBC_SQUARE_DISPATCH=require('./enterprise/sbc-square-dispatch.cjs').createDispatch({
+ getPool:()=>mysqlPool,writerReady:sbcTaskWriterReady,records:squareWebhookRecords,
+ receiptPending:rec=>SBC_SQUARE_WEBHOOK.receiptPending(rec),queue:MONETIZATION_QUEUE,
+ processPayment:(event,guard)=>handleSquarePaymentEvent(event,process.env.SBC_PUBLIC_URL||'',guard),
+ save:saveData,now
+});
 async function processPendingSquareWebhooks(){
-  const events=squareWebhookRecords();
-  const pending=events.filter(x=>!SBC_SQUARE_WEBHOOK.receiptPending(x)&&(x.status==='RECEIVED'||x.status==='RETRY')&&!x.processedAt&&Number(x.attempts||0)<10).slice(0,25);
-  for(const rec of pending){
-    try{
-      const event=rec.payload&&typeof rec.payload==='object'?rec.payload:null;
-      if(!event)throw new Error('Stored Square webhook payload is unavailable.');
-      const result=event.type==='payment.updated'||event.type==='payment.created'
-        ?await handleSquarePaymentEvent(event,process.env.SBC_PUBLIC_URL||'')
-        :{ignored:true,type:event.type};
-      rec.status=SBC_V6671_SQUARE_WEBHOOK.outcome(result);rec.processedAt=now();rec.result=result;rec.lastError='';
-      await saveData();
-    }catch(e){
-      rec.status='RETRY';rec.lastError=String(e.message||'Processing error').slice(0,1000);rec.attempts=Number(rec.attempts||0)+1;rec.lastAttemptAt=now();
-      try{await saveData()}catch(saveErr){console.error('[SBC] Could not persist Square retry state:',saveErr.message)}
-    }
-  }
+ return SBC_SQUARE_DISPATCH.recover();
 }
-
-MONETIZATION_QUEUE.configure(async job=>{
-  if(job.eventType==='square.webhook'){
-    const event=job.payload?.event;
-    if(!event)throw new Error('Square webhook event missing from monetization queue.');
-    const result=event.type==='payment.updated'||event.type==='payment.created'?await handleSquarePaymentEvent(event,process.env.SBC_PUBLIC_URL||''):{ignored:true,type:event.type};
-    const rec=squareWebhookRecords().find(x=>x.eventId===String(event.event_id||''));
-    if(rec){rec.status=SBC_V6671_SQUARE_WEBHOOK.outcome(result);rec.processedAt=now();rec.result=result;rec.lastError='';await saveData();}
-    return result;
-  }
-  throw new Error(`Unsupported monetization queue event: ${job.eventType}`);
-},{canWrite:sbcTaskWriterReady});
+MONETIZATION_QUEUE.configure(SBC_SQUARE_DISPATCH.execute,{
+ canWrite:pool=>pool===mysqlPool&&sbcTaskWriterReady(),tenantId:1
+});
 
 // V55.2 — Inbound Revenue Gasket. External providers must present the shared inbound webhook secret.
 function inboundWebhookAuthorized(req){

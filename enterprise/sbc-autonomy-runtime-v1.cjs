@@ -22,9 +22,9 @@ function backlogCounts(raw){
  if(count(pending)===null||count(exceptions)===null)throw Error('AGENT_EVIDENCE_UNVERIFIED');
  return {pending,exceptions};
 }
-function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=createStore,assignments=reconcileAssignments,assignmentSummary=assignments===reconcileAssignments?readAssignmentSummary:null,inquiries,delivery,academy,support,finance,schedule=setTimeout,cancel=clearTimeout,log=()=>{}}){
+function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=createStore,assignments=reconcileAssignments,assignmentSummary=assignments===reconcileAssignments?readAssignmentSummary:null,inquiries,delivery,academy,support,finance,handoffs,schedule=setTimeout,cancel=clearTimeout,log=()=>{}}){
  if(!Number.isSafeInteger(tenant)||tenant<1)throw Error('INVALID_TENANT');
- const laneNames=['receipts','assignments',...(typeof inquiries==='function'?['inquiries']:[]),...(typeof delivery==='function'?['delivery']:[]),...(typeof academy==='function'?['academy']:[]),...(typeof support==='function'?['support']:[]),...(typeof finance==='function'?['finance']:[])];
+ const laneNames=['receipts','assignments',...(typeof inquiries==='function'?['inquiries']:[]),...(typeof delivery==='function'?['delivery']:[]),...(typeof academy==='function'?['academy']:[]),...(typeof support==='function'?['support']:[]),...(typeof finance==='function'?['finance']:[]),...(typeof handoffs==='function'?['handoffs']:[])];
  const laneState=(status,reason)=>Object.fromEntries(laneNames.map(k=>[k,{status,...(reason?{reason}:{})}]));
  let enabled=false,running=false,timer=null,lastStartedAt=null,lastCompletedAt=null,lastOutcome='not_run',nextRunAt=null,lanes=laneState('not_run');
  let lastLoggedAt=null,lastSignature=null;
@@ -44,7 +44,7 @@ function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=crea
   if(lastOutcome==='partial')return 'review_required';
   const exceptions=x=>Object.entries(x||{}).some(([k,n])=>['RETRY','RECONCILE','DEAD_LETTER','LEASE_LOST'].includes(k)&&n>0);
   if(['receipts','assignments'].some(k=>lanes[k]?.backlogStatus==='unavailable'||lanes[k]?.backlog?.pending>0||lanes[k]?.backlog?.exceptions>0))return 'review_required';
-  if(lanes.receipts.days?.some(d=>exceptions(d.outcomes)||d.observedSlots===null||d.expectedDueSlots>d.observedSlots)||exceptions(lanes.assignments.outcomes)||['inquiries','delivery','academy','support','finance'].some(k=>lanes[k]&&(lanes[k].held>0||lanes[k].remaining>0)))return 'review_required';
+  if(lanes.receipts.days?.some(d=>exceptions(d.outcomes)||d.observedSlots===null||d.expectedDueSlots>d.observedSlots)||exceptions(lanes.assignments.outcomes)||['inquiries','delivery','academy','support','finance','handoffs'].some(k=>lanes[k]&&(lanes[k].held>0||lanes[k].remaining>0)))return 'review_required';
   return 'local_cycle_only';
  }
  function heartbeat(){
@@ -85,7 +85,7 @@ function createRuntime({tenant,getPool,canWrite,clock=Date.now,receiptStore=crea
    else try{const v=await assignments(pool,tenant,{canWrite:gate,requestedJobs:20});lanes.assignments={status:'completed',processed:count(v.processed),outcomes:Object.fromEntries(Object.entries(v.outcomes||{}).filter(([k,n])=>OUTCOMES.has(k)&&count(n)!==null))};}
    catch(e){lanes.assignments={status:'blocked',reason:safeCode(e)};}
    await readBacklog('assignments',typeof assignmentSummary==='function'?()=>assignmentSummary(pool,tenant):null);
-   for(const [name,work] of [['inquiries',inquiries],['delivery',delivery],['academy',academy],['support',support],['finance',finance]]){
+   for(const [name,work] of [['inquiries',inquiries],['delivery',delivery],['academy',academy],['support',support],['finance',finance],['handoffs',handoffs]]){
     if(typeof work!=='function')continue;
     if(!gate())lanes[name]={status:'blocked',reason:'WRITER_CLOSED'};
     else try{const v=await work(tenant,{limit:20});const totals=Object.fromEntries(['created','eligible','held','remaining'].map(k=>[k,count(v?.[k])]));if(Object.values(totals).some(n=>n===null))throw Error('AGENT_EVIDENCE_UNVERIFIED');lanes[name]={status:'completed',...totals};}

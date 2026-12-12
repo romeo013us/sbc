@@ -1,5 +1,6 @@
 'use strict';
 const {createStore}=require('../enterprise/sbc-autonomy-ledger-v1.cjs');
+const AutomationEvents=require('../enterprise/sbc-automation-events.cjs');
 const EVENTS=require('../enterprise/sbc-autonomy-business-events-v1.cjs');
 const {businessDate,validDay}=require('../enterprise/sbc-marketing-readback.cjs');
 const {createRuntime}=require('../enterprise/sbc-autonomy-runtime-v1.cjs');
@@ -8,7 +9,11 @@ const AM_GATES=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const SERVICE_AGENTS=require('../enterprise/sbc-native-service-agents-v1.cjs');
 function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,reconcilePaidOrders,reconcileInquiryTasks,getDb,getJourney,agentsAllowed=()=>false,clock=Date.now,backgroundRuntime=process.env.NODE_ENV==='production'&&process.env.SBC_RUNTIME_ROLE==='writer'&&process.env.SBC_AUTONOMY_RUNTIME_ENABLED!=='false'}){
  const guard=()=>{if(agentsAllowed()!==true)throw Error('AGENT_POLICY_HOLD');};
- const runtime=createRuntime({tenant:corporateTenant,getPool,canWrite,clock,inquiries:reconcileInquiryTasks,delivery:reconcilePaidOrders,academy:typeof getDb==='function'?(tenant,options)=>{guard();const pool=getPool();return ACADEMY_DIRECTOR.cycle({db:getDb(),pool,tenant,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool,amGates:AM_GATES,clock,limit:options.limit});}:undefined,support:typeof getJourney==='function'?(tenant,options)=>{guard();const pool=getPool();return SERVICE_AGENTS.supportCycle({service:getJourney(),pool,tenant,clock,limit:options.limit,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool});}:undefined,finance:typeof getJourney==='function'?(tenant)=>{guard();const pool=getPool();return SERVICE_AGENTS.financeCycle({pool,tenant,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool});}:undefined,log:e=>console.info('[SBC_AUTONOMY360] '+JSON.stringify(e))});
+ const runtime=createRuntime({tenant:corporateTenant,getPool,canWrite,clock,
+  handoffs:(tenant,{limit})=>{
+   const pool=getPool();
+   return AutomationEvents.routeBatch(pool,tenant,{limit,canWrite:()=>canWrite()===true&&getPool()===pool});
+  },inquiries:reconcileInquiryTasks,delivery:reconcilePaidOrders,academy:typeof getDb==='function'?(tenant,options)=>{guard();const pool=getPool();return ACADEMY_DIRECTOR.cycle({db:getDb(),pool,tenant,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool,amGates:AM_GATES,clock,limit:options.limit});}:undefined,support:typeof getJourney==='function'?(tenant,options)=>{guard();const pool=getPool();return SERVICE_AGENTS.supportCycle({service:getJourney(),pool,tenant,clock,limit:options.limit,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool});}:undefined,finance:typeof getJourney==='function'?(tenant)=>{guard();const pool=getPool();return SERVICE_AGENTS.financeCycle({pool,tenant,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool});}:undefined,log:e=>console.info('[SBC_AUTONOMY360] '+JSON.stringify(e))});
  if(backgroundRuntime===true)runtime.start();
  app.get('/api/sbc/academy-director/v1/my-guidance',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');

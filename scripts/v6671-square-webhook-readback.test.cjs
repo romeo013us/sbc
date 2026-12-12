@@ -10,7 +10,13 @@ const section=staged.slice(staged.indexOf("async function handleSquarePaymentEve
 assert.ok(section.includes("SQUARE_COMPLETED_PAYMENT_UNMATCHED"),'unlinked completed payment is not silently ignored');
 assert.ok(section.includes("const provider=await squareApi('/v2/payments/'+encodeURIComponent(squarePaymentId));"));
 assert.ok(section.indexOf("verifyReadback(payment,provider?.payment)")<section.indexOf("SBC_V6659_SQUARE_PROOF.validateCompleted("),'readback must precede ledger mutation');
-assert.equal((staged.match(/rec\.status=SBC_V6671_SQUARE_WEBHOOK\.outcome\(result\)/g)||[]).length,2,'both queue and retry worker classify reconciliation');
+const dispatch=fs.readFileSync(path.join(__dirname,'../enterprise/sbc-square-dispatch.cjs'),'utf8');
+const recovery=staged.slice(staged.indexOf('async function processPendingSquareWebhooks('),staged.indexOf('// V55.2 — Inbound Revenue Gasket'));
+assert.match(recovery,/return SBC_SQUARE_DISPATCH.recover\(\)/);
+assert.match(recovery,/MONETIZATION_QUEUE.configure\(SBC_SQUARE_DISPATCH.execute/);
+assert.doesNotMatch(recovery,/handleSquarePaymentEvent/,'no independent payment retry executor');
+assert.match(dispatch,/rec.status=outcome\(result\)/);
+assert.match(dispatch,/await queue.enqueue/);
 const payment={id:'pay_abc',order_id:'sqord_1',location_id:'LOC_1',status:'COMPLETED',amount_money:{amount:19900,currency:'USD'}};
 const matching={...payment,amount_money:{...payment.amount_money}};
 assert.deepEqual(verifyReadback(payment,matching),{ok:true});

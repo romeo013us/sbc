@@ -44,6 +44,8 @@ async function reconcileAssignments(pool,tenantId,{canWrite=()=>false,requestedJ
    if(canWrite()!==true)throw Error('AUTONOMY_WRITER_CLOSED');
    const [ack]=await conn.query('UPDATE '+TABLE+" SET status=?,reason=?,checked_at=UTC_TIMESTAMP(3) WHERE tenant_id=? AND event_key=? AND status='QUEUED'",[d.status,d.reason,tenantId,row.event_key]);
    if(ack?.affectedRows!==1)throw Error('ASSIGNMENT_EVENT_WRITE_CONFLICT');
+   if(d.status!=='SUPERSEDED')await require('./sbc-automation-events.cjs').append(conn,tenantId,d.status==='VERIFIED'?'lead.assigned':'lead.review',row.event_key);
+   if(canWrite()!==true)throw Error('AUTONOMY_WRITER_CLOSED');
    await conn.commit();begun=false;processed++;outcomes[d.status]=(outcomes[d.status]||0)+1;
   }catch(err){if(begun)try{await conn.rollback()}catch{}throw err;}finally{conn.release();}
  }

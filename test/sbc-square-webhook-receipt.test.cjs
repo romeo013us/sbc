@@ -31,3 +31,17 @@ test('a full receipt queue never silently discards unresolved events',async()=>{
  const f=fixture();for(let i=0;i<5000;i++)f.records.push({eventId:'old'+i,status:'RETRY'});
  const res=f.response();await f.route(f.request(),res);assert.equal(res.code,503);assert.equal(f.records.length,5000);assert.equal(f.jobs.length,0);
 });
+test('an in-flight or stored event id cannot be reused with different payment details',async()=>{
+ const f=fixture();let release;f.save(()=>new Promise(r=>release=r));
+ const first=f.response(),other=f.response(),later=f.response(),changed=f.request();
+ changed.body.data={object:{payment:{id:'different'}}};
+ const a=f.route(f.request(),first),b=f.route(changed,other);
+ release();await Promise.all([a,b]);await f.route(changed,later);
+ assert.equal(first.code,200);assert.equal(other.code,409);assert.equal(later.code,409);
+ assert.equal(f.writes(),1);assert.equal(f.jobs.length,1);
+});
+test('loss of the writer during persistence cannot acknowledge a receipt',async()=>{
+ const f=fixture();f.save(async()=>{f.close();});
+ const res=f.response();await f.route(f.request(),res);assert.equal(res.code,503);
+ assert.equal(f.records.length,0);assert.equal(f.jobs.length,0);
+});

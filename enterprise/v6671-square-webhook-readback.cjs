@@ -23,7 +23,7 @@ function verifyReadback(notification,fromProvider){
 function outcome(result){
  if(result?.status==='RECONCILIATION_REQUIRED' || result?.status==='AMOUNT_MISMATCH')
   return 'RECONCILIATION_REQUIRED';
- if(result?.ok===false)return 'RECONCILIATION_REQUIRED';
+ if(result?.ok===false||!(result?.ignored===true||result?.ok===true&&['PAID','PENDING','APPROVED','CANCELED','FAILED'].includes(result.status)))return 'RECONCILIATION_REQUIRED';
  return 'PROCESSED';
 }
 module.exports={verifyReadback,outcome};

@@ -1,4 +1,5 @@
 'use strict';
+const {isDeepStrictEqual}=require('node:util');
 // A signed notification is not payment proof. Acknowledge only a persisted receipt.
 function createSquareWebhook(getContext){
  const inFlight=new Map(),pendingRecords=new WeakSet();
@@ -10,14 +11,16 @@ function createSquareWebhook(getContext){
   const sig=req.headers['x-square-hmacsha256-signature'];
   if(!squareSignatureValid(raw,sig))return res.status(403).json({error:'Invalid Square webhook signature.'});
   let event;try{event=safeJsonParse(raw,{});}catch{return res.status(400).json({error:'Invalid webhook JSON.'});}
-  if(!event||typeof event!=='object'||Array.isArray(event)||typeof event.event_id!=='string'||!event.event_id.trim()||event.event_id.length>200)return res.status(400).json({error:'Square event_id is required.'});
+  if(!event||typeof event!=='object'||Array.isArray(event)||typeof event.event_id!=='string'||!event.event_id.trim()||event.event_id.length>200||event.event_id!==event.event_id.trim()||typeof event.type!=='string'||!event.type.trim())return res.status(400).json({error:'Square event_id is required.'});
   const eventId=event.event_id;
+  const conflict=()=>res.status(409).json({error:'Square event identity conflict.'});
   if(!ready(ctx))return unavailable(res);
   // A duplicate received during the first write must not acknowledge an in-memory receipt.
   const pending=inFlight.get(eventId);
-  if(pending){const result=await pending;if(!result||!ready(ctx))return unavailable(res);return res.status(200).json({ok:true,duplicate:true,queued:result.status!=='PROCESSED'});}
+  if(pending){const result=await pending;if(!result||!ready(ctx))return unavailable(res);if(!isDeepStrictEqual(result.payload,event))return conflict();return res.status(200).json({ok:true,duplicate:true,queued:result.status!=='PROCESSED'});}
   const events=squareWebhookRecords(),existing=events.find(x=>x.eventId===eventId);
   if(existing){
+   if(!isDeepStrictEqual(existing.payload,event))return conflict();
    if(existing.status==='RETRY')Promise.resolve().then(()=>processPendingSquareWebhooks()).catch(()=>{});
    return res.status(200).json({ok:true,duplicate:true,queued:existing.status!=='PROCESSED'});
   }
