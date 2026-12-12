@@ -48,3 +48,21 @@ test('owner route is opt-in, corporate scoped and refuses concurrent or excessiv
  enabled=true;const p=call();await Promise.resolve();assert.equal(started,1);assert.equal((await call()).code,429);resolve();assert.equal((await p).code,200);
  assert.equal((await call()).code,429);atMs+=60000;allowed=false;assert.equal((await call()).code,423);assert.equal(started,1);
 });
+
+test('optional entitlement readback verifies nonce and stored evidence without claiming provider truth',async()=>{
+ const f=fixture([row('order_001'),row('order_002'),row('order_003'),row('order_004')],b=>{
+  assert.equal(b.entitlementProbe,'readback-v1');assert.match(b.entitlementNonce,/^[a-f0-9]{24}$/);
+  const evidence={schema:'sbc.office-box.entitlement-readback.v1',nonce:b.entitlementNonce,state:'STORED_ACTIVE',storedEvidenceVerified:true,providerLiveVerified:false,accessPolicyAllowsWrite:true,verifiedAt:'2026-12-01T00:00:00.000Z'};
+  if(b.orderId==='order_001')return ack(b,{entitlementReadback:evidence});
+  if(b.orderId==='order_002')return ack(b,{entitlementReadback:{...evidence,state:'STORED_PERIOD_EXPIRED',accessPolicyAllowsWrite:false}});
+  if(b.orderId==='order_003')return ack(b,{entitlementReadback:{...evidence,nonce:'wrong'}});
+  return ack(b);
+ });
+ const r=await audit({...f,entitlementReadback:true});
+ assert.equal(r.activated,4);assert.deepEqual(r.entitlementReadback,{requested:true,storedActive:1,storedInactive:0,storedPeriodExpired:1,reviewRequired:2,providerLiveVerified:false});
+ assert.equal(r.entitlementsVerified,false);assert.equal(r.externalCalls,4);assert.equal(r.held,0);
+});
+test('legacy activation audit does not request or trust optional entitlement data',async()=>{
+ const f=fixture([row('order_001')],b=>{assert.equal(b.entitlementProbe,undefined);return ack(b,{entitlementReadback:{providerLiveVerified:true}});});
+ const r=await audit(f);assert.equal(r.entitlementReadback,undefined);assert.equal(r.entitlementsVerified,false);
+});
