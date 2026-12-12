@@ -44,14 +44,14 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
    if(!pool||!allowed())return res.status(423).json({ok:false,error:'AUTONOMY_WRITER_CLOSED'});
    await ensurePhoneQueue(pool,tenant,allowed);
    const result=await phoneQueue.enqueue({pool,db:getDb(),tenant,actor:{...req.user,tenantId:req.user.tenantId??tenant},body:req.body,canWrite:allowed});
-   return res.status(202).json({ok:true,...result,automationEnabled:routinesAllowed()===true});
+   return res.status(202).json({ok:true,...result,automationEnabled:backgroundRuntime===true&&backgroundAllowed()});
   }catch(e){const code=e?.message;return res.status(code==='OWNER_REQUIRED'?403:code==='INVALID_PHONE_REPAIR'?422:code==='APPROVAL_CONFLICT'?409:503).json({ok:false,error:['OWNER_REQUIRED','INVALID_PHONE_REPAIR','APPROVAL_CONFLICT'].includes(code)?code:'REPAIR_QUEUE_UNVERIFIED'});}
  });
  app.get('/api/owner/autonomy360/crm/repair-queue',auth,ownerOnly,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   try{const tenant=tenantOf(req),pool=getPool();if(tenant!==corporateTenant||req.user?.role!=='owner'||req.user?.active===false)return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
    if(!pool)return res.status(503).json({ok:false,error:'REPAIR_QUEUE_UNAVAILABLE'});
-   return res.json({ok:true,...await phoneQueue.recent({pool,db:getDb(),tenant,actor:{...req.user,tenantId:req.user.tenantId??tenant}}),automationEnabled:routinesAllowed()===true});
+   return res.json({ok:true,...await phoneQueue.recent({pool,db:getDb(),tenant,actor:{...req.user,tenantId:req.user.tenantId??tenant}}),automationEnabled:backgroundRuntime===true&&backgroundAllowed()});
   }catch(e){return res.status(e?.message==='OWNER_REQUIRED'?403:503).json({ok:false,error:e?.message==='OWNER_REQUIRED'?'OWNER_REQUIRED':'REPAIR_QUEUE_UNAVAILABLE'});}
  });
  // Explicit owner confirmation is required before any phone data correction.
