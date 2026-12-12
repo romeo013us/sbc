@@ -260,7 +260,7 @@ async function main(pool){
  const syncAudit=async()=>{checkpointCalls++;markStarted();await heldPage;return {schema:1,examined:1,excluded:0,activated:1,pending:0,expired:0,held:0,externalCalls:1,completePage:true,nextCursor:null,checkedAt:new Date(checkpointClock).toISOString(),readOnly:true,inventoryVerified:false,entitlementsVerified:false,paymentProviderVerified:false,productionCertified:false,activationCreated:false};};
  const syncOpts={tenant:1,scanId:'a'.repeat(32),page:0,clock:()=>checkpointClock,canRead:()=>true,audit:syncAudit};
  const step=()=>checkpoint.advance({...syncOpts,store:checkpoint.createStore(pool,1,()=>true)});
- const firstPage=step();await startedPage;
+ const firstPage=step();await Promise.race([startedPage,firstPage.then(()=>{throw Error('CHECKPOINT_PAGE_DID_NOT_WAIT');})]);
  try{await assert.rejects(step(),/SYNC_CHECKPOINT_BUSY/);}finally{releasePage();}
  const firstReceipt=await firstPage;
  assert.equal(firstReceipt.state,'COMPLETE');assert.equal(firstReceipt.totals.examined,1);
