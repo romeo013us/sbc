@@ -13,7 +13,7 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
  const guard=()=>{if(agentsAllowed()!==true)throw Error('AGENT_POLICY_HOLD');};
  const backgroundAllowed=()=>canWrite()===true&&routinesAllowed()===true;
  const runtime=createRuntime({tenant:corporateTenant,getPool,canWrite:backgroundAllowed,clock,
-  workstation:typeof getDb==='function'?async tenant=>{const pool=getPool();return require('../enterprise/sbc-workstation-watchdog.cjs').cycle({pool,tenant,users:getDb()?.users,clock,config:require('../enterprise/sbc-call-command-live-v3.cjs').settings(),canRun:()=>backgroundAllowed()&&getPool()===pool});}:undefined,
+  workstation:typeof getDb==='function'?async tenant=>{const pool=getPool(),db=getDb();return require('../enterprise/sbc-workstation-watchdog.cjs').cycle({pool,tenant,users:db?.users,customers:db?.customers,clock,config:require('../enterprise/sbc-call-command-live-v3.cjs').settings(),canRun:()=>backgroundAllowed()&&getPool()===pool});}:undefined,
   handoffs:async(tenant,{limit})=>{
    const pool=getPool();
    const allowed=()=>canWrite()===true&&getPool()===pool&&routinesAllowed()===true;
