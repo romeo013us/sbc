@@ -18,6 +18,20 @@ const wave2Rules=[
  {type:'quote.expired',source:'sbc_quotes',alias:'q',condition:"q.status IN ('Sent','Proposal Sent') AND q.valid_until<UTC_DATE()"},
  {type:'domain.renewal',source:'sbc_renewals',alias:'r',condition:"r.status IN ('Upcoming','Due','Overdue') AND LOWER(r.service) REGEXP '(^|[^a-z])domains?([^a-z]|$)' AND r.due_date<=UTC_DATE()+INTERVAL 30 DAY"}
 ];
+// Wave 4: stored checkout evidence is a review trigger, never payment authority.
+const checkoutField=k=>"COALESCE(JSON_UNQUOTE(JSON_EXTRACT(CASE WHEN JSON_VALID(o.notes) THEN o.notes ELSE '{}' END,'$."+k+"')),'')";
+const checkoutState=checkoutField('squarePaymentStatus');
+const noCapture=checkoutField('squarePaymentId')+" IN ('','null')";
+const noTest=['sbcTest','testMode'].map(k=>checkoutField(k)+" NOT IN ('true','1')").join(' AND ');
+const checkoutBase="o.status IN ('New','Pending','Pending Payment','Awaiting Payment','Payment Pending','Draft','Failed') AND JSON_VALID(o.notes) AND "+noTest+" AND "+noCapture+" AND LOWER(COALESCE(o.notes,'')) NOT REGEXP 'sbc system test|do not service|sbc full-cycle test|protected.launch.qa'";
+const reconcile=checkoutField('checkoutLinkStatus')+"='RECONCILIATION_REQUIRED'";
+const knownOrder=checkoutField('squareOrderId')+" NOT IN ('','null')";
+const knownLink=checkoutField('squarePaymentLinkId')+" NOT IN ('','null')";
+const wave4Rules=[
+ {type:'checkout.reconcile',source:'sbc_orders',alias:'o',condition:checkoutBase+" AND "+reconcile+" AND "+checkoutState+" NOT IN ('COMPLETED','PAID','REFUNDED','CHARGEBACK','CANCELED','CANCELLED')"},
+ {type:'checkout.failed',source:'sbc_orders',alias:'o',condition:checkoutBase+" AND NOT ("+reconcile+") AND "+knownOrder+" AND "+checkoutState+"='FAILED'"},
+ {type:'checkout.stale',source:'sbc_orders',alias:'o',condition:checkoutBase+" AND NOT ("+reconcile+") AND "+knownOrder+" AND "+knownLink+" AND "+checkoutState+"='PENDING' AND o.updated_at<=UTC_TIMESTAMP()-INTERVAL 24 HOUR"}
+];
 async function scanRules(pool,tenant,canWrite,selected,batch){
  if(!Number.isSafeInteger(tenant)||tenant<1||canWrite()!==true)throw Error('AUTONOMY_WRITER_CLOSED');
  // One alert per record per topic. The source record is rechecked and locked
@@ -47,9 +61,12 @@ async function scanRules(pool,tenant,canWrite,selected,batch){
 async function discoverWave2(pool,tenant,canWrite,pressure){
  return scanRules(pool,tenant,canWrite,wave2Rules,pressure?.throttled===true?1:2);
 }
+async function discoverWave4(pool,tenant,canWrite,pressure){
+ return scanRules(pool,tenant,canWrite,wave4Rules,pressure?.throttled===true?1:2);
+}
 async function discover(pool,tenant,canWrite,pressure){
  const created=await scanRules(pool,tenant,canWrite,rules,pressure?.throttled===true?1:5);
- return created+await discoverWave2(pool,tenant,canWrite,pressure);
+ return created+await discoverWave2(pool,tenant,canWrite,pressure)+await discoverWave4(pool,tenant,canWrite,pressure);
 }
 function supportDepartment(body){
  const text=String(body||'').slice(0,6000);
@@ -85,4 +102,4 @@ function supportSummary(db,tenant,now){
  }
  return counts;
 }
-module.exports={discover,discoverWave2,supportDepartment,supportSummary};
+module.exports={discover,discoverWave2,discoverWave4,supportDepartment,supportSummary};
