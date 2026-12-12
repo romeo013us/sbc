@@ -33,6 +33,23 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
    return routed;
   },inquiries:reconcileInquiryTasks,delivery:typeof reconcilePaidOrders==='function'?async(tenant,options)=>{const pool=getPool(),allowed=()=>backgroundAllowed()&&getPool()===pool;const result=await reconcilePaidOrders(tenant,options);if(typeof getJourney!=='function')return result;const report=getJourney().recoveryEvidence(tenant);await require('../enterprise/sbc-autonomy-recovery-receipts.cjs').record({pool,tenant,report,canWrite:allowed});return {...result,held:Math.max(result.held,report.held),remaining:Math.max(result.remaining,report.held)};}:undefined,academy:typeof getDb==='function'?(tenant,options)=>{guard();const pool=getPool();return ACADEMY_DIRECTOR.cycle({db:getDb(),pool,tenant,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool,amGates:AM_GATES,clock,limit:options.limit});}:undefined,support:typeof getJourney==='function'?(tenant,options)=>{guard();const pool=getPool();return SERVICE_AGENTS.supportCycle({service:getJourney(),pool,tenant,clock,limit:options.limit,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool});}:undefined,finance:typeof getJourney==='function'?(tenant)=>{guard();const pool=getPool();return SERVICE_AGENTS.financeCycle({pool,tenant,canWrite:()=>canWrite()===true&&agentsAllowed()===true&&getPool()===pool});}:undefined,log:e=>console.info('[SBC_AUTONOMY360] '+JSON.stringify(e))});
  if(backgroundRuntime===true)runtime.start();
+ // Explicit owner confirmation is required before any phone data correction.
+ app.post('/api/owner/autonomy360/crm/restore-phone',auth,ownerOnly,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+   const tenant=tenantOf(req),pool=getPool(),allowed=()=>canWrite()===true&&getPool()===pool;
+   if(tenant!==corporateTenant||req.user?.role!=='owner'||req.user?.active===false)return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
+   if(!pool||!allowed())return res.status(423).json({ok:false,error:'AUTONOMY_WRITER_CLOSED'});
+   const result=await require('../enterprise/sbc-crm-phone-recovery.cjs').restore({pool,db:getDb(),tenant,actor:{...req.user,tenantId:req.user.tenantId??tenant},body:req.body,canWrite:allowed});
+   return res.json({ok:true,...result});
+  }catch(e){const code=e?.message;
+   if(['OWNER_REQUIRED','CONTACT_RESTRICTED'].includes(code))return res.status(403).json({ok:false,error:code});
+   if(code==='INVALID_PHONE_REPAIR')return res.status(422).json({ok:false,error:code});
+   if(['SOURCE_CHANGED','PHONE_NOT_BLANK','DUPLICATE_PHONE','PHONE_REPAIR_REPLAY_CONFLICT'].includes(code))return res.status(409).json({ok:false,error:code});
+   if(code==='AUTONOMY_WRITER_CLOSED')return res.status(423).json({ok:false,error:code});
+   return res.status(503).json({ok:false,error:'PHONE_REPAIR_UNVERIFIED'});
+  }
+ });
  app.post('/api/owner/autonomy360/outbox/queue',auth,ownerOnly,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   try{
