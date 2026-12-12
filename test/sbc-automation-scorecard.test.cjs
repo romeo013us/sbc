@@ -109,7 +109,7 @@ test('slow requests reduce non-urgent scan size while normal load and empty wind
  const scan=async expected=>{
   const limits=[];
   await review.discover({async query(sql,args){limits.push(args.at(-1));return [[]];}},1,()=>true,slo.backgroundPressure());
-  assert.deepEqual(limits,[expected,expected]);
+  assert.deepEqual(limits,[expected,expected,...Array(6).fill(expected===1?1:2)]);
  };
  await scan(5);
  for(let i=0;i<19;i++)slo.recordApi(200,300);
@@ -127,5 +127,5 @@ test('a record changed between discovery and row lock never schedules a stale al
   beginTransaction:async()=>{},release(){},commit:async()=>{},rollback:async()=>{},
   async query(sql){assert.match(sql,/^SELECT .*FOR UPDATE$/);reads++;return [[]];}
  })};
- assert.equal(await review.discover(pool,1,()=>true),0);assert.equal(reads,2);
+ assert.equal(await review.discover(pool,1,()=>true),0);assert.equal(reads,8);
 });
