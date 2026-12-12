@@ -30,7 +30,7 @@ async function verify({root,manifestSha256,clock=Date.now,canRead=()=>true}={}){
   if(createHash('sha256').update(bytes).digest('hex')!==manifestSha256)return result('MANIFEST_DIGEST_MISMATCH');
   let m;try{m=JSON.parse(bytes.toString('utf8'));}catch{return result('MANIFEST_INVALID');}
   const completed=Date.parse(m?.completedAt);
-  if(m?.schema!==1||m.scope!=='SBC_MYSQL_FULL_DATABASE'||typeof m.artifact!=='string'||!(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,160}\.sql(?:\.gz|\.zip)?$/i).test(m.artifact)||!Number.isSafeInteger(m.bytes)||m.bytes<1||m.bytes>MAX||!digest.test(m.sha256||'')||!Number.isFinite(completed)||completed>now)return result('MANIFEST_INVALID');
+  if(m?.schema!==1||m.scope!=='SBC_MYSQL_FULL_DATABASE'||typeof m.artifact!=='string'||!(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,160}\.sql(?:\.gz|\.zip|\.enc)?$/i).test(m.artifact)||!Number.isSafeInteger(m.bytes)||m.bytes<1||m.bytes>MAX||!digest.test(m.sha256||'')||!Number.isFinite(completed)||completed>now)return result('MANIFEST_INVALID');
   const actual=await readVerifiedFile(base,m.artifact,MAX,async(fd,size)=>{
    if(size!==m.bytes)return null;
    const h=createHash('sha256'),buf=Buffer.alloc(1024*1024);let pos=0;
