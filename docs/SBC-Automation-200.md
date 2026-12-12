@@ -11,7 +11,7 @@ The engineering target is **9.88 / 10** across ten equally weighted categories. 
 | Lead Intake & CRM Routing | 15 | 2 | 9 | 0 | 4 |
 | Sales Pipeline & Dialer Operations | 15 | 2 | 4 | 0 | 9 |
 | Order Fulfillment & Provisioning | 20 | 1 | 3 | 1 | 15 |
-| Billing & Financial Controls | 15 | 0 | 5 | 1 | 9 |
+| Billing & Financial Controls | 15 | 0 | 7 | 1 | 7 |
 | Messaging 360 & Communications | 15 | 1 | 9 | 0 | 5 |
 | System Reliability & Governance | 20 | 1 | 9 | 0 | 10 |
 | Call Command & Voice Authorization | 15 | 1 | 3 | 3 | 8 |
@@ -20,11 +20,13 @@ The engineering target is **9.88 / 10** across ten equally weighted categories. 
 | Lead Enrichment & Data Hygiene | 15 | 1 | 2 | 1 | 11 |
 | Client Portal, Retention & Academy | 15 | 0 | 1 | 1 | 13 |
 | Enterprise Security & Self-Healing | 25 | 2 | 10 | 0 | 13 |
-| **Program** | **200** | **12** | **58** | **9** | **121** |
+| **Program** | **200** | **12** | **60** | **9** | **119** |
 
 Wave 2 adds six rule-based review topics to the minute worker, bounded to two candidates per topic (one under backpressure). Source records are rechecked under transaction lock; each internal handoff is deduplicated by tenant, topic and record. This is candidate source scope, not a passing CI or production claim.
 
 Wave 3 adds owner CSV schema and classification rules, canonical contact formatting and duplicate review, and maps five existing sales, delivery and portal behaviors to their specific test evidence. A preview is not permission to contact. Wave 2 and Wave 3 scope is combined here; live acceptance remains separate.
+
+Wave 4 adds three internal checkout exception review topics (failed, stale pending, and unresolved reconciliation) mapped to two partial requirements. Stored provider evidence must be checked before any payment or outreach action. Candidate only.
 
 ## Operating the five foundations
 
@@ -115,7 +117,7 @@ Wave 3 adds owner CSV schema and classification rules, canonical contact formatt
 | --- | --- | --- | --- | --- |
 | 051 | Idempotent Webhook Processing | Partial | One Square event ID and payload per job, with tenant checks and atomic claims. Stripe is outside this path. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 052 | Unified Financial Ledger Sync | Partial | Reads stored Square evidence and excludes duplicate or reversed captures. No new ledger postings. | [test](../test/sbc-native-service-agents.test.cjs) |
-| 053 | Failed Payment Dunning Sequence | Unassessed | — | — |
+| 053 | Failed Payment Dunning Sequence | Partial | Stored failed checkout evidence generates one internal Finance review. No automatic collection, retry or customer message. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 054 | Grace-Period Suspension | Deferred | Require an approved collections policy before changing customer access. | — |
 | 055 | Auto-Reactivation on Payment | Unassessed | — | — |
 | 056 | Chargeback Freeze & Evidence Pack | Partial | Excludes disputed and reversed orders from current capture totals. No freeze or evidence export. | [test](../test/sbc-native-service-agents.test.cjs) |
@@ -126,7 +128,7 @@ Wave 3 adds owner CSV schema and classification rules, canonical contact formatt
 | 061 | Zero-Spend API Quota Guard | Partial | Tests the owner AI budget. Routine scans use local rules. Other paid providers need separate caps. | [test](../scripts/v66-owner-openai-budget.test.cjs) |
 | 062 | Vendor Payout Reconciliation | Partial | Tests the vendor claim lock in MySQL. Bank and payout matching remain open. | [test](../scripts/v6682-mysql-concurrency-ci.test.cjs) |
 | 063 | Annual Renewal Uplift Notice | Unassessed | — | — |
-| 064 | Abandoned Checkout Recovery | Unassessed | — | — |
+| 064 | Abandoned Checkout Recovery | Partial | A 24-hour stale pending checkout or explicit reconciliation hold generates one internal Finance review, excluding recorded captures and known test flags. No new payment link or outreach. | [test](../scripts/sbc-automation-mysql-ci.cjs) |
 | 065 | Daily Bank-to-Ledger Variance Check | Unassessed | — | — |
 
 ### 5. Messaging 360 & Communications
