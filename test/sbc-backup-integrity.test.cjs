@@ -43,3 +43,10 @@ test('full backup hashing is throttled but expiry and pin changes cannot be conc
  await check({...options,manifestSha256:'b'.repeat(64)});assert.equal(calls,2);
  await assert.rejects(check({...options,canRead:()=>false}),/WRITER_CLOSED/);assert.equal(calls,2);
 });
+
+test('backup evidence is persisted only when changed and JSON object order is irrelevant',async()=>{
+ let stored=null,writes=0;const pool={query:async(sql,args)=>{if(sql.startsWith('SELECT'))return [stored?[{value_json:Object.fromEntries(Object.entries(stored).reverse())}]:[]];assert.match(sql,/backup_integrity/);assert.equal(args[1],1);stored=JSON.parse(args[2]);writes++;return [{affectedRows:1}];}};
+ const report={schema:1,status:'BACKUP_EVIDENCE_REQUIRED',integrityVerified:false,fresh:false,restoreVerified:false,offsiteVerified:false,coverageVerified:false,held:1,externalCalls:0};
+ const run=()=>V.cycle({pool,tenant:1,canWrite:()=>true,verifyBackup:async()=>report});
+ assert.equal((await run()).created,1);assert.equal((await run()).created,0);assert.equal(writes,1);
+});
