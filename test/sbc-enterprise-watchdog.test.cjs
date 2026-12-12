@@ -51,3 +51,20 @@ test('independent watchdog uses writer gate, avoids overlapping calls and does n
  w.stop();release();await p;assert.equal(callbacks.size,0);
  enabled=false;await w.tick();assert.equal(started,1);
 });
+
+test('configured lane disappearance is an evidence incident, not a successful cycle',()=>{
+ const s=runtime();delete s.lanes.delivery;
+ const v=observe(s,base,true,['receipts','assignments','delivery']);
+ assert.equal(v.findings['delivery:EVIDENCE_MISSING'],1);
+ assert(!v.clear.includes('delivery:WORK_HELD'));
+});
+test('owner endpoint exposes durable evidence and refuses cross-tenant or staff access',async()=>{
+ const {register}=require('../routes/sbc-autonomy360-v1.cjs');
+ const routes=new Map(),auth=()=>{},ownerOnly=()=>{},pool={};let reads=0;
+ const app={get:(p,...h)=>routes.set('GET '+p,h),post:(p,...h)=>routes.set('POST '+p,h)};
+ const service=register(app,{auth,ownerOnly,tenantOf:r=>r.tenant,corporateTenant:7,getPool:()=>pool,canWrite:()=>false,backgroundRuntime:false,clock:()=>base,watchdogRead:async o=>{reads++;assert.equal(o.tenant,7);assert.equal(o.pool,pool);return {state:'STALE',readOnly:true,productionCertified:false};}});
+ const handlers=routes.get('GET /api/owner/autonomy360/enterprise-watchdog');assert.equal(handlers[0],auth);assert.equal(handlers[1],ownerOnly);
+ const call=async(tenant=7,user={role:'owner',active:true})=>{let code=200,data;await handlers[2]({tenant,user},{setHeader(){},status(n){code=n;return this;},json(d){data=d;return this;}});return {code,data};};
+ assert.equal((await call(8)).code,403);assert.equal((await call(7,{role:'staff'})).code,403);assert.equal(reads,0);
+ const r=await call();assert.equal(r.code,200);assert.equal(r.data.state,'STALE');assert.equal(reads,1);service.stop();
+});
