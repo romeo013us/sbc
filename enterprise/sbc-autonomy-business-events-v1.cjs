@@ -12,6 +12,8 @@ function assignmentReadback(e,row){
  if(!row||Number(row.tenant_id)!==e.tenantId||String(row.id)!==e.handoffId||String(row.customer_id)!==e.customerId)return {status:'RECONCILE',reason:'HANDOFF_IDENTITY_MISMATCH'};
  if(row.status!=='ASSIGNED'||String(row.manager_id)!==e.managerId)return {status:'SUPERSEDED',reason:'HANDOFF_NO_LONGER_MATCHES'};
  if(String(row.owner_manager_id)!==e.managerId)return {status:'RECONCILE',reason:'OWNERSHIP_MISMATCH'};
+ if(String(row.crm_customer_id||'')!==e.customerId||String(row.crm_manager_id||'')!==e.managerId)return {status:'RECONCILE',reason:'CRM_ASSIGNMENT_MISMATCH'};
+ if(typeof row.crm_status!=='string'||!row.crm_status.trim()||/^(?:deleted|archived|duplicate|quarantined|dnc|do not call|do not contact|opt[ -]?out|unsubscribe[d]?|lost|closed|suppressed|blocked|bad number|wrong number|invalid number)$/i.test(row.crm_status.trim()))return {status:'RECONCILE',reason:'CRM_ACCOUNT_REVIEW_REQUIRED'};
  return {status:'VERIFIED',reason:'CANONICAL_ASSIGNMENT_MATCH'};
 }
 function resourceBudget({requestedJobs,externalCalls,costCents}={}){
@@ -37,10 +39,11 @@ async function reconcileAssignments(pool,tenantId,{canWrite=()=>false,requestedJ
    await conn.beginTransaction();begun=true;
    const [locked]=await conn.query('SELECT status FROM '+TABLE+' WHERE tenant_id=? AND event_key=? FOR UPDATE',[tenantId,row.event_key]);
    if(locked[0]?.status!=='QUEUED'){await conn.rollback();begun=false;continue;}
-   const [matches]=await conn.query('SELECT h.tenant_id,h.id,h.customer_id,h.manager_id,h.status,o.manager_id owner_manager_id FROM sbc_lead_handoffs_v1 h LEFT JOIN sbc_account_ownership_v1 o ON o.tenant_id=h.tenant_id AND o.customer_id=h.customer_id WHERE h.tenant_id=? AND h.id=? LIMIT 1',[tenantId,e.handoffId]);
-   const d=eventKey(e)===row.event_key?assignmentReadback(e,matches[0]):{status:'RECONCILE',reason:'EVENT_KEY_MISMATCH'};
+   const [matches]=await conn.query('SELECT h.tenant_id,h.id,h.customer_id,h.manager_id,h.status,o.manager_id owner_manager_id,c.id crm_customer_id,c.assigned_to crm_manager_id,c.status crm_status FROM sbc_lead_handoffs_v1 h LEFT JOIN sbc_account_ownership_v1 o ON o.tenant_id=h.tenant_id AND o.customer_id=h.customer_id LEFT JOIN sbc_customers c ON c.tenant_id=h.tenant_id AND c.id=h.customer_id WHERE h.tenant_id=? AND h.id=? LIMIT 2 FOR UPDATE',[tenantId,e.handoffId]);
+   const d=eventKey(e)===row.event_key?assignmentReadback(e,Array.isArray(matches)&&matches.length===1?matches[0]:null):{status:'RECONCILE',reason:'EVENT_KEY_MISMATCH'};
    if(canWrite()!==true)throw Error('AUTONOMY_WRITER_CLOSED');
-   await conn.query('UPDATE '+TABLE+" SET status=?,reason=?,checked_at=UTC_TIMESTAMP(3) WHERE tenant_id=? AND event_key=? AND status='QUEUED'",[d.status,d.reason,tenantId,row.event_key]);
+   const [ack]=await conn.query('UPDATE '+TABLE+" SET status=?,reason=?,checked_at=UTC_TIMESTAMP(3) WHERE tenant_id=? AND event_key=? AND status='QUEUED'",[d.status,d.reason,tenantId,row.event_key]);
+   if(ack?.affectedRows!==1)throw Error('ASSIGNMENT_EVENT_WRITE_CONFLICT');
    await conn.commit();begun=false;processed++;outcomes[d.status]=(outcomes[d.status]||0)+1;
   }catch(err){if(begun)try{await conn.rollback()}catch{}throw err;}finally{conn.release();}
  }
