@@ -38,3 +38,23 @@ test('durable suppression and in-flight changes prevent repair',async()=>{
  f.suppressions.pop();f.changeOnConsent(()=>{f.db.customers[0].phone='+13055550199';});
  await assert.rejects(f.run(),/SOURCE_CHANGED/);assert.equal(f.updates(),0);
 });
+
+test('owner repair form offers only unique blank SQL phone candidates and never grants dialing permission',()=>{
+ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+ const ui=fs.readFileSync(path.join(__dirname,'../public/sbc-account-portfolios-v1.js'),'utf8');
+ assert.equal(ui,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-portfolios-v1.js'),'utf8'));
+ const start=ui.indexOf('function phoneRepairCandidates('),end=ui.indexOf('\nfunction phoneRepairPanel(',start);
+ assert(start>=0&&end>start);
+ const candidates=vm.runInNewContext(ui.slice(start,end)+'\nphoneRepairCandidates');
+ const p={readOnly:true,callingAuthorized:false,managerId:'jm',total:5,accounts:[{id:'a',status:'SQL_PHONE_MISSING'},{id:'b',status:'PHONE_CONFLICT'},{id:'c',status:'SQL_PHONE_MISSING'},{id:'d',status:'SQL_PHONE_MISSING'},{id:'e',status:'MATCH'}]};
+ const c=(id,extra={})=>({id,tenantId:1,assignedTo:'jm',phone:'3055550199',status:'Lead',businessName:id,...extra});
+ const list=[c('a'),c('b'),c('c'),c('c'),c('d',{tenantId:2}),c('e')];
+ const out=candidates(p,list,'jm',1);
+ assert.deepEqual(Array.from(out,x=>x.id),['a']);
+ assert.equal(out[0].phone,'+13055550199');
+ assert.equal(candidates({...p,callingAuthorized:true},list,'jm',1).length,0);
+ assert.equal(candidates(p,list,'jm',null).length,0);
+ assert.match(ui,/\/api\/owner\/autonomy360\/crm\/restore-phone/);
+ assert.match(ui,/result\.callingAuthorized!==false/);
+ assert.match(ui,/result\.phoneVerified!==false/);
+});
