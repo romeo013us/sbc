@@ -112,7 +112,7 @@
   function metric(label,value){var m=node('div','sbc-actions-metric');m.append(node('span','',label),node('strong','',String(value)));summary.appendChild(m);}
   metric('CRM records sampled',data.sampledRecords);
   metric('Decisions identified',data.total);
-  metric('Records needing verification',data.dataQualityCount||0);
+  metric('Records needing verification',Number.isSafeInteger(data.dataQualityCount)&&data.dataQualityCount>=0?data.dataQualityCount:'Not reported');
   laneBar.replaceChildren();
   laneMeta.forEach(function(m){
    var l=data.lanes.find(function(x){return x.id===m.id;});
