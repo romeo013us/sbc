@@ -85,7 +85,10 @@ function revenueOffer(c){
  const r=c.leadIntelligence?.researchBrief||{};
  const verified=['Sales Ready','Verified'].includes(String(c.verificationStatus||''))&&c.researchRejected!==true;
  if(verified&&r.websitePresence==='not_found'&&r.googleBusinessPresence==='found'){
-  return {play:'website',suggestedPackage:'Custom',indicativePriceCents:canonicalOffer('website-custom').price*100,reason:'Verified research found a Google Business Profile but no website. Confirm needs, scope, hosting and SSL before quoting.',requiresScopeAndPriceReview:true,buyingIntentConfirmed:false,profitVerified:false};
+  return {play:'website',suggestedPackage:'Custom',indicativePriceCents:canonicalOffer('website-custom').price*100,reason:'Verified research found a Google Business Profile but no website. Confirm needs, scope, hosting and SSL before quoting.',
+   scopeOptions:['starter','website-custom'].map(id=>{const item=canonicalOffer(id);return {catalogId:id,title:item.name,priceCents:item.price*100,requiresScopeReview:true,fit:id==='starter'?'A single page for business information, services and contact.':'Multiple pages for distinct services or a broader business presence.'};}),
+   discoveryQuestions:['What would you like a new website to help your business accomplish?','Would one page meet your needs, or do separate services require multiple pages?','Do you already own a domain and have hosting or professional email?','Which information, images and contact options should be included?'],
+   requiresScopeAndPriceReview:true,buyingIntentConfirmed:false,profitVerified:false};
  }
  return {play:'review',suggestedPackage:null,indicativePriceCents:null,reason:'Review the customer request and verified evidence before selecting an offer.',requiresScopeAndPriceReview:true,buyingIntentConfirmed:false,profitVerified:false};
 }
