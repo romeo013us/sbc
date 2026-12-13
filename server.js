@@ -5703,6 +5703,38 @@ function sbcTaskSerialize(fn){const result=sbcTaskMutationTail.then(fn);sbcTaskM
 function sbcTaskError(res,status,error){return res.status(status).json({ok:false,error});}
 function sbcTaskRequestTenant(req){try{return requireRequestTenant(req);}catch{return null;}}
 function sbcTaskText(value,max){return typeof value==='string'&&value.length<=max?value:null;}
+// Durable incomplete research is private to the current assignee and is never completion evidence.
+app.post('/api/workforce/assigned-tasks/:id/draft',auth,async(req,res)=>sbcTaskSerialize(async()=>{
+ res.setHeader('Cache-Control','no-store');
+ const roles=['lead_researcher','lead_generator','researcher','prospector'],tenant=sbcTaskRequestTenant(req),actor=sbcTaskUnique(db.users,req.user.id);
+ if(!tenant||!roles.includes(String(req.user.role||'').toLowerCase())||!actor||sbcTaskTenant(actor)!==tenant||actor.active===false||!roles.includes(String(actor.role||'').toLowerCase()))return sbcTaskError(res,403,'Researcher access required.');
+ if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+ const t=sbcTaskUnique(db.tasks,req.params.id);
+ if(!t||sbcTaskOwnership(t)!==tenant||String(t.assignedTo||'')!==String(actor.id)||t.phoneResearchHandoff!==true)return sbcTaskError(res,404,'Research assignment not found.');
+ if(String(t.status||'').toLowerCase()!=='in progress')return sbcTaskError(res,409,'Start or reopen the assignment before saving a draft.');
+ const b=req.body||{},limits={outcome:20,phone:40,sourceUrl:1000,checkedDate:10,notes:1000,businessName:250,address:500,city:150,zip:30,website:500};
+ if(Object.keys(b).some(k=>!['version','fields'].includes(k))||!Number.isSafeInteger(b.version)||b.version<0||!b.fields||typeof b.fields!=='object'||Array.isArray(b.fields)||Object.keys(b.fields).some(k=>!Object.hasOwn(limits,k)))return sbcTaskError(res,400,'Invalid draft request.');
+ const fields={};
+ for(const [k,max] of Object.entries(limits)){const v=b.fields[k]??'';if(typeof v!=='string'||v.length>max||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(v))return sbcTaskError(res,400,'Invalid draft field: '+k);fields[k]=v;}
+ if(!['','FOUND','NOT_FOUND','CONFLICT'].includes(fields.outcome))return sbcTaskError(res,400,'Invalid draft outcome.');
+ const previous=t.researchDraft,owned=previous&&previous.assigneeId===String(actor.id),version=owned?previous.version:0;
+ if(b.version!==version)return sbcTaskError(res,409,'Draft changed in another session. Refresh and review before saving.');
+ const draft={version:version+1,assigneeId:String(actor.id),savedAt:now(),fields};
+ t.researchDraft=draft;
+ let saveReturned=false;
+ try{
+  const saved=await saveData();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('SAVE_UNCONFIRMED');saveReturned=true;
+  const [rows]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");
+  const raw=rows?.length===1?rows[0].tasks:null,items=typeof raw==='string'?JSON.parse(raw):raw;
+  const matches=Array.isArray(items)?items.filter(x=>String(x.id)===String(t.id)):[];
+  const found=matches[0],d=found?.researchDraft;
+  if(matches.length!==1||sbcTaskOwnership(found)!==tenant||String(found.assignedTo)!==String(actor.id)||d?.assigneeId!==draft.assigneeId||d.version!==draft.version||d.savedAt!==draft.savedAt||!Object.keys(fields).every(k=>d.fields?.[k]===fields[k]))throw Error('DRAFT_READBACK_UNCONFIRMED');
+  return res.json({ok:true,draft:{version:draft.version,savedAt:draft.savedAt,fields:draft.fields}});
+ }catch{
+  if(!saveReturned){if(previous===undefined)delete t.researchDraft;else t.researchDraft=previous;}
+  return sbcTaskError(res,503,'Draft persistence not confirmed. Keep this form open and refresh before retrying if the server may have saved it.');
+ }
+}));
 // Researcher readback uses the same ownership rules as the existing Task Center.
 app.get('/api/workforce/assigned-tasks',auth,(req,res)=>{
  res.setHeader('Cache-Control','no-store');
@@ -5716,7 +5748,7 @@ app.get('/api/workforce/assigned-tasks',auth,(req,res)=>{
  const q=String(req.query?.q||'').trim().slice(0,250).toLowerCase();
  const filtered=q?rows.filter(t=>{const c=researchLead(t);return String(t.id).toLowerCase()===q||String(t.title||'').toLowerCase().includes(q)||Boolean(c&&(c.id.toLowerCase()===q||c.businessName.toLowerCase().includes(q)));}):rows;
  const requested=Number(req.query?.page||1),pages=Math.max(1,Math.ceil(filtered.length/100)),page=Number.isSafeInteger(requested)&&requested>0?Math.min(requested,pages):1;
- return res.json({ok:true,readOnly:!sbcTaskWriterReady(),total:filtered.length,assignmentTotal:rows.length,page,pages,tasks:filtered.slice((page-1)*100,page*100).map(t=>({id:String(t.id),title:String(t.title||''),notes:String(t.notes||''),dueAt:String(t.dueAt||''),type:String(t.type||''),priority:String(t.priority||''),status:String(t.status||'Open'),phoneResearchHandoff:t.phoneResearchHandoff===true,researchLead:researchLead(t)}))});
+ return res.json({ok:true,readOnly:!sbcTaskWriterReady(),total:filtered.length,assignmentTotal:rows.length,page,pages,tasks:filtered.slice((page-1)*100,page*100).map(t=>({id:String(t.id),title:String(t.title||''),notes:String(t.notes||''),dueAt:String(t.dueAt||''),type:String(t.type||''),priority:String(t.priority||''),status:String(t.status||'Open'),phoneResearchHandoff:t.phoneResearchHandoff===true,researchLead:researchLead(t),researchDraft:t.phoneResearchHandoff===true&&String(t.status||'').toLowerCase()==='in progress'&&t.researchDraft?.assigneeId===String(actor.id)?{version:t.researchDraft.version,savedAt:t.researchDraft.savedAt,fields:t.researchDraft.fields}:null}))});
 });
 // Dedicated production staff can review only their own owner-assigned work.
 app.get('/api/production-workstation/tasks',auth,(req,res)=>{
@@ -5792,7 +5824,7 @@ app.post('/api/workforce/assigned-tasks/:id/status',auth,async(req,res)=>sbcTask
  Object.assign(t,{tenantId:tenant,status:b.status,updatedAt:stamp});
  if(b.status==='Completed')Object.assign(t,{completedAt:stamp,completedBy:String(actor.id),completionBasis:'researcher_self_report'});
  if(evidence){
-  t.researchEvidence=evidence;t.completionBasis='research_evidence_owner_review';
+  t.researchEvidence=evidence;t.completionBasis='research_evidence_owner_review';delete t.researchDraft;
   t.notes=String(t.notes||'')+'\n\nRESEARCH RESULT — OWNER REVIEW REQUIRED (no outreach authorized)\nOutcome: '+evidence.outcome+'\nPublic phone: '+(evidence.phone||'Not confirmed')+'\nBusiness: '+(evidence.businessName||'Not supplied')+'\nAddress: '+([evidence.address,evidence.city,evidence.zip].filter(Boolean).join(', ')||'Not supplied')+'\nWebsite: '+(evidence.website||'Not supplied')+'\nSource: '+evidence.sourceUrl+'\nChecked: '+evidence.checkedDate+'\nNotes: '+evidence.notes;
  }
  let saveReturned=false;
