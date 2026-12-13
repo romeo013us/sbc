@@ -89,3 +89,34 @@ test('failed assigned task write releases the mutation lock and permits a retry'
  const compile=(code,context)=>vm.runInNewContext(code+'\nloadAssignedTasks',context);
  await exerciseAssignmentMutation(read('public/lead-research.js'),assert,compile,true);
 });
+
+
+function assignmentSearchFixture(source, compile){
+ const a=source.indexOf("app.get('/api/workforce/assigned-tasks',auth,"),b=source.indexOf('// Dedicated production staff',a);
+ if(a<0||b<a)throw Error('route missing');
+ const actor={id:'r1',tenantId:1,role:'researcher',active:true};
+ const customers=Array.from({length:243},(_,i)=>({id:'crm-'+i,tenantId:1,businessName:'Shop '+i,phone:i===240?'3055550123':''}));
+ customers.push({id:'foreign',tenantId:2,businessName:'Secret foreign'});
+ const tasks=customers.map((c,i)=>({id:'task-'+i,customerId:c.id,tenantId:c.tenantId,assignedTo:'r1',status:'Open',phoneResearchHandoff:true,dueAt:'2026-12-14'}));
+ tasks.push({id:'other',customerId:'crm-240',tenantId:1,assignedTo:'r2',status:'Open',phoneResearchHandoff:true});
+ const db={customers,tasks,users:[actor]};let handler;
+ compile(source.slice(a,b),{app:{get(_p,_a,fn){handler=fn}},auth(){},db,sbcTaskRequestTenant:r=>r.tenantId,sbcTaskUnique:(rows,id)=>{const m=rows.filter(r=>r.id===id);return m.length===1?m[0]:null},sbcTaskTenant:r=>r.tenantId,sbcTaskOwnership:r=>r.tenantId,sbcTaskWriterReady:()=>true,MYSQL_RECOVERY_EVALUATED:true,MYSQL_RECOVERY_REQUIRED:false,mysqlPool:{},sbcTaskError:(res,status,error)=>res.status(status).json({error})});
+ return query=>{let out;handler({tenantId:1,user:actor,query},{setHeader(){},status(){return this},json(v){out=v}});return out};
+}
+function exerciseAssignmentSearch(source,assert,compile){
+ const run=assignmentSearchFixture(source,compile);
+ let r=run({q:'crm-240'});assert.equal(r.total,1,'exact CRM ID finds a record beyond initial 100');assert.equal(r.tasks[0].researchLead.id,'crm-240');assert.equal(r.tasks[0].researchLead.phone,'3055550123');
+ r=run({q:'SHOP 240'});assert.equal(r.total,1);assert.equal(r.tasks[0].id,'task-240');
+ r=run({page:'3'});assert.equal(r.tasks.length,43);assert.equal(r.total,243);
+ r=run({q:'foreign'});assert.equal(r.total,0);
+ r=run({q:'other'});assert.equal(r.total,0);
+}
+
+test('assigned CRM lookup finds records across pages and denies other tenants and assignees',()=>{
+ exerciseAssignmentSearch(read('server.js'),assert,(code,context)=>vm.runInNewContext(code,context));
+});
+test('both research views expose assigned search and CRM ID search',()=>{
+ const js=read('public/lead-research.js'),html=read('public/lead-research.html');
+ assert.equal(js,read('browser_public/lead-research.js'));assert.equal(html,read('browser_public/lead-research.html'));
+ assert.match(js,/\[c\.id,c\.businessName/);assert.match(html,/id="assigned-task-search"/);assert.match(html,/Find assigned business/);
+});
