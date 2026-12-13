@@ -404,6 +404,31 @@ function trainedToday(){
  }).length;
 }
 
+var phoneResearchDrafts=new Map();
+function phoneEvidenceForm(task,onSubmit){
+ var form=element('form','daily-task-body'),draft=phoneResearchDrafts.get(String(task.id))||{};
+ form.append(element('strong',null,'Research result · owner review'),element('p','muted','Match the business and location. Submit your evidence, not a new lead. This does not change the CRM phone or authorize calling.'));
+ function field(label,tag,type,key){
+  var wrap=element('label',null,label),input=element(tag);
+  if(type)input.type=type;input.name=key;wrap.append(input);form.append(wrap);return input;
+ }
+ var outcome=field('Research outcome','select',null,'outcome');
+ for(var pair of [['','Choose result'],['FOUND','Public phone found'],['NOT_FOUND','No reliable phone found'],['CONFLICT','Conflicting information']]){
+  var opt=element('option',null,pair[1]);opt.value=pair[0];outcome.append(opt);
+ }
+ outcome.required=true;outcome.value=draft.outcome||'';
+ var phone=field('Public business phone','input','tel','phone');phone.maxLength=40;phone.value=draft.phone||'';phone.placeholder='+1 305 555 0123';
+ var source=field('Original public source URL','input','url','sourceUrl');source.required=true;source.maxLength=1000;source.value=draft.sourceUrl||'';source.placeholder='https://business-website.com/contact';
+ var date=field('Date checked (Eastern time)','input','date','checkedDate');date.required=true;date.max=easternDay().key;date.value=draft.checkedDate||date.max;
+ var notes=field('Evidence notes / business and location match','textarea',null,'notes');notes.required=true;notes.maxLength=1000;notes.rows=3;notes.value=draft.notes||'';
+ var submit=element('button','outline','Submit research for owner review');submit.type='submit';form.append(submit);
+ function data(){return {outcome:outcome.value,phone:outcome.value==='FOUND'?phone.value.trim():'',sourceUrl:source.value.trim(),checkedDate:date.value,notes:notes.value.trim()};}
+ function sync(){phone.disabled=outcome.value!=='FOUND';phone.required=outcome.value==='FOUND';}
+ function remember(){sync();phoneResearchDrafts.set(String(task.id),data());}
+ form.addEventListener('input',remember);form.addEventListener('change',remember);sync();
+ form.addEventListener('submit',async function(e){e.preventDefault();if(submit.disabled)return;remember();submit.disabled=true;try{await onSubmit(data());}finally{submit.disabled=false;}});
+ return form;
+}
 var assignedTaskSequence=0;
 function shouldRefreshAssignedTasks(state){
  return state.visible===true&&state.tab==='today'&&state.signedIn===true&&!state.busy&&!state.importRunning&&!state.refreshing&&!state.focused;
@@ -428,19 +453,22 @@ async function loadAssignedTasks(){
     var actions=element('div','daily-task-body'),inProgress=String(task.status).toLowerCase()==='in progress';
     var start=element('button','outline','Start work'),done=element('button','outline','Report completed');
     start.type=done.type='button';start.hidden=inProgress;
-    async function updateTask(nextStatus){
+    var phoneTask=task.phoneResearchHandoff===true;done.hidden=phoneTask;
+    async function updateTask(nextStatus,researchEvidence){
      if(!user||seq!==assignedTaskSequence||start.disabled||done.disabled)return;
-     if(nextStatus==='Completed'&&!window.confirm('Report this assigned work as completed? This does not verify leads or change your research submission count.'))return;
+     if(nextStatus==='Completed'&&!window.confirm(phoneTask?'Submit this research evidence for owner review? The CRM phone and contact permissions will not change.':'Report this assigned work as completed? This does not verify leads or change your research submission count.'))return;
      start.disabled=done.disabled=button.disabled=true;status.textContent='Saving assignment status…';
      try{
-      var receipt=await api('/api/workforce/assigned-tasks/'+encodeURIComponent(task.id)+'/status',{method:'POST',body:JSON.stringify({status:nextStatus})});
+      var receipt=await api('/api/workforce/assigned-tasks/'+encodeURIComponent(task.id)+'/status',{method:'POST',body:JSON.stringify(researchEvidence?{status:nextStatus,researchEvidence:researchEvidence}:{status:nextStatus})});
       if(receipt.ok!==true||receipt.task?.id!==task.id||receipt.task?.status!==nextStatus)throw Error('Unconfirmed assignment status.');
       if(seq!==assignedTaskSequence)return;
+      if(researchEvidence)phoneResearchDrafts.delete(String(task.id));
       await loadAssignedTasks();
      }catch(e){if(seq===assignedTaskSequence){status.textContent='Status not confirmed. Refresh or retry the same action. '+errorMessage(e);start.disabled=done.disabled=button.disabled=false;}}
     }
     start.onclick=function(){void updateTask('In Progress');};done.onclick=function(){void updateTask('Completed');};
-    actions.append(start,done);row.append(body,actions);
+    actions.append(start,done);if(phoneTask&&inProgress)actions.append(phoneEvidenceForm(task,function(evidence){return updateTask('Completed',evidence);}));
+    row.append(body,actions);
    }else row.append(body);
    list.append(row);
   });
@@ -452,12 +480,12 @@ function renderDailyPlan(){
  var list=$('daily-task-list');if(!list)return;
  var et=easternDay(),themes={Monday:'barbers and beauty businesses',Tuesday:'restaurants and cafés',Wednesday:'auto services and repair shops',Thursday:'local retail stores',Friday:'professional and home services',Saturday:'quality checks and existing lead cleanup',Sunday:'prepare next week’s research queue'},
   focus=themes[et.day]||'local small businesses';
- txt('daily-focus-title','Research new '+focus);
+ txt('daily-focus-title',et.day==='Sunday'?'Prepare next week’s research queue':et.day==='Saturday'?'Review lead quality and existing research':'Research new '+focus);
  txt('daily-overview',et.day+' · '+et.date+' ET · Find prospects, document sources, submit, and let SBC verify.');
  txt('daily-plan-date',et.day+', '+et.date+' · Suggested research focus: '+focus+'. Priorities follow the Eastern business day.');
  var training=trainedToday();
  var items=[
-  {number:'01',label:'Find new business prospects',detail:'Research '+focus+'. Collect real business names and usable public contact details. Verify the source of what you enter, not a second approval status.',tab:'add',action:'Submit researched lead',stat:dailyAccepted===null?'CRM total unavailable':dailyAccepted+' research-complete leads submitted today'},
+  {number:'01',label:'Find new business prospects',detail:(et.day==='Sunday'?'Prepare next week’s research queue':et.day==='Saturday'?'Review lead quality and existing research':'Research '+focus)+'. Collect real business names and usable public contact details. Verify the source of what you enter, not a second approval status.',tab:'add',action:'Submit researched lead',stat:dailyAccepted===null?'CRM total unavailable':dailyAccepted+' research-complete leads submitted today'},
   {number:'02',label:'Add complete researched lists',detail:'Use CSV or paste to add multiple businesses when you have reliable contact details and a source for each. A raw list of names alone does not count toward the research goal.',tab:'import',action:'Open CSV & list import',stat:'Preview, reject duplicates, and confirm each CRM save'},
   {number:'03',label:'Handle only automatic-verification exceptions',detail:'SBC Lead Assist automatically checks submitted leads. Only correct your own records when SBC specifically flags missing or conflicting information. Do not review all existing CRM leads.',tab:'queue',action:'View my exceptions',stat:needsReviewToday===null?'SBC checks loading…':needsReviewToday+' of today’s research submissions need follow-up'},
   {number:'04',label:'Finish a short Academy lesson',detail:'Use a short training block to improve research accuracy. Open and read the actual lesson before saving progress; do not treat training as extra lead quota.',tab:'training',action:'Open training reader',stat:training===null?'Training progress unavailable':training+' Academy lesson'+(training===1?'':'s')+' completed today'},
