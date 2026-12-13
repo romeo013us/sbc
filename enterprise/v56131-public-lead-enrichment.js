@@ -1,5 +1,6 @@
 'use strict';
 const crypto=require('crypto');
+const SAFE=require('./sbc-public-probe-safe.cjs');
 const VERSION='56.13.1';
 const clean=(v,n=500)=>String(v??'').trim().slice(0,n);
 function normalizeUrl(v){const s=clean(v,500);if(!s)return '';return /^https?:\/\//i.test(s)?s:`https://${s}`;}
@@ -21,22 +22,16 @@ function extractSignals(html,finalUrl){
   const socialPresence=socialTerms.filter(x=>lower.includes(x));
   return {finalUrl,title,emails,hasBookingPath,socialPresence,htmlBytes:Buffer.byteLength(text,'utf8')};
 }
-async function probeWebsite(website,{timeoutMs=8000}={}){
+async function probeWebsite(website,options={}){
   const url=normalizeUrl(website); if(!url)return {status:'SKIPPED',reason:'NO_WEBSITE'};
-  const started=Date.now();
-  try{
-    const response=await fetch(url,{redirect:'follow',signal:AbortSignal.timeout(timeoutMs),headers:{'User-Agent':'SBC-Revenue-Intelligence/56.13.1'}});
-    const html=(await response.text()).slice(0,750000);
-    const latencyMs=Date.now()-started;
-    const signals=extractSignals(html,response.url||url);
-    return {status:'VERIFIED',httpStatus:response.status,reachable:response.ok,latencyMs,slow:latencyMs>=2500,signals};
-  }catch(error){return {status:'UNREACHABLE',latencyMs:Date.now()-started,error:clean(error.message,220)};}
+  const started=Date.now(),r=await SAFE.websiteEvidence(url,options),latencyMs=Date.now()-started;
+  return {status:r.status,httpStatus:r.httpStatus||null,reachable:r.reachable===true,latencyMs,slow:latencyMs>=2500,signals:r.reachable?extractSignals(r.html,r.finalUrl):{}};
 }
-async function enrichCustomer(customer,{timeoutMs=8000}={}){
+async function enrichCustomer(customer,options={}){
   const website=normalizeUrl(customer?.website); const started=new Date().toISOString();
-  const result=await probeWebsite(website,{timeoutMs});
+  const [result,mail]=await Promise.all([probeWebsite(website,options),SAFE.mailEvidence(customer.email,options)]);
   const intelligence=customer.leadIntelligence&&typeof customer.leadIntelligence==='object'?customer.leadIntelligence:{};
-  const enrichment={source:'SBC_PUBLIC_WEB_ENRICHMENT_V56.13.1',checkedAt:started,status:result.status,website:website||'',httpStatus:result.httpStatus||null,latencyMs:result.latencyMs||null,slowSite:Boolean(result.slow),reachable:Boolean(result.reachable),signals:result.signals||{},error:result.error||''};
+  const enrichment={mail,timezone:SAFE.timezoneHint(customer.phone),source:'SBC_PUBLIC_WEB_ENRICHMENT_V56.13.1',checkedAt:started,status:result.status,website:website||'',httpStatus:result.httpStatus||null,latencyMs:result.latencyMs||null,slowSite:Boolean(result.slow),reachable:Boolean(result.reachable),signals:result.signals||{},error:result.error||''};
   const domainEmail=hasPublicBusinessEmail(customer.email,website);
   intelligence.enrichment=enrichment;
   intelligence.verifiedSignals={
