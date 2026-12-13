@@ -30,7 +30,7 @@ function leadRow(c,owns=true,inQueue=false){
 }
 
 test('Lorna can hand off a verified submitted business directly without copying a CRM ID',()=>{
- const lead={id:'c-verified',businessName:'119th Barber Shop',status:'Lead',leadAssistStatus:'AUTO_VERIFIED'};
+ const lead={id:'c-verified',businessName:'119th Barber Shop',status:'Lead',researchEditable:true,leadAssistStatus:'AUTO_VERIFIED'};
  const {buttons,selected}=leadRow(lead,true,false);
  const handoff=buttons.find(x=>x.textContent==='Send for owner review');
  assert(handoff,'verified row must offer direct owner handoff');
@@ -41,9 +41,11 @@ test('Lorna can hand off a verified submitted business directly without copying 
 });
 
 test('handoff shortcut is absent on other researchers, pending checks, returned research and suppressed numbers',()=>{
- const good={id:'c1',businessName:'Local Auto',status:'Lead',leadAssistStatus:'AUTO_VERIFIED'};
+ const good={id:'c1',businessName:'Local Auto',status:'Lead',researchEditable:true,leadAssistStatus:'AUTO_VERIFIED'};
  const cases=[
   {lead:good,own:false,queue:false},
+  {lead:{...good,researchEditable:false},own:true,queue:false},
+  {lead:{...good,researchEditable:undefined},own:true,queue:false},
   {lead:{...good,leadAssistStatus:'PROCESSING'},own:true,queue:false},
   {lead:{...good,doNotCall:true},own:true,queue:false},
   {lead:{...good,status:'Bad Number'},own:true,queue:false},

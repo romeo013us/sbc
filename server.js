@@ -5712,7 +5712,8 @@ app.get('/api/workforce/assigned-tasks',auth,(req,res)=>{
  if(!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!mysqlPool)return sbcTaskError(res,503,'Assigned tasks are temporarily unavailable.');
  const rows=(db.tasks||[]).filter(t=>sbcTaskOwnership(t)===tenant&&String(t.assignedTo||'')===String(actor.id)&&!['completed','cancelled','canceled'].includes(String(t.status||'').toLowerCase()));
  rows.sort((a,b)=>(Date.parse(a.dueAt)||Infinity)-(Date.parse(b.dueAt)||Infinity)||String(a.id).localeCompare(String(b.id)));
- return res.json({ok:true,readOnly:!sbcTaskWriterReady(),total:rows.length,tasks:rows.slice(0,100).map(t=>({id:String(t.id),title:String(t.title||''),notes:String(t.notes||''),dueAt:String(t.dueAt||''),type:String(t.type||''),priority:String(t.priority||''),status:String(t.status||'Open')}))});
+ const researchLead=t=>{if(t.phoneResearchHandoff!==true||!t.customerId)return null;const c=sbcTaskUnique(db.customers,t.customerId);if(!c||sbcTaskTenant(c)!==tenant||c._recoveryProjection)return null;return {businessName:String(c.businessName||'').slice(0,250),city:String(c.city||'').slice(0,150),address:String(c.address||'').slice(0,500),zip:String(c.zip||'').slice(0,30),website:String(c.website||'').slice(0,500)};};
+ return res.json({ok:true,readOnly:!sbcTaskWriterReady(),total:rows.length,tasks:rows.slice(0,100).map(t=>({id:String(t.id),title:String(t.title||''),notes:String(t.notes||''),dueAt:String(t.dueAt||''),type:String(t.type||''),priority:String(t.priority||''),status:String(t.status||'Open'),phoneResearchHandoff:t.phoneResearchHandoff===true,researchLead:researchLead(t)}))});
 });
 // Dedicated production staff can review only their own owner-assigned work.
 app.get('/api/production-workstation/tasks',auth,(req,res)=>{
@@ -5759,16 +5760,41 @@ app.post('/api/workforce/assigned-tasks/:id/status',auth,async(req,res)=>sbcTask
  const t=sbcTaskUnique(db.tasks,req.params.id);
  if(!t||sbcTaskOwnership(t)!==tenant||String(t.assignedTo||'')!==String(actor.id))return sbcTaskError(res,404,'Assignment not found.');
  const b=req.body||{};
- if(Object.keys(b).length!==1||!['In Progress','Completed'].includes(b.status))return sbcTaskError(res,400,'Only In Progress or Completed status may be reported.');
+ const H=require('./enterprise/sbc-phone-research-evidence.cjs'),required=H.required(t),completing=b.status==='Completed';
+ if(!['In Progress','Completed'].includes(b.status)||Object.keys(b).some(k=>k!=='status'&&!(required&&completing&&k==='researchEvidence')))return sbcTaskError(res,400,'Only In Progress or Completed status may be reported.');
+ let evidence=null;
+ if(required&&completing){try{evidence=H.validate(b.researchEvidence,now());}catch(e){return sbcTaskError(res,400,e.message);}}
+ const sameEvidence=(left,right)=>Boolean(left&&right&&typeof left==='object'&&typeof right==='object'&&Object.keys(left).length===Object.keys(right).length&&Object.keys(right).every(key=>Object.hasOwn(left,key)&&left[key]===right[key]));
+ const persisted=async()=>{
+  const [rows]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");
+  if(rows?.length!==1)throw Error('RESEARCH_EVIDENCE_UNCONFIRMED');
+  const tasks=typeof rows[0].tasks==='string'?JSON.parse(rows[0].tasks):rows[0].tasks;
+  const matches=Array.isArray(tasks)?tasks.filter(x=>String(x.id)===String(t.id)):[];
+  const found=matches[0];
+  if(matches.length!==1||sbcTaskOwnership(found)!==tenant||String(found.assignedTo)!==String(actor.id)||found.status!=='Completed'||found.completionBasis!=='research_evidence_owner_review'||!sameEvidence(found.researchEvidence,evidence))throw Error('RESEARCH_EVIDENCE_UNCONFIRMED');
+ };
+
  const current=String(t.status||'Open').toLowerCase(),next=b.status.toLowerCase();
  const receipt=()=>({id:String(t.id),status:t.status,completedAt:t.completedAt||null,completionBasis:t.completionBasis||null});
- if(current===next)return res.json({ok:true,replayed:true,task:receipt()});
+ if(current===next){
+  if(required&&completing){
+   if(!sameEvidence(t.researchEvidence,evidence))return sbcTaskError(res,409,'A different research report is already recorded. Ask the owner to review it.');
+   try{await persisted();}catch{return sbcTaskError(res,503,'Research evidence save could not be confirmed. Ask the owner to reconcile before retrying.');}
+  }
+  return res.json({ok:true,replayed:true,task:receipt()});
+ }
+ if(required&&completing&&current!=='in progress')return sbcTaskError(res,409,'Start work before submitting research evidence.');
  if(!['open','pending','in progress','blocked','overdue'].includes(current))return sbcTaskError(res,409,'This assignment is closed. Ask the owner to review it.');
  const previous={...t},stamp=now();
  Object.assign(t,{tenantId:tenant,status:b.status,updatedAt:stamp});
  if(b.status==='Completed')Object.assign(t,{completedAt:stamp,completedBy:String(actor.id),completionBasis:'researcher_self_report'});
- try{await saveData();return res.json({ok:true,replayed:false,task:receipt()});}
- catch{for(const k of Object.keys(t))if(!Object.hasOwn(previous,k))delete t[k];Object.assign(t,previous);return sbcTaskError(res,503,'Assignment status save could not be confirmed.');}
+ if(evidence){
+  t.researchEvidence=evidence;t.completionBasis='research_evidence_owner_review';
+  t.notes=String(t.notes||'')+'\n\nRESEARCH RESULT — OWNER REVIEW REQUIRED (no outreach authorized)\nOutcome: '+evidence.outcome+'\nPublic phone: '+(evidence.phone||'Not confirmed')+'\nBusiness: '+(evidence.businessName||'Not supplied')+'\nAddress: '+([evidence.address,evidence.city,evidence.zip].filter(Boolean).join(', ')||'Not supplied')+'\nWebsite: '+(evidence.website||'Not supplied')+'\nSource: '+evidence.sourceUrl+'\nChecked: '+evidence.checkedDate+'\nNotes: '+evidence.notes;
+ }
+ let saveReturned=false;
+ try{const saved=await saveData();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('SAVE_UNCONFIRMED');saveReturned=true;if(evidence)await persisted();return res.json({ok:true,replayed:false,task:receipt()});}
+ catch{if(evidence&&saveReturned)return sbcTaskError(res,503,'Research evidence save could not be confirmed. Ask the owner to reconcile before retrying.');for(const k of Object.keys(t))if(!Object.hasOwn(previous,k))delete t[k];Object.assign(t,previous);return sbcTaskError(res,503,'Assignment status save could not be confirmed.');}
 }));
 // National research approvals reuse the existing durable team-task store.
 const SBC_NATIONAL_ASSIGN_STATES=new Set('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY'.split(' '));
@@ -7469,16 +7495,19 @@ app.get('/api/v9/lead-verification',auth,(req,res)=>{
   if(!researcher&&!['owner','manager'].includes(req.user.role))return res.status(403).json({error:'Lead verification access required.'});
   const all=(db.customers||[]).map(normalizeLeadQuality);
   const tenantId=researcher?requireRequestTenant(req):null;
-  const mine=researcher?all.filter(c=>{
+  const owns=c=>[c.researcherId,c.leadIntelligence?.researchSubmittedBy].some(v=>String(v||'')===String(req.user.id));
+  const editable=c=>{
     if(Number(c.tenantId)!==Number(tenantId))return false;
     const status=String(c.status||'Lead').trim().toLowerCase(),assigned=String(c.assignedTo||'');
-    return !['customer','lost','do not call','dnc','closed','duplicate'].includes(status)
+    return !c._recoveryProjection&&!c.doNotCall&&!c.doNotContact&&!c.salesSuppressed&&!c.isSuppressed&&!['customer','lost','do not call','do not contact','dnc','closed','duplicate','deleted','archived','quarantined','opt out','opt-out','unsubscribe','unsubscribed','suppressed','blocked'].includes(status)
+      &&(owns(c)||assigned===String(req.user.id))
       &&(!assigned||assigned===String(req.user.id))
       &&(String(c.verificationStatus||'')!=='Sales Ready'||assigned===String(req.user.id));
-  }):all;
+  };
+  const mine=researcher?all.filter(c=>Number(c.tenantId)===Number(tenantId)&&(owns(c)||editable(c))).sort((a,b)=>Number(owns(b))-Number(owns(a))):all;
   const stats={total:mine.length,hot:mine.filter(c=>c.leadTemperature==='Hot').length,warm:mine.filter(c=>c.leadTemperature==='Warm').length,cold:mine.filter(c=>c.leadTemperature==='Cold').length,needsVerification:mine.filter(c=>['Needs Verification','Owner Review'].includes(c.verificationStatus)).length,salesReady:mine.filter(c=>c.verificationStatus==='Sales Ready').length};
   const view=mine.slice(0,1000).map(c=>researcher?{
-    id:c.id,businessName:c.businessName||'',contactName:c.contactName||'',phone:c.phone||'',email:c.email||'',website:c.website||'',industry:c.industry||'',city:c.city||'',zip:c.zip||'',address:c.address||'',source:c.source||'',notes:c.notes||'',
+    researchEditable:editable(c),researchOwned:owns(c),status:c.status||'',doNotCall:c.doNotCall===true,doNotContact:c.doNotContact===true,salesSuppressed:c.salesSuppressed===true,isSuppressed:c.isSuppressed===true,googleBusinessUrl:c.leadIntelligence?.researchBrief?.googleBusinessUrl||c.googleBusinessUrl||'',id:c.id,businessName:c.businessName||'',contactName:c.contactName||'',phone:c.phone||'',email:c.email||'',website:c.website||'',industry:c.industry||'',city:c.city||'',zip:c.zip||'',address:c.address||'',source:c.source||'',notes:c.notes||'',
     verificationStatus:c.verificationStatus||'Needs Verification',verificationSource:c.verificationSource||'',leadTemperature:c.leadTemperature||'',researcherId:c.researcherId||'',createdAt:c.createdAt||'',updatedAt:c.updatedAt||'',leadAssistStatus:c.leadAssist?.status||c.leadIntelligence?.autoVerificationStatus||'NOT_CHECKED',leadAssistCheckedAt:c.leadAssist?.checkedAt||c.leadIntelligence?.autoVerificationCheckedAt||'',researchStatus:c.leadIntelligence?.researchStatus||'NOT_RECORDED',researchSource:c.leadIntelligence?.researchSource||'',researchNoticeResolved:SBC_V66102_RESEARCH_NOTICE.resolved(c),researchNoticeResolvedAt:c.leadIntelligence?.researchNotice?.resolvedAt||''
   }:c);
   res.setHeader('Cache-Control','no-store');
@@ -7492,9 +7521,11 @@ app.post('/api/v9/lead-verification/:id',auth,async(req,res)=>{
   // Security boundary must run before any mutable customer fields are assigned.
   if(researcher){
     const assigned=String(c.assignedTo||''),status=String(c.status||'Lead').trim().toLowerCase();
+    const owns=[c.researcherId,c.leadIntelligence?.researchSubmittedBy].some(v=>String(v||'')===String(req.user.id));
     const permitted=Number(c.tenantId)===Number(requireRequestTenant(req))
+      &&(owns||assigned===String(req.user.id))&&!c._recoveryProjection&&!c.doNotCall&&!c.doNotContact&&!c.salesSuppressed&&!c.isSuppressed
       &&(!assigned||assigned===String(req.user.id))
-      &&!['customer','lost','do not call','dnc','closed','duplicate'].includes(status)
+      &&!['customer','lost','do not call','do not contact','dnc','closed','duplicate','deleted','archived','quarantined','opt out','opt-out','unsubscribe','unsubscribed','suppressed','blocked'].includes(status)
       &&(String(c.verificationStatus||'')!=='Sales Ready'||assigned===String(req.user.id));
     if(!permitted)return res.status(403).json({error:'Lead is outside your research queue.'});
     if(req.body?.assignedTo!==undefined)return res.status(403).json({error:'Researchers cannot reassign leads.'});
