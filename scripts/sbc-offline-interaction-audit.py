@@ -84,9 +84,9 @@ def make_route(port,worker,state):
                 return reply(route,{"ok":True,"leads":[
                     {"id":"synth-verified","businessName":"Synthetic Verified Barbers",
                      "leadAssistStatus":"AUTO_VERIFIED","status":"Lead",
-                     "phone":"305-555-0111","address":"Sample Street"},
+                     "phone":"305-555-0111","address":"Sample Street","researchEditable":True,"researchOwned":True},
                     {"id":"synth-foreign","businessName":"Another Researcher's Synthetic Lead",
-                     "leadAssistStatus":"AUTO_VERIFIED","status":"Lead","phone":"305-555-0112"}]})
+                     "leadAssistStatus":"AUTO_VERIFIED","status":"Lead","phone":"305-555-0112","researchEditable":False,"researchOwned":False}]})
             if address.path=="/api/workforce/research-progress":
                 return reply(route,{"ok":True,"source":"research-intake-audit",
                       "date":"2026-11-17","todayCount":1,"last7Count":5,
