@@ -1,6 +1,7 @@
 'use strict';
 const crypto=require('crypto');
 const SAFE=require('./sbc-public-probe-safe.cjs');
+const OPPORTUNITY=require('./sbc-revenue-opportunity-v1.cjs');
 const VERSION='56.13.1';
 const clean=(v,n=500)=>String(v??'').trim().slice(0,n);
 function normalizeUrl(v){const s=clean(v,500);if(!s)return '';return /^https?:\/\//i.test(s)?s:`https://${s}`;}
@@ -28,11 +29,13 @@ async function probeWebsite(website,options={}){
   return {status:r.status,httpStatus:r.httpStatus||null,reachable:r.reachable===true,latencyMs,slow:latencyMs>=2500,signals:r.reachable?extractSignals(r.html,r.finalUrl):{}};
 }
 async function enrichCustomer(customer,options={}){
-  const website=normalizeUrl(customer?.website); const started=new Date().toISOString();
+  const website=normalizeUrl(customer?.website); const started=new Date().toISOString(),inputBinding=OPPORTUNITY.binding(customer);
   const [result,mail]=await Promise.all([probeWebsite(website,options),SAFE.mailEvidence(customer.email,options)]);
+  if(inputBinding!==OPPORTUNITY.binding(customer))return {customer,result:{status:'EVIDENCE_CHANGED_REVIEW',reachable:false}};
   const intelligence=customer.leadIntelligence&&typeof customer.leadIntelligence==='object'?customer.leadIntelligence:{};
-  const enrichment={mail,timezone:SAFE.timezoneHint(customer.phone),source:'SBC_PUBLIC_WEB_ENRICHMENT_V56.13.1',checkedAt:started,status:result.status,website:website||'',httpStatus:result.httpStatus||null,latencyMs:result.latencyMs||null,slowSite:Boolean(result.slow),reachable:Boolean(result.reachable),signals:result.signals||{},error:result.error||''};
+  const enrichment={inputBinding,mail,timezone:SAFE.timezoneHint(customer.phone),source:'SBC_PUBLIC_WEB_ENRICHMENT_V56.13.1',checkedAt:started,status:result.status,website:website||'',httpStatus:result.httpStatus||null,latencyMs:result.latencyMs||null,slowSite:Boolean(result.slow),reachable:Boolean(result.reachable),signals:result.signals||{},error:result.error||''};
   const domainEmail=hasPublicBusinessEmail(customer.email,website);
+  enrichment.opportunity=OPPORTUNITY.score(customer,enrichment);
   intelligence.enrichment=enrichment;
   intelligence.verifiedSignals={
     businessEmailDomainMatch:domainEmail,
