@@ -14,6 +14,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm run test:production:gate
+      - run: npm run test:p0:unified
       - name: Missing evidence must block certification
         shell: bash
         run: |
