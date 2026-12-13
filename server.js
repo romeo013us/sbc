@@ -5789,7 +5789,7 @@ app.post('/api/workforce/assigned-tasks/:id/status',auth,async(req,res)=>sbcTask
  if(b.status==='Completed')Object.assign(t,{completedAt:stamp,completedBy:String(actor.id),completionBasis:'researcher_self_report'});
  if(evidence){
   t.researchEvidence=evidence;t.completionBasis='research_evidence_owner_review';
-  t.notes=String(t.notes||'')+'\n\nRESEARCH RESULT — OWNER REVIEW REQUIRED (no outreach authorized)\nOutcome: '+evidence.outcome+'\nPublic phone: '+(evidence.phone||'Not confirmed')+'\nSource: '+evidence.sourceUrl+'\nChecked: '+evidence.checkedDate+'\nNotes: '+evidence.notes;
+  t.notes=String(t.notes||'')+'\n\nRESEARCH RESULT — OWNER REVIEW REQUIRED (no outreach authorized)\nOutcome: '+evidence.outcome+'\nPublic phone: '+(evidence.phone||'Not confirmed')+'\nBusiness: '+(evidence.businessName||'Not supplied')+'\nAddress: '+([evidence.address,evidence.city,evidence.zip].filter(Boolean).join(', ')||'Not supplied')+'\nWebsite: '+(evidence.website||'Not supplied')+'\nSource: '+evidence.sourceUrl+'\nChecked: '+evidence.checkedDate+'\nNotes: '+evidence.notes;
  }
  let saveReturned=false;
  try{const saved=await saveData();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('SAVE_UNCONFIRMED');saveReturned=true;if(evidence)await persisted();return res.json({ok:true,replayed:false,task:receipt()});}
