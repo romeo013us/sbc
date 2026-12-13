@@ -5764,20 +5764,21 @@ app.post('/api/workforce/assigned-tasks/:id/status',auth,async(req,res)=>sbcTask
  if(!['In Progress','Completed'].includes(b.status)||Object.keys(b).some(k=>k!=='status'&&!(required&&completing&&k==='researchEvidence')))return sbcTaskError(res,400,'Only In Progress or Completed status may be reported.');
  let evidence=null;
  if(required&&completing){try{evidence=H.validate(b.researchEvidence,now());}catch(e){return sbcTaskError(res,400,e.message);}}
+ const sameEvidence=(left,right)=>Boolean(left&&right&&typeof left==='object'&&typeof right==='object'&&Object.keys(left).length===Object.keys(right).length&&Object.keys(right).every(key=>Object.hasOwn(left,key)&&left[key]===right[key]));
  const persisted=async()=>{
   const [rows]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");
   if(rows?.length!==1)throw Error('RESEARCH_EVIDENCE_UNCONFIRMED');
   const tasks=typeof rows[0].tasks==='string'?JSON.parse(rows[0].tasks):rows[0].tasks;
   const matches=Array.isArray(tasks)?tasks.filter(x=>String(x.id)===String(t.id)):[];
   const found=matches[0];
-  if(matches.length!==1||sbcTaskOwnership(found)!==tenant||String(found.assignedTo)!==String(actor.id)||found.status!=='Completed'||found.completionBasis!=='research_evidence_owner_review'||JSON.stringify(found.researchEvidence)!==JSON.stringify(evidence))throw Error('RESEARCH_EVIDENCE_UNCONFIRMED');
+  if(matches.length!==1||sbcTaskOwnership(found)!==tenant||String(found.assignedTo)!==String(actor.id)||found.status!=='Completed'||found.completionBasis!=='research_evidence_owner_review'||!sameEvidence(found.researchEvidence,evidence))throw Error('RESEARCH_EVIDENCE_UNCONFIRMED');
  };
 
  const current=String(t.status||'Open').toLowerCase(),next=b.status.toLowerCase();
  const receipt=()=>({id:String(t.id),status:t.status,completedAt:t.completedAt||null,completionBasis:t.completionBasis||null});
  if(current===next){
   if(required&&completing){
-   if(JSON.stringify(t.researchEvidence)!==JSON.stringify(evidence))return sbcTaskError(res,409,'A different research report is already recorded. Ask the owner to review it.');
+   if(!sameEvidence(t.researchEvidence,evidence))return sbcTaskError(res,409,'A different research report is already recorded. Ask the owner to review it.');
    try{await persisted();}catch{return sbcTaskError(res,503,'Research evidence save could not be confirmed. Ask the owner to reconcile before retrying.');}
   }
   return res.json({ok:true,replayed:true,task:receipt()});
