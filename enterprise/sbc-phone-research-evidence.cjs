@@ -3,7 +3,7 @@ const {phone}=require('./sbc-call-command-voice-preflight-v2.cjs');
 const {safeUrl}=require('./sbc-public-probe-safe.cjs');
 function required(t){return t?.phoneResearchHandoff===true;}
 function validate(input,stamp){
- if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['outcome','phone','sourceUrl','checkedDate','notes'].includes(k)))throw Error('Enter the research result before completing this assignment.');
+ if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['outcome','phone','sourceUrl','checkedDate','notes','businessName','address','city','zip','website'].includes(k)))throw Error('Enter the research result before completing this assignment.');
  const {outcome}=input;if(!['FOUND','NOT_FOUND','CONFLICT'].includes(outcome))throw Error('Select a research outcome.');
  const raw=typeof input.phone==='string'?input.phone.trim():'';
  const normalized=raw?phone(raw):'';
@@ -17,6 +17,9 @@ function validate(input,stamp){
  if(day>parts.year+'-'+parts.month+'-'+parts.day)throw Error('Research date cannot be in the future.');
  const notes=typeof input.notes==='string'?input.notes.trim():'';
  if(!notes||notes.length>1000||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(notes))throw Error('Enter a brief explanation of the business/location match or research exception (1–1000 characters).');
- return {outcome,phone:normalized,sourceUrl:url.href,checkedDate:day,notes,ownerReviewRequired:true,contactAuthorized:false};
+ const text=(key,max)=>{const value=input[key]??'';if(typeof value!=='string'||value.length>max||/[\x00-\x1f\x7f]/.test(value))throw Error('Invalid proposed research field: '+key);return value.trim();};
+ const businessName=text('businessName',250),address=text('address',500),city=text('city',150),zip=text('zip',30),website=text('website',500);
+ if(website&&!safeUrl(website))throw Error('Enter a public HTTP(S) business website or leave it blank.');
+ return {outcome,phone:normalized,sourceUrl:url.href,checkedDate:day,notes,businessName,address,city,zip,website,ownerReviewRequired:true,contactAuthorized:false};
 }
 module.exports={required,validate};
