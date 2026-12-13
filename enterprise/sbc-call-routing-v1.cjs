@@ -33,6 +33,14 @@ function eligibleForEnglish(customer,logs,tenantId,nowDate=new Date()){
  }
  return true;
 }
+// Bound retries to three unique recorded missed dispositions. No call is placed.
+function missedCadence(customer,log,now){
+ const id=String(log.id||'').trim(),at=ts(log.endedAt||log.updatedAt||log.createdAt);
+ if(!id||id.length>120||!at||at>now||isTerminalAccount(customer)||hasDnc(customer)||['retired','pipeline','phone_hold','spanish_callback','callback_assigned'].includes(customer.salesQueueState)||String(customer.preferredContactLanguage||'').toLowerCase()==='es')return null;
+ let ids;try{ids=JSON.parse(customer.salesCadenceAttemptIds??'[]');}catch{return null;}
+ if(!Array.isArray(ids)||ids.length>3||ids.some(x=>typeof x!=='string'||!x||x.length>120)||new Set(ids).size!==ids.length||ids.includes(id)||ids.length>=3||at<=ts(customer.salesCadenceLastAt)||at<ts(customer.salesLastAttemptAt))return null;
+ ids.push(id);return {ids,at,state:ids.length===3?'NURTURE':'RETRY',due:ids.length===3?'':new Date(Math.max(now,at)+(ids.length===1?RETRY_MS:2*RETRY_MS)).toISOString()};
+}
 function routingUpdate(customer,log,stamp=new Date()){
  if(!customer||!isTerminalLog(log)||!OUTCOMES.has(String(log.outcome||'')))return {changed:false,reason:'not-final-or-invalid'};
  // Defense in depth: the legacy scoped sales-report adapter omits customerId.
@@ -51,6 +59,9 @@ function routingUpdate(customer,log,stamp=new Date()){
   return {changed:false,reason:'already-routed'};
  }
  if(hasDnc(customer)&&outcome!=='Do Not Call')return {changed:false,reason:'suppressed'};
+ const missed=outcome==='No answer'||outcome==='Left voicemail'||(outcome==='Pending'&&['no-answer','busy'].includes(String(log.status||'').toLowerCase()));
+ const cadence=missed?missedCadence(customer,log,now):null;
+ if(missed&&!cadence)return {changed:false,reason:'cadence-held'};
  customer.salesLastRoutedCallLogId=logId;customer.salesLastRoutedOutcome=outcome;
  customer.salesLastAttemptAt=log.endedAt||new Date(now).toISOString();
  customer.salesDisposition=outcome;customer.updatedAt=new Date(now).toISOString();
@@ -70,8 +81,9 @@ function routingUpdate(customer,log,stamp=new Date()){
   if(customer.status==='Lead')customer.status='Contacted';
  }else if(outcome==='Follow-up requested'){
   const due=ts(log.followUpAt);customer.salesQueueState=due?'callback':'followup_unscheduled';customer.salesNextAttemptAt=due?new Date(due).toISOString():'';
- }else if(outcome==='No answer'||outcome==='Left voicemail'||String(log.status||'')==='no-answer'||String(log.status||'')==='busy'){
-  customer.salesQueueState='retry';customer.salesNextAttemptAt=new Date(now+RETRY_MS).toISOString();
+ }else if(cadence){
+  customer.salesCadenceAttemptIds=JSON.stringify(cadence.ids);customer.salesCadenceLastAt=new Date(cadence.at).toISOString();customer.salesCadenceState=cadence.state;
+  customer.salesQueueState=cadence.state==='NURTURE'?'retired':'retry';customer.salesNextAttemptAt=cadence.due;
  }else if(customer.preferredContactLanguage==='es'){
   customer.salesQueueState=customer.salesCallbackAssignedTo?'callback_assigned':'spanish_callback';customer.salesNextAttemptAt='';
  }else{
