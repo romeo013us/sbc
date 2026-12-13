@@ -248,11 +248,11 @@ function openReview(item,lead,editable){
  ];
  editableFields.forEach(function(pair){
   var label=element('label',null,pair[0]),input=element('input');input.name=pair[1];
-  input.value=String(pair[1]==='secondaryPhone'?otherPhone.phone:pair[1]==='secondaryPhoneSource'?otherPhone.source:lead[pair[1]]||lead.researchSource&&pair[1]==='verificationSource'&&lead.researchSource||'').slice(0,500);
-  input.maxLength=500;label.append(input);fields.append(label);
+  input.value=String(pair[1]==='secondaryPhone'?otherPhone.phone:pair[1]==='secondaryPhoneSource'?otherPhone.source:lead[pair[1]]||lead.researchSource&&pair[1]==='verificationSource'&&lead.researchSource||'');
+  input.maxLength=({businessName:255,contactName:255,phone:80,email:255,industry:120,city:150,zip:30,verificationSource:1000}[pair[1]]||500);label.append(input);fields.append(label);
  });
  var notes=element('label','wide','Research notes'),textarea=element('textarea');
- textarea.name='notes';textarea.maxLength=3000;textarea.rows=3;textarea.value=otherPhone.notes.slice(0,3000);notes.append(textarea);fields.append(notes);
+ textarea.name='notes';textarea.maxLength=3000;textarea.rows=3;textarea.value=otherPhone.notes;notes.append(textarea);fields.append(notes);
  var submitForm=element('form','research-correction'),actions=element('div','form-actions');
  var submit=element('button','primary','Save lead and recheck'),next=element('button','outline','Save & open next'),cancel=element('button','outline','Cancel');
  submit.type=next.type='submit';cancel.type='button';cancel.onclick=function(){if(canCloseResearchEditor()){closeResearchEditor();drawLeads();}};
@@ -261,7 +261,10 @@ function openReview(item,lead,editable){
  submitForm.onsubmit=async function(event){
   event.preventDefault();if(researchEditor?.form!==form||researchEditor.saving)return;
   var nextId=event.submitter===next?nextResearchLead(item):null;
-  var fd=new FormData(submitForm),data={};
+  if(typeof lead.researchRevision!=='string'||!(/^[a-f0-9]{64}$/).test(lead.researchRevision)){note('The server did not provide an editing revision. Reload the current release before saving.',true);return;}
+  var fd=new FormData(submitForm),data={researchRevision:lead.researchRevision};
+  var locked=Array.from(submitForm.querySelectorAll('input,textarea,select')).filter(function(el){return !el.disabled;});
+  locked.forEach(function(el){el.disabled=true;});
   researchEditor.saving=true;submit.disabled=next.disabled=cancel.disabled=true;clearNote();
   editableFields.forEach(function(pair){data[pair[1]]=String(fd.get(pair[1])||'').trim();});
   try{
@@ -276,8 +279,8 @@ function openReview(item,lead,editable){
     var row=Array.from(list.querySelectorAll('[data-research-id]')).find(function(r){return r.getAttribute('data-research-id')===nextId;});
     row?.querySelector('button[data-research-open="editable"]')?.click();
    }
-  }catch(e){note('Correction could not be saved: '+errorMessage(e),true);}
-  finally{if(researchEditor?.form===form)researchEditor.saving=false;submit.disabled=next.disabled=cancel.disabled=false;}
+  }catch(e){if(e.status===401||e.status===403){closeResearchEditor();leads=null;submittedIds=null;empty($('queue-list'),'Research access unavailable.');empty($('mine-list'),'Research access unavailable.');}note('Correction could not be saved: '+errorMessage(e),true);}
+  finally{locked.forEach(function(el){el.disabled=false;});if(researchEditor?.form===form)researchEditor.saving=false;submit.disabled=next.disabled=cancel.disabled=false;}
  };
  item.append(form);
 }
