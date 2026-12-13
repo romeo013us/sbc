@@ -329,6 +329,7 @@ function sbcLornaAllowedRequest(req,user){
  if(p==='/api/workforce/research-progress')return m==='GET';
  if(p==='/api/workforce/assigned-tasks')return m==='GET';
  if(/^\/api\/workforce\/assigned-tasks\/[^/]+\/status$/.test(p))return m==='POST';
+ if(/^\/api\/workforce\/assigned-tasks\/[^/]+\/draft$/.test(p))return m==='POST';
  // Legacy employee draft service is not exposed here.
  if(p==='/api/workforce/leads')return ['GET','POST'].includes(m);
  // Individual lead data is accessed through the scoped research queue.
