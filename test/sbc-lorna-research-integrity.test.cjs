@@ -57,3 +57,35 @@ test('actual correction route requires writer, revision and matching durable rea
  let result=await f.call({phone:'3055550122',address:'New street',researchRevision:S.researchRevision(f.c)});assert.equal(result.code,200);assert.equal(result.body.persistence.verified,true);
  f=fixture({match:false});result=await f.call({phone:'3055550122',researchRevision:S.researchRevision(f.c)});assert.equal(result.code,503);assert.equal(result.body.ok,false);
 });
+
+
+async function exerciseAssignmentMutation(source, assert, compile, fail=false){
+ const a=source.indexOf('var assignedTaskSequence=0'),b=source.indexOf('function renderDailyPlan',a);
+ assert.ok(a>=0&&b>a);
+ function element(tag,cls,text){return {tag,cls,text,children:[],disabled:false,append(...nodes){this.children.push(...nodes)},replaceChildren(...nodes){this.children=nodes}}}
+ const list=element('div'),status=element('p'),button=element('button'),nodes={'assigned-task-list':list,'assigned-task-status':status,'assigned-task-refresh':button};
+ const tasks=[{id:'one',title:'First',status:'Open'},{id:'two',title:'Second',status:'Open'}];
+ let gets=0,posts=0,resolveWrite;
+ const api=async(_path,opts)=>{if(opts){posts++;return new Promise(resolve=>{resolveWrite=resolve})}gets++;return {ok:true,tasks,total:tasks.length}};
+ const load=compile(source.slice(a,b),{user:{id:'r1'},$:id=>nodes[id],api,element,txt(){},window:{confirm:()=>true},phoneResearchDrafts:new Map(),errorMessage:e=>e.message});
+ await load();
+ const first=list.children[0].children[1].children[0],second=list.children[1].children[1].children[0];
+ first.onclick();
+ await load();
+ assert.equal(gets,1,'refresh must not replace rows while assignment write is pending');
+ second.onclick();
+ assert.equal(posts,1,'a different task must not start another write before the first settles');
+ resolveWrite(fail?{ok:false}:{ok:true,task:{id:'one',status:'In Progress'}});
+ for(let i=0;i<20;i++)await Promise.resolve();
+ if(fail){assert.equal(gets,1);assert.equal(button.disabled,false);first.onclick();assert.equal(posts,2,'failed write releases lock');resolveWrite({ok:true,task:{id:'one',status:'In Progress'}});for(let i=0;i<20;i++)await Promise.resolve();}
+ assert.equal(gets,2,'confirmed write triggers one refresh');
+}
+
+test('assigned task writes serialize refresh and other task mutations until confirmed',async()=>{
+ const compile=(code,context)=>vm.runInNewContext(code+'\nloadAssignedTasks',context);
+ await exerciseAssignmentMutation(read('public/lead-research.js'),assert,compile);
+});
+test('failed assigned task write releases the mutation lock and permits a retry',async()=>{
+ const compile=(code,context)=>vm.runInNewContext(code+'\nloadAssignedTasks',context);
+ await exerciseAssignmentMutation(read('public/lead-research.js'),assert,compile,true);
+});
