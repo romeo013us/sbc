@@ -27,3 +27,17 @@ test('actual status route rejects completion without evidence and persists a val
  const r=await f.call({status:'Completed',researchEvidence:valid});assert.equal(r.statusCode,200);assert.equal(f.t.status,'Completed');assert.equal(f.t.researchEvidence.phone,'+13055550123');assert.equal(f.t.completionBasis,'research_evidence_owner_review');assert.equal((await f.call({status:'Completed',researchEvidence:valid})).body.replayed,true);assert.equal(f.saved(),1);
 });
 test('cross-tenant request and missing durable readback do not confirm completion',async()=>{const f=fixture();assert.equal((await f.call({status:'Completed',researchEvidence:valid},2)).statusCode,403);const g=fixture({stored:false});assert.equal((await g.call({status:'Completed',researchEvidence:valid})).statusCode,503);});
+
+test('research result includes proposed address and website without changing CRM',()=>{
+ const r=H.validate({...valid,businessName:'Fixture Business',address:'100 Main St',city:'Miami, FL',zip:'33101',website:'https://business.example.org/'},now);
+ assert.equal(r.address,'100 Main St');assert.equal(r.zip,'33101');assert.equal(r.contactAuthorized,false);
+});
+test('workspace opens user-initiated Google Maps and editable evidence fields in both mirrors',()=>{
+ const path=require('node:path'),read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+ const ui=read('public/lead-research.js');assert.equal(ui,read('browser_public/lead-research.js'));new vm.Script(ui);
+ assert.match(ui,/https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=/);
+ assert.match(ui,/function businessMapsLookup\(lead\)/);assert.match(ui,/phoneEvidenceForm\(task,function/);assert.match(ui,/done\.hidden=phoneTask/);
+ assert.match(ui,/businessName:business\.value\.trim\(\)/);assert.match(ui,/address:address\.value\.trim\(\)/);assert.match(ui,/sourceUrl:source\.value\.trim\(\)/);
+ assert.match(ui,/actionable=own&&c\.researchEditable===true/);assert.match(ui,/form\.append\(businessMapsLookup\(lead\)\)/);
+ assert.match(server,/researchEditable:editable\(c\)/);assert.match(server,/researchOwned:owns\(c\)/);assert.match(server,/researchLead:researchLead\(t\)/);
+});
