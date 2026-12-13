@@ -34,3 +34,26 @@ test('both workstations share protected editor, save-next and server receipt val
  assert.match(ui,/researchEditor\.dirty=true/);
  assert.match(read('server.js'),/SNAPSHOT_TENANTS\.researchFieldsFromRow\(r\)/);
 });
+
+test('revision tracks editable research and assignment changes, not unrelated timestamp noise',()=>{
+ const c={id:'c1',tenantId:1,businessName:'Business',phone:'3055550111',assignedTo:'r1',verificationStatus:'Needs Verification'};
+ assert.match(S.researchRevision(c),/^[a-f0-9]{64}$/);
+ assert.equal(S.researchRevision(c),S.researchRevision({...c,updatedAt:'later'}));
+ for(const change of [{phone:'3055550112'},{assignedTo:'jm'},{doNotCall:true},{address:'New address'},{verificationStatus:'Sales Ready'}])
+  assert.notEqual(S.researchRevision(c),S.researchRevision({...c,...change}));
+});
+test('actual correction route requires writer, revision and matching durable readback',async()=>{
+ const source=read('server.js'),a=source.indexOf("app.post('/api/v9/lead-verification/:id',auth,"),b=source.indexOf('// SBC PHONE RECOVERY:',a);
+ assert(a>=0&&b>a);
+ function fixture({writer=true,match=true}={}){
+  const c={id:'c1',tenantId:1,researcherId:'r1',businessName:'Business',phone:'3055550111',assignedTo:'r1',status:'Lead',verificationStatus:'Needs Verification',leadIntelligence:{}};
+  let handler,writes=0;
+  const context={app:{post(_p,_a,fn){handler=fn}},auth(){},db:{customers:[c]},sbcLornaRole:u=>u.role==='lead_researcher',requireRequestTenant:r=>r.tenantId,sbcTaskWriterReady:()=>writer,SNAPSHOT_TENANTS:S,normalizeLeadQuality(){},now:()=> '2026-12-13T16:00:00Z',audit(){},enqueueLeadAssist(){},saveData:async()=>{writes++;},mysqlPool:{query:async(sql,args)=>{assert.match(sql,/WHERE id=\? AND tenant_id=\?/);assert.deepEqual(Array.from(args),['c1',1]);return [[{id:'c1',tenant_id:1,address:'',phone:match?c.phone:'old',lead_intelligence_json:JSON.stringify({researchLocationV1:{address:c.address||''}})}]];}},require:p=>{assert.equal(p,'./enterprise/crm-text-integrity-v66140.cjs');return require('../enterprise/crm-text-integrity-v66140.cjs');}};
+  vm.runInNewContext(source.slice(a,b),context);
+  return {c,writes:()=>writes,call:async(body)=>{const out={code:200};await handler({user:{id:'r1',role:'lead_researcher'},params:{id:'c1'},tenantId:1,body},{setHeader(){},status(n){out.code=n;return this},json(v){out.body=v;return this}});return out;}};
+ }
+ let f=fixture({writer:false});assert.equal((await f.call({phone:'3055550122',researchRevision:S.researchRevision(f.c)})).code,423);assert.equal(f.writes(),0);
+ f=fixture();assert.equal((await f.call({phone:'3055550122',researchRevision:'bad'})).code,409);assert.equal(f.writes(),0);
+ let result=await f.call({phone:'3055550122',address:'New street',researchRevision:S.researchRevision(f.c)});assert.equal(result.code,200);assert.equal(result.body.persistence.verified,true);
+ f=fixture({match:false});result=await f.call({phone:'3055550122',researchRevision:S.researchRevision(f.c)});assert.equal(result.code,503);assert.equal(result.body.ok,false);
+});
