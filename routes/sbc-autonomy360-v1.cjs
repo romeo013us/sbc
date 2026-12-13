@@ -13,6 +13,7 @@ const ACADEMY_DIRECTOR=require('../enterprise/sbc-academy-director-v1.cjs');
 const AM_GATES=require('../enterprise/sbc-am-academy-gates-v1.cjs');
 const SERVICE_AGENTS=require('../enterprise/sbc-native-service-agents-v1.cjs');
 function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,reconcilePaidOrders,reconcileInquiryTasks,getDb,getJourney,researchHandoffs,scheduledBackup,watchdogRead=Watchdog.read,officeBoxAudit=require('../enterprise/sbc-officebox-sync-audit.cjs').audit,officeBoxCheckpoint=require('../enterprise/sbc-officebox-sync-checkpoint.cjs').advance,officeBoxAuditEnabled=()=>process.env.SBC_OFFICEBOX_SYNC_AUDIT_ENABLED==='1',outboundAllowed=()=>false,sendOutboxEmail,sendOutboxSms,backgroundPressure=()=>null,agentsAllowed=()=>false,routinesAllowed=agentsAllowed,clock=Date.now,backgroundRuntime=process.env.NODE_ENV==='production'&&process.env.SBC_RUNTIME_ROLE==='writer'&&process.env.SBC_AUTONOMY_RUNTIME_ENABLED!=='false'}){
+ require('./owner-approvals-360.cjs').register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite});
  const guard=()=>{if(agentsAllowed()!==true)throw Error('AGENT_POLICY_HOLD');};
  const backgroundAllowed=()=>canWrite()===true&&routinesAllowed()===true;
  const outbox=require('../enterprise/sbc-messaging-outbox-v1.cjs');
