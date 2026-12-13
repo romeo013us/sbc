@@ -1,0 +1,16 @@
+name: SBC Deterministic Sales Cadence
+on:
+  pull_request:
+    branches: [a-sbc-master]
+permissions:
+  contents: read
+jobs:
+  cadence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm run test:sales:cadence
