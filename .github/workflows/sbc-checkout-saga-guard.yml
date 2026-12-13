@@ -1,0 +1,17 @@
+name: SBC Checkout Saga Guard
+on:
+  pull_request:
+    branches: [a-sbc-master]
+permissions:
+  contents: read
+jobs:
+  saga:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test scripts/sbc-checkout-saga-guard.test.cjs scripts/fulfillment-v2-blueprints.test.cjs scripts/fulfillment-v2-durable-plan.test.cjs scripts/fulfillment-v2-checkout-integration.test.cjs
+      - run: node scripts/v6610-shared-margin-policy.test.cjs

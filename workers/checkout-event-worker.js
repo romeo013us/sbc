@@ -1,6 +1,11 @@
 'use strict';
 const crypto=require('node:crypto');
 const { MIN_MARGIN_PCT } = require('../enterprise/sbc-margin-policy.cjs');
+const cents=value=>{if(value===null||value===undefined||!/^\d+(?:\.\d{1,2})?$/.test(String(value)))return null;const n=Math.round(Number(value)*100);return Number.isSafeInteger(n)&&n>0?n:null;};
+const same=(a,b)=>String(a??'')===String(b??'');
+function linkedRevenue(checkout,row){
+ return Boolean(row&&same(row.id,checkout.revenue_event_id)&&same(row.checkout_ledger_id,checkout.id)&&row.event_type==='CHECKOUT_PAID'&&/^[a-f0-9]{64}$/.test(checkout.idempotency_key||'')&&same(row.idempotency_key,checkout.idempotency_key)&&same(row.order_id,checkout.order_id)&&same(row.customer_id,checkout.customer_id)&&same(row.lead_id,checkout.lead_id)&&same(row.sku,checkout.sku)&&row.currency===checkout.currency&&checkout.currency==='USD'&&cents(checkout.amount)!==null&&cents(row.amount)===cents(checkout.amount));
+}
 
 /**
  * V58.3 checkout.paid consumer.
@@ -19,6 +24,8 @@ class CheckoutEventWorker {
     if (!tenantId) throw new Error('CHECKOUT_TENANT_CONTEXT_REQUIRED');
 
     const connection = await this.pool.getConnection();
+    let committing=false,discard=false;
+    const commit=async()=>{committing=true;await connection.commit();committing=false;};
     try {
       await connection.beginTransaction();
 
@@ -34,6 +41,25 @@ class CheckoutEventWorker {
       }
 
       const checkout = rows[0];
+      // Accepted internal evidence is not independent provider settlement proof.
+      // Do not let an old, unaccepted or frozen event reactivate fulfillment.
+      if(!['QUEUED','FULFILLMENT_QUEUED'].includes(checkout.status)||!same(checkout.tenant_id,tenantId)){
+        await connection.rollback();return {status:'CHECKOUT_STATE_HELD'};
+      }
+      const [stop]=await connection.query("SELECT setting_value FROM sbc_global_settings WHERE setting_key='global_emergency_kill_switch' LIMIT 1 FOR UPDATE");
+      if(!Array.isArray(stop)||stop.length>1||stop.some(x=>!['0','1'].includes(String(x.setting_value))))throw Error('CHECKOUT_POLICY_UNVERIFIED');
+      if(stop.some(x=>String(x.setting_value)==='1')){await connection.rollback();return {status:'FROZEN_GLOBAL_KILL_SWITCH'};}
+      const [revenue]=await connection.query('SELECT id,checkout_ledger_id,event_type,order_id,customer_id,lead_id,sku,amount,currency,idempotency_key FROM sbc_revenue_event_ledger WHERE id=? AND checkout_ledger_id=? FOR UPDATE',[checkout.revenue_event_id,checkout.id]);
+      if(!Array.isArray(revenue)||revenue.length!==1||!linkedRevenue(checkout,revenue[0])){await connection.rollback();return {status:'CHECKOUT_EVIDENCE_HELD'};}
+      if(cents(checkout.amount)>=1000000){
+        if(checkout.status==='QUEUED'){
+          const [held]=await connection.query("UPDATE sbc_checkout_event_ledger SET status='FROZEN_OWNER_APPROVAL' WHERE id=? AND tenant_id=? AND status='QUEUED'",[checkout.id,tenantId]);
+          if(held?.affectedRows!==1)throw Error('CHECKOUT_OWNER_HOLD_CONFLICT');
+          await commit();
+        }else await connection.rollback();
+        return {status:'OWNER_APPROVAL_REQUIRED',checkout_id:checkout.id};
+      }
+
       const [catalogRows]=await connection.query(`SELECT sku,product_name,product_type,vendor_cost,metadata FROM sbc_product_catalog WHERE tenant_id=? AND sku=? AND active=1 AND economic_status='ACTIVE' LIMIT 1 FOR UPDATE`,[tenantId,checkout.sku]);
       if(!catalogRows.length)throw new Error('CHECKOUT_CATALOG_ROW_NO_LONGER_ACTIVE');
       const catalog=catalogRows[0];let metadata={};try{metadata=typeof catalog.metadata==='string'?JSON.parse(catalog.metadata||'{}'):(catalog.metadata||{});}catch{metadata={};}
@@ -49,7 +75,7 @@ class CheckoutEventWorker {
             WHERE id = ? AND tenant_id = ?`,
           [checkout.id, tenantId]
         );
-        await connection.commit();
+        await commit();
         return { status: 'FROZEN_ECONOMIC_GUARD', checkout_id: checkout.id };
       }
 
@@ -106,13 +132,14 @@ class CheckoutEventWorker {
         [checkout.id, tenantId]
       );
 
-      await connection.commit();
+      await commit();
       return { status: 'FULFILLMENT_QUEUED', checkout_id: checkout.id, fulfillment_id: fulfillmentId, v2_plan_status: v2PlanStatus };
     } catch (err) {
-      try { await connection.rollback(); } catch (_) {}
+      if(committing)discard=true;
+      try { await connection.rollback(); } catch (_) {discard=true;}
       throw err;
     } finally {
-      connection.release();
+      if(discard)connection.destroy();else connection.release();
     }
   }
 }
