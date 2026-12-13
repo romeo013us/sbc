@@ -125,4 +125,13 @@ async function routeBatch(pool,tenant,{canWrite=()=>false,limit=20}={}){
   WHERE tenant_id=? AND entity_type='sbc_automation' AND status IN ('ROUTE_HELD','ROUTE_PENDING')`,[tenant]);
  return {created,eligible:rows.length,held:Number(counts[0].held),remaining:Number(counts[0].pending)};
 }
-module.exports={append,transaction,routeBatch,envelope};
+// Persisted events are scheduling hints only; payment evidence is rechecked by Journey.
+async function paidOrderRefs(pool,tenant,{canRead=()=>false,limit=20}={}){
+ if(!Number.isSafeInteger(tenant)||tenant<1||!Number.isSafeInteger(limit)||limit<1||limit>20||canRead()!==true)throw Error('AUTONOMY_WRITER_CLOSED');
+ const [rows]=await pool.query(`SELECT id,entity_id,payload_json FROM sbc_revenue_event_jobs WHERE tenant_id=? AND entity_type='sbc_automation' AND event_type='order.paid' AND status IN ('ROUTE_PENDING','ROUTED') ORDER BY created_at DESC,id LIMIT ?`,[tenant,limit]);
+ if(canRead()!==true)throw Error('AUTONOMY_WRITER_CLOSED');
+ if(!Array.isArray(rows)||rows.length>limit)throw Error('PAID_EVENT_READ_UNVERIFIED');
+ const refs=[];for(const r of rows){try{const e=envelope(tenant,'order.paid',r.entity_id),p=typeof r.payload_json==='string'?JSON.parse(r.payload_json):r.payload_json;if(r.id===e.key&&p?.v===1&&p.department===e.department&&!refs.includes(e.ref))refs.push(e.ref);}catch{/* malformed event cannot schedule a target */}}
+ return refs;
+}
+module.exports={append,transaction,routeBatch,envelope,paidOrderRefs};
