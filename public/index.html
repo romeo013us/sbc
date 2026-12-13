@@ -417,7 +417,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <script defer src="/v66-128-owner-while-away.js?v=66.0.128"></script>
 <script defer src="/v66-129-owner-checkout-lab.js?v=66.0.129"></script>
 <script defer src="/sbc-nextday-sales-prep-v1.js?v=1"></script>
-<script defer src="/sbc-owner-approvals-360.js?v=1"></script>
+<script id="sbc-lazy-owner-approvals">(function(){function mount(){const me=window.state?.me;if(me?.role!=='owner')return;const card=document.querySelector('#sbc-owner-daily-home [data-sbc-owner-daily-card="attention"] .card-body');if(!card||card.querySelector('[data-sbc-approval-launcher],[data-sbc-approvals360]'))return;const b=document.createElement('button');b.type='button';b.className='btn small';b.dataset.sbcApprovalLauncher='true';b.textContent='High-value approvals';b.addEventListener('click',async()=>{const actor=window.state?.me;if(actor?.role!=='owner'||b.disabled)return;b.disabled=true;try{await window.sbcLoadWorkstation('owner-approvals');if(window.state?.me!==actor||!b.isConnected)return;window.SBCOwnerApprovals?.open();b.remove();}catch(_){b.textContent='Retry high-value approvals';}finally{b.disabled=false;}});card.append(b);}if(window.MutationObserver)new MutationObserver(mount).observe(document.documentElement,{childList:true,subtree:true});mount();})();</script>
 <script defer src="/sbc-command-center-focus-v1.js?v=20261126-owner-clean-cascade-late-nav-20261129-academy-stable-20261207-press-autonomy1"></script>
 <script>
 /* Owner-only nav visibility; API remains the authority. */
