@@ -1,0 +1,19 @@
+name: SBC Research Assignment Evidence
+on:
+  pull_request:
+    branches: [a-sbc-master]
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test test/sbc-phone-research-evidence.test.cjs test/sbc-phone-research-handoffs.test.cjs
+      - run: node scripts/lead-research-workspace.test.cjs
+      - run: node scripts/lead-research-fair-goal.test.cjs
+      - run: node scripts/lorna-full-research-checklist.test.cjs
