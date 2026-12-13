@@ -25,6 +25,8 @@ test('route registration requires authenticated active corporate owner and repor
 test('owner attention widget uses text nodes and mirrors both frontend layouts',()=>{
  const fs=require('node:fs'),path=require('node:path'),root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
  const js=read('public/sbc-owner-approvals-360.js');assert.equal(js,read('browser_public/sbc-owner-approvals-360.js'));assert.doesNotMatch(js,/innerHTML|insertAdjacentHTML|onclick\s*=/);assert.match(js,/textContent/);assert.match(js,/margin_pct\)\*100/);assert.match(js,/data-sbc-owner-daily-card="attention"/);
- for(const dir of ['public','browser_public'])assert.match(read(dir+'/index.html'),/src="\/sbc-owner-approvals-360\.js\?v=1"/);
+ for(const dir of ['public','browser_public']){
+  const html=read(dir+'/index.html');assert.doesNotMatch(html,/<script\b[^>]*src="\/sbc-owner-approvals-360\.js/);assert.match(html,/id="sbc-lazy-owner-approvals"/);assert.match(html,/sbcLoadWorkstation\('owner-approvals'\)/);assert.match(read(dir+'/sbc-workstation-loader-v1.js'),/'owner-approvals':Object\.freeze\(\['\/sbc-owner-approvals-360\.js\?v=1'\]\)/);
+ }
  assert.match(read('routes/sbc-autonomy360-v1.cjs'),/require\('\.\/owner-approvals-360\.cjs'\)\.register/);
 });
