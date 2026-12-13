@@ -7,6 +7,16 @@ const clean=(v,n=500)=>String(v??'').trim().slice(0,n);
 const id=p=>`${p}_${Date.now().toString(36)}_${crypto.randomBytes(5).toString('hex')}`;
 function register(app,{auth,ownerOnly,getContext}){
   const ctx=()=>getContext();
+  app.get('/api/v56131/revenue-loop/opportunities',auth,ownerOnly,(req,res)=>{
+    res.setHeader('Cache-Control','no-store');
+    try{
+      if(req.user?.role!=='owner'||req.user.active===false)return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
+      const tenant=Number(global.__SBC_REQUIRE_TENANT(req)),limit=req.query?.limit===undefined?50:Number(req.query.limit);
+      if(!Number.isSafeInteger(limit)||limit<1||limit>100)return res.status(400).json({ok:false,error:'INVALID_OPPORTUNITY_LIMIT'});
+      const out=require('../enterprise/sbc-revenue-opportunity-v1.cjs').rank(ctx().db.customers,tenant,{limit});
+      return res.json({ok:true,...out});
+    }catch{return res.status(503).json({ok:false,error:'OPPORTUNITY_EVIDENCE_UNAVAILABLE'});}
+  });
   async function ensureTables(){const pool=ctx().mysqlPool;if(!pool)return;
     await pool.query(`CREATE TABLE IF NOT EXISTS sbc_revenue_loop_enrichment (id VARCHAR(100) PRIMARY KEY,tenant_id BIGINT NOT NULL DEFAULT 1,lead_id VARCHAR(120) NOT NULL,status VARCHAR(40) NOT NULL,latency_ms INT NULL,detail_json LONGTEXT,created_at DATETIME NOT NULL,updated_at DATETIME NOT NULL,UNIQUE KEY uq_revenue_enrich_lead(tenant_id,lead_id),INDEX idx_revenue_enrich_status(tenant_id,status,updated_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
     await pool.query(`CREATE TABLE IF NOT EXISTS sbc_wholesale_spool (id VARCHAR(100) PRIMARY KEY,tenant_id BIGINT NOT NULL DEFAULT 1,order_id VARCHAR(120) NOT NULL,fulfillment_job_id VARCHAR(120) NOT NULL,provider VARCHAR(40) NOT NULL,status VARCHAR(50) NOT NULL,reason VARCHAR(255) NOT NULL DEFAULT '',idempotency_key VARCHAR(180) NOT NULL,detail_json LONGTEXT,created_at DATETIME NOT NULL,updated_at DATETIME NOT NULL,UNIQUE KEY uq_wholesale_spool_idem(tenant_id,idempotency_key),INDEX idx_wholesale_spool_order(tenant_id,order_id),INDEX idx_wholesale_spool_status(tenant_id,status,updated_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
