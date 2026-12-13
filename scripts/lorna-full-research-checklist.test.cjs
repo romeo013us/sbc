@@ -16,7 +16,7 @@ assert.match(check,/Street address source/i);
 assert.match(ui,/googleListingAddress/,'CSV import must preserve Google-listed street address');
 assert.doesNotMatch(html,/id="sbc-full-research-urgent"/,'No fixed prospect assignment in public HTML');
 assert.doesNotMatch(ui,/function renderUrgentCase/,'No fixed name lookup in the public script');
-assert.match(ui,/api\('\/api\/workforce\/assigned-tasks'\)/,'Assignments use the existing authenticated task API');
+assert.match(ui,/api\('\/api\/workforce\/assigned-tasks'(?:\+[^;\n]+)?\)/,'Assignments use the existing authenticated task API, including scoped search and pagination');
 assert.match(ui,/googleBusinessUrl|researchBrief/,'Google profile URL must come from authorized CRM data');
 
 assert.match(ui,/streetAddressVerification/,'CSV import must not erase street evidence status');
