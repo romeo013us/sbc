@@ -32,3 +32,9 @@ test('a verified HTTP response without a booking signal is not a claim of no boo
 test('contact changes during a probe cannot attach or persist stale enrichment',async()=>{
  const c=lead();await assert.rejects(E.enrichCustomer(c,{resolveMx:async()=>{c.email='updated@example.com';return [{priority:10,exchange:'mx.example.com'}];}}),/ENRICHMENT_INPUT_CHANGED/);assert.equal(c.leadIntelligence,undefined);
 });
+
+test('ranking is tenant scoped, bounded, deterministic and rechecks suppression',()=>{
+ const attach=(c,extra)=>({...c,leadIntelligence:{enrichment:evidence(c,extra)}});
+ const first=attach({...lead(),id:'a'}),second=attach({...lead(),id:'b'}),foreign=attach({...lead(),id:'c',tenantId:2}),blocked=attach({...lead(),id:'d',doNotCall:true});
+ const before=JSON.stringify([second,first,foreign,blocked]);const r=R.rank([second,first,foreign,blocked],1,{limit:1,now});assert.deepEqual(r.items.map(x=>x.leadId),['a']);assert.equal(r.eligible,2);assert.equal(r.dispatchAuthorized,false);assert.equal(JSON.stringify([second,first,foreign,blocked]),before);assert.throws(()=>R.rank([],0));
+});
