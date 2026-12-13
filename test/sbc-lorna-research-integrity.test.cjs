@@ -146,3 +146,13 @@ test('research draft UI uses authenticated save, restores saved fields, and pres
  const ui=read('public/lead-research.js');assert.equal(ui,read('browser_public/lead-research.js'));new vm.Script(ui);
  assert.match(ui,/Save draft & resume later/);assert.match(ui,/task\.researchDraft\?\.fields/);assert.match(ui,/\/draft'/);
 });
+
+
+test('researcher role guard permits only scoped draft POST, not owner APIs',()=>{
+ const src=read('server.js'),a=src.indexOf('function sbcLornaAllowedRequest('),b=src.indexOf('\n}',a)+2;
+ const policy=vm.runInNewContext(src.slice(a,b)+'\nsbcLornaAllowedRequest',{require:()=>({allowed:()=>false})});
+ const user={id:'r1'},path='/api/workforce/assigned-tasks/t1/draft';
+ assert.equal(policy({path,method:'POST'},user),true);
+ assert.equal(policy({path,method:'GET'},user),false);
+ assert.equal(policy({path:'/api/owner/research-approvals',method:'POST'},user),false);
+});
