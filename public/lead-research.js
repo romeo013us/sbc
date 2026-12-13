@@ -300,9 +300,9 @@ function drawLeads(){
  var attention=own.filter(function(c){return c.researchEditable===true&&isException(c);});
  var missingAddress=own.filter(function(c){return !String(c.address||'').trim();}).length;
  txt('sbc-address-missing-count',missingAddress+' of your '+own.length+' visible submitted leads have no recorded address. Research when available; do not invent one.');
- var chosen=attention.filter(function(c){return [c.businessName,c.phone,secondaryPhoneLabel(c),c.email,c.city,c.address,c.industry].join(' ').toLowerCase().includes(filter);});
+ var chosen=attention.filter(function(c){return [c.id,c.businessName,c.phone,secondaryPhoneLabel(c),c.email,c.city,c.address,c.industry].join(' ').toLowerCase().includes(filter);});
  var mineFilter=String($('mine-search').value||'').trim().toLowerCase();
- var matching=own.filter(function(c){return [c.businessName,c.contactName,c.phone,secondaryPhoneLabel(c),c.email,c.city,c.address,c.industry,leadAutomationStatus(c)].join(' ').toLowerCase().includes(mineFilter);});
+ var matching=own.filter(function(c){return [c.id,c.businessName,c.contactName,c.phone,secondaryPhoneLabel(c),c.email,c.city,c.address,c.industry,leadAutomationStatus(c)].join(' ').toLowerCase().includes(mineFilter);});
  q.replaceChildren();m.replaceChildren();
  if(!chosen.length)empty(q,filter?'No matching exceptions from your submissions.':'No records currently need your corrections. SBC automatically checks submitted leads.');
  else chosen.forEach(function(c){q.append(displayLead(c,true));});
@@ -483,7 +483,7 @@ function phoneEvidenceForm(task,onSubmit){
  form.addEventListener('submit',async function(e){e.preventDefault();if(submit.disabled)return;remember();var evidence=data(),locked=Array.from(form.querySelectorAll('input,textarea,select')).filter(function(el){return !el.disabled;});locked.forEach(function(el){el.disabled=true;});submit.disabled=true;try{await onSubmit(evidence);}finally{locked.forEach(function(el){el.disabled=false;});sync();submit.disabled=false;}});
  return form;
 }
-var assignedTaskSequence=0,assignedTaskMutation=false;
+var assignedTaskSequence=0,assignedTaskMutation=false,assignedTaskQuery='',assignedTaskPage=1;
 function shouldRefreshAssignedTasks(state){
  return state.visible===true&&state.tab==='today'&&state.signedIn===true&&!state.busy&&!state.importRunning&&!state.refreshing&&!state.focused;
 }
@@ -493,15 +493,21 @@ async function loadAssignedTasks(){
  var seq=++assignedTaskSequence;
  button.disabled=true;list.replaceChildren();status.textContent='Loading assigned work…';txt('market-assignment-preview','Checking owner-approved assignments…');
  try{
-  var result=await api('/api/workforce/assigned-tasks');
+  var result=await api('/api/workforce/assigned-tasks'+(assignedTaskQuery||assignedTaskPage>1?'?q='+encodeURIComponent(assignedTaskQuery)+'&page='+assignedTaskPage:''));
   if(seq!==assignedTaskSequence)return;
   if(result.ok!==true||!Array.isArray(result.tasks)||!Number.isSafeInteger(result.total)||result.total<result.tasks.length)throw Error('Unconfirmed assignment response.');
-  status.textContent=result.total?('Showing '+result.tasks.length+' of '+result.total+' open assignments.'+(result.readOnly?' Read-only workspace.':'')):'No open owner-assigned tasks.';
-  txt('market-assignment-preview',result.total?('Owner-approved work: '+result.total+' open assignment(s). '+(result.tasks[0]?.title||'Open My Tasks to review the approved instructions.')):'No open owner-approved assignments. Follow the suggested research plan.');
+  assignedTaskPage=result.page||1;
+  var prev=$('assigned-task-prev'),next=$('assigned-task-next');
+  if(prev)prev.disabled=assignedTaskPage<=1;
+  if(next)next.disabled=assignedTaskPage>=(result.pages||1);
+  status.textContent=result.total?('Page '+assignedTaskPage+' of '+(result.pages||1)+' · '+result.tasks.length+' of '+result.total+' matching open assignments.'+(result.readOnly?' Read-only workspace.':'')):(assignedTaskQuery?'No matching open assignments. Check the exact CRM ID or company name, or clear search.':'No open owner-assigned tasks.');
+  var assignmentCount=result.assignmentTotal??result.total;
+  txt('market-assignment-preview',assignmentCount?('Owner-approved work: '+assignmentCount+' open assignment(s). '+(result.tasks[0]?.title||'Open My Tasks to review the approved instructions.')):'No open owner-approved assignments. Follow the suggested research plan.');
   result.tasks.forEach(function(task){
    var row=element('div','daily-task-row'),body=element('div','daily-task-body'),due=new Date(task.dueAt);
    body.append(element('strong',null,task.title||'Assigned task'),element('p',null,[task.type,task.priority,task.status].filter(Boolean).join(' · ')));
    body.append(element('small',null,Number.isFinite(due.getTime())?'Due '+due.toLocaleString():'Due date unavailable'));
+   if(task.researchLead?.id){body.append(element('small',null,'CRM ID: '+task.researchLead.id+' · Current CRM phone: '+(task.researchLead.phone||'Not recorded')));}
    if(task.notes){var notes=element('p',null,task.notes);notes.style.whiteSpace='pre-wrap';notes.style.overflowWrap='anywhere';body.append(notes);}
    if(!result.readOnly&&['open','pending','in progress','blocked','overdue'].includes(String(task.status||'Open').toLowerCase())){
     var actions=element('div','daily-task-body'),inProgress=String(task.status).toLowerCase()==='in progress';
@@ -893,6 +899,10 @@ $('mine-search').addEventListener('input',function(){mineVisibleCount=12;drawLea
 $('mine-more').addEventListener('click',function(){mineVisibleCount+=12;drawLeads();});
 $('refresh').addEventListener('click',refresh);
 $('assigned-task-refresh')?.addEventListener('click',loadAssignedTasks);
+$('assigned-task-search-form')?.addEventListener('submit',function(e){e.preventDefault();if(assignedTaskMutation)return;assignedTaskQuery=String($('assigned-task-search').value||'').trim().slice(0,250);assignedTaskPage=1;void loadAssignedTasks();});
+$('assigned-task-clear')?.addEventListener('click',function(){if(assignedTaskMutation)return;$('assigned-task-search').value='';assignedTaskQuery='';assignedTaskPage=1;void loadAssignedTasks();});
+$('assigned-task-prev')?.addEventListener('click',function(){if(assignedTaskMutation||$('assigned-task-refresh').disabled||assignedTaskPage<=1)return;assignedTaskPage--;void loadAssignedTasks();});
+$('assigned-task-next')?.addEventListener('click',function(){if(assignedTaskMutation||$('assigned-task-refresh').disabled)return;assignedTaskPage++;void loadAssignedTasks();});
 $('lead-form').addEventListener('submit',submitLead);
 $('import-preview').addEventListener('click',previewImport);
 $('import-reset').addEventListener('click',resetImport);
