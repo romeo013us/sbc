@@ -115,6 +115,10 @@ async function persistTable(conn, table, records, columnsFor, { tombstones = fal
 // Store location fields in the existing intelligence JSON, without adding columns
 // or changing the original research evidence. Explicit empty values are meaningful.
 const RESEARCH_LOCATION_FIELDS=['address','city','zip','verificationSource'];
+function researchRevision(c){
+ const fields=['id','tenantId','tenant_id','researcherId','assignedTo','assigned_to','businessName','contactName','phone','email','website','industry','address','city','zip','verificationSource','source','notes','status','verificationStatus','doNotCall','do_not_call','doNotContact','salesSuppressed','isSuppressed','_recoveryProjection'];
+ return require('node:crypto').createHash('sha256').update(JSON.stringify([1,...fields.map(k=>String(c?.[k]??'')),String(c?.leadIntelligence?.researchSubmittedBy??'')])).digest('hex');
+}
 function researchFieldsFromRow(row){
  let intelligence=row?.lead_intelligence_json;
  if(typeof intelligence==='string')try{intelligence=JSON.parse(intelligence)}catch{intelligence=null;}
@@ -251,4 +255,4 @@ async function persistCallArchive(conn,workspacePayload,env=process.env){
  if(env.SBC_CALL_ARCHIVE_CAPTURE!=='YES')return {enabled:false};
  return require('../sbc-call-archive-v1.cjs').captureRollingSnapshot(conn,workspacePayload,env);
 }
-module.exports = { prepare, persist, researchFieldsFromRow, pendingVisibleTombstones, captureCallRouting, restoreCallRouting, persistCallArchive };
+module.exports = { prepare, persist, researchFieldsFromRow, researchRevision, pendingVisibleTombstones, captureCallRouting, restoreCallRouting, persistCallArchive };
