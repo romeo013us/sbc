@@ -22,4 +22,15 @@ function score(c,e,now=Date.now()){
  if(typeof e.signals?.finalUrl==='string'&&/^http:\/\//i.test(e.signals.finalUrl)){points+=10;reasons.push('OBSERVED_HTTP_RESPONSE');}
  return result(points>=40?'RESEARCH_REVIEW':'LOW_PRIORITY',points,reasons);
 }
-module.exports={binding,score};
+function rank(customers,tenant,{limit=50,now=Date.now()}={}){
+ if(!Number.isSafeInteger(tenant)||tenant<1||!Number.isSafeInteger(limit)||limit<1||limit>100||!Array.isArray(customers)||!Number.isFinite(now))throw Error('INVALID_OPPORTUNITY_SCOPE');
+ const rows=[];let scanned=0,truncated=false;for(const c of customers){
+  if(Number(c?.tenantId)!==tenant)continue;if(scanned>=5000){truncated=true;break;}scanned++;
+  const e=c.leadIntelligence?.enrichment,r=score(c,e,now);
+  if(!['RESEARCH_PRIORITY','RESEARCH_REVIEW'].includes(r.tier))continue;
+  rows.push({leadId:String(c.id),checkedAt:e.checkedAt,...r});
+ }
+ rows.sort((a,b)=>Number(b.tier==='RESEARCH_PRIORITY')-Number(a.tier==='RESEARCH_PRIORITY')||b.score-a.score||a.leadId.localeCompare(b.leadId));
+ return {items:rows.slice(0,limit),eligible:rows.length,scanned,truncated,readOnly:true,dispatchAuthorized:false};
+}
+module.exports={binding,score,rank};
