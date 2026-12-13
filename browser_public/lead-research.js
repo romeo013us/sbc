@@ -70,7 +70,7 @@ function correctionReason(c){
 }
 function myAttentionRecords(){
  if(!Array.isArray(leads)||!(submittedIds instanceof Set)||leadsLoadFailed||progressLoadFailed)return null;
- return leads.filter(function(c){return submittedIds.has(String(c.id))&&researchDisplayable(c)&&isException(c);});
+ return leads.filter(function(c){return submittedIds.has(String(c.id))&&c.researchEditable===true&&researchDisplayable(c)&&isException(c);});
 }
 function updatePriorityIndicator(){
  var pending=myAttentionRecords(),panel=$('attention-priority'),nav=$('[data-tab="queue"]'),count=$('queue-nav-count');
@@ -135,7 +135,7 @@ function secondaryPhoneLabel(lead){
 // This shortcut is display-only. The authenticated research handoff endpoint
 // remains authoritative for tenant, researcher ownership, auto-verification and DNC.
 function canQuickHandoff(c,own,inQueue){
- if(!own||inQueue||!c||String(c.leadAssistStatus||'')!=='AUTO_VERIFIED'||isException(c))return false;
+ if(!own||inQueue||!c||c.researchEditable!==true||String(c.leadAssistStatus||'')!=='AUTO_VERIFIED'||isException(c))return false;
  if(c.doNotCall===true||c.do_not_call===true||c.doNotContact===true||
     c.salesSuppressed===true||c.isSuppressed===true)return false;
  if(/^(?:dnc|do not call|do not contact|opt.?out|unsubscribed|bad number|wrong number|invalid number|suppressed|closed|lost|duplicate)$/i.test(String(c.status||'').trim()))return false;
@@ -150,8 +150,8 @@ function displayLead(c,inQueue){
  if(!String(c.address||'').trim())left.append(element('small','address-needs-research','Address needs research · leave blank until verified from a real source'));
   if(isException(c))left.append(element('small','correction-reason','Reason: '+correctionReason(c)));
  right.append(element('span','pill',leadAutomationStatus(c)));
- var actionable=own&&isException(c);
- var button=element('button','outline',actionable?'Correct information':'View details');
+ var actionable=own&&c.researchEditable===true;
+ var button=element('button','outline',actionable?'Open / Edit Lead':'Open Lead');
  button.type='button';button.addEventListener('click',function(){openReview(item,c,actionable);});
  right.append(button);
  if(canQuickHandoff(c,own,inQueue)){
@@ -163,7 +163,7 @@ function displayLead(c,inQueue){
   });
   right.append(send);
  }
- if(inQueue&&actionable){
+ if(inQueue&&actionable&&isException(c)){
   var clear=element('button','outline','Dismiss resolved notice');clear.type='button';
   clear.setAttribute('aria-label','Dismiss corrected notification for '+String(c.businessName||'lead'));
   clear.onclick=async function(){
@@ -181,12 +181,20 @@ function displayLead(c,inQueue){
  }
  item.append(left,right);return item;
 }
+function businessMapsLookup(lead){
+ var box=element('div','research-review'),label=element('label',null,'Business name or location to find on Google Maps'),input=element('input');
+ input.type='search';input.maxLength=700;input.value=[lead?.businessName,lead?.address||lead?.city,lead?.zip].filter(Boolean).join(' ').slice(0,700);
+ label.append(input);var link=element('a','outline','Open Google Maps ↗');link.target='_blank';link.rel='noopener noreferrer';
+ function update(){var q=input.value.trim();if(q)link.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);else link.removeAttribute('href');}
+ input.addEventListener('input',update);update();box.append(label,link,element('p','muted','Open the matching listing, confirm the business and location, and enter its public contact details below. Map search results are not automatic verification.'));return box;
+}
 function openReview(item,lead,editable){
  document.querySelectorAll('.research-review').forEach(function(el){el.remove();});
  var form=element('div','research-review');
  form.append(element('h3',null,lead.businessName||'Lead details'));
+ form.append(businessMapsLookup(lead));
  form.append(element('p','muted','Automation: '+leadAutomationStatus(lead)+(lead.leadAssistCheckedAt?' · Last check '+new Date(lead.leadAssistCheckedAt).toLocaleString():'')));
- form.append(element('p','muted','SBC handles verification. You only need to correct a record when its automatic check requests additional information.'));
+ form.append(element('p','muted','SBC handles verification. Edit your authorized research fields using documented sources; handed-off records remain view-only.'));
  var otherPhone=splitSecondaryPhoneNotes(lead.notes);
  if(!editable){
   form.append(element('p',null,'Research source: '+String(lead.researchSource||lead.source||'Not recorded')));
@@ -211,7 +219,7 @@ function openReview(item,lead,editable){
  var editableFields=[
   ['Business name','businessName'],['Contact person','contactName'],
   ['Phone','phone'],['Secondary phone','secondaryPhone'],['Secondary phone source','secondaryPhoneSource'],['Email','email'],['Website','website'],
-  ['Industry','industry'],['City','city'],['Business address','address'],['Research source','verificationSource']
+  ['Industry','industry'],['City','city'],['Business address','address'],['ZIP / postal code','zip'],['Research source','verificationSource']
  ];
  editableFields.forEach(function(pair){
   var label=element('label',null,pair[0]),input=element('input');input.name=pair[1];
@@ -221,7 +229,7 @@ function openReview(item,lead,editable){
  var notes=element('label','wide','Research notes'),textarea=element('textarea');
  textarea.name='notes';textarea.maxLength=3000;textarea.rows=3;textarea.value=otherPhone.notes.slice(0,3000);notes.append(textarea);fields.append(notes);
  var submitForm=element('form','research-correction'),actions=element('div','form-actions');
- var submit=element('button','primary','Save correction and recheck'),cancel=element('button','outline','Cancel');
+ var submit=element('button','primary','Save lead and recheck'),cancel=element('button','outline','Cancel');
  submit.type='submit';cancel.type='button';cancel.onclick=function(){form.remove();};
  actions.append(submit,cancel);submitForm.append(fields,actions);form.append(submitForm);
  submitForm.onsubmit=async function(event){
@@ -232,7 +240,7 @@ function openReview(item,lead,editable){
    data.notes=composeSecondaryPhoneNotes(String(fd.get('notes')||'').trim(),data.secondaryPhone,data.secondaryPhoneSource,data.phone,3000);
    delete data.secondaryPhone;delete data.secondaryPhoneSource;
    await api('/api/v9/lead-verification/'+encodeURIComponent(String(lead.id)),{method:'POST',body:JSON.stringify(data)});
-   note('Correction saved. SBC Lead Assist will automatically recheck the record.');
+   note('Lead saved. SBC Lead Assist will automatically recheck the record.');
    form.remove();await Promise.allSettled([loadLeads(),loadProgress()]);
   }catch(e){note('Correction could not be saved: '+errorMessage(e),true);}
   finally{submit.disabled=false;}
@@ -251,7 +259,7 @@ function drawLeads(){
   return;
  }
  var own=leads.filter(function(c){return submittedIds.has(String(c.id))&&researchDisplayable(c);});
- var attention=own.filter(isException);
+ var attention=own.filter(function(c){return c.researchEditable===true&&isException(c);});
  var missingAddress=own.filter(function(c){return !String(c.address||'').trim();}).length;
  txt('sbc-address-missing-count',missingAddress+' of your '+own.length+' visible submitted leads have no recorded address. Research when available; do not invent one.');
  var chosen=attention.filter(function(c){return [c.businessName,c.phone,secondaryPhoneLabel(c),c.email,c.city,c.address,c.industry].join(' ').toLowerCase().includes(filter);});
@@ -406,12 +414,18 @@ function trainedToday(){
 
 var phoneResearchDrafts=new Map();
 function phoneEvidenceForm(task,onSubmit){
- var form=element('form','daily-task-body'),draft=phoneResearchDrafts.get(String(task.id))||{};
+ var form=element('form','daily-task-body'),draft=phoneResearchDrafts.get(String(task.id))||{},lead=task.researchLead||{};
  form.append(element('strong',null,'Research result · owner review'),element('p','muted','Match the business and location. Submit your evidence, not a new lead. This does not change the CRM phone or authorize calling.'));
+ form.append(businessMapsLookup({businessName:lead.businessName||String(task.title||'').replace(/^Verify business phone\s*·\s*/,''),city:lead.city,address:lead.address,zip:lead.zip}));
  function field(label,tag,type,key){
   var wrap=element('label',null,label),input=element(tag);
   if(type)input.type=type;input.name=key;wrap.append(input);form.append(wrap);return input;
  }
+ var business=field('Business name','input','text','businessName');business.maxLength=250;business.value=draft.businessName??lead.businessName??String(task.title||'').replace(/^Verify business phone\s*·\s*/,'');
+ var address=field('Street address','input','text','address');address.maxLength=500;address.value=draft.address??lead.address??'';
+ var city=field('City / state','input','text','city');city.maxLength=150;city.value=draft.city??lead.city??'';
+ var zip=field('ZIP / postal code','input','text','zip');zip.maxLength=30;zip.value=draft.zip??lead.zip??'';
+ var website=field('Business website','input','url','website');website.maxLength=500;website.value=draft.website??lead.website??'';
  var outcome=field('Research outcome','select',null,'outcome');
  for(var pair of [['','Choose result'],['FOUND','Public phone found'],['NOT_FOUND','No reliable phone found'],['CONFLICT','Conflicting information']]){
   var opt=element('option',null,pair[1]);opt.value=pair[0];outcome.append(opt);
@@ -422,7 +436,7 @@ function phoneEvidenceForm(task,onSubmit){
  var date=field('Date checked (Eastern time)','input','date','checkedDate');date.required=true;date.max=easternDay().key;date.value=draft.checkedDate||date.max;
  var notes=field('Evidence notes / business and location match','textarea',null,'notes');notes.required=true;notes.maxLength=1000;notes.rows=3;notes.value=draft.notes||'';
  var submit=element('button','outline','Submit research for owner review');submit.type='submit';form.append(submit);
- function data(){return {outcome:outcome.value,phone:outcome.value==='FOUND'?phone.value.trim():'',sourceUrl:source.value.trim(),checkedDate:date.value,notes:notes.value.trim()};}
+ function data(){return {outcome:outcome.value,phone:outcome.value==='FOUND'?phone.value.trim():'',sourceUrl:source.value.trim(),checkedDate:date.value,notes:notes.value.trim(),businessName:business.value.trim(),address:address.value.trim(),city:city.value.trim(),zip:zip.value.trim(),website:website.value.trim()};}
  function sync(){phone.disabled=outcome.value!=='FOUND';phone.required=outcome.value==='FOUND';}
  function remember(){sync();phoneResearchDrafts.set(String(task.id),data());}
  form.addEventListener('input',remember);form.addEventListener('change',remember);sync();
