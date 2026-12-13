@@ -112,11 +112,25 @@ async function persistTable(conn, table, records, columnsFor, { tombstones = fal
 // a successful Sales Ready decision disappears after restart. This serializes
 // existing decisions only: it never derives verification from temperature,
 // lead score or AUTO_VERIFIED flags, and never mutates the in-memory record.
+// Store location fields in the existing intelligence JSON, without adding columns
+// or changing the original research evidence. Explicit empty values are meaningful.
+const RESEARCH_LOCATION_FIELDS=['address','city','zip','verificationSource'];
+function researchFieldsFromRow(row){
+ let intelligence=row?.lead_intelligence_json;
+ if(typeof intelligence==='string')try{intelligence=JSON.parse(intelligence)}catch{intelligence=null;}
+ const saved=intelligence?.researchLocationV1;
+ const legacy={address:row?.address,city:row?.city,zip:row?.zip,verificationSource:row?.verification_source};
+ return Object.fromEntries(RESEARCH_LOCATION_FIELDS.map(k=>[k,typeof saved?.[k]==='string'?saved[k]:String(legacy[k]??'')]));
+}
 function persistedLeadIntelligence(c){
   const src=c?.leadIntelligence;
   const out=src&&typeof src==='object'&&!Array.isArray(src)?{...src}:{};
   const existing=String(c?.verificationStatus??'').trim();
   if(existing && existing.length<=100)out.verificationStatus=existing;
+  const prior=out.researchLocationV1;
+  const location=prior&&typeof prior==='object'&&!Array.isArray(prior)?{...prior}:{};
+  for(const k of RESEARCH_LOCATION_FIELDS)if(typeof c?.[k]==='string')location[k]=c[k];
+  if(Object.keys(location).length)out.researchLocationV1=location;
   return out;
 }
 
@@ -237,4 +251,4 @@ async function persistCallArchive(conn,workspacePayload,env=process.env){
  if(env.SBC_CALL_ARCHIVE_CAPTURE!=='YES')return {enabled:false};
  return require('../sbc-call-archive-v1.cjs').captureRollingSnapshot(conn,workspacePayload,env);
 }
-module.exports = { prepare, persist, pendingVisibleTombstones, captureCallRouting, restoreCallRouting, persistCallArchive };
+module.exports = { prepare, persist, researchFieldsFromRow, pendingVisibleTombstones, captureCallRouting, restoreCallRouting, persistCallArchive };
