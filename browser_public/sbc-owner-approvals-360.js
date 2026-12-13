@@ -36,6 +36,5 @@
   };
   const refresh=button('High-value approvals',load);area.append(refresh,panel);card.append(area);
  }
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',attach);else attach();
- if(window.MutationObserver)new MutationObserver(attach).observe(document.documentElement,{childList:true,subtree:true});
+ window.SBCOwnerApprovals=Object.freeze({open(){if(window.state?.me?.role!=='owner')return;attach();const card=document.querySelector('#sbc-owner-daily-home [data-sbc-owner-daily-card="attention"] .card-body');card?.querySelector('[data-sbc-approvals360] button')?.click();}});
 })();
