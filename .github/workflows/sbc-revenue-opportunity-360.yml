@@ -1,0 +1,16 @@
+name: SBC Revenue Opportunity 360
+on:
+  pull_request:
+    branches: [a-sbc-master]
+permissions:
+  contents: read
+jobs:
+  opportunity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test scripts/sbc-revenue-opportunity-v1.test.cjs scripts/sbc-enrichment-90.test.cjs scripts/sbc-sales-cadence-90.test.cjs scripts/sbc-call-routing-v1.test.cjs
