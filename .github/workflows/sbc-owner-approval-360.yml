@@ -1,0 +1,16 @@
+name: SBC Owner Approval 360
+on:
+  pull_request:
+    branches: [a-sbc-master]
+permissions:
+  contents: read
+jobs:
+  approval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test test/sbc-owner-approvals-360.test.cjs test/sbc-owner-six-card-home.test.cjs
