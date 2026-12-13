@@ -5712,7 +5712,8 @@ app.get('/api/workforce/assigned-tasks',auth,(req,res)=>{
  if(!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!mysqlPool)return sbcTaskError(res,503,'Assigned tasks are temporarily unavailable.');
  const rows=(db.tasks||[]).filter(t=>sbcTaskOwnership(t)===tenant&&String(t.assignedTo||'')===String(actor.id)&&!['completed','cancelled','canceled'].includes(String(t.status||'').toLowerCase()));
  rows.sort((a,b)=>(Date.parse(a.dueAt)||Infinity)-(Date.parse(b.dueAt)||Infinity)||String(a.id).localeCompare(String(b.id)));
- return res.json({ok:true,readOnly:!sbcTaskWriterReady(),total:rows.length,tasks:rows.slice(0,100).map(t=>({id:String(t.id),title:String(t.title||''),notes:String(t.notes||''),dueAt:String(t.dueAt||''),type:String(t.type||''),priority:String(t.priority||''),status:String(t.status||'Open'),phoneResearchHandoff:t.phoneResearchHandoff===true}))});
+ const researchLead=t=>{if(t.phoneResearchHandoff!==true||!t.customerId)return null;const c=sbcTaskUnique(db.customers,t.customerId);if(!c||sbcTaskTenant(c)!==tenant||c._recoveryProjection)return null;return {businessName:String(c.businessName||'').slice(0,250),city:String(c.city||'').slice(0,150),address:String(c.address||'').slice(0,500),zip:String(c.zip||'').slice(0,30),website:String(c.website||'').slice(0,500)};};
+ return res.json({ok:true,readOnly:!sbcTaskWriterReady(),total:rows.length,tasks:rows.slice(0,100).map(t=>({id:String(t.id),title:String(t.title||''),notes:String(t.notes||''),dueAt:String(t.dueAt||''),type:String(t.type||''),priority:String(t.priority||''),status:String(t.status||'Open'),phoneResearchHandoff:t.phoneResearchHandoff===true,researchLead:researchLead(t)}))});
 });
 // Dedicated production staff can review only their own owner-assigned work.
 app.get('/api/production-workstation/tasks',auth,(req,res)=>{
@@ -7493,16 +7494,19 @@ app.get('/api/v9/lead-verification',auth,(req,res)=>{
   if(!researcher&&!['owner','manager'].includes(req.user.role))return res.status(403).json({error:'Lead verification access required.'});
   const all=(db.customers||[]).map(normalizeLeadQuality);
   const tenantId=researcher?requireRequestTenant(req):null;
-  const mine=researcher?all.filter(c=>{
+  const owns=c=>[c.researcherId,c.leadIntelligence?.researchSubmittedBy].some(v=>String(v||'')===String(req.user.id));
+  const editable=c=>{
     if(Number(c.tenantId)!==Number(tenantId))return false;
     const status=String(c.status||'Lead').trim().toLowerCase(),assigned=String(c.assignedTo||'');
-    return !['customer','lost','do not call','dnc','closed','duplicate'].includes(status)
+    return !c._recoveryProjection&&!c.doNotCall&&!c.doNotContact&&!c.salesSuppressed&&!c.isSuppressed&&!['customer','lost','do not call','do not contact','dnc','closed','duplicate','deleted','archived','quarantined','opt out','opt-out','unsubscribe','unsubscribed','suppressed','blocked'].includes(status)
+      &&(owns(c)||assigned===String(req.user.id))
       &&(!assigned||assigned===String(req.user.id))
       &&(String(c.verificationStatus||'')!=='Sales Ready'||assigned===String(req.user.id));
-  }):all;
+  };
+  const mine=researcher?all.filter(c=>Number(c.tenantId)===Number(tenantId)&&(owns(c)||editable(c))).sort((a,b)=>Number(owns(b))-Number(owns(a))):all;
   const stats={total:mine.length,hot:mine.filter(c=>c.leadTemperature==='Hot').length,warm:mine.filter(c=>c.leadTemperature==='Warm').length,cold:mine.filter(c=>c.leadTemperature==='Cold').length,needsVerification:mine.filter(c=>['Needs Verification','Owner Review'].includes(c.verificationStatus)).length,salesReady:mine.filter(c=>c.verificationStatus==='Sales Ready').length};
   const view=mine.slice(0,1000).map(c=>researcher?{
-    id:c.id,businessName:c.businessName||'',contactName:c.contactName||'',phone:c.phone||'',email:c.email||'',website:c.website||'',industry:c.industry||'',city:c.city||'',zip:c.zip||'',address:c.address||'',source:c.source||'',notes:c.notes||'',
+    researchEditable:editable(c),researchOwned:owns(c),status:c.status||'',doNotCall:c.doNotCall===true,doNotContact:c.doNotContact===true,salesSuppressed:c.salesSuppressed===true,isSuppressed:c.isSuppressed===true,googleBusinessUrl:c.leadIntelligence?.researchBrief?.googleBusinessUrl||c.googleBusinessUrl||'',id:c.id,businessName:c.businessName||'',contactName:c.contactName||'',phone:c.phone||'',email:c.email||'',website:c.website||'',industry:c.industry||'',city:c.city||'',zip:c.zip||'',address:c.address||'',source:c.source||'',notes:c.notes||'',
     verificationStatus:c.verificationStatus||'Needs Verification',verificationSource:c.verificationSource||'',leadTemperature:c.leadTemperature||'',researcherId:c.researcherId||'',createdAt:c.createdAt||'',updatedAt:c.updatedAt||'',leadAssistStatus:c.leadAssist?.status||c.leadIntelligence?.autoVerificationStatus||'NOT_CHECKED',leadAssistCheckedAt:c.leadAssist?.checkedAt||c.leadIntelligence?.autoVerificationCheckedAt||'',researchStatus:c.leadIntelligence?.researchStatus||'NOT_RECORDED',researchSource:c.leadIntelligence?.researchSource||'',researchNoticeResolved:SBC_V66102_RESEARCH_NOTICE.resolved(c),researchNoticeResolvedAt:c.leadIntelligence?.researchNotice?.resolvedAt||''
   }:c);
   res.setHeader('Cache-Control','no-store');
@@ -7516,9 +7520,11 @@ app.post('/api/v9/lead-verification/:id',auth,async(req,res)=>{
   // Security boundary must run before any mutable customer fields are assigned.
   if(researcher){
     const assigned=String(c.assignedTo||''),status=String(c.status||'Lead').trim().toLowerCase();
+    const owns=[c.researcherId,c.leadIntelligence?.researchSubmittedBy].some(v=>String(v||'')===String(req.user.id));
     const permitted=Number(c.tenantId)===Number(requireRequestTenant(req))
+      &&(owns||assigned===String(req.user.id))&&!c._recoveryProjection&&!c.doNotCall&&!c.doNotContact&&!c.salesSuppressed&&!c.isSuppressed
       &&(!assigned||assigned===String(req.user.id))
-      &&!['customer','lost','do not call','dnc','closed','duplicate'].includes(status)
+      &&!['customer','lost','do not call','do not contact','dnc','closed','duplicate','deleted','archived','quarantined','opt out','opt-out','unsubscribe','unsubscribed','suppressed','blocked'].includes(status)
       &&(String(c.verificationStatus||'')!=='Sales Ready'||assigned===String(req.user.id));
     if(!permitted)return res.status(403).json({error:'Lead is outside your research queue.'});
     if(req.body?.assignedTo!==undefined)return res.status(403).json({error:'Researchers cannot reassign leads.'});
