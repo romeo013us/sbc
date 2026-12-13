@@ -28,7 +28,7 @@ function checkoutFixture(vendorCost){
 }
 function fulfillmentFixture(marginPct){
   const state={commits:0,rollbacks:0,queries:[]};
-  const checkout={id:101,tenant_id:'1',sku:'STARTER',vendor_cost:80,margin_pct:marginPct,
+  const checkout={id:101,tenant_id:'1',status:'QUEUED',revenue_event_id:102,idempotency_key:'a'.repeat(64),sku:'STARTER',vendor_cost:80,margin_pct:marginPct,
     amount:100,contribution_margin:20,order_id:'sbc-order-1',customer_id:'customer-1',
     lead_id:null,currency:'USD',payload_json:'{}'};
   const connection={
@@ -36,6 +36,8 @@ function fulfillmentFixture(marginPct){
     async query(sql,params=[]){
       state.queries.push({sql,params});
       if(sql.includes('FROM sbc_checkout_event_ledger'))return [[checkout]];
+      if(sql.includes('FROM sbc_global_settings'))return [[]];
+      if(sql.includes('FROM sbc_revenue_event_ledger'))return [[{...checkout,id:102,checkout_ledger_id:101,event_type:'CHECKOUT_PAID'}]];
       if(sql.includes('FROM sbc_product_catalog'))return [[{
         sku:'STARTER',product_name:'SBC Starter',product_type:'service',
         vendor_cost:80,metadata:JSON.stringify({fulfillmentVendor:'internal'})
