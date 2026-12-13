@@ -31,7 +31,7 @@ async function probeWebsite(website,options={}){
 async function enrichCustomer(customer,options={}){
   const website=normalizeUrl(customer?.website); const started=new Date().toISOString(),inputBinding=OPPORTUNITY.binding(customer);
   const [result,mail]=await Promise.all([probeWebsite(website,options),SAFE.mailEvidence(customer.email,options)]);
-  if(inputBinding!==OPPORTUNITY.binding(customer))return {customer,result:{status:'EVIDENCE_CHANGED_REVIEW',reachable:false}};
+  if(inputBinding!==OPPORTUNITY.binding(customer))throw Error('ENRICHMENT_INPUT_CHANGED');
   const intelligence=customer.leadIntelligence&&typeof customer.leadIntelligence==='object'?customer.leadIntelligence:{};
   const enrichment={inputBinding,mail,timezone:SAFE.timezoneHint(customer.phone),source:'SBC_PUBLIC_WEB_ENRICHMENT_V56.13.1',checkedAt:started,status:result.status,website:website||'',httpStatus:result.httpStatus||null,latencyMs:result.latencyMs||null,slowSite:Boolean(result.slow),reachable:Boolean(result.reachable),signals:result.signals||{},error:result.error||''};
   const domainEmail=hasPublicBusinessEmail(customer.email,website);
