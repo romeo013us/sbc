@@ -14,6 +14,14 @@ const PLAYS={
  print:['intake','build','qa','approval','release','delivery'],
  service:['intake','build','qa','approval','release','delivery']
 };
+const ONBOARDING_FIELDS=Object.freeze({website:['business_details','services_and_hours','brand_assets','authorized_content'],print:['quantity_and_dimensions','artwork_and_rights','delivery_requirements'],service:['service_requirements','authorized_access','preferred_contact_window']});
+function onboardingPacket(play){return {version:1,status:'AWAITING_CUSTOMER_INPUT',service:play,requiredFields:[...ONBOARDING_FIELDS[play]],deliveryAuthorized:false};}
+function portalPacket(o,p,paid){
+ if(!paid.has(o)||Number(o.price)>=10000||!p||!Object.hasOwn(ONBOARDING_FIELDS,p.playbook)||!p.onboardingPacket)return null;
+ const expected=onboardingPacket(p.playbook),actual=p.onboardingPacket;
+ if(actual.version!==1||actual.status!==expected.status||actual.service!==expected.service||actual.deliveryAuthorized!==false||JSON.stringify(actual.requiredFields)!==JSON.stringify(expected.requiredFields))return null;
+ return expected;
+}
 const LABELS={intake:'Confirm requirements and authorized materials',build:'Prepare work and customer proof',qa:'Complete quality checks',approval:'Customer approval',release:'Owner release approval',delivery:'Deliver and confirm handoff'};
 const text=(v,max=200)=>typeof v==='string'?v.trim().slice(0,max):'';
 const clone=v=>JSON.parse(JSON.stringify(v));
@@ -202,6 +210,7 @@ function createService({db,id,now=()=>new Date().toISOString(),save,writerReady=
    {intake:'Confirm the purchased service scope and authorized access',build:'Prepare the service work and completion summary',qa:'Verify the agreed service requirements'};
   const plan={version:1,revision:1,status:'Needs information',serviceSlug:last?.serviceSlug||'',playbook:play,createdAt:now(),
    steps:PLAYS[play].map(key=>({key,label:labels[key]||LABELS[key],completed:false})),previewUrl:'',deliveryUrl:'',customerMessage:'Your payment is recorded. SBC is reviewing the information needed to begin.'};
+  if(Number(o.price)>0&&Number(o.price)<10000)plan.onboardingPacket=onboardingPacket(play);
   writePlan(o,plan,now());c.status='Customer';task(c,'Start paid order: '+o.product,'delivery:'+o.id,'Complete the requirements, proof, quality, approval and delivery checklist.');event(c,'payment_confirmed',{orderId:o.id});return true;
  }
  const reconcile=(actor,tid)=>transaction(()=>{if(actor?.role!=='owner'||!active(actor,tid))fail('OWNER_REQUIRED',403);let created=0;const paid=paidForTenant(tid);
@@ -237,11 +246,14 @@ function createService({db,id,now=()=>new Date().toISOString(),save,writerReady=
   },['tasks'],undefined,r=>r.created>0);
  }
  // Internal writer-only recovery: never charge, release, deliver, or contact anyone.
- function reconcilePaidOrders(tid,{limit=20}={}){
+ function reconcilePaidOrders(tid,{limit=20,priorityRefs=[]}={}){
   if(!Number.isSafeInteger(tid)||tid<1||!Number.isSafeInteger(limit)||limit<1||limit>20)fail('INVALID_AUTONOMY_SCOPE',400);
   return transaction(()=>{
    const paid=paidForTenant(tid);let created=0,held=0,eligible=0;
-   for(const o of db.orders||[]){
+   if(!Array.isArray(priorityRefs)||priorityRefs.length>20||priorityRefs.some(x=>typeof x!=='string'||!(/^[a-zA-Z0-9_:.\/-]{1,120}$/).test(x)))fail('INVALID_AUTONOMY_SCOPE',400);
+   const rank=new Map(priorityRefs.map((ref,i)=>[ref,i]));
+   const orders=[...(db.orders||[])].sort((a,b)=>(rank.get(String(a.id))??20)-(rank.get(String(b.id))??20));
+   for(const o of orders){
     if(!sameTenant(o,tid)||!paid.has(o)||parsed(o).sbcLaunchQa)continue;
     const p=parsed(o).customerJourney;
     let deliveredAt=null,activePlanRecovery=false;
@@ -334,7 +346,7 @@ function createService({db,id,now=()=>new Date().toISOString(),save,writerReady=
   if(!c||!a||a.active===false||String(a.customerId)!==String(c.id)||!Number.isSafeInteger(Number(c.tenantId))||Number(c.tenantId)<=0||(a.tenantId!==undefined&&!sameTenant(a,c.tenantId)))fail('CUSTOMER_LOGIN_REQUIRED',401);
   const live=(db.customers||[]).find(row=>String(row.id)===String(c.id)&&sameTenant(row,c.tenantId));if(!live)fail('CUSTOMER_LOGIN_REQUIRED',401);return live;
  }
- function portalSummary(req){const c=portalCustomer(req),paid=paidForTenant(c.tenantId);return {ok:true,orders:ordersFor(c).map(o=>{const view=orderView(o,paid);return {...view,previewUrl:view.steps.some(s=>s.key==='qa'&&s.completed===true)?view.previewUrl:'',steps:view.steps.map(s=>({key:s.key,label:s.label,completed:s.completed}))}}),appointments:(db.appointments||[]).filter(a=>sameTenant(a,c.tenantId)&&String(a.customerId)===String(c.id)).map(a=>({id:a.id,title:a.title,startAt:a.startAt,endAt:a.endAt,status:a.status,location:a.location||'',rescheduleRequest:a.rescheduleRequest?{status:a.rescheduleRequest.status,preferredWindow:a.rescheduleRequest.preferredWindow}:null}))}}
+ function portalSummary(req){const c=portalCustomer(req),paid=paidForTenant(c.tenantId);return {ok:true,orders:ordersFor(c).map(o=>{const view=orderView(o,paid);return {...view,onboardingPacket:portalPacket(o,parsed(o).customerJourney,paid),previewUrl:view.steps.some(s=>s.key==='qa'&&s.completed===true)?view.previewUrl:'',steps:view.steps.map(s=>({key:s.key,label:s.label,completed:s.completed}))}}),appointments:(db.appointments||[]).filter(a=>sameTenant(a,c.tenantId)&&String(a.customerId)===String(c.id)).map(a=>({id:a.id,title:a.title,startAt:a.startAt,endAt:a.endAt,status:a.status,location:a.location||'',rescheduleRequest:a.rescheduleRequest?{status:a.rescheduleRequest.status,preferredWindow:a.rescheduleRequest.preferredWindow}:null}))}}
  function approve(req,oid,b){return transaction(()=>{const c=portalCustomer(req),o=ordersFor(c).find(o=>o.id===oid);if(!o)fail('ORDER_NOT_FOUND',404);
   if(parsed(o).sbcLaunchQa)fail('PROTECTED_QA_ORDER',409);
   const stored=parsed(o).customerJourney;if(!paidForTenant(c.tenantId).has(o)||!stored)fail('PAYMENT_VERIFICATION_REQUIRED',423);const p=clone(stored);
