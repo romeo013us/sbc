@@ -480,16 +480,16 @@ function phoneEvidenceForm(task,onSubmit){
  function sync(){phone.disabled=outcome.value!=='FOUND';phone.required=outcome.value==='FOUND';}
  function remember(){sync();phoneResearchDrafts.set(String(task.id),data());}
  form.addEventListener('input',remember);form.addEventListener('change',remember);sync();
- form.addEventListener('submit',async function(e){e.preventDefault();if(submit.disabled)return;remember();submit.disabled=true;try{await onSubmit(data());}finally{submit.disabled=false;}});
+ form.addEventListener('submit',async function(e){e.preventDefault();if(submit.disabled)return;remember();var evidence=data(),locked=Array.from(form.querySelectorAll('input,textarea,select')).filter(function(el){return !el.disabled;});locked.forEach(function(el){el.disabled=true;});submit.disabled=true;try{await onSubmit(evidence);}finally{locked.forEach(function(el){el.disabled=false;});sync();submit.disabled=false;}});
  return form;
 }
-var assignedTaskSequence=0;
+var assignedTaskSequence=0,assignedTaskMutation=false;
 function shouldRefreshAssignedTasks(state){
  return state.visible===true&&state.tab==='today'&&state.signedIn===true&&!state.busy&&!state.importRunning&&!state.refreshing&&!state.focused;
 }
 async function loadAssignedTasks(){
  var list=$('assigned-task-list'),status=$('assigned-task-status'),button=$('assigned-task-refresh');
- if(!list||!status||!button||!user)return;
+ if(!list||!status||!button||!user||assignedTaskMutation)return;
  var seq=++assignedTaskSequence;
  button.disabled=true;list.replaceChildren();status.textContent='Loading assigned work…';txt('market-assignment-preview','Checking owner-approved assignments…');
  try{
@@ -509,16 +509,19 @@ async function loadAssignedTasks(){
     start.type=done.type='button';start.hidden=inProgress;
     var phoneTask=task.phoneResearchHandoff===true;done.hidden=phoneTask;
     async function updateTask(nextStatus,researchEvidence){
-     if(!user||seq!==assignedTaskSequence||start.disabled||done.disabled)return;
+     if(!user||assignedTaskMutation||seq!==assignedTaskSequence||start.disabled||done.disabled)return;
      if(nextStatus==='Completed'&&!window.confirm(phoneTask?'Submit this research evidence for owner review? The CRM phone and contact permissions will not change.':'Report this assigned work as completed? This does not verify leads or change your research submission count.'))return;
-     start.disabled=done.disabled=button.disabled=true;status.textContent='Saving assignment status…';
+     assignedTaskMutation=true;start.disabled=done.disabled=button.disabled=true;status.textContent='Saving assignment status…';
+     var confirmed=false;
      try{
       var receipt=await api('/api/workforce/assigned-tasks/'+encodeURIComponent(task.id)+'/status',{method:'POST',body:JSON.stringify(researchEvidence?{status:nextStatus,researchEvidence:researchEvidence}:{status:nextStatus})});
       if(receipt.ok!==true||receipt.task?.id!==task.id||receipt.task?.status!==nextStatus)throw Error('Unconfirmed assignment status.');
       if(seq!==assignedTaskSequence)return;
       if(researchEvidence)phoneResearchDrafts.delete(String(task.id));
-      await loadAssignedTasks();
+      confirmed=true;
      }catch(e){if(seq===assignedTaskSequence){status.textContent='Status not confirmed. Refresh or retry the same action. '+errorMessage(e);start.disabled=done.disabled=button.disabled=false;}}
+     finally{assignedTaskMutation=false;}
+     if(confirmed)await loadAssignedTasks();
     }
     start.onclick=function(){void updateTask('In Progress');};done.onclick=function(){void updateTask('Completed');};
     actions.append(start,done);if(phoneTask&&inProgress)actions.append(phoneEvidenceForm(task,function(evidence){return updateTask('Completed',evidence);}));
@@ -882,7 +885,7 @@ async function confirmImport(){
  }
 }
 
-window.addEventListener('beforeunload',function(e){if(researchEditorProtected()&&(researchEditor.dirty||researchEditor.saving)){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',function(e){if(assignedTaskMutation||(researchEditorProtected()&&(researchEditor.dirty||researchEditor.saving))){e.preventDefault();e.returnValue='';}});
 document.querySelectorAll('[data-tab]').forEach(function(button){button.addEventListener('click',function(){setTab(button.getAttribute('data-tab'));});});
 document.querySelectorAll('[data-go]').forEach(function(button){button.addEventListener('click',function(){setTab(button.getAttribute('data-go'));});});
 $('search').addEventListener('input',drawLeads);
@@ -899,7 +902,7 @@ $('import-text').addEventListener('input',function(){if(!importRunning){importBa
 $('import-format').addEventListener('change',function(){if(!importRunning){importBatch=null;drawImportPreview();}});
 $('clock-in').addEventListener('click',function(){doClock('in');});
 $('clock-out').addEventListener('click',function(){doClock('out');});
-$('sign-out').addEventListener('click',async function(){var b=$('sign-out');if(b.disabled||!canCloseResearchEditor())return;b.disabled=true;try{var result=await api('/api/logout',{method:'POST'});if(result.ok!==true||result.signedOut!==true)throw Error('Sign-out not confirmed.');$('workspace').hidden=true;location.replace('/');}catch(e){b.disabled=false;$('sync-label').textContent='Sign-out not confirmed. Please retry.';}});
+$('sign-out').addEventListener('click',async function(){var b=$('sign-out');if(b.disabled||assignedTaskMutation||!canCloseResearchEditor())return;b.disabled=true;try{var result=await api('/api/logout',{method:'POST'});if(result.ok!==true||result.signedOut!==true)throw Error('Sign-out not confirmed.');$('workspace').hidden=true;location.replace('/');}catch(e){b.disabled=false;$('sync-label').textContent='Sign-out not confirmed. Please retry.';}});
 (async function start(){
  try{
   var me=await api('/api/me');
