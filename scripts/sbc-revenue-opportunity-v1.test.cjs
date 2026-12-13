@@ -28,3 +28,7 @@ test('a verified HTTP response without a booking signal is not a claim of no boo
  const r=R.score(c,evidence(c,{status:'VERIFIED',website:c.website,reachable:true,httpStatus:200,signals:{hasBookingPath:false}}),now);
  assert.ok(r.reasons.includes('BOOKING_SIGNAL_NOT_FOUND'));assert.equal(r.callingAuthorized,false);assert.equal(r.previewAuthorized,false);
 });
+
+test('contact changes during a probe cannot attach or persist stale enrichment',async()=>{
+ const c=lead();await assert.rejects(E.enrichCustomer(c,{resolveMx:async()=>{c.email='updated@example.com';return [{priority:10,exchange:'mx.example.com'}];}}),/ENRICHMENT_INPUT_CHANGED/);assert.equal(c.leadIntelligence,undefined);
+});
