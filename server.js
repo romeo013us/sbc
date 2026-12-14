@@ -5747,6 +5747,94 @@ app.post('/api/workforce/account-handoffs',auth,async(req,res)=>sbcTaskSerialize
   return res.status(201).json({...receipt(committed),duplicate:false});
  }catch{return sbcTaskError(res,503,'Handoff not confirmed. Retry the identical request or ask the owner to reconcile; do not create a second task.');}
 }));
+// Employee Feedback 360 uses the existing serialized owner task store.
+function sbcFeedbackInput(b){
+ if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).some(k=>!['category','title','detail','requestId'].includes(k)))throw Error('INVALID_FEEDBACK');
+ const {category,requestId}=b;
+ if(!['workflow','bug','training','tools','suggestion'].includes(category)||typeof requestId!=='string'||!/^[a-f0-9]{32}$/.test(requestId)||typeof b.title!=='string'||typeof b.detail!=='string')throw Error('INVALID_FEEDBACK');
+ const title=b.title.trim(),detail=b.detail.trim();
+ if(!title||title.length>120||!detail||detail.length>2000||/[\x00-\x1f\x7f]/.test(title)||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(detail))throw Error('INVALID_FEEDBACK');
+ return {category,title,detail,requestId};
+}
+function sbcFeedbackTransition(status,action,role){
+ const next=role==='owner'&&action==='review'&&status==='SUBMITTED'?'IN_REVIEW':
+ role==='owner'&&action==='resolve'&&status==='IN_REVIEW'?'AWAITING_VERIFICATION':
+ role==='account_manager'&&action==='verify'&&status==='AWAITING_VERIFICATION'?'VERIFIED':
+ role==='account_manager'&&action==='reopen'&&status==='AWAITING_VERIFICATION'?'IN_REVIEW':'';
+ if(!next)throw Error('FEEDBACK_TRANSITION_INVALID');return next;
+}
+function sbcFeedbackActor(req,ownerOnly=false){
+ const tenant=sbcTaskRequestTenant(req),actor=sbcTaskUnique(db.users,req.user?.id);
+ if(!tenant||!actor||sbcTaskTenant(actor)!==tenant||actor.active===false||req.user?.active===false||actor.role!==req.user?.role||!(ownerOnly?actor.role==='owner':actor.role==='account_manager')||(actor.expiresAt&&(!Number.isFinite(Date.parse(actor.expiresAt))||Date.parse(actor.expiresAt)<=Date.now())))return null;
+ return {tenant,actor};
+}
+async function sbcFeedbackRows(){
+ if(!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!mysqlPool)throw Error('FEEDBACK_STORAGE_UNAVAILABLE');
+ const [ws]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");
+ if(ws?.length!==1)throw Error('FEEDBACK_STORAGE_UNAVAILABLE');
+ const raw=ws[0].tasks,rows=typeof raw==='string'?JSON.parse(raw):raw;
+ if(!Array.isArray(rows))throw Error('FEEDBACK_STORAGE_UNAVAILABLE');
+ return rows;
+}
+function sbcFeedbackView(t){
+ const f=t.accountFeedbackV1;
+ return {id:String(t.id),title:f.title,category:f.category,detail:f.detail,employeeId:String(t.createdBy),employeeName:f.employeeName,status:f.status,revision:f.revision,createdAt:t.createdAt,updatedAt:t.updatedAt,history:f.history};
+}
+function sbcFeedbackMatches(t,tenant,actor,ownerView){return t?.accountFeedbackV1?.schema===1&&sbcTaskTenant(t)===tenant&&(ownerView||String(t.createdBy)===String(actor.id));}
+for(const [endpoint,ownerView] of [['/api/workforce/feedback',false],['/api/owner/workforce/feedback',true]]){
+ app.get(endpoint,auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const a=sbcFeedbackActor(req,ownerView);if(!a)return sbcTaskError(res,403,'Feedback access denied.');
+  try{const rows=(await sbcFeedbackRows()).filter(t=>sbcFeedbackMatches(t,a.tenant,a.actor,ownerView)).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
+   if(new Set(rows.map(t=>String(t.id))).size!==rows.length)throw Error('FEEDBACK_DUPLICATE');
+   return res.json({ok:true,items:rows.slice(0,100).map(sbcFeedbackView),total:rows.length,truncated:rows.length>100,readOnly:!sbcTaskWriterReady()});
+  }catch{return sbcTaskError(res,503,'Feedback could not be loaded. Do not assume there are no reports.');}
+ });
+}
+app.post('/api/workforce/feedback',auth,async(req,res)=>sbcTaskSerialize(async()=>{
+ res.setHeader('Cache-Control','no-store');
+ const a=sbcFeedbackActor(req);if(!a)return sbcTaskError(res,403,'Feedback access denied.');
+ if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+ let input;try{input=sbcFeedbackInput(req.body);}catch{return sbcTaskError(res,400,'Choose a category and enter a title and description.');}
+ const {tenant,actor}=a,taskId='feedback_'+require('node:crypto').createHash('sha256').update(JSON.stringify([tenant,String(actor.id),input.requestId])).digest('hex');
+ const same=t=>sbcFeedbackMatches(t,tenant,actor,false)&&t.accountFeedbackV1.title===input.title&&t.accountFeedbackV1.category===input.category&&t.accountFeedbackV1.detail===input.detail;
+ try{
+  const stored=sbcTaskUnique(await sbcFeedbackRows(),taskId),local=sbcTaskUnique(db.tasks,taskId);
+  if(stored||local){if(!same(stored)||!same(local)||JSON.stringify(stored.accountFeedbackV1)!==JSON.stringify(local.accountFeedbackV1))return sbcTaskError(res,409,'Feedback needs reconciliation. Retry the original request.');return res.json({ok:true,durable:true,duplicate:true,item:sbcFeedbackView(stored)});}
+  if(!sbcTaskWriterReady()||db.tasks.some(t=>String(t.id)===taskId))return sbcTaskError(res,409,'Feedback state changed.');
+  const at=now(),f={schema:1,title:input.title,detail:input.detail,category:input.category,employeeName:String(actor.name||actor.username||actor.id).slice(0,160),status:'SUBMITTED',revision:1,history:[{action:'submit',actorId:String(actor.id),at,note:''}]};
+  const task={id:taskId,tenantId:tenant,title:'Employee feedback · '+input.title,type:'Employee Feedback',priority:'Normal',status:'Open',dueAt:new Date(Date.parse(at)+86400000).toISOString(),notes:'Review through Employee Feedback 360.',createdBy:String(actor.id),assignedTo:'',assignedToName:'Owner review',createdAt:at,updatedAt:at,accountFeedbackV1:f};
+  db.tasks.unshift(task);
+  const saved=await saveData();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('FEEDBACK_SAVE_UNCONFIRMED');
+  const committed=sbcTaskUnique(await sbcFeedbackRows(),taskId);
+  if(!same(committed)||JSON.stringify(committed.accountFeedbackV1)!==JSON.stringify(f))throw Error('FEEDBACK_SAVE_UNCONFIRMED');
+  return res.status(201).json({ok:true,durable:true,duplicate:false,item:sbcFeedbackView(committed)});
+ }catch{return sbcTaskError(res,503,'Feedback save not confirmed. Retry the identical report; do not create another.');}
+}));
+for(const [endpoint,ownerView] of [['/api/workforce/feedback/:id/action',false],['/api/owner/workforce/feedback/:id/action',true]]){
+ app.post(endpoint,auth,async(req,res)=>sbcTaskSerialize(async()=>{
+  res.setHeader('Cache-Control','no-store');
+  const a=sbcFeedbackActor(req,ownerView);if(!a)return sbcTaskError(res,403,'Feedback access denied.');
+  if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+  const b=req.body||{},id=String(req.params.id||'');
+  if(!/^feedback_[a-f0-9]{64}$/.test(id)||Object.keys(b).some(k=>!['action','revision','note'].includes(k))||!Number.isSafeInteger(b.revision)||typeof b.note!=='string'||b.note.trim().length>1000||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(b.note)||(['resolve','reopen'].includes(b.action)&&!b.note.trim()))return sbcTaskError(res,400,'Invalid feedback action or missing resolution details.');
+  try{
+   const t=sbcTaskUnique(db.tasks,id),stored=sbcTaskUnique(await sbcFeedbackRows(),id);
+   if(!sbcFeedbackMatches(stored,a.tenant,a.actor,ownerView)||!sbcFeedbackMatches(t,a.tenant,a.actor,ownerView))return sbcTaskError(res,404,'Feedback not found.');
+   const f=t.accountFeedbackV1;
+   if(f.revision!==b.revision||JSON.stringify(f)!==JSON.stringify(stored.accountFeedbackV1))return sbcTaskError(res,409,'Feedback changed. Refresh and review.');
+   let status;try{status=sbcFeedbackTransition(f.status,b.action,a.actor.role)}catch{return sbcTaskError(res,409,'Feedback action not permitted.');}
+   if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+   const at=now(),next={...f,status,revision:f.revision+1,history:[...f.history,{action:b.action,actorId:String(a.actor.id),at,note:b.note.trim()}]};
+   if(next.history.length>200)return sbcTaskError(res,409,'Feedback history requires owner reconciliation.');
+   t.accountFeedbackV1=next;t.updatedAt=at;t.status=status==='VERIFIED'?'Completed':'Open';
+   const saved=await saveData();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('FEEDBACK_SAVE_UNCONFIRMED');
+   const committed=sbcTaskUnique(await sbcFeedbackRows(),id);
+   if(!sbcFeedbackMatches(committed,a.tenant,a.actor,ownerView)||JSON.stringify(committed.accountFeedbackV1)!==JSON.stringify(next))throw Error('FEEDBACK_SAVE_UNCONFIRMED');
+   return res.json({ok:true,durable:true,item:sbcFeedbackView(committed)});
+  }catch{return sbcTaskError(res,503,'Feedback action not confirmed. Refresh before retrying.');}
+ }));
+}
 // Durable incomplete research is private to the current assignee and is never completion evidence.
 app.post('/api/workforce/assigned-tasks/:id/draft',auth,async(req,res)=>sbcTaskSerialize(async()=>{
  res.setHeader('Cache-Control','no-store');
@@ -6062,6 +6150,7 @@ app.put('/api/tasks/:id',auth,async(req,res)=>sbcTaskSerialize(async()=>{
  const t=sbcTaskUnique(db.tasks,req.params.id);
  if(!t||sbcTaskOwnership(t)!==tenant)return sbcTaskError(res,404,'Task not found.');
  if(t.production||t.productionFollowUp)return sbcTaskError(res,409,'Use the production lifecycle review for this assignment.');
+ if(t.accountFeedbackV1)return sbcTaskError(res,409,'Use Employee Feedback 360 for this task.');
  const manager=['owner','manager'].includes(req.user.role);
  if(!manager){if(String(t.assignedTo||'')!==String(req.user.id))return sbcTaskError(res,403,'Not assigned to you.');}
  const b=req.body||{};

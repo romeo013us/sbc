@@ -592,6 +592,57 @@ function register(app,{auth,getContext}){
    return res.json({ok:true,canceled});
   }catch(e){return e.message==='ATTEMPT_NOT_FOUND'?fail(res,404,'ATTEMPT_NOT_FOUND'):fail(res,503,'CANCEL_UNAVAILABLE');}
  });
+ // Phase 8 consent attestation and coaching only: no audio transport or recording API.
+ const QA=require('../enterprise/sbc-am-recording-qa-v1.cjs');
+ function qaActor(x,req){
+  const matches=(x.ctx.db?.users||[]).filter(u=>String(u.id)===String(req.user.id));
+  const u=matches.length===1?matches[0]:null;
+  if(!u||u.role!==req.user.role||u.active===false||Number(u.tenantId??u.tenant_id)!==x.tenant)throw Error('QA_SCOPE_DENIED');
+  return u;
+ }
+ for(const kind of ['consent','review']){
+  app.post(WEB+'/qa/:attemptId/'+kind,auth,async(req,res)=>{
+   res.setHeader('Cache-Control','no-store');
+   const x=selectedContext(req,res,getContext,true);if(!x)return;
+   if(kind==='review'&&req.user.role!=='owner')return fail(res,403,'OWNER_REQUIRED');
+   const id=String(req.params.attemptId||'');if(!validAttemptId(id))return fail(res,400,'INVALID_ATTEMPT_ID');
+   let actor;try{actor=qaActor(x,req)}catch{return fail(res,403,'QA_SCOPE_DENIED')}
+   try{
+    const result=await transaction(x.ctx.mysqlPool,async conn=>{
+     const [rows]=await conn.query('SELECT id,meta_json,tenant_id FROM sbc_activities WHERE id=? AND activity_type=? LIMIT 1 FOR UPDATE',[id,TYPE]);
+     const m=rows?.length===1&&parseAttempt(rows[0]);
+     if(!m||Number(rows[0].tenant_id)!==x.tenant||Number(m.tenantId)!==x.tenant)throw Error('QA_SCOPE_DENIED');
+     const key=kind==='review'?'qaReview':'recordingQa';
+     if(kind==='review'&&m.qaReview)throw Error('QA_REVIEW_ALREADY_SAVED');
+     const input={attempt:m,actor,tenantId:x.tenant,body:req.body,now:new Date().toISOString()};
+     const value=kind==='review'?QA.review(input):QA.transition(input);
+     if(x.ctx.recoveryRequired())throw Error('QA_WRITE_LOCKED');
+     if(value!==m[key]){
+      m[key]=value;const [saved]=await conn.query('UPDATE sbc_activities SET meta_json=? WHERE tenant_id=? AND id=?',[JSON.stringify(m),x.tenant,id]);
+      if(saved?.affectedRows!==1||x.ctx.recoveryRequired())throw Error('QA_SAVE_UNCONFIRMED');
+     }
+     return value;
+    },'qa:'+x.tenant+':'+id);
+    return res.json({ok:true,durable:true,recordingEnabled:false,audioAvailable:false,result});
+   }catch(e){const code=String(e.message||'');return fail(res,code==='QA_SCOPE_DENIED'||code==='QA_ACTOR_DENIED'?403:code.startsWith('QA_')&&!['QA_SAVE_UNCONFIRMED','QA_WRITE_LOCKED'].includes(code)?409:503,code.startsWith('QA_')?code:'QA_SAVE_UNCONFIRMED')}
+  });
+ }
+ app.get(WEB+'/owner/qa',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  if(req.user?.role!=='owner'||req.user.active===false)return fail(res,403,'OWNER_REQUIRED');
+  const x=selectedContext(req,res,getContext);if(!x)return;
+  if(!x.ctx.recoveryRequired||x.ctx.recoveryRequired())return fail(res,503,'QA_SOURCE_UNAVAILABLE');
+  let conn;try{
+   qaActor(x,req);conn=await x.ctx.mysqlPool.getConnection();
+   const [rows]=await conn.query('SELECT id,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type=? ORDER BY created_at DESC LIMIT 201',[x.tenant,TYPE]);
+   if(!Array.isArray(rows))throw Error('QA_SOURCE_UNAVAILABLE');
+   const items=rows.slice(0,200).map(row=>{
+    const m=parseAttempt(row);if(!m||Number(row.tenant_id)!==x.tenant||Number(m.tenantId)!==x.tenant||!validAttemptId(row.id))throw Error('QA_SCOPE_DENIED');
+    return {attemptId:row.id,actorId:String(m.actorId||''),createdAt:m.createdAt,status:m.status,consent:m.recordingQa||null,review:m.qaReview||null,audioAvailable:false};
+   }).filter(m=>m.status==='COMPLETED'||m.consent);
+   return res.json({ok:true,readOnly:true,recordingEnabled:false,audioAvailable:false,truncated:rows.length>200,items,disclosure:QA.DISCLOSURE});
+  }catch{return fail(res,503,'QA_SOURCE_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
+ });
  // Twilio signs every callback. This is the ONLY place that may return Dial.
  app.post(WEB+'/twiml',async(req,res)=>{
   const cfg=await runtimeSettings();
@@ -715,6 +766,30 @@ function register(app,{auth,getContext}){
    }
    return res.json({ok:true,date,timeZone:'UTC',source:'SIGNED_TWILIO_AND_MYSQL',managers:[...grouped.values()]});
   }catch{return fail(res,503,'CALL_REVIEW_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
+ });
+ // Phase 7: regenerate daily owner evidence on read; never mutate records or payroll.
+ app.get(WEB+'/owner/daily-report',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  if(req.user?.role!=='owner'||req.user.active===false)return fail(res,403,'OWNER_REQUIRED');
+  const x=selectedContext(req,res,getContext);if(!x)return;
+  if(!x.ctx.recoveryRequired||x.ctx.recoveryRequired())return fail(res,503,'REPORT_SOURCE_UNAVAILABLE');
+  const Report=require('../enterprise/sbc-am-daily-report-v1.cjs');
+  const now=Date.now(),date=String(req.query?.date||Report.day(now));let range;
+  try{range=Report.bounds(date);if(date>Report.day(now))throw Error('FUTURE_REPORT');}catch{return fail(res,400,'INVALID_REPORT_DATE');}
+  let conn;
+  try{
+   conn=await x.ctx.mysqlPool.getConnection();
+   const sql='SELECT id,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND created_at>=? AND created_at<? ORDER BY created_at DESC LIMIT 5001';
+   const [calls]=await conn.query(sql,[x.tenant,TYPE,range.start,range.end]);
+   const [manual]=await conn.query(sql,[x.tenant,'account_manual_interaction',range.start,range.end]);
+   if(!Array.isArray(calls)||!Array.isArray(manual)||calls.length>5000||manual.length>5000)return fail(res,503,'REPORT_COVERAGE_INCOMPLETE');
+   const decode=rows=>rows.map(row=>{const m=parseAttempt(row);if(!m||Number(row.tenant_id)!==x.tenant)throw Error('REPORT_EVIDENCE_INVALID');return {...m,id:String(row.id||'')};});
+   const callRows=decode(calls).map(m=>({...m,...evidenceView(m)}));
+   const manualRows=decode(manual);
+   const shifts=x.ctx.db?.settings?.v9?.timeEntries;
+   if(!Array.isArray(shifts)||!Array.isArray(x.ctx.db?.users))return fail(res,503,'REPORT_SHIFT_SOURCE_UNAVAILABLE');
+   return res.json(Report.build({date,tenantId:x.tenant,users:x.ctx.db.users,calls:callRows,outcomes:manualRows,shifts,now}));
+  }catch{return fail(res,503,'DAILY_REPORT_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
  });
  app.get(ROOT+'/:id/call-history',auth,async(req,res)=>{
   const x=selectedContext(req,res,getContext);if(!x)return;let conn;

@@ -145,3 +145,22 @@ test('local call-start sound volume is bounded and independent of call audio',()
  assert.match(j,/id="sbcCcV3RingVolume"/);assert.match(j,/\.audio\?\.outgoing\?\.\(false\)/);
  assert.doesNotMatch(j,/setInputVolume|setOutputVolume|\.getRemoteStream\(/);
 });
+
+test('employee feedback validates input, separates owner resolution from employee verification',()=>{
+ const s=read('.','server.js'),h=read('public','sbc-account-manager-v1.html'),j=read('public','sbc-account-manager-v1.js'),o=read('public','sbc-account-portfolios-v1.js');
+ const a=s.indexOf('function sbcFeedbackInput('),b=s.indexOf('function sbcFeedbackActor(',a);
+ assert.ok(a>=0&&b>a);
+ const helpers=new Function(s.slice(a,b)+';return {input:sbcFeedbackInput,transition:sbcFeedbackTransition};')();
+ assert.equal(helpers.input({category:'workflow',title:'Outcome button',detail:'Move the next account button closer.',requestId:'a'.repeat(32)}).category,'workflow');
+ assert.throws(()=>helpers.input({category:'workflow',title:'Test',detail:'Suggestion',requestId:'a'.repeat(32),actorId:'someone'}));
+ assert.equal(helpers.transition('SUBMITTED','review','owner'),'IN_REVIEW');
+ assert.equal(helpers.transition('IN_REVIEW','resolve','owner'),'AWAITING_VERIFICATION');
+ assert.equal(helpers.transition('AWAITING_VERIFICATION','verify','account_manager'),'VERIFIED');
+ assert.equal(helpers.transition('AWAITING_VERIFICATION','reopen','account_manager'),'IN_REVIEW');
+ assert.throws(()=>helpers.transition('SUBMITTED','verify','account_manager'));
+ assert.throws(()=>helpers.transition('AWAITING_VERIFICATION','verify','owner'));
+ assert.match(h,/id="sbcEmployeeFeedbackForm"/);
+ assert.match(j,/\/api\/workforce\/feedback/);
+ assert.match(o,/\/api\/owner\/workforce\/feedback/);
+ assert.match(s,/accountFeedbackV1/);
+});
