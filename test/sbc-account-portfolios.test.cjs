@@ -400,3 +400,23 @@ test('25 blank assigned numbers and mismatched unassigned records stay visible a
  assert.deepEqual(plan.holds,{PHONE_MISSING:1,PHONE_INVALID:1,PHONE_CONFLICT:1});
  assert.equal(plan.totalProposed,0);assert.equal(plan.executionAllowed,false);
 });
+
+test('language hold exposes bounded owner evidence review without guessing or granting contact',()=>{
+ const {planAllocation}=register;
+ const rows=[{id:'unknown',tenant_id:1,assigned_to:'',status:'Lead',phone:'+13055550123'},{id:'spanish',tenant_id:1,assigned_to:'',status:'Lead',phone:'+13055550124'},{id:'blocked',tenant_id:1,assigned_to:'',status:'Lead',phone:'+13055550125'}];
+ const customers=rows.map((r,i)=>({id:r.id,tenantId:1,assignedTo:'',businessName:'Synthetic '+i,status:'Lead',phone:r.phone,verificationStatus:'Verified',preferredContactLanguage:i===1?'es':'',doNotCall:i===2}));
+ const input={rows,customers,users:[],callLogs:[],tenantId:1,limit:25};
+ const plan=planAllocation(input);
+ assert.equal(plan.holds.LANGUAGE_UNCONFIRMED,1);
+ assert.equal(plan.languageReview.total,1);
+ assert.deepEqual(plan.languageReview.items.map(x=>x.id),['unknown']);
+ assert.match(plan.languageReview.items[0].revision,/^[a-f0-9]{64}$/);
+ assert.equal(plan.languageReview.callingAuthorized,false);
+ assert.equal(plan.languageReview.items[0].language,'unknown');
+ assert.equal(customers[0].preferredContactLanguage,'');
+ const previous=plan.languageReview.items[0].revision;
+ customers[0].businessName='Changed identity';
+ assert.notEqual(planAllocation(input).languageReview.items[0].revision,previous);
+ const ui=require('node:fs').readFileSync(require('node:path').join(__dirname,'../public/sbc-account-portfolios-v1.js'),'utf8');
+ assert.match(ui,/Review language evidence/);assert.match(ui,/language-review\/confirm/);
+});
