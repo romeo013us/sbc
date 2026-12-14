@@ -1066,7 +1066,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
  }
  for(const root of [$('view-calls'),$('view-accounts')])root?.querySelectorAll('[data-am-pane-choice]').forEach(b=>b.addEventListener('click',()=>selectAmPane(root,b.dataset.amPaneChoice)));
  $('sbcAmWorkspaceSearch').addEventListener('input',renderWorkspaceFinder);
- document.querySelectorAll('.tab[data-view]').forEach(b=>b.addEventListener('click',()=>page(b.dataset.view)));
+ document.querySelectorAll('.tab[data-view]').forEach(b=>b.addEventListener('click',()=>{page(b.dataset.view);if(state.view===b.dataset.view&&['calls','accounts'].includes(state.view))selectAmPane($('view-'+state.view),'queue');}));
  $('guidedMyLesson').onclick=()=>{page('academy');$('sbcAmMyProgress').open=false;};
  $('guidedHelp').onclick=()=>{if(window.SBCConnect360?.open)window.SBCConnect360.open();else message('Messaging 360 is unavailable. Refresh or contact the owner.',true);};
  $('guidedProgress').onclick=()=>{const p=$('sbcAmMyProgress');p.open=!p.open;if(p.open)p.scrollIntoView?.({block:'nearest'});};
