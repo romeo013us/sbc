@@ -10,10 +10,11 @@ function routeAllowed(channel,u,method){
 }
 function createTransport({credential,allowWrite=async()=>false,fetchImpl=globalThis.fetch,now=Date.now}={}){
  if(typeof credential!=='function'||typeof fetchImpl!=='function')throw Error('TRANSPORT_CONFIGURATION_REQUIRED');
- return {async request(channel,request){
+ const containers=new Map();
+ async function send(channel,request){
   if(!Object.hasOwn(ACCOUNTS,channel)||!request||!['GET','POST'].includes(request.method))throw Error('REQUEST_NOT_ALLOWED');
   const method=request.method,u=new URL(request.url);
-  if(u.origin!==origins[channel]||u.username||u.password||u.hash||u.search||!routeAllowed(channel,u,method))throw Error('PROVIDER_ROUTE_NOT_ALLOWED');
+  if(u.origin!==origins[channel]||u.username||u.password||u.hash||u.search||!(routeAllowed(channel,u,method)||(channel==='instagram'&&method==='GET'&&containers.has(u.pathname)&&request.query?.fields==='status_code')))throw Error('PROVIDER_ROUTE_NOT_ALLOWED');
   const queryKeys=new Set(['fields','limit','after','q','author','count','start','sortBy','pageSize','pageToken']);
   for(const [k,v] of Object.entries(request.query||{})){if(!queryKeys.has(k)||!['string','number'].includes(typeof v))throw Error('QUERY_NOT_ALLOWED');u.searchParams.set(k,String(v));}
   if(channel==='linkedin'&&method==='GET'&&(u.searchParams.get('author')!=='urn:li:organization:'+ACCOUNTS.linkedin||u.searchParams.get('q')!=='author'))throw Error('AUTHOR_REQUIRED');
@@ -26,6 +27,11 @@ function createTransport({credential,allowWrite=async()=>false,fetchImpl=globalT
   if(method==='POST'){
    if(await allowWrite({channel,account:c.account,path:u.pathname,request})!==true)throw Error('WRITE_NOT_AUTHORIZED');
    const body=request.body;if(!body||typeof body!=='object'||Array.isArray(body))throw Error('BODY_REQUIRED');
+   if(channel==='instagram'&&u.pathname.endsWith('/media_publish')){
+    const key=u.pathname.split('/').slice(0,2).join('/')+'/'+body.creation_id;
+    if(containers.get(key)!=='FINISHED')throw Error('CONTAINER_NOT_FINISHED');
+    containers.delete(key); // No replay after even an ambiguous publish request.
+   }
    if(channel==='linkedin'&&body.author!=='urn:li:organization:'+ACCOUNTS.linkedin)throw Error('AUTHOR_MISMATCH');
    if(channel==='facebook'||channel==='instagram'){headers['Content-Type']='application/x-www-form-urlencoded';options.body=new URLSearchParams(body).toString();}
    else{headers['Content-Type']='application/json';options.body=JSON.stringify(body);}
@@ -35,7 +41,20 @@ function createTransport({credential,allowWrite=async()=>false,fetchImpl=globalT
   const text=await response.text();if(text.length>2000000)throw Error('PROVIDER_RESPONSE_TOO_LARGE');
   let body={};if(text){try{body=JSON.parse(text);}catch{throw Error('PROVIDER_RESPONSE_INVALID');}}
   if(body.error||body.errors)throw Error('PROVIDER_ERROR');
+  if(channel==='instagram'&&method==='POST'&&u.pathname.endsWith('/media')&&typeof body.id==='string'&&/^\d+$/.test(body.id)){
+   const key=u.pathname.split('/').slice(0,2).join('/')+'/'+body.id;
+   containers.set(key,'CREATED');
+  }
   return {status:response.status,body,receiptHeader:response.headers.get('x-restli-id')};
+ }
+ return {request:send,async inspectContainer(channel,id,version){
+  if(channel!=='instagram'||!/^\d+$/.test(id)||!/^v[1-9][0-9]*\.0$/.test(version))throw Error('CONTAINER_NOT_ALLOWED');
+  const path='/'+version+'/'+id;
+  if(!containers.has(path))throw Error('CONTAINER_NOT_CREATED_HERE');
+  const r=await send(channel,{method:'GET',url:origins.instagram+path,query:{fields:'status_code'}});
+  if(r.body.status_code==='FINISHED')containers.set(path,'FINISHED');
+  return r.body.status_code||'UNKNOWN';
  }};
+
 }
 module.exports={createTransport};
