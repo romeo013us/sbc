@@ -23,10 +23,15 @@ test('Google processing readback remains processing',async()=>{
 test('Instagram container is never a publishing receipt',async()=>{
  const channel='instagram',account=plan.channels[channel].account;
  let calls=0;const a=createProviderAdapter({...opts,transport:{request:async()=>{calls++;return {body:{id:'123'}};}}});
- await assert.rejects(a.submit({slot,channel,account,draft:plan.channels[channel]}),/CONTAINER/);assert.equal(calls,1);
+ await assert.rejects(a.submit({slot,channel,account,draft:plan.channels[channel]}),/CONTAINER/);assert.equal(calls,0);
 });
 test('LinkedIn accepts only provider receipt header',async()=>{
  const channel='linkedin',account=plan.channels[channel].account;
  const a=createProviderAdapter({...opts,transport:{request:async()=>({status:201,body:{},receiptHeader:'urn:li:share:123'})}});
  assert.equal((await a.submit({slot,channel,account,draft:plan.channels[channel]})).receiptId,'urn:li:share:123');
+});
+test('Instagram publishes only after a finished container and returns the media id',async()=>{
+ const channel='instagram',account=plan.channels[channel].account;let calls=0;
+ const a=createProviderAdapter({...opts,transport:{request:async()=>({body:{id:++calls===1?'123':'456'}}),inspectContainer:async()=> 'FINISHED'}});
+ assert.equal((await a.submit({slot,channel,account,draft:plan.channels[channel]})).receiptId,'456');assert.equal(calls,2);
 });
