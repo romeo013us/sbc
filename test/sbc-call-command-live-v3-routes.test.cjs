@@ -134,7 +134,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
    evidence:'Owner reviewed company outreach permission and Do Not Call verification in the offline test fixture.'};
   assert.equal((await request('POST',url+'/call-authorization',approval)).status,403,'manager cannot attest');
   // Certified staff can verify their own assigned contact, never another worker's.
-  const delegated={...approval,evidence:'Account manager verified business number, applicable DNC screening and lawful outreach basis in the offline fixture.'};
+  const delegated={...approval,expectedPhone:'+13055550147',evidence:'Account manager verified business number, applicable DNC screening and lawful outreach basis in the offline fixture.'};
   assert.equal((await request('POST',url+'/call-verification',delegated,'outsider')).status,403);
   ctx.academyCleared=()=>false;
   assert.equal((await request('POST',url+'/call-verification',delegated)).status,403);
