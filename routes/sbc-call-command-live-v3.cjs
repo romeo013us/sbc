@@ -732,7 +732,7 @@ function register(app,{auth,getContext}){
    const [calls]=await conn.query(sql,[x.tenant,TYPE,range.start,range.end]);
    const [manual]=await conn.query(sql,[x.tenant,'account_manual_interaction',range.start,range.end]);
    if(!Array.isArray(calls)||!Array.isArray(manual)||calls.length>5000||manual.length>5000)return fail(res,503,'REPORT_COVERAGE_INCOMPLETE');
-   const decode=rows=>rows.map(row=>{const m=parseAttempt(row);if(!m||Number(row.tenant_id)!==x.tenant)throw Error('REPORT_EVIDENCE_INVALID');return m;});
+   const decode=rows=>rows.map(row=>{const m=parseAttempt(row);if(!m||Number(row.tenant_id)!==x.tenant)throw Error('REPORT_EVIDENCE_INVALID');return {...m,id:String(row.id||'')};});
    const callRows=decode(calls).map(m=>({...m,...evidenceView(m)}));
    const manualRows=decode(manual);
    const shifts=x.ctx.db?.settings?.v9?.timeEntries;
