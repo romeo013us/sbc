@@ -75,3 +75,14 @@ test('tampered or stale backup evidence fails closed and does not leak paths',as
  assert.equal(r.backupIntegrity.status,'FAIL');
  assert.doesNotMatch(JSON.stringify(r),/private/);
 });
+
+test('matching staged artifact cannot substitute for independent hosted identity',async()=>{
+ const r=await runGate({env,expectedCommit:sha,verifyArtifact:()=>({sourceCommit:sha,receipt:'VERIFIED',checked:101}),inspectHosted:async()=>({schema:'SBC_AM_RELEASE_GUARDIAN_V1',status:'HOLD',checks:{preview:'MATCH',published:'MISMATCH'},readOnly:true,productionCertified:false})});
+ assert.equal(r.checks.release.status,'PASS');assert.equal(r.checks.hostedPreview.status,'PASS');assert.equal(r.checks.hostedPublished.status,'FAIL');assert.equal(r.readyForProduction,false);
+});
+test('hosted identity matches never certify unobserved workflow',async()=>{
+ const r=await runGate({env,expectedCommit:sha,verifyArtifact:()=>({sourceCommit:sha,receipt:'VERIFIED',checked:101}),inspectHosted:async()=>({schema:'SBC_AM_RELEASE_GUARDIAN_V1',status:'MATCH',checks:{preview:'MATCH',published:'MATCH'},readOnly:true,productionCertified:false})});
+ assert.equal(r.checks.hostedPreview.status,'PASS');assert.equal(r.checks.hostedPublished.status,'PASS');
+ for(const k of ['ownerWorkstation','managerWorkstation','researchWorkstation','fulfillment','recurringBilling','scalability'])assert.equal(r.checks[k].status,'UNVERIFIED');
+ assert.equal(r.productionCertified,false);assert.equal(r.readyForProduction,false);
+});
