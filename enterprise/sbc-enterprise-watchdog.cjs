@@ -109,18 +109,28 @@ async function read({pool,tenant,clock=Date.now}){
  return inspect(await readState(pool,tenant),clock());
 }
 function createWatchdog({tenant,getPool,canWrite,routinesAllowed,getStatus,expectedLanes=[],clock=Date.now,record:save=record,schedule=setTimeout,cancel=clearTimeout,log=()=>{}}){
- let enabled=false,busy=false,timer=null;
+ let enabled=false,busy=false,timer=null,generation=0,stopped=false;
  async function tick(){
-  if(busy)return;busy=true;
+  if(busy||stopped)return;busy=true;
+  const epoch=generation;
   try{
-   const pool=getPool(),gate=()=>canWrite()===true&&getPool()===pool;
+   const pool=getPool(),gate=()=>!stopped&&generation===epoch&&canWrite()===true&&getPool()===pool;
    if(!pool||!gate())return;
    const now=clock(),observation=observe(getStatus(),now,routinesAllowed()===true,expectedLanes);
+   if(!gate())return;
    await save({pool,tenant,observation,now,canWrite:gate});
   }catch{try{log('WATCHDOG_EVIDENCE_UNAVAILABLE');}catch{}}
   finally{busy=false;}
  }
- function arm(delay){if(!enabled||timer!==null)return;timer=schedule(async()=>{timer=null;if(!enabled)return;try{await tick();}finally{arm(INTERVAL);}},delay);timer?.unref?.();}
- return {tick,start(){if(!enabled){enabled=true;arm(0);}},stop(){enabled=false;if(timer!==null)cancel(timer);timer=null;}};
+ function arm(delay){
+  if(!enabled||timer!==null)return;
+  const epoch=generation;
+  timer=schedule(async()=>{
+   if(!enabled||generation!==epoch)return;
+   timer=null;
+   try{await tick();}finally{if(enabled&&generation===epoch)arm(INTERVAL);}
+  },delay);timer?.unref?.();
+ }
+ return {tick,start(){if(!enabled){generation++;stopped=false;enabled=true;arm(0);}},stop(){generation++;enabled=false;stopped=true;if(timer!==null)cancel(timer);timer=null;}};
 }
 module.exports={observe,transition,inspect,record,read,createWatchdog};

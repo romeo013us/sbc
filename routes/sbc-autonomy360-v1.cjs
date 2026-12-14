@@ -78,7 +78,9 @@ function register(app,{auth,ownerOnly,tenantOf,corporateTenant,getPool,canWrite,
    if(!pool)return res.status(503).json({ok:false,error:'WATCHDOG_EVIDENCE_UNAVAILABLE'});
    const evidence=await watchdogRead({pool,tenant,clock});
    if(getPool()!==pool)throw Error('WATCHDOG_EVIDENCE_UNAVAILABLE');
-   return res.json({ok:true,...evidence,supervisorHeartbeat:runtime.status().heartbeatState,routinesEnabled:routinesAllowed()===true});
+   const status=runtime.status(),writerReady=backgroundAllowed();
+   const recovery=require('../enterprise/sbc-am-operational-recovery-v1.cjs').review({now:clock(),runtime:status,writerReady,watchdog:evidence});
+   return res.json({ok:true,...evidence,supervisorHeartbeat:status.heartbeatState,routinesEnabled:routinesAllowed()===true,recovery});
   }catch{return res.status(503).json({ok:false,error:'WATCHDOG_EVIDENCE_UNAVAILABLE'});}
  });
  // Separate opt-in owner action: no automatic customer lookup or paid provisioning.

@@ -6,7 +6,7 @@ const path=require('node:path');
 const {inspectOperational,backupObservation}=require('./sbc-production-gate-evidence.cjs');
 const SHA=/^[a-f0-9]{40}$/;
 const check=(status,reason)=>({status,reason});
-async function runGate({env=process.env,expectedCommit=env.SBC_GATE_EXPECTED_SOURCE_COMMIT,expectedSchema=env.SBC_GATE_EXPECTED_DB_NAME,verifyArtifact,inspectDatabase,inspectBackup=backupObservation}={}){
+async function runGate({env=process.env,expectedCommit=env.SBC_GATE_EXPECTED_SOURCE_COMMIT,expectedSchema=env.SBC_GATE_EXPECTED_DB_NAME,verifyArtifact,inspectDatabase,inspectBackup=backupObservation,inspectHosted=require('./sbc-am-release-guardian-v1.cjs').checkRelease}={}){
  const checks={};
  let operational=null;
  if(!SHA.test(expectedCommit||''))checks.release=check('UNVERIFIED','INDEPENDENT_SOURCE_PIN_REQUIRED');
@@ -16,6 +16,20 @@ async function runGate({env=process.env,expectedCommit=env.SBC_GATE_EXPECTED_SOU
    checks.release=proof?.sourceCommit===expectedCommit&&proof.receipt==='VERIFIED'&&Number.isInteger(proof.checked)&&proof.checked>=100
     ?check('PASS','EXACT_STAGED_ARTIFACT_VERIFIED'):check('FAIL','ARTIFACT_IDENTITY_MISMATCH');
   }catch{checks.release=check('FAIL','ARTIFACT_VERIFICATION_FAILED');}
+ }
+ // Distinct hosted identity evidence is never inferred from the staged artifact.
+ checks.hostedPreview=check('UNVERIFIED','INDEPENDENT_HOSTED_IDENTITY_REQUIRED');
+ checks.hostedPublished=check('UNVERIFIED','INDEPENDENT_HOSTED_IDENTITY_REQUIRED');
+ if(SHA.test(expectedCommit||'')){
+  try{
+   const v=await inspectHosted({expectedCommit,previewUrl:env.SBC_PREVIEW_URL,previewHost:env.SBC_PREVIEW_ALLOWED_HOST,publishedUrl:env.SBC_PUBLISHED_URL,publishedHost:env.SBC_PUBLISHED_ALLOWED_HOST});
+   if(v?.schema==='SBC_AM_RELEASE_GUARDIAN_V1'&&v.readOnly===true&&v.productionCertified===false&&['MATCH','HOLD'].includes(v.status)){
+    for(const [name,key] of [['hostedPreview','preview'],['hostedPublished','published']]){
+     const state=v.checks?.[key];
+     checks[name]=state==='MATCH'?check('PASS','HOSTED_SOURCE_PIN_MATCH'):state==='MISMATCH'?check('FAIL','HOSTED_SOURCE_PIN_MISMATCH'):check('UNVERIFIED','HOSTED_IDENTITY_UNAVAILABLE');
+    }
+   }
+  }catch{}
  }
  checks.twimlConfiguration=/^AP[0-9a-f]{32}$/i.test(env.SBC_CALL_COMMAND_TWIML_APP_SID||'')
   ?check('PASS','SID_FORMAT_VALID_NOT_PROVIDER_VERIFIED'):check('FAIL','TWIML_APP_SID_MISSING_OR_INVALID');
@@ -41,7 +55,13 @@ async function runGate({env=process.env,expectedCommit=env.SBC_GATE_EXPECTED_SOU
   square:'INDEPENDENT_PROVIDER_RECONCILIATION_REQUIRED',
   liveDial:'CONTROLLED_PROVIDER_ACCEPTANCE_AND_SUPPRESSION_REVOCATION_REQUIRED',
   social:'AUTHORIZED_NATIVE_CHANNEL_HISTORY_AND_DELIVERY_EVIDENCE_REQUIRED',
-  research:'OWNER_APPROVED_DUAL_SOURCE_PERSISTENCE_EVIDENCE_REQUIRED'
+  research:'OWNER_APPROVED_DUAL_SOURCE_PERSISTENCE_EVIDENCE_REQUIRED',
+  ownerWorkstation:'AUTHENTICATED_OWNER_BROWSER_ACCEPTANCE_REQUIRED',
+  managerWorkstation:'AUTHENTICATED_MANAGER_WORKFLOW_ACCEPTANCE_REQUIRED',
+  researchWorkstation:'AUTHENTICATED_RESEARCHER_WORKFLOW_ACCEPTANCE_REQUIRED',
+  fulfillment:'CONTROLLED_CUSTOMER_FULFILLMENT_ACCEPTANCE_REQUIRED',
+  recurringBilling:'INDEPENDENT_SUBSCRIPTION_PERIOD_EVIDENCE_REQUIRED',
+  scalability:'ISOLATED_CONCURRENT_WORKSTATION_AND_DATABASE_LOAD_EVIDENCE_REQUIRED'
  }))checks[name]=check('UNVERIFIED',reason);
  if(operational)for(const k of ['writer','writerLock','watchdog','outboxSchema','outboxHolds'])if(operational[k])checks[k]=operational[k];
  for(const k of ['writerLock','outboxSchema'])if(!checks[k])checks[k]=check('UNVERIFIED','SCOPED_READBACK_REQUIRED');

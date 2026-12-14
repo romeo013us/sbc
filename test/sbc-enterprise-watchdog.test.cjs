@@ -68,3 +68,20 @@ test('owner endpoint exposes durable evidence and refuses cross-tenant or staff 
  assert.equal((await call(8)).code,403);assert.equal((await call(7,{role:'staff'})).code,403);assert.equal(reads,0);
  const r=await call();assert.equal(r.code,200);assert.equal(r.data.state,'STALE');assert.equal(reads,1);service.stop();
 });
+
+test('stop revokes in-flight watchdog writer capability and restart never reuses the stale timer',async()=>{
+ let release,oldGate,started=0,id=0;const callbacks=new Map(),pool={};
+ const w=createWatchdog({tenant:7,getPool:()=>pool,canWrite:()=>true,routinesAllowed:()=>true,getStatus:()=>runtime(),clock:()=>base,record:async({canWrite})=>{started++;oldGate=canWrite;await new Promise(r=>release=r);},schedule:fn=>{callbacks.set(++id,fn);return id;},cancel:k=>callbacks.delete(k)});
+ w.start();const [k,fn]=[...callbacks][0];callbacks.delete(k);const pending=fn();await Promise.resolve();
+ assert.equal(started,1);assert.equal(oldGate(),true);
+ w.stop();assert.equal(oldGate(),false);
+ w.start();assert.equal(oldGate(),false);assert.equal(callbacks.size,1);
+ release();await pending;assert.equal(callbacks.size,1);
+ w.stop();await w.tick();assert.equal(started,1);assert.equal(callbacks.size,0);
+});
+test('stale scheduled callback cannot clear a new generation timer',async()=>{
+ let id=0,started=0;const callbacks=new Map(),pool={};
+ const w=createWatchdog({tenant:7,getPool:()=>pool,canWrite:()=>true,routinesAllowed:()=>true,getStatus:()=>runtime(),clock:()=>base,record:async()=>{started++;},schedule:fn=>{callbacks.set(++id,fn);return id;},cancel:k=>callbacks.delete(k)});
+ w.start();const stale=[...callbacks.values()][0];w.stop();w.start();
+ await stale();assert.equal(started,0);assert.equal(callbacks.size,1);w.stop();
+});
