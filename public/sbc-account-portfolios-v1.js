@@ -143,6 +143,31 @@ function open(accountId){
    if(!owner()||String(window.state.me.id||'')!==actor||!allocationResults.isConnected)return;
    if(r.readOnly!==true||r.plan?.executionAllowed!==false)throw Error('ALLOCATION_RECEIPT_NOT_VERIFIED');
    allocationResults.innerHTML=allocationPanel(r.plan);
+   const review=r.plan.languageReview;
+   if(!review||review.callingAuthorized!==false||!Number.isInteger(review.total)||!Array.isArray(review.items)||review.items.length>100||review.items.some(i=>i.language!=='unknown'||typeof i.id!=='string'||!/^[a-f0-9]{64}$/.test(i.revision)))return;
+   allocationResults.insertAdjacentHTML('beforeend','<section><h4>Review language evidence</h4><p>'+esc(review.total)+' records eligible for language review. Showing up to 100. Confirm English only when the business directly confirms it or explicitly publishes it as a contact language. An English website, business name or address is not proof. This does not authorize calling or assignment.</p><div id="sbcLanguageReviewStatus" role="status"></div><form id="sbcLanguageReviewForm">'+review.items.map(i=>'<fieldset style="margin:10px 0"><legend>'+esc(i.businessName)+'</legend><p>'+esc(i.phoneAligned?'Phone matches CRM':'Phone needs reconciliation')+' · '+esc(i.researchVerified?'Research verified':'Research review required')+'</p><label><input type="checkbox" name="reviewId" value="'+esc(i.id)+'"> Confirm documented English contact language</label><label>Evidence type<select name="kind"><option value="">Select evidence</option><option value="DIRECT_CONFIRMATION">Direct confirmation by business</option><option value="EXPLICIT_BUSINESS_STATEMENT">Explicit public business contact-language statement</option></select></label><label>Evidence note<textarea name="note" rows="2" maxlength="500" placeholder="Exact statement, who confirmed it, and date"></textarea></label><label>Source URL (required for published statement)<input name="url" type="url" maxlength="500"></label></fieldset>').join('')+(review.items.length?'<button type="submit" class="btn">Save selected language evidence (maximum 25)</button>':'<p>No eligible unconfirmed-language records in this review.</p>')+'</form></section>');
+   const form=allocationResults.querySelector('#sbcLanguageReviewForm'),message=allocationResults.querySelector('#sbcLanguageReviewStatus');
+   form?.addEventListener('submit',async e=>{
+    e.preventDefault();
+    if(!owner()||String(window.state.me.id||'')!==actor||!form.isConnected)return;
+    const button=form.querySelector('button[type=submit]');if(!button||button.disabled)return;
+    const items=[...form.querySelectorAll('fieldset')].filter(f=>f.querySelector('input[name="reviewId"]').checked).map(f=>{
+     const item=review.items.find(i=>i.id===f.querySelector('input[name="reviewId"]').value);
+     return {id:item.id,revision:item.revision,kind:f.querySelector('select[name="kind"]').value,note:f.querySelector('textarea[name="note"]').value.trim(),url:f.querySelector('input[name="url"]').value.trim()};
+    });
+    if(!items.length||items.length>25||items.some(i=>!i.kind||i.note.length<20||(i.kind==='EXPLICIT_BUSINESS_STATEMENT'&&!i.url)||(i.kind==='DIRECT_CONFIRMATION'&&i.url))){message.textContent='Select 1–25 records and provide individual evidence notes and required source URLs.';return;}
+    if(!window.confirm('Confirm documented English contact language for '+items.length+' records? This does not grant calling permission.'))return;
+    button.disabled=true;allocationButton.disabled=true;message.textContent='Saving and verifying evidence…';
+    try{
+     const response=await fetch('/api/owner/language-review/confirm',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({approved:true,items})});
+     const receipt=await response.json().catch(()=>({}));
+     if(!owner()||String(window.state.me.id||'')!==actor||!form.isConnected)return;
+     if(!response.ok||receipt.ok!==true||receipt.durable!==true||receipt.confirmed!==items.length||receipt.callingAuthorized!==false||receipt.assignmentsChanged!==false)throw Error(receipt.error||'LANGUAGE_SAVE_UNCONFIRMED');
+     message.textContent=receipt.confirmed+' language records verified. Run allocation preview again to check remaining holds.';
+     form.remove();
+    }catch(err){if(form.isConnected)message.textContent='Language review not confirmed: '+String(err.message||err)+' — refresh and reconcile before retrying.';}
+    finally{allocationButton.disabled=false;}
+   });
   }catch(e){if(allocationResults.isConnected)allocationResults.textContent='Allocation preview unavailable. No changes made. '+String(e.message||e);}
   finally{allocationButton.disabled=false;}
  });

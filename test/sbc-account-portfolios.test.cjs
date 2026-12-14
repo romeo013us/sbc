@@ -400,3 +400,49 @@ test('25 blank assigned numbers and mismatched unassigned records stay visible a
  assert.deepEqual(plan.holds,{PHONE_MISSING:1,PHONE_INVALID:1,PHONE_CONFLICT:1});
  assert.equal(plan.totalProposed,0);assert.equal(plan.executionAllowed,false);
 });
+
+test('language hold exposes bounded owner evidence review without guessing or granting contact',()=>{
+ const {planAllocation}=register;
+ const rows=[{id:'unknown',tenant_id:1,assigned_to:'',status:'Lead',phone:'+13055550123'},{id:'spanish',tenant_id:1,assigned_to:'',status:'Lead',phone:'+13055550124'},{id:'blocked',tenant_id:1,assigned_to:'',status:'Lead',phone:'+13055550125'}];
+ const customers=rows.map((r,i)=>({id:r.id,tenantId:1,assignedTo:'',businessName:'Synthetic '+i,status:'Lead',phone:r.phone,verificationStatus:'Verified',preferredContactLanguage:i===1?'es':'',doNotCall:i===2}));
+ const input={rows,customers,users:[],callLogs:[],tenantId:1,limit:25};
+ const plan=planAllocation(input);
+ assert.equal(plan.holds.LANGUAGE_UNCONFIRMED,1);
+ assert.equal(plan.languageReview.total,1);
+ assert.deepEqual(plan.languageReview.items.map(x=>x.id),['unknown']);
+ assert.match(plan.languageReview.items[0].revision,/^[a-f0-9]{64}$/);
+ assert.equal(plan.languageReview.callingAuthorized,false);
+ assert.equal(plan.languageReview.items[0].language,'unknown');
+ assert.equal(customers[0].preferredContactLanguage,'');
+ const previous=plan.languageReview.items[0].revision;
+ customers[0].businessName='Changed identity';
+ assert.notEqual(planAllocation(input).languageReview.items[0].revision,previous);
+ const ui=require('node:fs').readFileSync(require('node:path').join(__dirname,'../public/sbc-account-portfolios-v1.js'),'utf8');
+ assert.match(ui,/Review language evidence/);assert.match(ui,/language-review\/confirm/);
+});
+
+test('owner language confirmation rechecks evidence, preserves contact restrictions and requires durable readback',async()=>{
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+ const source=fs.readFileSync(path.join(__dirname,'../server.js'),'utf8');
+ const start=source.indexOf('// SBC_OWNER_LANGUAGE_EVIDENCE_V1'),end=source.indexOf('// National research approvals',start);
+ assert(start>=0&&end>start);
+ const row={id:'c1',tenant_id:1,assigned_to:'',status:'Lead',phone:'+13055550123'};
+ const customer={id:'c1',tenantId:1,assignedTo:'',businessName:'Synthetic company',status:'Lead',phone:row.phone,preferredContactLanguage:'',verificationStatus:'Verified'};
+ const owner={id:'owner',role:'owner',tenantId:1};let handler,saved=0,writer=true,skip=false;
+ const db={customers:[customer],callLogs:[]};
+ const ctx={app:{post(_path,_auth,_owner,fn){handler=fn}},auth(){},ownerOnly(){},sbcTaskSerialize:fn=>fn(),sbcPhoneReviewOwner:req=>req.user.role==='owner'?1:null,sbcTaskWriterReady:()=>writer,sbcTaskError:(res,status,error)=>res.status(status).json({ok:false,error}),sbcTaskUnique:(list,id)=>list.find(x=>x.id===id),sbcTaskTenant:x=>x.tenantId,db,now:()=> '2026-12-14T12:00:00Z',URL,require:p=>{assert.equal(p,'./routes/account-portfolios-v1.cjs');return register;},saveData:async()=>{saved++;return skip?{skipped:true}:{ok:true}},mysqlPool:{query:async sql=>sql.includes('sbc_workspace')?[[{routing:[{id:'c1',tenantId:1,fields:{...customer}}]}]]:[[row]]}};
+ vm.runInNewContext(source.slice(start,end),ctx);
+ const revision=()=>register.planAllocation({rows:[row],customers:[customer],users:[],callLogs:[],tenantId:1}).languageReview.items[0].revision;
+ const body={approved:true,items:[{id:'c1',revision:revision(),kind:'DIRECT_CONFIRMATION',note:'Business explicitly confirmed English communication today.',url:''}]};
+ async function call(b,user=owner){const res={code:200,status(n){this.code=n;return this},json(v){this.body=v;return this},setHeader(){}};await handler({user,body:b},res);return res;}
+ assert.equal((await call(body,{role:'account_manager'})).code,403);
+ writer=false;assert.equal((await call(body)).code,423);writer=true;
+ assert.equal((await call({...body,items:[{...body.items[0],revision:'0'.repeat(64)}]})).code,409);
+ assert.equal((await call({...body,items:[{...body.items[0],note:'English name'}]})).code,400);
+ assert.equal(saved,0);assert.equal(customer.preferredContactLanguage,'');
+ const receipt=await call(body);assert.equal(receipt.code,200);assert.equal(receipt.body.callingAuthorized,false);assert.equal(receipt.body.assignmentsChanged,false);assert.equal(customer.preferredContactLanguage,'en');assert.equal(customer.assignedTo,'');assert.equal(customer.salesLanguageReviewPending,undefined);
+ assert.equal((await call(body)).code,409,'stale confirmation cannot be replayed');
+ customer.preferredContactLanguage='';skip=true;body.items[0].revision=revision();
+ assert.equal((await call(body)).code,503);assert.equal(customer.salesLanguageReviewPending,true);
+ assert.equal(register.planAllocation({rows:[row],customers:[customer],users:[],callLogs:[],tenantId:1}).totalEligible,0);
+});
