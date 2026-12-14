@@ -43,6 +43,7 @@ const expected = [
   'POST /api/v6606/crm/account-portfolios/:id/call-authorization',
   'POST /api/v6606/crm/account-portfolios/:id/call-revoke',
   'POST /api/v6606/crm/account-portfolios/:id/call-start',
+  'POST /api/v6606/crm/account-portfolios/:id/call-verification',
   'POST /api/v6606/crm/call-command/manual/authorization',
   'POST /api/v6606/crm/call-command/manual/history',
   'POST /api/v6606/crm/call-command/manual/readiness',
