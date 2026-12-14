@@ -446,3 +446,29 @@ test('owner language confirmation rechecks evidence, preserves contact restricti
  assert.equal((await call(body)).code,503);assert.equal(customer.salesLanguageReviewPending,true);
  assert.equal(register.planAllocation({rows:[row],customers:[customer],users:[],callLogs:[],tenantId:1}).totalEligible,0);
 });
+
+test('phone setup failure remains visible after automatic readiness refresh',async()=>{
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+ const ui=fs.readFileSync(path.join(__dirname,'../public/sbc-account-portfolios-v1.js'),'utf8');
+ const start=ui.indexOf(" const serviceButton=document.getElementById('sbcCallSystemCheck')"),end=ui.indexOf(" const historyButton=",start);
+ assert(start>=0&&end>start);
+ const nodes={};let lastRefresh,attempt=0;
+ for(const id of ['sbcCallSystemCheck','sbcCallSystemResults','sbcCallProviderSetup','sbcCallProviderResult']){
+  nodes[id]={isConnected:true,disabled:false,textContent:'',innerHTML:'',addEventListener(_event,fn){this.listener=fn},click(){lastRefresh=this.listener();return lastRefresh;}};
+ }
+ const webhook='https://example.invalid/api/v6606/crm/call-command/twiml';
+ const ctx={document:{getElementById:id=>nodes[id]},window:{state:{me:{id:'owner'}},confirm:()=>true},owner:()=>true,URL,esc:String,
+ request:async()=>({data:{status:'BLOCKED',readOnly:true,callingAuthorized:false,liveProviderVerified:false,holds:['PROVIDER_SETUP_REQUIRED'],missingSettings:['SBC_CALL_COMMAND_TWIML_APP_SID'],activationState:'PROVIDER_SETUP_REQUIRED',databaseReady:true,loggingReady:true,sdkReady:true,webhookUrl:webhook}}),
+ fetch:async()=>({ok:false,json:async()=>({code:++attempt===1?'PROVIDER_APP_REQUEST_FAILED':'PROVIDER_VAULT_WRITE_UNCONFIRMED'})})};
+ vm.runInNewContext(ui.slice(start,end),ctx);
+ await nodes.sbcCallSystemCheck.click();
+ await nodes.sbcCallProviderSetup.listener();await lastRefresh;
+ assert.match(nodes.sbcCallProviderResult.textContent,/PROVIDER_APP_REQUEST_FAILED/);
+ assert.equal(nodes.sbcCallProviderSetup.disabled,false);
+ await nodes.sbcCallSystemCheck.click();
+ assert.match(nodes.sbcCallProviderResult.textContent,/PROVIDER_APP_REQUEST_FAILED/);
+ await nodes.sbcCallProviderSetup.listener();await lastRefresh;
+ assert.match(nodes.sbcCallProviderResult.textContent,/PROVIDER_VAULT_WRITE_UNCONFIRMED/);
+ assert.doesNotMatch(nodes.sbcCallProviderResult.textContent,/PROVIDER_APP_REQUEST_FAILED/);
+ assert.equal(ui,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-portfolios-v1.js'),'utf8'));
+});
