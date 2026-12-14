@@ -218,6 +218,9 @@ function register(app,{auth,getContext}){
   const x=selectedContext(req,res,getContext,true);if(!x)return;
   if(x.tenant!==x.ctx.callCommandSetupTenant)return fail(res,403,'PROVIDER_SETUP_TENANT_REQUIRED');
   if(req.body?.confirm!==true)return fail(res,400,'PROVIDER_SETUP_CONFIRMATION_REQUIRED');
+  const expectedWebhook=V3.settings().origin+WEB+'/twiml';
+  if(!expectedWebhook.startsWith('https://')||req.body?.webhookUrl!==expectedWebhook)
+   return fail(res,409,'PROVIDER_SETUP_WEBHOOK_CONFIRMATION_REQUIRED');
   if(typeof x.ctx.readCallCommandAppSid!=='function'||typeof x.ctx.saveCallCommandAppSid!=='function'||
    typeof x.ctx.readLegacyCallAppSid!=='function')return fail(res,503,'PROVIDER_VAULT_UNAVAILABLE');
   if(String(process.env.SBC_CALL_COMMAND_TWIML_APP_SID||'').trim())
