@@ -119,7 +119,11 @@ function signed(req,cfg){
 function appendActivitySql(){return 'INSERT INTO sbc_activities (id,activity_type,message,meta_json,created_at,tenant_id) VALUES (?,?,?,?,?,?)'}
 // Independent number permissions are tenant-scoped activity records, not customer records.
 const MANUAL_TYPE='sbc_manual_number_permission_v1';
-const manualEnabled=()=>process.env.SBC_CALL_COMMAND_MANUAL_ENABLED==='1';
+// Independent human-click calls share the configured provider and all existing
+// owner-approved number, Academy, suppression and daily limit gates. Missing
+// optional mode setting must not consume a 51st secret; explicit stops and
+// malformed settings still fail closed.
+const manualEnabled=()=>{const flag=String(process.env.SBC_CALL_COMMAND_MANUAL_ENABLED??'').trim();return flag===''||flag==='1';};
 const manualId=(tenant,phone)=>'manual_'+createHash('sha256').update(String(tenant)+':'+phone).digest('hex').slice(0,40);
 async function manualRecord(conn,tenant,phone,lock=false){
  const id=manualId(tenant,phone);
@@ -412,7 +416,7 @@ function register(app,{auth,getContext}){
   const phone=V3.phone(req.body?.phone);if(!phone)return fail(res,400,'PHONE_INVALID');
   let conn;try{conn=await x.ctx.mysqlPool.getConnection();const cfg=await runtimeSettings(x.ctx,conn);
    const a=await manualAuthorize(x.ctx,conn,req.user,x.tenant,phone,cfg);
-   res.setHeader('Cache-Control','no-store');return res.json({ok:true,liveCallAvailable:a.allowed,reasons:a.reasons,manualOnly:true});
+   res.setHeader('Cache-Control','no-store');return res.json({ok:true,liveCallAvailable:a.allowed,reasons:a.reasons,...configPublic(cfg),manualOnly:true,manualModeEnabled:manualEnabled()});
   }catch{return fail(res,503,'MANUAL_READINESS_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
  });
  app.post(WEB+'/manual/authorization',auth,async(req,res)=>{
