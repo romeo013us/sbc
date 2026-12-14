@@ -253,6 +253,31 @@ function bindOwnerFollowup360(){
  btn.addEventListener('click',refresh);
  void refresh();
 }
+function bindProductionReadiness360(){
+ const host=document.getElementById('sbcProductionReadinessResults'),btn=document.getElementById('sbcProductionReadinessRun');if(!host||!btn)return;
+ let seq=0;
+ async function run(){
+  if(!owner()||btn.disabled)return;const n=++seq,actor=window.state.me,current=()=>seq===n&&host.isConnected&&window.state?.me===actor&&owner();
+  btn.disabled=true;host.textContent='Collecting current owner-only readiness evidence…';
+  try{
+   const checks=await Promise.allSettled([
+    fetch('/api/v6606/crm/call-command/owner/production-readiness',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}}).then(async r=>{const d=await r.json();if(!r.ok||d.ok!==true)throw Error(d.code||'READINESS_UNAVAILABLE');return d.data;}),
+    request('/launch-readiness')
+   ]);
+   if(!current())return;
+   const d=checks[0].status==='fulfilled'?checks[0].value:null,a=checks[1].status==='fulfilled'?checks[1].value:null;
+   if(d?.schema!=='SBC_AM_PRODUCTION_READINESS_V1'||d.readOnly!==true||d.writes!==0||d.productionReady!==false||d.score!==null||!Array.isArray(d.managers)||!Array.isArray(d.checks))throw Error('READINESS_EVIDENCE_UNVERIFIED');
+   const labels={writer:'Writer / recovery',automation:'Automation control',phone:'Phone infrastructure',followups:'Follow-up engine',recording:'Audio recording',revenue:'Sales reconciliation',release:'Deployment certification'};
+   const ownership=a?.readOnly===true&&a.writes===0&&a.audit?.schema==='SBC_ACCOUNT_MANAGER_LAUNCH_READINESS_V6'?a.audit:null;
+   host.innerHTML='<p><strong>'+esc(d.status)+' · No production certification</strong> · '+esc(d.observedAt)+'</p><p>Read-only evidence. A configured system or past completed call is not a live acceptance test. No numerical score is issued without verification.</p>'+
+    '<div class="table-wrap"><table class="table"><thead><tr><th>Subsystem</th><th>Status</th><th>Evidence / next action</th></tr></thead><tbody>'+d.checks.map(c=>'<tr><td>'+esc(labels[c.id]||c.id)+'</td><td>'+esc(c.status)+'</td><td>'+esc(c.detail)+'</td></tr>').join('')+'<tr><td>CRM / Social ownership</td><td>'+esc(ownership?.status||'UNVERIFIED')+'</td><td>'+esc(ownership?.recommendation||'Ownership audit unavailable; rerun independently.')+'</td></tr></tbody></table></div>'+
+    '<h4>Account Manager readiness</h4><div class="table-wrap"><table class="table"><thead><tr><th>Manager</th><th>Academy</th><th>Accounts / recorded phones</th><th>Calling (7 days)</th><th>Timekeeping (7 days)</th><th>Refill policy</th></tr></thead><tbody>'+d.managers.map(m=>'<tr><td>'+esc(m.name)+'</td><td>'+esc(m.academy)+'</td><td>'+esc(m.assigned)+' / '+esc(m.phonesRecorded)+'</td><td>'+esc(m.calling)+' · '+esc(m.recentConnected)+' connected</td><td>'+esc(m.timekeeping)+'</td><td>'+esc(m.refill)+'</td></tr>').join('')+'</tbody></table></div>'+
+    '<p>Unassigned: '+esc(d.accounts?.unassigned)+' · Other owners: '+esc(d.accounts?.otherOwner)+'. Review existing owner tools for CRM discrepancies, daily reports, actual follow-up outcomes and deployment receipts. No calling, recording, payroll, permission or customer record changes.</p>';
+  }catch(e){if(current())host.textContent='Readiness audit unavailable: '+String(e.message||e)+'. No production approval or score issued.';}
+  finally{if(current())btn.disabled=false;}
+ }
+ btn.addEventListener('click',run);
+}
 function open(accountId){
  if(!owner())return;
  const db=window.state?.data||{},people=(db.users||[]).filter(u=>u.active!==false&&u.role==='account_manager');
@@ -270,6 +295,7 @@ function open(accountId){
    '<label>Number of unassigned accounts<input type="number" name="amount" min="1" max="100" value="50" required></label>'+
    '<p class="mini">Sales batches require matching CRM phones and reviewed research. Existing customers are assigned separately. Assignment does not authorize calling.</p>'+
    '<button class="btn primary" type="submit">Assign & Keep Account Ownership</button><p id="sbcPortfolioBatchStatus" role="status" aria-live="polite">Select a manager and assign eligible unowned prospects.</p></form>'+
+  '<section aria-label="Production Readiness 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Production Readiness 360 · Phase 10</h3><p>One owner audit for runtime, workforce, phone, ownership and follow-up evidence. No unverified production certification.</p><button id="sbcProductionReadinessRun" class="btn primary" type="button">Run consolidated readiness audit</button><div id="sbcProductionReadinessResults" role="status" aria-live="polite">Not yet checked.</div></section>'+
   '<section aria-label="Follow-up Engine 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Follow-up Engine 360 · Owner oversight</h3><button id="sbcOwnerFollowup360Refresh" class="btn" type="button">Refresh follow-up review</button><div id="sbcOwnerFollowup360Results" role="status" aria-live="polite">Reading CRM commitments…</div></section>'+
   '<section aria-label="Employee Feedback 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Employee Feedback 360</h3><p>Review employee suggestions and friction. A fix remains awaiting verification until the reporting employee confirms it. No automated payroll or performance score.</p><button id="sbcOwnerFeedbackRefresh" class="btn" type="button">Refresh feedback</button><p id="sbcOwnerFeedbackStatus" role="status" aria-live="polite">Loading reports…</p><div id="sbcOwnerFeedbackItems"></div></section>'+
   '<section aria-label="Daily Account Manager Report" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Daily Account Manager Report 360</h3><p>Automatically generated when you open this workspace. Select a Miami business day to review recorded calls, outcomes and paid time. Revenue is not inferred.</p><label>Business date (Miami)<input type="date" id="sbcAmDailyReportDate"></label><button type="button" class="btn" id="sbcAmDailyReportRefresh">Refresh daily report</button><div id="sbcAmDailyReportResults" role="status" aria-live="polite">Reading evidence…</div></section>'+
@@ -307,6 +333,7 @@ function open(accountId){
  bindRecordingQa(people);
  bindDailyManagerReport();
  bindOwnerFollowup360();
+ bindProductionReadiness360();
  const allocationButton=document.getElementById('sbcAllocationPreview'),allocationResults=document.getElementById('sbcAllocationResults');
  allocationButton?.addEventListener('click',async()=>{
   if(!owner()||!allocationResults||allocationButton.disabled)return;
