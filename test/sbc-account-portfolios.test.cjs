@@ -50,7 +50,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
        .map(c=>({id:c.id,business_name:c.business_name||c.id,phone:c.phone||'',status:c.status,assigned_to:c.assigned_to,follow_up:c.follow_up,tenant_id:c.tenant_id}))],[]];
     }
     if(sql.startsWith('SELECT id,assigned_to,status,follow_up,tenant_id,phone FROM sbc_customers')){
-      return [working.filter(c=>c.tenant_id===params[0]&&!c.assigned_to&&['lead','prospect','contacted','customer'].includes(String(c.status||'').trim().toLowerCase())).sort((a,b)=>a.created_at.localeCompare(b.created_at)).slice(0,params[1]),[]];
+      return [working.filter(c=>c.tenant_id===params[0]&&!c.assigned_to&&(sql.includes("='customer'")?['customer']:['lead','prospect','contacted']).includes(String(c.status||'').trim().toLowerCase())).sort((a,b)=>a.created_at.localeCompare(b.created_at)).slice(0,params[1]),[]];
     }
     if(sql.startsWith('SELECT id,assigned_to,status,follow_up,tenant_id FROM sbc_customers')){
       if(sql.includes('id IN ('))return [[...working.filter(c=>c.tenant_id===params[0]&&params.slice(1).includes(c.id))],[]];
@@ -152,9 +152,17 @@ test('owner assigns batches, customer relationship persists, transfers are audit
    const record=base.find(x=>x.id===id);
    cachedCustomers.push({id,tenantId:5,assignedTo:'',status:'Lead',phone:id==='conflicting-phone'?'2025550199':record.phone,verificationStatus:id==='unverified-phone'?'Unverified':'Verified',preferredContactLanguage:id==='spanish-phone'?'es':'en'});
   }
-  const first=await call('POST',pre+'/assign-batch',{managerId:'m1',amount:2});
+  cachedCustomers.push({id:'b',tenantId:5,assignedTo:'',status:'Customer'});
+  assert.equal((await call('POST',pre+'/assign-batch',{managerId:'m1',amount:1,purpose:'all'})).status,400);
+  const first=await call('POST',pre+'/assign-batch',{managerId:'m1',amount:1});
   assert.equal(first.status,200);
-  assert.equal(first.data.assigned,2);
+  assert.equal(first.data.assigned,1);
+  assert.equal(first.data.purpose,'sales');
+  assert.equal(rows.find(x=>x.id==='b').assigned_to,'','no existing customers in a sales batch');
+  const relationships=await call('POST',pre+'/assign-batch',{managerId:'m1',amount:2,purpose:'relationships'});
+  assert.equal(relationships.status,200);assert.equal(relationships.data.assigned,1);assert.equal(relationships.data.shortfall,1);
+  assert.deepEqual(relationships.data.accountIds,['b']);
+  assert(events.some(x=>x.customerId==='b'&&x.purpose==='relationships'));
   assert.equal(rows.find(x=>x.id==='a').assigned_to,'m1');
   assert.equal(rows.find(x=>x.id==='missing-phone').assigned_to,'','automatic allocation skips empty phone prospects');
   assert.equal(rows.find(x=>x.id==='invalid-phone').assigned_to,'','automatic allocation skips malformed phone prospects');
@@ -289,6 +297,7 @@ test('allocation planning balances projected CRM workload without taking ownersh
  change('unknown',{preferredContactLanguage:''});change('suppressed',{doNotContact:true});change('bad',{salesQueueState:'phone_hold'});change('stale',{assignedTo:'legacy'});change('not-ready',{verificationStatus:'Unverified'});
  const plan=planAllocation({rows,customers:cache,users,callLogs:[],tenantId:5,limit:4,now:Date.parse('2026-11-28T14:00:00Z')});
  assert.equal(plan.status,'review_required');assert.equal(plan.executionAllowed,false);assert.equal(plan.totalProposed,4);
+ assert.deepEqual(plan.coverage,{total:13,excluded:0,active:13,assigned:2,unassigned:11,assignedPhoneMissing:0,assignedPhoneInvalid:0,assignedPhoneConflict:0,assignedCacheUnresolved:0,assignedPhoneAligned:2,held:7,eligible:4});
  const m1=plan.managers.find(m=>m.id==='m1'),m2=plan.managers.find(m=>m.id==='m2');
  assert.equal(m1.currentAccounts,2);assert.equal(m2.currentAccounts,0);
  assert.equal(m1.projectedAccounts,3);assert.equal(m2.projectedAccounts,3);
@@ -380,4 +389,14 @@ test('owner workstation parity panel uses read-only comparison and preserves mir
  assert.match(ui,/request\('\/workstation-parity\/'\+encodeURIComponent\(uid\)\)/);
  assert.match(ui,/p\.callingAuthorized!==false/);
  assert.match(ui,/SQL_PHONE_MISSING/);
+});
+
+test('25 blank assigned numbers and mismatched unassigned records stay visible as holds',()=>{
+ const row=(i,assigned_to,phone)=>({tenant_id:5,id:'c'+i,assigned_to,status:'Lead',phone});
+ const rows=Array.from({length:25},(_,i)=>row(i,'m1','')).concat([row(25,'',''),row(26,'','123'),row(27,'','2025550111')]);
+ const customers=rows.map(r=>({tenantId:5,id:r.id,assignedTo:r.assigned_to,phone:'',primaryPhone:r.phone,preferredContactLanguage:'en',status:'Lead',verificationStatus:'Verified'}));
+ const plan=register.planAllocation({tenantId:5,rows,customers,callLogs:[],users:[{id:'m1',role:'account_manager',tenantId:5}]});
+ assert.equal(plan.coverage.assignedPhoneMissing,25);assert.equal(plan.coverage.unassigned,3);
+ assert.deepEqual(plan.holds,{PHONE_MISSING:1,PHONE_INVALID:1,PHONE_CONFLICT:1});
+ assert.equal(plan.totalProposed,0);assert.equal(plan.executionAllowed,false);
 });

@@ -103,4 +103,53 @@ function revenueWindows(summary,asOf=Date.now()){
   basis:'Reconciled recorded Square captures, by capture timestamp. Equal completed UTC periods; current day is partial. Not a forecast, settlement, or profit.'};
 }
 
-module.exports={parseNotes,isQaCustomer,isQaOrder,providerPaid,paidSummary,revenueWindows};
+
+// Owner read model. Reconcile the original population before excluding any
+// duplicate, QA or refund rows so a shadow row cannot revive a capture.
+function ownerReconciliation(db,tenantId,asOf=Date.now()){
+ const t=Number(tenantId);
+ if(!Number.isSafeInteger(t)||t<=0||!Number.isSafeInteger(asOf)||!Array.isArray(db?.orders)||!Array.isArray(db?.customers))return null;
+ const belongs=r=>tenantOf(r)===t&&(r.tenantId==null||r.tenant_id==null||Number(r.tenant_id)===Number(r.tenantId));
+ const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
+ const day=ms=>date.formatToParts(ms).filter(p=>p.type!=='literal').reduce((o,p)=>({...o,[p.type]:p.value}),{});
+ const localDay=ms=>{const d=day(ms);return d.year+'-'+d.month+'-'+d.day;};
+ const businessDay=localDay(asOf);
+ const orders=db.orders.filter(belongs),customers=db.customers.filter(belongs);
+ const byId=new Map(),byProviderOrder=new Map();
+ for(const c of customers){
+  const id=text(c.id);
+  if(id)byId.set(id,byId.has(id)?null:c);
+ }
+ const synthetic=o=>o?.isTest===true||o?.sbcTest===true||o?.testMode===true||o?.isDemo===true||o?.demo===true||o?.sandbox===true||
+  [o?.environment,o?.squareEnvironment,o?.squarePaymentEnvironment].some(value=>/^(sandbox|test|demo|development)$/i.test(text(value)));
+ for(const o of orders){
+  const id=PAYMENT.proofFields(o).order;
+  if(id)byProviderOrder.set(id,(byProviderOrder.get(id)||0)+1);
+ }
+ const paid=new Set(paidSummary(orders,customers,{tenantId:t}).orders);
+ const counts={recordedCaptures:0,qaOrDemo:0,reversed:0,legacy:0,unverified:0,conflicts:0};
+ let capturedCents=0,todayCents=0;
+ for(const o of orders){
+  const proof=PAYMENT.proofFields(o),customer=byId.get(text(o.customerId??o.customer_id)),at=Date.parse(proof.completedAt);
+  if(isQaOrder(o,customer)||synthetic(o)||synthetic(customer)||synthetic(o.parsed)||synthetic(o.metadata)||synthetic(parseNotes(o))){counts.qaOrDemo++;continue;}
+  if([o.paymentStatus,proof.state,o.status].some(s=>/refund|charge.?back|void|revers|disput/i.test(text(s)))){counts.reversed++;continue;}
+  if(o.legacy===true||o.isLegacy===true||/^legacy\b/i.test(text(o.source))){counts.legacy++;continue;}
+  if(!text(o.id)||!customer||!PAYMENT.providerCapturedSquare(o)){counts.unverified++;continue;}
+  if(!paid.has(o)||byProviderOrder.get(proof.order)!==1||at>asOf||
+     !/(?:Z|[+-]\d\d:\d\d)$/i.test(proof.completedAt)||[o.currency,o.currencyCode,o.squareCurrency].some(x=>x!=null&&text(x).toUpperCase()!=='USD')){
+   counts.conflicts++;continue;
+  }
+  const cents=Math.round(Number(o.price??o.total)*100);
+  capturedCents+=cents;
+  if(localDay(at)===businessDay)todayCents+=cents;
+  counts.recordedCaptures++;
+ }
+ if(!Number.isSafeInteger(capturedCents))return null;
+ const unknown=counts.unverified+counts.conflicts+counts.legacy;
+ const unavailable=(!orders.length||unknown>0)&&!counts.recordedCaptures;
+ return {businessDay,observedAt:new Date(asOf).toISOString(),totalOrders:orders.length,counts,
+  coverage:!orders.length?'NO_RECORDS':unknown?'PARTIAL':'CLASSIFIED',
+  recordedCaptureCents:unavailable?null:capturedCents,todayCents:unavailable?null:todayCents,
+  settlementCents:null,netProfitCents:null,providerVerified:false,executionAllowed:false};
+}
+module.exports={ownerReconciliation,parseNotes,isQaCustomer,isQaOrder,providerPaid,paidSummary,revenueWindows};

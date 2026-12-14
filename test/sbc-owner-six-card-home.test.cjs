@@ -54,3 +54,44 @@ test('healthy bootstrap explicitly establishes recovery clearance; unknown, reco
  assert.match(route,/if\(recovery===null&&req\.user\.role==='owner'\)recovery=sbcOwnerRoutineRecoveryEvidence/);
  const w=load();assert.equal(w.dailyMarkup({me:{role:'owner'},view:'dashboard',data:{...fixture,readOnly:true}},now,w.sbcRecordedSquareCapture),'');
 });
+
+test('owner order breakdown separates record counts, real capture evidence and unknown settlement',()=>{
+ const truth=require('../enterprise/sbc-revenue-reporting-truth-v66142.cjs');
+ const order=(id,more={})=>({...paid,id,tenantId:5,customerId:'c',squareOrderId:'s'+id,squarePaymentId:'p'+id,...more});
+ const customers=[{tenantId:5,id:'c'},{tenantId:9,id:'c',isTest:true}];
+ const db={customers,orders:[order('live'),order('qa',{isTest:true}),order('demo',{squareEnvironment:'sandbox'}),
+  order('old',{legacy:true}),order('status',{squarePaymentId:''}),order('refund',{paymentStatus:'REFUNDED'}),
+  order('dup'),order('dup2',{squarePaymentId:'pdup'}),order('future',{squarePaymentCompletedAt:'2027-01-01T00:00:00Z'}),
+  order('foreign',{tenantId:9}),order('mixed',{tenant_id:9}),order('unknown',{customerId:'missing'})]};
+ const before=structuredClone(db),r=truth.ownerReconciliation(db,5,now.getTime());
+ assert.equal(r.totalOrders,10);
+ assert.deepEqual(r.counts,{recordedCaptures:1,qaOrDemo:2,reversed:1,legacy:1,unverified:2,conflicts:3});
+ assert.equal(r.coverage,'PARTIAL');assert.equal(r.todayCents,19900);assert.equal(r.recordedCaptureCents,19900);
+ assert.equal(r.providerVerified,false);assert.equal(r.settlementCents,null);assert.equal(r.netProfitCents,null);assert.equal(r.executionAllowed,false);
+ assert.deepEqual(db,before);
+ assert.equal(truth.ownerReconciliation(db,null),null);
+ for(const field of ['notes','parsed','metadata']){
+  const details={squarePaymentEnvironment:'sandbox',environment:'production'};
+  const sample=order('lab',{[field]:field==='notes'?JSON.stringify(details):details});
+  const result=truth.ownerReconciliation({customers,orders:[sample]},5,now.getTime());
+  assert.equal(result.counts.qaOrDemo,1);assert.equal(result.todayCents,0);
+ }
+ assert.equal(truth.ownerReconciliation({customers,orders:[]},5).todayCents,null);
+ assert.equal(truth.ownerReconciliation({customers,orders:[order('x',{squarePaymentId:''})]},5).recordedCaptureCents,null);
+ const w=load(),session={me:{role:'owner'},view:'dashboard',data:{...fixture,orders:[],orderReconciliation:r}};
+ assert.equal(w.dailyModel(session.data,now).revenueCents,19900);
+ assert.match(w.dailyMarkup(session,now),/Orders with capture evidence/);
+ assert.equal(w.dailyModel({...fixture,orderReconciliation:null},now).revenueCents,null);
+ assert.equal(w.dailyModel(session.data,new Date('2026-11-27T12:00:00Z')).revenueCents,null);
+});
+test('won quotes sum in cents and missing amounts cannot masquerade as zero cash',()=>{
+ const a=app.indexOf('function sbcQuoteValue('),b=app.indexOf('function dashboard()',a),ctx={money:x=>x};
+ vm.runInNewContext(app.slice(a,b),ctx);
+ assert.equal(ctx.sbcQuoteValue([{total:'199.00'},{total:499},{total:999,isTest:true}]),698);
+ for(const value of [null,undefined,'','$12','NaN',1.234])assert.equal(ctx.sbcQuoteValue([{total:value}]),'Unavailable');
+ assert.equal(ctx.sbcQuoteValue(undefined),'Unavailable');
+ assert.equal(ctx.sbcQuoteValue([{total:19.99*7}]),139.93);
+ assert.equal(ctx.sbcQuoteValue([{total:String(19.99*7)},{total:0.07}]),140);
+ assert.equal(ctx.sbcQuoteValue([{total:0.001}]),'Unavailable');
+ assert(!app.slice(b,app.indexOf('\n',b)).includes('Recorded revenue'));
+});
