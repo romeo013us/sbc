@@ -120,6 +120,45 @@ function configPublic(cfg){return {enabled:cfg.enabled,configured:cfg.configured
 function parseAttempt(row){
  try{const v=row.meta_json,m=typeof v==='string'?JSON.parse(v):v;return m&&typeof m==='object'&&!Array.isArray(m)?m:null}catch{return null}
 }
+// Signed provider evidence only. A completed call does not identify who hung up.
+const terminalStatuses=new Set(['completed','busy','failed','no-answer','canceled']);
+function boundedInteger(value,max){
+ const raw=String(value??'');if(!/^\d{1,10}$/.test(raw))return null;
+ const n=Number(raw);return Number.isSafeInteger(n)&&n>=0&&n<=max?n:null;
+}
+function providerEvidence(meta,body,status,receivedAt){
+ const raw=String(body.Timestamp??'');
+ const parsed=raw.length<=100?Date.parse(raw):NaN;
+ const at=Number.isFinite(parsed)?new Date(parsed).toISOString():receivedAt;
+ const seq=boundedInteger(body.SequenceNumber,1000000);
+ const last=Number.isSafeInteger(meta.providerSequence)?meta.providerSequence:null;
+ const terminal=meta.status==='COMPLETED';
+ const stage={initiated:'initiatedAt',ringing:'ringingAt','in-progress':'answeredAt'}[status];
+ if(stage&&(!meta[stage]||at<meta[stage]))meta[stage]=at;
+ if(terminal)return;
+ if(!terminalStatuses.has(status)&&last!==null&&seq!==null&&seq<last)return;
+ const rank={initiated:0,ringing:1,'in-progress':2};
+ if(!terminalStatuses.has(status)&&rank[status]<rank[meta.providerStatus])return;
+ if(seq!==null)meta.providerSequence=last===null?seq:Math.max(last,seq);
+ meta.providerStatus=status;meta.lastProviderEventAt=receivedAt;
+ if(terminalStatuses.has(status)){
+  meta.status='COMPLETED';meta.endedAt=at;
+  meta.durationSeconds=boundedInteger(body.CallDuration,604800);
+  const sip=boundedInteger(body.SipResponseCode,699);
+  meta.sipResponseCode=sip!==null&&sip>=100?sip:null;
+  meta.providerErrorCode=boundedInteger(body.ErrorCode,99999999);
+ }
+}
+function evidenceView(m){
+ const duration=Number.isSafeInteger(m.durationSeconds)?m.durationSeconds:null;
+ const connected=Boolean(m.answeredAt)||m.providerStatus==='completed';
+ const outcome=m.status==='COMPLETED'?(m.providerStatus==='completed'?'connected_completed':
+  ({busy:'busy','no-answer':'no_answer',failed:'provider_failed',canceled:'canceled'}[m.providerStatus]||'unknown')):
+  (connected?'connected_in_progress':'pending');
+ return {initiatedAt:m.initiatedAt||'',ringingAt:m.ringingAt||'',answeredAt:m.answeredAt||'',
+  durationSeconds:duration,sipResponseCode:m.sipResponseCode??null,providerErrorCode:m.providerErrorCode??null,
+  outcome,disconnectParty:'unknown',connected};
+}
 function validAttemptId(x){return /^ccv3_[a-f0-9]{32}$/.test(String(x||''));}
 function signed(req,cfg){
  return V3.verifyTwilioForm(req,{authToken:cfg.authToken,
@@ -527,7 +566,7 @@ function register(app,{auth,getContext}){
   const phone=V3.phone(req.body?.phone);if(!phone)return fail(res,400,'PHONE_INVALID');
   let conn;try{conn=await x.ctx.mysqlPool.getConnection();
    const [events]=await conn.query('SELECT id,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type=? ORDER BY created_at DESC LIMIT 500',[x.tenant,TYPE]);
-   const history=(events||[]).map(e=>({id:e.id,...parseAttempt(e)})).filter(m=>m.manual===true&&m.phone===phone&&Number(m.tenantId)===x.tenant&&(req.user.role==='owner'||m.actorId===String(req.user.id))).slice(0,25).map(m=>({attemptId:m.id,status:m.status,providerStatus:m.providerStatus||'',callSid:m.childCallSid||'',startedAt:m.startedAt||m.createdAt,endedAt:m.endedAt||''}));
+   const history=(events||[]).map(e=>({id:e.id,...parseAttempt(e)})).filter(m=>m.manual===true&&m.phone===phone&&Number(m.tenantId)===x.tenant&&(req.user.role==='owner'||m.actorId===String(req.user.id))).slice(0,25).map(m=>({attemptId:m.id,status:m.status,providerStatus:m.providerStatus||'',callSid:m.childCallSid||'',startedAt:m.startedAt||m.createdAt,endedAt:m.endedAt||'',...evidenceView(m)}));
    res.setHeader('Cache-Control','no-store');return res.json({ok:true,history,source:'SIGNED_TWILIO_AND_MYSQL'});
   }catch{return fail(res,503,'CALL_HISTORY_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
  });
@@ -623,17 +662,14 @@ function register(app,{auth,getContext}){
     if(!meta||Number(meta.tenantId)!==Number(r[0].tenant_id)||!['DIALING','COMPLETED'].includes(meta.status))throw Error('ATTEMPT_NOT_ACTIVE');
     if(req.body?.ParentCallSid&&meta.parentCallSid!==req.body.ParentCallSid)throw Error('CALL_ID_MISMATCH');
     if(meta.childCallSid&&meta.childCallSid!==callSid)throw Error('CALL_ID_MISMATCH');
-    if(meta.status==='COMPLETED'&&!meta.handoffPending)return;
-    if(meta.status!=='COMPLETED'){
-     meta.childCallSid=callSid;meta.providerStatus=providerStatus;
-     meta.lastProviderEventAt=new Date().toISOString();
-     if(['completed','busy','failed','no-answer','canceled'].includes(providerStatus)){
-      meta.status='COMPLETED';meta.endedAt=meta.lastProviderEventAt;
-     }
-    }
+    const before=JSON.stringify(meta);
+    const alreadyCompleted=meta.status==='COMPLETED';
+    if(!alreadyCompleted)meta.childCallSid=callSid;
+    providerEvidence(meta,req.body,providerStatus,new Date().toISOString());
+    if(alreadyCompleted&&!meta.handoffPending&&before===JSON.stringify(meta))return;
     // A missing optional outbox must not roll back a signed end of call and
     // leave the AM locked in DIALING. A replay can retry the handoff.
-    if(meta.status==='COMPLETED'){
+    if(meta.status==='COMPLETED'&&(!alreadyCompleted||meta.handoffPending)){
      try{
       await handoffs.append(conn,Number(meta.tenantId),'call.completed',attemptId);
       delete meta.handoffPending;
@@ -648,6 +684,37 @@ function register(app,{auth,getContext}){
    });
    return res.status(200).send('OK');
   }catch{return fail(res,503,'VOICE_STATUS_SAVE_UNCONFIRMED')}
+ });
+ // Read-only daily coaching rollup; UTC day of attempt creation, never an inferred sales total.
+ app.get(WEB+'/owner/daily-review',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  if(req.user?.role!=='owner'||req.user.active===false)return fail(res,403,'OWNER_REQUIRED');
+  const x=selectedContext(req,res,getContext);if(!x)return;let conn;
+  const date=String(req.query?.date||new Date().toISOString().slice(0,10));
+  const start=new Date(date+'T00:00:00Z');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(start.getTime())||start.toISOString().slice(0,10)!==date)return fail(res,400,'INVALID_REVIEW_DATE');
+  const next=new Date(start.getTime()+86400000);
+  try{
+   conn=await x.ctx.mysqlPool.getConnection();
+   const [rows]=await conn.query('SELECT id,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND created_at>=? AND created_at<? ORDER BY created_at DESC LIMIT 5001',
+    [x.tenant,TYPE,date+' 00:00:00',next.toISOString().slice(0,10)+' 00:00:00']);
+   if(!Array.isArray(rows)||rows.length>5000)return fail(res,503,'REVIEW_COVERAGE_INCOMPLETE');
+   const grouped=new Map();
+   for(const row of rows){
+    const m=parseAttempt(row);
+    if(!m||Number(m.tenantId)!==x.tenant||Number(row.tenant_id)!==x.tenant||!m.actorId)return fail(res,503,'REVIEW_EVIDENCE_INVALID');
+    if(!String(m.createdAt||'').startsWith(date))continue;
+    if(!['DIALING','COMPLETED'].includes(m.status))continue;
+    const id=String(m.actorId),v=evidenceView(m);
+    const g=grouped.get(id)||{actorId:id,attempts:0,connected:0,completed:0,busy:0,noAnswer:0,failed:0,canceled:0,pending:0,knownDurationSeconds:0,durationKnownCount:0};
+    g.attempts++;if(v.connected)g.connected++;
+    if(m.status==='COMPLETED')g.completed++;else g.pending++;
+    const key={busy:'busy',no_answer:'noAnswer',provider_failed:'failed',canceled:'canceled'}[v.outcome];if(key)g[key]++;
+    if(v.durationSeconds!==null){g.knownDurationSeconds+=v.durationSeconds;g.durationKnownCount++;}
+    grouped.set(id,g);
+   }
+   return res.json({ok:true,date,timeZone:'UTC',source:'SIGNED_TWILIO_AND_MYSQL',managers:[...grouped.values()]});
+  }catch{return fail(res,503,'CALL_REVIEW_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
  });
  app.get(ROOT+'/:id/call-history',auth,async(req,res)=>{
   const x=selectedContext(req,res,getContext);if(!x)return;let conn;
@@ -664,7 +731,7 @@ function register(app,{auth,getContext}){
     .slice(0,25).map(m=>({attemptId:m.id,status:m.status,providerStatus:m.providerStatus||'',
      parentCallSid:m.parentCallSid||'',callSid:m.childCallSid||'',
      startedAt:m.startedAt||m.createdAt,endedAt:m.endedAt||'',
-     actorId:m.actorId}));
+     actorId:m.actorId,...evidenceView(m)}));
    res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,accountId:id,history,source:'SIGNED_TWILIO_AND_MYSQL'});
   }catch{return fail(res,503,'CALL_HISTORY_UNAVAILABLE')}
