@@ -4625,9 +4625,3026 @@ process.once('SIGINT',()=>gracefulShutdown('SIGINT'));process.once('SIGTERM',()=
 
 // Kim AI Fabric: bounded autonomous intelligence layer. All actions remain policy-gated.
 app.get('/api/kim/intelligence/readiness',auth,async(req,res)=>{res.json({ok:true,readiness:KIM_INTELLIGENCE.readiness()});});
-app.post('/api/kim/intelligence/plan',auth,async(req,res)=>{try{const plan=KIM_INTELLIGENCE.safeAgentPlan(req.body?.request||'',{tenantId:req.tenantId,userId:req.user?.id});res.json({ok:true,plan});}catch(e){res.status(400).json({error:'Kim could not prepare
-... 370203 bytes omitted ...
-status(Number(e.status)||403).json({ok:false,error:String(e.message||'WORKSPACE_UNAVAILABLE')});}
+app.post('/api/kim/intelligence/plan',auth,async(req,res)=>{try{const plan=KIM_INTELLIGENCE.safeAgentPlan(req.body?.request||'',{tenantId:req.tenantId,userId:req.user?.id});res.json({ok:true,plan});}catch(e){res.status(400).json({error:'Kim could not prepare a safe plan.',detail:e.message});}});
+app.get('/api/kim/fabric/readiness',auth,(req,res)=>res.json({ok:true,version:BUILD_VERSION,readiness:KIM_AI_FABRIC.readiness(process.env)}));
+app.get('/api/kim/fabric/features',auth,(req,res)=>res.json({ok:true,features:KIM_AI_FABRIC.FEATURES.map(([id,name,description])=>({id,name,description,status:'ready'}))}));
+app.post('/api/kim/fabric/mask-context',auth,(req,res)=>res.json({ok:true,masked:KIM_AI_FABRIC.mask(req.body?.context||{})}));
+app.post('/api/kim/fabric/lead-score',auth,(req,res)=>res.json({ok:true,score:KIM_AI_FABRIC.scoreLead(req.body?.lead||{})}));
+app.post('/api/kim/fabric/forecast',auth,(req,res)=>res.json({ok:true,forecast:KIM_AI_FABRIC.forecast(Array.isArray(req.body?.leads)?req.body.leads:[])}));
+app.post('/api/kim/fabric/intent',auth,(req,res)=>res.json({ok:true,...KIM_AI_FABRIC.intent(req.body?.text||'')}));
+app.post('/api/kim/fabric/duplicates',auth,(req,res)=>res.json({ok:true,candidates:KIM_AI_FABRIC.duplicateCandidates(Array.isArray(req.body?.records)?req.body.records:[])}));
+app.post('/api/kim/fabric/ui-hints',auth,(req,res)=>res.json({ok:true,...KIM_AI_FABRIC.uiHints(req.user?.role||'team',req.body?.context||{})}));
+app.post('/api/kim/fabric/handoff',auth,(req,res)=>res.json({ok:true,handoff:KIM_AI_FABRIC.handoff(req.body||{})}));
+app.post('/api/kim/fabric/action-policy',auth,(req,res)=>res.json({ok:true,action:String(req.body?.action||''),policy:KIM_AI_FABRIC.actionPolicy(req.body?.action,req.user?.role)}));
+app.post('/api/kim/fabric/agent-plan',auth,async(req,res)=>{
+  const request=String(req.body?.request||'').slice(0,4000);
+  const classified=KIM_AI_FABRIC.intent(request);
+  const proposed=[
+    classified.intent==='payment'?'review_payment_context':
+    classified.intent==='fulfillment'?'inspect_fulfillment_status':
+    classified.intent==='sales'?'prepare_sales_context':
+    classified.intent==='appointment'?'prepare_schedule_options':'summarize_request'
+  ];
+  const policies=proposed.map(action=>({action,policy:KIM_AI_FABRIC.actionPolicy(action,req.user?.role)}));
+  res.json({ok:true,mode:'bounded_autonomy',request:KIM_AI_FABRIC.mask({request}),intent:classified,proposedActions:policies,requiresHuman:policies.some(x=>!x.policy.allowed)});
+});
+
+app.get('/api/enterprise/global-readiness',auth,(req,res)=>{if(!['owner','manager'].includes(req.user.role))return res.status(403).json({error:'Enterprise architecture oversight is restricted to management.'});res.json({ok:true,version:BUILD_VERSION,architectureVersion:ARCHITECTURE_VERSION,readiness:GLOBAL_READINESS.readiness(process.env),enterprise:enterpriseReadiness()});});
+
+
+// ===== V32.6.0 KIM OPERATING SYSTEM =====
+// Operational expansion: production telemetry, preflight, DTF optimization, vendor routing,
+// lead intelligence, workforce separation, audit-chain telemetry and infrastructure readiness.
+function kim326Store(){const m=megaData();return KIM326.ensure(m)}
+function kim326Allowed(req,area){return KIM326.can(req.user?.role,area)}
+function kim326Guard(area){return (req,res,next)=>{if(!kim326Allowed(req,area))return res.status(403).json({error:`Kim OS capability denied: ${area}`});next()}}
+function kim326ProductionRows(m){return (m.productionPipeline||[]).map(p=>{const d=kim326Store();if(!d.stageHistory.some(x=>x.productionId===p.id)){d.stageHistory.push({id:KIM326.id('stage'),productionId:p.id,orderId:p.orderId,from:'',to:KIM326.normalizeStage(p.stage),at:p.createdAt||now(),actorId:'migration',actorName:'SBC V32.6 migration'})}p.stage=KIM326.normalizeStage(p.stage);return {...p,telemetry:KIM326.stageTelemetry(d,p),overdue:KIM326.overdue(d,p)}})}
+
+app.get('/api/kim/ops326/readiness',auth,kim326Guard('telemetry'),async(req,res)=>{
+  const m=v24ProductionStore();v24EnsurePipelineForPaidOrders(m);const d=kim326Store();const rows=kim326ProductionRows(m);const jobs=m.fulfillmentJobs||[];
+  const customers=db.customers||[];const leads=customers.filter(c=>String(c.status||'').toLowerCase()==='lead');
+  const overdueJobs=rows.filter(x=>x.overdue).length;const cpu=process.cpuUsage();
+  res.json({ok:true,version:KIM326.VERSION,slogan:'Run the business. Don\'t just chase the business.',role:KIM326.roleCapabilities(req.user.role),protected:KIM326.capabilities().protected,production:{stages:KIM326.STAGES,counts:Object.fromEntries(KIM326.STAGES.map(s=>[s,rows.filter(x=>x.stage===s).length])),overdue4h:overdueJobs,rows:rows.slice(0,200)},leads:{raw:leads.length,verified:leads.filter(x=>x.emailVerified).length,elite:leads.filter(x=>x.leadTier==='Elite Target').length},vendors:d.vendorHealth,telemetry:{latency:d.latency.slice(0,100),cpu:{user:cpu.user,system:cpu.system},uptimeSeconds:Math.floor(process.uptime())},trl:{current:Number(process.env.SBC_TRL||8.5),target:9},blueGreen:d.blueGreen,features:KIM326.capabilities().features,featureMatrix:KIM326.FEATURE_MATRIX});
+});
+
+app.get('/api/kim/ops326/production',auth,kim326Guard('production'),async(req,res)=>{const m=v24ProductionStore();v24EnsurePipelineForPaidOrders(m);const d=kim326Store();const rows=kim326ProductionRows(m);await megaSave(m);res.json({ok:true,stages:KIM326.STAGES,rows})});
+app.patch('/api/kim/ops326/production/:id',auth,kim326Guard('production'),async(req,res)=>{const m=v24ProductionStore();const d=kim326Store();const p=m.productionPipeline.find(x=>x.id===req.params.id);if(!p)return res.status(404).json({error:'Production record not found.'});const next=req.body?.stage?KIM326.normalizeStage(req.body.stage):KIM326.normalizeStage(p.stage);if(next!==KIM326.normalizeStage(p.stage))KIM326.recordStage(d,p,next,req.user);if(req.body?.notes!==undefined)p.notes=String(req.body.notes||'').slice(0,4000);if(req.body?.blockedReason!==undefined)p.blockedReason=String(req.body.blockedReason||'').slice(0,1000);p.updatedAt=now();await megaSave(m);audit(req.user,'kim326_production_update',`Kim OS moved ${p.orderNumber||p.id} to ${p.stage}`,{productionId:p.id,stage:p.stage});res.json({...p,telemetry:KIM326.stageTelemetry(d,p),overdue:KIM326.overdue(d,p)})});
+app.post('/api/kim/ops326/production/bulk-status',auth,kim326Guard('production'),async(req,res)=>{const ids=Array.isArray(req.body?.ids)?req.body.ids.map(String):[];const next=KIM326.normalizeStage(req.body?.stage);if(!ids.length)return res.status(400).json({error:'ids are required.'});const m=v24ProductionStore(),d=kim326Store(),updated=[],errors=[];for(const pid of ids){const p=m.productionPipeline.find(x=>String(x.id)===pid);if(!p){errors.push({id:pid,error:'not found'});continue}try{if(next!==KIM326.normalizeStage(p.stage))KIM326.recordStage(d,p,next,req.user);updated.push(p.id)}catch(e){errors.push({id:pid,error:e.message})}}await megaSave(m);audit(req.user,'kim326_bulk_status',`Bulk moved ${updated.length} production records to ${next}`,{ids:updated,errors});res.json({ok:errors.length===0,updated,errors})});
+
+app.post('/api/kim/ops326/preflight',auth,kim326Guard('production'),(req,res)=>{try{const b=Buffer.from(String(req.body?.dataBase64||'').replace(/^data:[^;]+;base64,/,'') ,'base64');if(!b.length)return res.status(400).json({error:'dataBase64 is required.'});res.json({ok:true,preflight:KIM326.rasterPreflight(b,req.body?.mime,req.body?.physicalWidthIn,req.body?.physicalHeightIn)})}catch(e){res.status(400).json({error:e.message})}});
+app.post('/api/kim/ops326/dtf-optimize',auth,kim326Guard('production'),(req,res)=>res.json({ok:true,optimization:KIM326.optimizeDtf(Array.isArray(req.body?.items)?req.body.items:[],req.body?.sheetWidth||22,req.body?.sheetHeight||60,req.body?.gap||.15)}));
+app.post('/api/kim/ops326/proof',auth,kim326Guard('production'),(req,res)=>res.json({ok:true,html:KIM326.proofHtml(req.body?.production||{},req.body?.brand||{})}));
+app.post('/api/kim/ops326/asset-lock',auth,kim326Guard('production'),async(req,res)=>{const m=v24ProductionStore();const d=kim326Store();const p=m.productionPipeline.find(x=>x.id===req.body?.productionId);const a=m.productionArtwork.find(x=>x.id===req.body?.artworkId);if(!p||!a)return res.status(404).json({error:'Production or artwork not found.'});if(a.lockedHash)return res.status(409).json({error:'Asset is already locked.'});const data=Buffer.from(a.dataBase64||'','base64');a.sha256=crypto.createHash('sha256').update(data).digest('hex');a.lockedHash=a.sha256;a.lockedAt=now();a.lockedBy=req.user.id;a.immutable=true;d.assetVault.unshift({id:KIM326.id('vault'),productionId:p.id,artworkId:a.id,sha256:a.sha256,sessionId:req.session?.id||'',lockedAt:a.lockedAt,lockedBy:req.user.id,mode:'content-addressed-immutable'});await megaSave(m);audit(req.user,'kim326_asset_locked',`Locked approved asset ${a.name}`,{productionId:p.id,artworkId:a.id,sha256:a.sha256});res.json({ok:true,asset:{id:a.id,name:a.name,sha256:a.sha256,lockedAt:a.lockedAt,immutable:true}})});
+app.get('/api/kim/ops326/asset-vault',auth,kim326Guard('production'),(req,res)=>{const d=kim326Store();res.json({ok:true,mode:'content-addressed-immutable',items:d.assetVault.slice(0,200)})});
+app.post('/api/kim/ops326/shipping-webhook',async(req,res)=>{const secret=String(process.env.SBC_SHIPPING_WEBHOOK_SECRET||'');const sig=String(req.get('x-sbc-signature')||'');const body=JSON.stringify(req.body||{});if(!secret)return res.status(503).json({ok:false,error:'shipping_webhook_secret_not_configured'});const expected=crypto.createHmac('sha256',secret).update(body).digest('hex');const sigBytes=Buffer.from(sig),expectedBytes=Buffer.from(expected);if(!sig||sigBytes.length!==expectedBytes.length||!crypto.timingSafeEqual(sigBytes,expectedBytes))return res.status(401).json({error:'Invalid webhook signature.'});const m=megaData();const d=kim326Store();const job=m.fulfillmentJobs.find(x=>String(x.id)===String(req.body?.jobId));if(!job)return res.status(404).json({error:'Fulfillment job not found.'});job.trackingNumber=String(req.body?.trackingNumber||job.trackingNumber||'');job.vendorStatus=String(req.body?.status||'tracking_update');if(['delivered','fulfilled','completed','complete'].includes(String(req.body?.status||'').toLowerCase()))job.status=String(req.body.status).toLowerCase();job.updatedAt=now();syncOrderFulfillmentLifecycle(job.orderId);d.vendorEvents.unshift({id:KIM326.id('ship'),jobId:job.id,status:job.vendorStatus,trackingNumber:job.trackingNumber,at:now()});await megaSave(m);res.json({ok:true,jobId:job.id,status:job.vendorStatus,trackingNumber:job.trackingNumber})});
+app.get('/api/kim/ops326/vendor-health',auth,kim326Guard('vendors'),(req,res)=>{const names=['4over4','VistaPrint','GoDaddy','Square','Twilio','Email','OpenAI'];const out={};for(const n of names){const env=n==='4over4'?Boolean(secretValue('FOUROVER4_API_KEY','FOUROVER4_API_KEY')):n==='VistaPrint'?Boolean(secretValue('VISTAPRINT_API_KEY','VISTAPRINT_API_KEY')):n==='GoDaddy'?Boolean(secretValue('GODADDY_PAT','GODADDY_PAT')):n==='Square'?squareConfigured():n==='Twilio'?Boolean(process.env.TWILIO_ACCOUNT_SID&&process.env.TWILIO_AUTH_TOKEN):n==='Email'?Boolean(process.env.SBC_SMTP_HOST):Boolean(process.env.OPENAI_API_KEY);out[n]={configured:env,status:env?'READY':'STANDBY',checkedAt:now()}}res.json({ok:true,providers:out})});
+app.post('/api/kim/ops326/vendor-route',auth,kim326Guard('vendors'),(req,res)=>{const providers=req.body?.providers||{fourOverFour:{enabled:true,cost:req.body?.fourOverFourCost,etaHours:req.body?.fourOverFourEta},vistaPrint:{enabled:true,cost:req.body?.vistaPrintCost,etaHours:req.body?.vistaPrintEta}};const decision=KIM326.routeVendor(req.body?.job||{},providers);const d=kim326Store();d.routing.lastDecision={at:now(),decision,jobId:req.body?.job?.id||''};res.json({ok:true,decision,liveRouting:Boolean(process.env.FOUROVER4_API_KEY||process.env.VISTAPRINT_API_KEY)})});
+app.post('/api/kim/ops326/vendor-stage',auth,kim326Guard('vendors'),async(req,res)=>{const provider=String(req.body?.provider||'');const job=req.body?.job||{};const payload={provider,jobId:job.id||'',orderId:job.orderId||'',product:job.product||'',quantity:Number(job.quantity||1),requirements:job.requirements||{},files:Array.isArray(job.files)?job.files:[],idempotencyKey:job.idempotencyKey||`sbc:${job.id||KIM326.id('job')}:${provider}`};const d=kim326Store();d.vendorEvents.unshift({id:KIM326.id('vout'),provider,jobId:job.id||'',payload,status:'STAGED',at:now()});res.status(201).json({ok:true,mode:'staged-until-provider-contract-is-configured',payload})});
+app.post('/api/kim/ops326/vendor-failover',auth,kim326Guard('vendors'),async(req,res)=>{const d=kim326Store();const jobId=String(req.body?.jobId||'');const from=String(req.body?.from||'');const to=String(req.body?.to||'');if(!to)return res.status(400).json({error:'Alternate provider required.'});d.vendorEvents.unshift({id:KIM326.id('failover'),jobId,from,to,reason:String(req.body?.reason||'provider timeout'),at:now()});res.json({ok:true,jobId,from,to,mode:'failover decision recorded; live resubmission requires configured provider adapter'})});
+app.post('/api/kim/ops326/godaddy/provision',auth,kim326Guard('vendors'),async(req,res)=>{const domain=String(req.body?.domain||'').trim().toLowerCase();if(!domain)return res.status(400).json({error:'domain is required.'});const live=Boolean(secretValue('GODADDY_PAT','GODADDY_PAT'));res.json({ok:true,domain,mode:live?'provider-ready':'staged',action:'domain_and_dns_provisioning',liveExecution:live,warning:live?'Live provider execution is enabled only through the configured adapter.':'Set GODADDY_PAT and approved auto-execution policy to perform provider actions.'})});
+app.post('/api/kim/ops326/subdomain-stage',auth,kim326Guard('vendors'),(req,res)=>{const d=kim326Store();const slug=String(req.body?.slug||'demo').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,60);const parent=String(req.body?.parentDomain||'').toLowerCase();const rec={id:KIM326.id('stageurl'),slug,parent,host:parent?`${slug}.${parent}`:`${slug}.sbc-demo.local`,isolated:true,status:'STAGED',createdAt:now(),createdBy:req.user.id};d.vendorEvents.unshift(rec);res.status(201).json({ok:true,staging:rec})});
+app.post('/api/kim/ops326/statement-parse',auth,kim326Guard('vendors'),(req,res)=>res.json({ok:true,parsed:KIM326.parseInvoice(req.body?.text||'')}));
+
+app.post('/api/kim/ops326/expense',auth,kim326Guard('vendors'),async(req,res)=>{const d=kim326Store();const rec={id:KIM326.id('expense'),orderId:String(req.body?.orderId||''),amount:Number(req.body?.amount||0),vendor:String(req.body?.vendor||''),category:String(req.body?.category||'handling'),notes:String(req.body?.notes||'').slice(0,1000),createdAt:now(),createdBy:req.user.id};d.expenses.unshift(rec);await megaSave(megaData());audit(req.user,'kim326_expense_recorded',`Recorded vendor expense for ${rec.orderId}`,rec);res.status(201).json({ok:true,expense:rec})});
+app.get('/api/kim/ops326/expenses',auth,kim326Guard('telemetry'),(req,res)=>res.json({ok:true,expenses:kim326Store().expenses.slice(0,500)}));
+
+app.post('/api/kim/ops326/lead-validate',auth,async(req,res)=>{if(!kim326Allowed(req.user.role,'leads'))return res.status(403).json({error:'Lead capability denied.'});const rows=Array.isArray(req.body?.leads)?req.body.leads:[req.body?.lead];const results=rows.filter(Boolean).map(x=>({...x,validation:KIM326.validateLead(x)}));res.json({ok:true,total:results.length,valid:results.filter(x=>x.validation.valid).length,rejected:results.filter(x=>!x.validation.valid).length,results})});
+app.post('/api/kim/ops326/lead-review',auth,kim326Guard('leads'),async(req,res)=>{const d=kim326Store();const lead=req.body?.lead||{};const validation=KIM326.validateLead(lead);const tier=lead.emailVerified?'Elite Target':validation.valid?'Verified Target':'Needs Review';const rec={id:KIM326.id('leadreview'),leadId:String(lead.id||''),tier,validation,at:now(),reviewedBy:req.user.id};d.leadReviews.unshift(rec);res.json({ok:true,review:rec})});
+app.post('/api/kim/ops326/reply-analysis',auth,kim326Guard('leads'),(req,res)=>res.json({ok:true,sentiment:KIM326.sentiment(req.body?.text||'')}));
+app.post('/api/kim/ops326/followup',auth,async(req,res)=>{if(!kim326Allowed(req.user.role,'sales')&&!kim326Allowed(req.user.role,'leads'))return res.status(403).json({error:'Follow-up capability denied.'});const d=kim326Store();const rec={id:KIM326.id('follow'),leadId:String(req.body?.leadId||''),dueAt:String(req.body?.dueAt||new Date(Date.now()+48*3600000).toISOString()),reason:String(req.body?.reason||'demo activity'),createdAt:now(),createdBy:req.user.id};d.followups.unshift(rec);res.status(201).json({ok:true,followup:rec})});
+app.get('/api/kim/ops326/conversion',auth,kim326Guard('telemetry'),(req,res)=>{const cs=db.customers||[];const raw=cs.filter(c=>c.source&&/lead|research|web/i.test(c.source)||String(c.status||'').toLowerCase()==='lead').length;const opp=cs.filter(c=>String(c.pipelineStage||'').toLowerCase().includes('opportun')).length;const customers=cs.filter(c=>String(c.status||'').toLowerCase()==='customer').length;res.json({ok:true,rawLeads:raw,activeOpportunities:opp,customers,leadToOpportunityRate:raw?Number((opp/raw*100).toFixed(2)):0,opportunityToCustomerRate:opp?Number((customers/opp*100).toFixed(2)):0,generatedAt:now()})});
+
+app.get('/api/kim/ops326/workforce',auth,kim326Guard('workforce'),(req,res)=>{const users=(db.users||[]).filter(u=>u.active!==false).map(u=>({id:u.id,name:u.name||u.username,username:u.username,role:u.role,mode:KIM326.roleCapabilities(u.role).mode,active:u.active!==false,lastSeen:u.lastSeenAt||null,capabilities:KIM326.roleCapabilities(u.role)}));res.json({ok:true,owner:users.filter(u=>u.role==='owner'),kim:users.filter(u=>u.role==='kim_operator'),salesManager:users.filter(u=>u.role==='caller'),leadGenerator:users.filter(u=>u.role==='lead_researcher'),fulfillment:users.filter(u=>u.role==='fulfillment'),users})});
+app.post('/api/kim/ops326/delegate',auth,kim326Guard('workforce'),async(req,res)=>{const target=(db.users||[]).find(u=>String(u.id)===String(req.body?.userId));if(!target)return res.status(404).json({error:'Team member not found.'});const d=kim326Store();const rec={id:KIM326.id('delegate'),taskId:String(req.body?.taskId||''),userId:target.id,userName:target.name||target.username,assignment:String(req.body?.assignment||'').slice(0,500),createdBy:req.user.id,createdAt:now()};d.delegations.unshift(rec);audit(req.user,'kim326_task_delegated',`Delegated work to ${rec.userName}`,rec);res.status(201).json({ok:true,delegation:rec})});
+app.get('/api/kim/ops326/audit-chain',auth,kim326Guard('telemetry'),(req,res)=>res.json({ok:true,chain:kim326Store().auditChain.slice(0,200),integrity:'hash-chained append-only audit records'}));
+app.post('/api/kim/ops326/audit-chain',auth,async(req,res)=>{const d=kim326Store();const rec={id:KIM326.id('audit'),actorId:req.user.id,actorRole:req.user.role,event:String(req.body?.event||'operation'),meta:req.body?.meta||{},at:now()};const h=KIM326.hashAudit(d,rec);await megaSave(megaData());res.status(201).json({ok:true,hash:h,record:d.auditChain[0]})});
+app.get('/api/kim/ops326/telemetry',auth,kim326Guard('telemetry'),(req,res)=>{const d=kim326Store();const jobs=megaData().fulfillmentJobs||[];const failed=jobs.filter(j=>j.status==='failed').length;const processing=jobs.filter(j=>j.status==='processing').length;const revenue=(db.orders||[]).filter(o=>String(o.paymentStatus||'').toLowerCase()==='paid').reduce((a,o)=>a+Number(o.price||0),0);res.json({ok:true,metrics:{queue:jobs.length,processing,failed,revenue,leadCount:(db.customers||[]).filter(c=>c.status==='Lead').length,openTasks:(db.tasks||[]).filter(t=>t.status!=='Completed').length,latency:d.latency.slice(0,100)},lockManager:{configured:Boolean(process.env.SBC_REDIS_URL||process.env.REDIS_URL),status:redisReady?'SYNCHRONIZED':'STANDBY'},scaling:{pm2Detected:Boolean(process.env.pm_id||process.env.PM2_HOME),memoryMB:Math.round(process.memoryUsage().rss/1048576),heapMB:Math.round(process.memoryUsage().heapUsed/1048576),uptimeSeconds:Math.floor(process.uptime())},backup:{storage:storageMode,lastDataFile:fs.existsSync(DATA_FILE)?fs.statSync(DATA_FILE).mtime.toISOString():null,mysql:Boolean(mysqlPool)},blueGreen:d.blueGreen,trl:{current:Number(process.env.SBC_TRL||8.5),target:9}})});
+app.post('/api/kim/ops326/blue-green',auth,ownerOnly,async(req,res)=>{const d=kim326Store();const color=String(req.body?.activeColor||'blue').toLowerCase();if(!['blue','green'].includes(color))return res.status(400).json({error:'activeColor must be blue or green'});d.blueGreen={...d.blueGreen,activeColor:color,updatedAt:now()};await megaSave(megaData());audit(req.user,'kim326_blue_green_switch',`Traffic target switched to ${color}`,d.blueGreen);res.json({ok:true,blueGreen:d.blueGreen})});
+
+app.get('/api/kim/ops326/feature-matrix',auth,kim326Guard('telemetry'),(req,res)=>res.json({ok:true,version:KIM326.VERSION,features:KIM326.FEATURE_MATRIX}));
+app.post('/api/kim/ops326/role-flags',auth,kim326Guard('workforce'),async(req,res)=>{const target=(db.users||[]).find(u=>String(u.id)===String(req.body?.userId));if(!target)return res.status(404).json({error:'Team member not found.'});const protectedKeys=['pricing','refunds','credentials','ownerSecurity','permanentDeletion','destructiveInfrastructure','kimAuthority'];const flags=(req.body?.flags&&typeof req.body.flags==='object')?req.body.flags:{};const safe={};for(const [k,v] of Object.entries(flags))if(!protectedKeys.includes(k))safe[k]=Boolean(v);const d=kim326Store();d.roleFlags=d.roleFlags||{};d.roleFlags[target.id]={...d.roleFlags[target.id],...safe,updatedAt:now(),updatedBy:req.user.id};await megaSave(megaData());audit(req.user,'kim326_role_flags_changed',`Updated operational feature flags for ${target.name||target.username}`,{userId:target.id,flags:safe});res.json({ok:true,userId:target.id,flags:d.roleFlags[target.id],protectedKeys})});
+app.get('/api/kim/ops326/employee-ops',auth,kim326Guard('workforce'),(req,res)=>{const d=kim326Store();res.json({ok:true,delegations:d.delegations.slice(0,200),roleFlags:d.roleFlags||{},policy:'Kim may stop/reassign operational work; account deletion and protected authority remain Romeo-only.'})});
+app.post('/api/kim/ops326/employee-ops/:taskId/stop',auth,kim326Guard('workforce'),async(req,res)=>{const task=(db.tasks||[]).find(t=>String(t.id)===String(req.params.taskId));if(!task)return res.status(404).json({error:'Task not found.'});task.status='Stopped by Kim';task.updatedAt=now();const d=kim326Store();d.delegations.unshift({id:KIM326.id('stop'),taskId:task.id,assignment:'Operational task stopped',createdBy:req.user.id,createdAt:now()});await saveData();audit(req.user,'kim326_employee_operation_stopped',`Stopped task ${task.id}`,{taskId:task.id});res.json({ok:true,task})});
+app.post('/api/kim/ops326/lead-discovery',auth,kim326Guard('leads'),(req,res)=>{const records=Array.isArray(req.body?.records)?req.body.records:[];const allowed=records.filter(x=>x&&x.sourceType!=='restricted'&&x.businessName);const cleaned=allowed.map(x=>({...x,validation:KIM326.validateLead(x),source:'approved-input-adapter'}));res.json({ok:true,mode:'compliant-source-adapter',accepted:cleaned.length,rejected:records.length-cleaned.length,records:cleaned})});
+app.post('/api/kim/ops326/modification-check',auth,kim326Guard('production'),(req,res)=>{const m=megaData(),job=m.fulfillmentJobs.find(x=>String(x.id)===String(req.body?.jobId));if(!job)return res.status(404).json({error:'Fulfillment job not found.'});const locked=['processing','submitted','fulfilled','delivered','complete'].includes(String(job.status||'').toLowerCase())||['processing','submitted'].includes(String(job.vendorStatus||'').toLowerCase());res.json({ok:true,jobId:job.id,modifiable:!locked,reason:locked?'Vendor processing has started; modification is blocked.':'Modification window remains open.'})});
+
+app.post('/api/kim/ops326/ai',auth,kim326Guard('telemetry'),async(req,res)=>{const request=String(req.body?.request||'').slice(0,12000);if(!request)return res.status(400).json({error:'request is required'});const key=process.env.OPENAI_API_KEY;if(!key)return res.json({ok:true,mode:'standby',configured:false,model:String(process.env.SBC_KIM_MASTER_MODEL||'gpt-6-astra'),message:'OPENAI_API_KEY is not configured; Kim OS prepared the workflow but did not call an external model.'});const model=String(process.env.SBC_KIM_MASTER_MODEL||'gpt-6-astra');try{const r=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{'content-type':'application/json','authorization':`Bearer ${key}`},body:JSON.stringify({model,input:request})});const j=await r.json();if(!r.ok)return res.status(502).json({error:'AI provider request failed.',providerStatus:r.status,detail:j?.error?.message||'Unknown provider error'});res.json({ok:true,mode:'live-provider',configured:true,model,responseId:j.id,output:j.output_text||j.output||j})}catch(e){res.status(502).json({error:'AI provider handshake failed.',detail:e.message})}});
+app.post('/api/kim/ops326/gap-scan',auth,kim326Guard('leads'),async(req,res)=>{const target=String(req.body?.url||'').trim();if(!target)return res.status(400).json({error:'url is required'});let u;try{u=new URL(/^https?:\/\//i.test(target)?target:`https://${target}`)}catch{return res.status(400).json({error:'Invalid URL.'})}if(!['http:','https:'].includes(u.protocol))return res.status(400).json({error:'Only HTTP(S) targets are allowed.'});const client=u.protocol==='https:'?https:http;const html=await new Promise((resolve,reject)=>{const q=client.get(u,{headers:{'user-agent':'SBC-Kim-GapScanner/1.0'},timeout:8000},r=>{let b='';r.on('data',c=>{b+=c;if(b.length>500000)r.destroy()});r.on('end',()=>resolve(b));r.on('error',reject)});q.on('error',reject);q.setTimeout(8000,()=>q.destroy(new Error('timeout')))}).catch(e=>null);if(html===null)return res.json({ok:true,mode:'standby',reachable:false,gaps:['site_unreachable_or_timeout']});const gaps=[];if(!/<title[^>]*>\s*[^<]+/i.test(html))gaps.push('missing_title');if(!/<meta[^>]+name=["\']description/i.test(html))gaps.push('missing_meta_description');if(!/<meta[^>]+name=["\']viewport/i.test(html))gaps.push('missing_mobile_viewport');if(!/<img[^>]+alt=/i.test(html))gaps.push('image_alt_coverage');if(!/https:/i.test(html))gaps.push('mixed_or_non_https_links');res.json({ok:true,reachable:true,gaps,bytes:html.length,notes:'Heuristic preflight only; it does not assert a commercial deficiency or scrape restricted data.'})});
+app.post('/api/kim/ops326/outreach-draft',auth,kim326Guard('leads'),(req,res)=>{const lead=req.body?.lead||{};const gaps=Array.isArray(req.body?.gaps)?req.body.gaps:[];const name=lead.contactName||'there';const biz=lead.businessName||'your business';const body=`Hi ${name},\n\nI was reviewing ${biz} online and noticed a few areas that may be worth tightening up: ${gaps.slice(0,4).join(', ')||'a few website presentation and conversion details'}.\n\nI put together a quick idea for what an updated version could look like. If you would like, I can send the preview and walk you through it.\n\n— Successful By Choice`;res.json({ok:true,subject:`A quick idea for ${biz}`,body,requiresHumanReview:true})});
+app.post('/api/kim/ops326/demo-staging',auth,kim326Guard('leads'),async(req,res)=>{const biz=String(req.body?.businessName||'Prospect').slice(0,120);const slug=biz.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,50)||'prospect';const m=megaData();const d=kim326Store();const rec={id:KIM326.id('demo'),businessName:biz,slug,status:'SANDBOX',isolated:true,sourceUrl:String(req.body?.sourceUrl||''),createdAt:now(),createdBy:req.user.id};d.vendorEvents.unshift(rec);m.websiteDemos=Array.isArray(m.websiteDemos)?m.websiteDemos:[];m.websiteDemos.unshift(rec);await megaSave(m);res.status(201).json({ok:true,demo:rec,message:'Isolated staging record created; deployment remains policy-gated.'})});
+
+// Login hardening: these helpers are intentionally idempotent. A missing helper must
+// never turn the entire authentication route into a runtime ReferenceError.
+// V32.1.3 credential hardening: scrypt-backed employee/demo passwords.
+// Owner authentication remains environment-secret based and is intentionally untouched.
+function hashPassword(password){
+  const salt=crypto.randomBytes(16).toString('hex');
+  const key=crypto.scryptSync(String(password||''),salt,64,{N:16384,r:8,p:1});
+  return `scrypt$${salt}$${key.toString('hex')}`;
+}
+function verifyPassword(password,encoded){
+  try{
+    const parts=String(encoded||'').split('$');
+    if(parts.length!==3||parts[0]!=='scrypt')return false;
+    const salt=parts[1],expected=Buffer.from(parts[2],'hex');
+    const actual=crypto.scryptSync(String(password||''),salt,expected.length,{N:16384,r:8,p:1});
+    return expected.length===actual.length&&crypto.timingSafeEqual(expected,actual);
+  }catch{return false}
+}
+const SEEDED_CREDENTIALS={
+  demo:'scrypt$22e57a35e4412f3ec155a11622e12455$b7d653a1b40f6cfbda9df9794b0d8df82e5f46049f38f81910dcc596bcca9548319a5ea9185c101aca21f489147b6aaf9dcec5784fb47f481fdf9fde71a632b3',
+  lorna:'scrypt$6f485c83558a2a65175100d9f9e92833$6faaafa8936906fe0abb5fd3e429824858b5679d3bf9a527af73b5719a46bf174ae4feafd70dbbbf4a58b307865f884329f97ba87b8c41ffda34e529dd7c1354'
+};
+function ensureDemoUser(){
+  db.users=db.users||[];
+  let u=db.users.find(x=>String(x.username||'').toLowerCase()==='demo');
+  if(!u){u={id:'usr_demo',tenantId:TENANT_DEFAULT_ID,username:'demo',name:'SBC Demo Viewer',role:'demo',active:true,mustChangePassword:false,passwordHash:SEEDED_CREDENTIALS.demo,expiresAt:'',createdAt:now(),demo:true};db.users.unshift(u);}
+  else {u.role='demo';u.active=true;u.demo=true;if(!u.passwordHash)u.passwordHash=SEEDED_CREDENTIALS.demo;u.mustChangePassword=false;}
+  return u;
+}
+function seedTeamLoginPassword(u,key){
+  if(!u)return;
+  if(!u.passwordHash){u.passwordHash=SEEDED_CREDENTIALS[key];u.mustChangePassword=true;}
+}
+
+function ensureOwnerUser(){
+  db.users=db.users||[];
+  let u=db.users.find(x=>String(x.username||'').toLowerCase()==='owner');
+  if(!u){
+    u={id:'usr_owner',tenantId:TENANT_DEFAULT_ID,username:'owner',name:'Romeo',role:'owner',active:true,mustChangePassword:false,createdAt:now()};
+    db.users.push(u);
+  } else {
+    u.role='owner'; u.active=u.active!==false; u.mustChangePassword=false; if(!Number.isSafeInteger(Number(u.tenantId))||Number(u.tenantId)<=0)u.tenantId=TENANT_DEFAULT_ID;
+  }
+  return u;
+}
+function ensureLornaUser(){
+  db.users=db.users||[];
+  let u=db.users.find(x=>/^(lorna)$/i.test(String(x.username||'')) || /^lorna\b/i.test(String(x.name||''))) || null;
+  if(!u){u={id:id('user'),tenantId:TENANT_DEFAULT_ID,username:'lorna',name:'Lorna',role:'fulfillment',active:true,mustChangePassword:true,passwordHash:'',expiresAt:'',createdAt:now()};db.users.unshift(u);}
+  seedTeamLoginPassword(u,'lorna');
+  return u;
+}
+
+// ===== V55.19 DURABLE WORKFORCE + LEAD INTELLIGENCE =====
+const LEAD_INTELLIGENCE_DEFAULTS={
+  opportunityType:'Unclassified',bookingPlatform:'',leadTemperature:'Cold',verificationStatus:'Unverified',
+  salesReady:false,verificationNotes:'',recommendedPackage:'',outreachStatus:'Not Contacted',
+  lastContacted:'',nextFollowUp:'',assignedRep:'',revenuePlayStatus:'Held',estimatedDealValue:0,
+  customerStatus:'Prospect',decisionMakerVerified:false,sourceResearchNotes:''
+};
+function leadIntel(c){
+  c.leadIntelligence=(c.leadIntelligence&&typeof c.leadIntelligence==='object')?c.leadIntelligence:{};
+  c.leadIntelligence={...LEAD_INTELLIGENCE_DEFAULTS,...c.leadIntelligence};
+  return c.leadIntelligence;
+}
+function normalizeLeadIntelligence(c){
+  const li=leadIntel(c);
+  li.salesReady=Boolean(li.salesReady);
+  li.estimatedDealValue=Math.max(0,Number(li.estimatedDealValue||0)||0);
+  return li;
+}
+function durableWorkforceUser(u){
+  if(!u||!u.username||String(u.username).toLowerCase()==='owner'||String(u.role)==='demo')return;
+  u.updatedAt=u.updatedAt||now();
+  // The password hash is preserved unless an explicit password change occurs.
+  return u;
+}
+async function persistWorkforceIdentity(u){
+  if(typeof MYSQL_RECOVERY_REQUIRED!=='undefined' && MYSQL_RECOVERY_REQUIRED) return;
+  if(typeof MYSQL_RECOVERY_EVALUATED!=='undefined' && !MYSQL_RECOVERY_EVALUATED) return;
+  if(!mysqlPool||!u||!u.username)return;
+  await mysqlPool.query(`INSERT INTO sbc_workforce_users(id,tenant_id,username,name,email,role,active,must_change_password,password_hash,expires_at,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE
+    name=VALUES(name),email=VALUES(email),role=VALUES(role),active=VALUES(active),
+    must_change_password=VALUES(must_change_password),password_hash=IF(VALUES(password_hash)='',password_hash,VALUES(password_hash)),
+    expires_at=VALUES(expires_at),updated_at=VALUES(updated_at)`,
+    [u.id,u.tenantId||TENANT_DEFAULT_ID,u.username,u.name||'',u.email||u.profile?.email||'',u.role||'caller',u.active===false?0:1,u.mustChangePassword?1:0,u.passwordHash||'',u.expiresAt||null,sqlDateTime(u.createdAt||now()),sqlDateTime(u.updatedAt||now())]);
+}
+function restoreDurableWorkforceIdentity(u){
+  if(!u||!u.username)return u;
+  // If a deployment package contains a stale seeded hash, never overwrite a real
+  // persisted password. MySQL rehydration is authoritative when available.
+  return u;
+}
+const LORNA_LEAD_SEED=[
+  {businessName:'Just A Guy Exterior Services, LLC',email:'justaguyexteriorservices@gmail.com',industry:'Home Improvement/Landscaping/Hardscaping',contactName:'Daniel Aday',phone:'1 786-970-6321',website:'',websiteStatus:'No Website',source:'Lorna — Lead Research',notes:'No verified website found. Facebook source: https://www.facebook.com/daniel.aday.756/',li:{opportunityType:'Website',leadTemperature:'Warm',verificationNotes:'Verify business identity, decision maker and service area.',recommendedPackage:'Business Essentials',sourceResearchNotes:'No verified website found.'}},
+  {businessName:'Garden of Eden Landscaping LLC',email:'',industry:'Landscaping',contactName:'Marc Cherfils',phone:'1 305-930-1932',website:'http://gardenofedenlandscapingfl.com',websiteStatus:'Needs Review',source:'Lorna — Lead Research',notes:'Current website reported as unusable and redirects to BET88. BBB source: https://www.bbb.org/us/fl/miami/profile/landscape-contractors/garden-of-eden-landscaping-llc-0633-92086798',li:{opportunityType:'Website Replacement',leadTemperature:'Hot',verificationNotes:'Verify redirect behavior before outreach and confirm business ownership.',recommendedPackage:'Professional Business',sourceResearchNotes:'Current website reported unusable / redirecting.'}},
+  {businessName:'Miami Artificial Grass',email:'miamiartificialgrass@gmail.com',industry:'Landscaping',contactName:'',phone:'1 786-702-5872',website:'',websiteStatus:'No Website',source:'Lorna — Lead Research',notes:'No verified website found. Exact business-name Sunbiz match may be Miami Artificial Grass LLC; manager/address still require verification.',li:{opportunityType:'Website',leadTemperature:'Warm',verificationNotes:'Verify Sunbiz entity/address and decision maker.',recommendedPackage:'Business Essentials',sourceResearchNotes:'No verified website found; possible Sunbiz match.'}},
+  {businessName:'2 Brothers Barber Shop',email:'',industry:'Barber Shop',contactName:'Cesar A. Rodriguez Peguero',phone:'1 786-416-2446',website:'',websiteStatus:'No Website',source:'Lorna — Lead Research',notes:'No verified website found. Sunbiz source available in research record.',li:{opportunityType:'Website',leadTemperature:'Warm',verificationNotes:'Verify owner/contact and business location.',recommendedPackage:'Business Starter',sourceResearchNotes:'No verified website found.'}},
+  {businessName:'Flyy City Barbershop',email:'',industry:'Barber Shop',contactName:'Tito Ortiz',phone:'1 786-381-0325',website:'',websiteStatus:'No Website',source:'Lorna — Lead Research',notes:'No verified website found. Research source: Instagram https://www.instagram.com/titothebarber__/',li:{opportunityType:'Website',leadTemperature:'Warm',verificationNotes:'Verify Tito Ortiz is decision maker.',recommendedPackage:'Business Starter',sourceResearchNotes:'No verified website found.'}},
+  {businessName:"Fresh Cut’s Barber Studio LLC",email:'',industry:'Barber Shop',contactName:'David F. Sandoval Cabezas',phone:'1 346-899-5596',website:'',websiteStatus:'No Website',source:'Lorna — Lead Research',notes:'Business relies on Squire for booking and may benefit from a dedicated professional website.',li:{opportunityType:'Website',bookingPlatform:'Squire',leadTemperature:'Warm',verificationNotes:'Verify owner/contact and current Squire profile.',recommendedPackage:'Business Essentials',sourceResearchNotes:'No website; Squire booking.'}},
+  {businessName:'The Wanted Barber, LLC',email:'',industry:'Barber Shop',contactName:'Cagdas Pekgoz',phone:'1 305-763-8171 / 1 305 989 4728',website:'',websiteStatus:'No Website',source:'Lorna — Lead Research',notes:'No verified website found. LinkedIn research source provided.',li:{opportunityType:'Website',leadTemperature:'Warm',verificationNotes:'Verify Cagdas Pekgoz as decision maker.',recommendedPackage:'Business Essentials',sourceResearchNotes:'No verified website found.'}},
+  {businessName:'N1C4 Barber Studio LLC',email:'alberto@n1c4barberstudio.com',industry:'Barber Shop',contactName:'Alberto Gonzalez',phone:'1 786-857-4237',website:'https://n1c4barbers.com',websiteStatus:'Needs Review',source:'Lorna — Lead Research',notes:'Website is currently unavailable, while the business relies on Booksy for online booking.',li:{opportunityType:'Website Replacement',bookingPlatform:'Booksy',leadTemperature:'Hot',verificationNotes:'Verify domain ownership/current site outage and Alberto Gonzalez.',recommendedPackage:'Professional Business',sourceResearchNotes:'Existing domain/site unavailable; Booksy booking.'}},
+  {businessName:'23VZ Barber Studio LLC',email:'',industry:'Barber Shop',contactName:'Efrain David Vargas Paz',phone:'1 786-566-4450 / 1 786-359-1786',website:'',websiteStatus:'No Website',source:'Lorna — Lead Research',notes:'Business uses Squire for online booking.',li:{opportunityType:'Website',bookingPlatform:'Squire',leadTemperature:'Warm',verificationNotes:'Verify decision maker and current Squire listing.',recommendedPackage:'Business Essentials',sourceResearchNotes:'No website; Squire booking.'}},
+  {businessName:'Fresh & Faded Barbershop, LLC',email:'freshandfadedbarbershops@gmail.com',industry:'Barber Shop',contactName:'Charlie Rodriguez',phone:'1 305-216-7095',website:'',websiteStatus:'No Website',source:'Lorna — Lead Research',notes:'Business uses Squire for online booking.',li:{opportunityType:'Website',bookingPlatform:'Squire',leadTemperature:'Warm',verificationNotes:'Verify Charlie Rodriguez and business identity.',recommendedPackage:'Business Essentials',sourceResearchNotes:'No website; Squire booking.'}},
+  {businessName:'Smith 4 Barber Shop LLC',email:'',industry:'Barber Shop',contactName:'Wilber Smith Gomez',phone:'1 786-229-9164',website:'',websiteStatus:'No Website',source:'Lorna — Lead Research',notes:'No official website or public email listed. Online booking is available through Square.',li:{opportunityType:'Website',bookingPlatform:'Square',leadTemperature:'Warm',verificationNotes:'Verify Wilber Smith Gomez and current Square booking profile.',recommendedPackage:'Business Essentials',sourceResearchNotes:'No website; Square booking.'}},
+  {businessName:'Asael Barber Shop',email:'',industry:'Barber Shop',contactName:'',phone:'1 786-237-6729',website:'',websiteStatus:'No Website',source:'Lorna — Lead Research',notes:'Established local barbershop with no official website. Online booking is available through Square. Decision maker not found.',li:{opportunityType:'Website',bookingPlatform:'Square',leadTemperature:'Warm',verificationNotes:'Decision maker not found; Jonathan must verify before outreach.',recommendedPackage:'Business Starter',sourceResearchNotes:'No website; Square booking; decision maker unverified.'}},
+  {businessName:'Energy Barbershop',email:'energybarbershop@gmail.com',industry:'Barber Shop',contactName:'Ricardo Perez',phone:'1 305-790-0397',website:'https://energybarbershop.com',websiteStatus:'Needs Review',source:'Lorna — Lead Research',notes:'Official website is currently unavailable. Online booking is available through Square.',li:{opportunityType:'Website Replacement',bookingPlatform:'Square',leadTemperature:'Hot',verificationNotes:'Verify Ricardo Perez and current domain/website outage.',recommendedPackage:'Professional Business',sourceResearchNotes:'Existing website unavailable; Square booking.'}},
+  {businessName:'Blends by Larry Barber Studio',email:'',industry:'Barber Shop',contactName:'Larry Bravo',phone:'1 305-798-1659',website:'',websiteStatus:'No Website',source:'Lorna — Lead Research',notes:'No verified website found. A Ricardo Perez LinkedIn URL was attached to the research record and appears potentially mismatched; do not use until verified.',li:{opportunityType:'Website',leadTemperature:'Warm',verificationNotes:'Verify Larry Bravo; disregard potentially mismatched Ricardo Perez research link until corroborated.',recommendedPackage:'Business Essentials',sourceResearchNotes:'No website; possible research-link mismatch.'}},
+  {businessName:'Heisenbeard Barbershop',email:'',industry:'Barber Shop',contactName:'Luis (Max/Luis)',phone:'1 786-636-6184',website:'',websiteStatus:'No Website',source:'Lorna — Lead Research',notes:'No official website. Uses Vagaro for online booking. Research included a Google search result; verify decision maker.',li:{opportunityType:'Website',bookingPlatform:'Vagaro',leadTemperature:'Warm',verificationNotes:'Verify legal business identity and decision maker before outreach.',recommendedPackage:'Business Essentials',sourceResearchNotes:'No website; Vagaro booking.'}}
+];
+function seedLornaLeadIntelligence(){
+  let added=0,updated=0;
+  for(const row of LORNA_LEAD_SEED){
+    const norm=String(row.businessName||'').trim().toLowerCase();
+    let c=(db.customers||[]).find(x=>String(x.businessName||'').trim().toLowerCase()===norm);
+    if(c){
+      const before=JSON.stringify(c.leadIntelligence||{});
+      normalizeLeadIntelligence(c);
+      if(!c.source||c.source==='Walk-in')c.source=row.source;
+      if(!c.notes||c.notes==='')c.notes=row.notes;
+      if(!c.website&&row.website)c.website=row.website;
+      if(!c.websiteStatus&&row.websiteStatus)c.websiteStatus=row.websiteStatus;
+      if(!c.industry&&row.industry)c.industry=row.industry;
+      if(!c.contactName&&row.contactName)c.contactName=row.contactName;
+      if(!c.email&&row.email)c.email=row.email;
+      if(!c.phone&&row.phone)c.phone=row.phone;
+      c.leadIntelligence={...c.leadIntelligence,...row.li};
+      c.updatedAt=now();
+      if(before!==JSON.stringify(c.leadIntelligence))updated++;
+      continue;
+    }
+    const createdAt=now();
+    c={id:`sbc_lorna_${crypto.createHash('sha1').update(norm).digest('hex').slice(0,16)}`,businessName:row.businessName,contactName:row.contactName,phone:row.phone,email:row.email,status:'Lead',source:row.source,followUp:'',notes:row.notes,website:row.website,websiteStatus:row.websiteStatus,industry:row.industry,address:'',dealValue:0,assignedTo:'',createdAt,updatedAt:createdAt,researcherId:(db.users||[]).find(u=>String(u.username||'').toLowerCase()==='lorna')?.id||'',researcherName:'Lorna',leadIntelligence:{...LEAD_INTELLIGENCE_DEFAULTS,...row.li}};
+    db.customers.unshift(c);added++;
+  }
+  return {added,updated};
+}
+
+function ensureCoreTeamProfiles(){
+  ensureOwnerUser();
+  const lorna=ensureLornaUser();
+  ensureDemoUser();
+  // Production cleanup: the former sales employee account is intentionally not seeded.
+  // Workforce access is created only through the owner-controlled Users & Security flow.
+  lorna.role='lead_researcher';
+  lorna.hourlyRate=4;
+  durableWorkforceUser(lorna);
+  if(mysqlPool) persistWorkforceIdentity(lorna).catch(e=>console.warn('[SBC AUTH] Lorna durable identity sync:',e.message));
+  // Production staff retain their dedicated role; never silently convert them to research.
+  const v=v9data();
+  v.compensation=v.compensation||{};
+  v.compensation[lorna.id]={...compFor(lorna.id),payRate:4,currency:'USD',payPeriod:'Monthly',effectiveFrom:now().slice(0,10)}; v.onboarding=v.onboarding||{};
+  for(const u of db.users.filter(x=>/^lorna\b/i.test(String(x.name||'')))){
+    if(!v.onboarding[u.id]) v.onboarding[u.id]=onboardingDefault();
+  }
+  return true;
+}
+
+app.post('/api/logout',async(req,res)=>{
+  // V65.1.12: logout must remain usable even when the session store is unavailable,
+  // the session has expired, or the lead workspace overlay obscures authenticated UI.
+  const token=sessionCookieToken(req);const secureCookie=(req.secure||String(req.headers['x-forwarded-proto']||'').split(',')[0].trim()==='https')?' Secure;':'';
+  res.setHeader('Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate');res.setHeader('Pragma','no-cache');res.setHeader('Expires','0');
+  res.setHeader('Set-Cookie',`sbc_session=; HttpOnly; SameSite=Lax;${secureCookie} Path=/; Max-Age=0`);
+  let revocation={cacheCleared:false,redisCleared:false,mysqlCleared:false};
+  try{if(token)revocation=await dropSession(token)}catch(e){console.warn('[SBC AUTH] logout revocation incomplete:',e?.message||e)}
+  const serverRevoked=Boolean(revocation.cacheCleared||revocation.redisCleared||revocation.mysqlCleared);
+  return res.status(200).json({ok:true,signedOut:true,serverSessionRevocation:serverRevoked?'attempted':'not-confirmed',version:BUILD_VERSION});
+});
+
+app.post('/api/login',rateLimit(),async(req,res)=>{
+  if(!MYSQL_RECOVERY_EVALUATED) return res.status(503).json({ok:false,error:'SBC is still verifying authoritative MySQL recovery. Retry sign-in shortly.',code:'MYSQL_RECOVERY_NOT_EVALUATED',retryable:true,requestId:req.requestId||null});
+  try{
+    if(!MYSQL_RECOVERY_REQUIRED) ensureCoreTeamProfiles();
+    if(!MYSQL_RECOVERY_REQUIRED) saveData().catch(e=>console.warn('[SBC AUTH] team profile persistence deferred:',e.message));
+    const username=String(req.body?.username||'owner').trim().toLowerCase();
+    const p=String(req.body?.password||'');
+    let user=(db.users||[]).find(u=>String(u.username||'').toLowerCase()===username&&u.active!==false);
+    if(!user)return res.status(401).json({error:'Incorrect username or password.'});
+    if(user.expiresAt&&Number.isFinite(new Date(user.expiresAt).valueOf())&&new Date(user.expiresAt).getTime()<=Date.now())return res.status(403).json({ok:false,error:'EMPLOYEE_ACCOUNT_EXPIRED'});
+    // Employee accounts authenticate with their own scrypt password.
+    // SBC_ADMIN_PASSWORD is required only for the owner account; it must never
+    // block Lorna or other workforce accounts from signing in.
+    if(String(user.username||'').toLowerCase()==='owner'&&!ADMIN_PASSWORD)
+      return res.status(503).json({error:'Add SBC_ADMIN_PASSWORD in GoDaddy Secrets.'});
+    const ok=String(user.username||'').toLowerCase()==='owner' ? p===ADMIN_PASSWORD : verifyPassword(p,user.passwordHash||'');
+    if(!ok)return res.status(401).json({error:'Incorrect username or password.'});
+    // V65.1.16: allow authenticated session creation during read-only recovery evaluation. Business writes remain guarded separately.
+    const made=makeSession(user);
+    let durable=false;
+    try{
+      const persisted=await persistSession(made.token,made.record);
+      durable=Boolean(persisted?.durable);
+    }catch(e){
+      console.warn('[SBC AUTH] session persistence guard:',e.message);
+    }
+    if(!durable){
+      // Do not tell the browser that it is authenticated when the session cannot
+      // survive a cache loss or process restart. Clear any partially issued state.
+      try{await dropSession(made.token)}catch{}
+      const secureCookie=(req.secure||String(req.headers['x-forwarded-proto']||'').split(',')[0].trim()==='https')?' Secure;':'';
+      res.setHeader('Set-Cookie',`sbc_session=; HttpOnly; SameSite=Lax;${secureCookie} Path=/; Max-Age=0`);
+      res.setHeader('Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate');
+      return res.status(503).json({ok:false,error:'Sign-in is temporarily unavailable because the durable session store did not confirm persistence. No authenticated session was issued.',code:'SESSION_PERSISTENCE_UNAVAILABLE',retryable:true,requestId:req.requestId||null});
+    }
+    try{audit(user,'login','Signed in');saveData().catch(e=>console.warn('[SBC AUTH] post-login persistence deferred:',e.message));}
+    catch(e){console.warn('[SBC AUTH] post-login audit persistence deferred:',e.message);}
+    res.setHeader('Cache-Control','no-store, max-age=0');
+    res.setHeader('Pragma','no-cache');
+    res.setHeader('X-SBC-Login-Version',BUILD_VERSION);
+    const secureCookie=(req.secure||String(req.headers['x-forwarded-proto']||'').split(',')[0].trim()==='https')?' Secure;':'';res.setHeader('Set-Cookie',`sbc_session=${made.token}; HttpOnly; SameSite=Lax;${secureCookie} Path=/; Max-Age=604800`);
+    res.setHeader('X-SBC-Auth-Status','authenticated');res.json({ok:true,mustChangePassword:Boolean(user.mustChangePassword),sessionDurable:durable,user:{id:user.id,username:user.username,name:user.name,role:user.role},requestId:req.requestId||null});
+  }catch(e){
+    console.error('[SBC AUTH] login route failure:',e);
+    res.status(500).json({error:'SBC sign-in encountered a server error. The account was not changed.',requestId:req.requestId||null});
+  }
+});
+app.get('/api/owner/recovery/census',auth,ownerOnly,async(req,res)=>{
+  try{
+    if(!mysqlPool) return res.status(503).json({ok:false,error:'MYSQL_UNAVAILABLE',message:'MySQL pool is unavailable. No database census was performed.'});
+    const [[identity]]=await mysqlPool.query(`SELECT DATABASE() database_name,@@hostname server_host,@@version server_version,@@read_only read_only,@@super_read_only super_read_only`);
+    const [tables]=await mysqlPool.query(`SELECT TABLE_NAME table_name, TABLE_ROWS estimated_rows, ENGINE engine, TABLE_SCHEMA table_schema FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name LIKE 'sbc\\_%' ORDER BY table_name`);
+    const details=[];
+    for(const t of tables){
+      const name=String(t.table_name||'');
+      if(!/^sbc_[A-Za-z0-9_]+$/.test(name)) continue;
+      try{
+        const [[r]]=await mysqlPool.query(`SELECT COUNT(*) row_count FROM \`${name}\``);
+        details.push({table:name,rowCount:Number(r?.row_count||0),estimatedRows:Number(t.estimated_rows||0),engine:t.engine||null});
+      }catch(e){details.push({table:name,rowCount:null,estimatedRows:Number(t.estimated_rows||0),engine:t.engine||null,error:String(e?.message||e)});}
+    }
+    const nonEmpty=details.filter(x=>Number(x.rowCount)>0).sort((a,b)=>Number(b.rowCount)-Number(a.rowCount));
+    const core=['sbc_customers','sbc_quotes','sbc_orders','sbc_renewals','sbc_activities'];
+    const coreCounts=Object.fromEntries(core.map(n=>[n,details.find(x=>x.table===n)?.rowCount??0]));
+    res.setHeader('Cache-Control','no-store');
+    res.json({ok:true,version:BUILD_VERSION,readOnly:true,performedAt:new Date().toISOString(),identity:{database:identity?.database_name||null,serverHost:identity?.server_host||null,serverVersion:identity?.server_version||null,readOnly:Boolean(identity?.read_only),superReadOnly:Boolean(identity?.super_read_only)},verifiedBaseline:{customers:VERIFIED_PRE_CORRUPTION_CRM_COUNT,activeLeads:VERIFIED_PRE_CORRUPTION_ACTIVE_LEADS},coreCounts,tableCount:details.length,nonEmptyTables:nonEmpty,tables:details,warning:'Read-only census only. No INSERT, UPDATE, DELETE, ALTER, TRUNCATE, seed, restore, promotion, or migration operation is performed by this endpoint.'});
+  }catch(e){res.status(503).json({ok:false,error:'RECOVERY_CENSUS_UNAVAILABLE',message:String(e?.message||e),readOnly:true});}
+});
+
+// V64.2.28 — OWNER-CONTROLLED VERIFIED LEAD RESTORE BRIDGE.
+// Restores the real sbc_lead_mesh records into the authoritative CRM without
+// fabricating customers, promoting quotes/orders, or disabling the full-core recovery guard.
+function leadMeshRecoveryId(id){ return `sbc_lm_${String(id).replace(/[^A-Za-z0-9_-]/g,'')}`; }
+async function restoreLeadMeshToAuthoritativeCRM(){
+  if(!mysqlPool) return {ok:false,reason:'MYSQL_UNAVAILABLE',inserted:0,updated:0,sourceRecords:0};
+  if(!MYSQL_RECOVERY_REQUIRED) return {ok:false,reason:'RECOVERY_GATE_NOT_ACTIVE',inserted:0,updated:0,sourceRecords:0};
+  const [mesh]=await mysqlPool.query(`SELECT id,batch_id,business_name,contact_name,email,phone,phone_normalized,website,industry,address,source,status,created_at,updated_at FROM sbc_lead_mesh ORDER BY id ASC`);
+  if(!mesh.length) return {ok:true,reason:'NO_LEAD_MESH_RECORDS',inserted:0,updated:0,sourceRecords:0};
+  const invalid=mesh.filter(r=>!String(r.business_name||'').trim());
+  if(invalid.length) return {ok:false,reason:'INVALID_LEAD_MESH_RECORDS',invalid:invalid.map(r=>Number(r.id)),inserted:0,updated:0,sourceRecords:mesh.length};
+  const ids=mesh.map(r=>leadMeshRecoveryId(r.id));
+  const [existing]=await mysqlPool.query(`SELECT id FROM sbc_customers WHERE id LIKE 'sbc_lm_%'`);
+  const existingSet=new Set((existing||[]).map(r=>String(r.id)));
+  const pending=mesh.filter(r=>!existingSet.has(leadMeshRecoveryId(r.id)));
+  if(!pending.length){
+    return {ok:true,reason:'ALREADY_RESTORED',inserted:0,updated:0,sourceRecords:mesh.length,alreadyPresent:mesh.length};
+  }
+  const conn=await mysqlPool.getConnection();
+  let started=false;
+  try{
+    await conn.ping(); await conn.beginTransaction(); started=true;
+    let inserted=0;
+    for(const r of pending){
+      const c=leadMeshToCustomer(r);
+      const [out]=await conn.query(`INSERT INTO sbc_customers(id,business_name,contact_name,phone,email,status,source,follow_up,notes,website,industry,website_status,assigned_to,account_notes_json,lead_intelligence_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE business_name=VALUES(business_name),contact_name=VALUES(contact_name),phone=VALUES(phone),email=VALUES(email),status='Lead',source=VALUES(source),notes=VALUES(notes),website=VALUES(website),industry=VALUES(industry),account_notes_json=VALUES(account_notes_json),lead_intelligence_json=VALUES(lead_intelligence_json),updated_at=VALUES(updated_at)`,[c.id,c.businessName,c.contactName,c.phone,c.email,c.status,c.source,null,`Recovered from sbc_lead_mesh #${Number(r.id)}; source record preserved.`,c.website,c.industry,'','',JSON.stringify(c.accountNotes),JSON.stringify(c.leadIntelligence),sqlDateTime(c.createdAt),sqlDateTime(c.updatedAt)]);
+      if(Number(out?.affectedRows||0)>0) inserted++;
+    }
+    await conn.commit(); started=false;
+    await readRelational();
+    console.log(`[SBC V64.3.2] LEAD RECOVERY COMMITTED source=${mesh.length} inserted=${inserted} existing=${existingSet.size} authoritativeLeadIds=${mesh.length} fullCoreRecovery=STILL_REQUIRED`);
+    return {ok:true,reason:'RESTORED',inserted,updated:0,sourceRecords:mesh.length,existing:existingSet.size,authoritativeLeadIds:mesh.length,fullCoreRecoveryRequired:true};
+  }catch(e){
+    try{if(started) await conn.rollback();}catch{}
+    throw e;
+  }finally{try{conn.release()}catch{}}
+}
+
+function leadMeshToCustomer(r){
+  const created=r.created_at||new Date().toISOString(), updated=r.updated_at||created;
+  const li={verificationStatus:'Verified',ownerVerified:true,salesReady:false,leadTemperature:'',recoverySource:'sbc_lead_mesh',leadMeshId:Number(r.id),originalLeadMeshStatus:String(r.status||''),batchId:String(r.batch_id||'')};
+  return {id:leadMeshRecoveryId(r.id),businessName:String(r.business_name||''),contactName:String(r.contact_name||''),email:String(r.email||''),phone:String(r.phone||''),website:String(r.website||''),industry:String(r.industry||''),address:String(r.address||''),source:String(r.source||'Lead Mesh'),status:'Lead',createdAt:created,updatedAt:updated,leadIntelligence:li,accountNotes:[`Owner-verified recovery from sbc_lead_mesh #${Number(r.id)}`]};
+}
+app.get('/api/owner/recovery/verified-leads',auth,ownerOnly,async(req,res)=>{
+  try{
+    if(!mysqlPool) return res.status(503).json({ok:false,error:'MYSQL_UNAVAILABLE'});
+    const [mesh]=await mysqlPool.query(`SELECT id,batch_id,business_name,contact_name,email,phone,website,industry,address,source,status,created_at,updated_at FROM sbc_lead_mesh ORDER BY id ASC`);
+    const [crm]=await mysqlPool.query(`SELECT id FROM sbc_customers WHERE id LIKE 'sbc_lm_%' ORDER BY id ASC`);
+    const restored=new Set((crm||[]).map(r=>String(r.id)));
+    const rows=(mesh||[]).map(r=>({leadMeshId:Number(r.id),businessName:String(r.business_name||''),contactName:String(r.contact_name||''),email:String(r.email||''),phone:String(r.phone||''),status:String(r.status||''),restored:restored.has(leadMeshRecoveryId(r.id))}));
+    res.setHeader('Cache-Control','no-store');
+    res.json({ok:true,version:BUILD_VERSION,readOnly:true,source:'sbc_lead_mesh',count:rows.length,restored:rows.filter(x=>x.restored).length,pending:rows.filter(x=>!x.restored).length,verifiedByOwner:true,rows});
+  }catch(e){res.status(503).json({ok:false,error:'VERIFIED_LEAD_CENSUS_FAILED',message:String(e?.message||e)});}
+});
+app.post('/api/owner/recovery/verified-leads/commit',auth,ownerOnly,async(req,res)=>{
+  let conn=null,started=false;
+  try{
+    // V64.3.2: lead-only recovery is explicitly authorized and remains isolated from full-core recovery. The broader recovery gate stays active.
+    if(String(req.body?.confirm||'')!=='RESTORE-VERIFIED-LEADS') return res.status(400).json({ok:false,error:'OWNER_CONFIRMATION_REQUIRED',message:'Type RESTORE-VERIFIED-LEADS and explicitly select GREEN provenance candidates. Full unverified lead-mesh promotion is disabled.'});
+    if(!mysqlPool) return res.status(503).json({ok:false,error:'MYSQL_UNAVAILABLE',message:'MySQL is unavailable. No restore was performed.'});
+    const [mesh]=await mysqlPool.query(`SELECT id,batch_id,business_name,contact_name,email,phone,phone_normalized,website,industry,address,source,status,created_at,updated_at FROM sbc_lead_mesh ORDER BY id ASC`);
+    if(!mesh.length) return res.status(409).json({ok:false,error:'NO_LEAD_MESH_RECORDS',message:'No lead-mesh records exist. No database write was performed.'});
+    const invalid=mesh.filter(r=>!String(r.business_name||'').trim());
+    if(invalid.length) return res.status(422).json({ok:false,error:'INVALID_LEAD_MESH_RECORDS',invalid:invalid.map(r=>Number(r.id)),message:'One or more source records have no business name. No database write was performed.'});
+    const audit=auditLeadMesh(mesh,{now:Date.now()});
+    const requested=Array.isArray(req.body?.leadMeshIds)?req.body.leadMeshIds.map(Number).filter(Number.isFinite):[];
+    if(!requested.length) return res.status(400).json({ok:false,error:'LEAD_SELECTION_REQUIRED',message:'Provide leadMeshIds containing only explicitly approved GREEN provenance candidates. No database write was performed.'});
+    const requestedSet=new Set(requested);
+    const greenRows=audit.rows.filter(r=>requestedSet.has(r.leadMeshId)&&r.classification==='GREEN');
+    const blockedRows=audit.rows.filter(r=>requestedSet.has(r.leadMeshId)&&r.classification!=='GREEN');
+    const missing=requested.filter(id=>!audit.rows.some(r=>r.leadMeshId===id));
+    if(missing.length||blockedRows.length||greenRows.length!==requestedSet.size) return res.status(422).json({ok:false,error:'PROVENANCE_GATE_FAILED',missing,blocked:blockedRows.map(r=>({leadMeshId:r.leadMeshId,classification:r.classification,reasons:r.reasons})),message:'Only GREEN provenance candidates may be promoted, and every requested lead requires explicit owner selection. No database write was performed.'});
+    const selectedIds=new Set(greenRows.map(r=>r.leadMeshId));
+    const selectedMesh=mesh.filter(r=>selectedIds.has(Number(r.id)));
+    const [[before]]=await mysqlPool.query(`SELECT COUNT(*) customers FROM sbc_customers`);
+    const beforeCount=Number(before?.customers||0);
+    conn=await mysqlPool.getConnection(); await conn.ping(); await conn.beginTransaction(); started=true;
+    let inserted=0,updated=0;
+    for(const r of selectedMesh){
+      const c=leadMeshToCustomer(r);
+      const [out]=await conn.query(`INSERT INTO sbc_customers(id,business_name,contact_name,phone,email,status,source,follow_up,notes,website,industry,website_status,assigned_to,account_notes_json,lead_intelligence_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE business_name=VALUES(business_name),contact_name=VALUES(contact_name),phone=VALUES(phone),email=VALUES(email),status='Lead',source=VALUES(source),notes=VALUES(notes),website=VALUES(website),industry=VALUES(industry),account_notes_json=VALUES(account_notes_json),lead_intelligence_json=VALUES(lead_intelligence_json),updated_at=VALUES(updated_at)`,[c.id,c.businessName,c.contactName,c.phone,c.email,c.status,c.source,null,`Owner-verified recovery from sbc_lead_mesh #${Number(r.id)}`,c.website,c.industry,'','',JSON.stringify(c.accountNotes),JSON.stringify(c.leadIntelligence),sqlDateTime(c.createdAt),sqlDateTime(c.updatedAt)]);
+      if(Number(out?.affectedRows||0)===1) inserted++; else if(Number(out?.affectedRows||0)>1) updated++;
+    }
+    const [[after]]=await conn.query(`SELECT COUNT(*) customers FROM sbc_customers`);
+    await conn.commit(); started=false;
+    MYSQL_RECOVERY_REQUIRED=true; storageMode='mysql-recovery-required';
+    await readRelational();
+    console.log(`[SBC V64.2.28] VERIFIED LEAD RESTORE committed source=${selectedMesh.length} inserted=${inserted} updated=${updated} customersBefore=${beforeCount} customersAfter=${Number(after?.customers||0)} automation=BLOCKED`);
+    res.json({ok:true,version:BUILD_VERSION,restored:{sourceRecords:selectedMesh.length,inserted,updated,customersBefore:beforeCount,customersAfter:Number(after?.customers||0)},provenance:{selectedGreen:selectedMesh.length,leadMeshRecovery:false,manifestOnly:false},recoveryRequired:true,automationSuspended:true,message:'Lead records are now in the authoritative CRM as Lead records with deterministic recovery IDs. Full CRM recovery remains protected; Revenue PLAY, Kim missions, and autonomous mutations remain suspended until the complete authoritative core is restored.'});
+  }catch(e){try{if(conn&&started)await conn.rollback()}catch{}res.status(500).json({ok:false,error:'VERIFIED_LEAD_RESTORE_FAILED',message:String(e?.message||e),rolledBack:Boolean(started)});}finally{try{conn?.release()}catch{}}
+});
+
+// V64.2.25 — OWNER-CONTROLLED AUTHORITATIVE CRM RESTORE BRIDGE.
+function recoveryBundleNormalize(raw){
+  const b=(raw&&typeof raw==='object')?raw:{}; const arr=k=>Array.isArray(b[k])?b[k]:[];
+  return {version:String(b.version||''),source:String(b.source||''),customers:arr('customers'),quotes:arr('quotes'),orders:arr('orders'),renewals:arr('renewals'),activities:arr('activities')};
+}
+function recoveryBundleValidate(raw){
+  const b=recoveryBundleNormalize(raw), errors=[], ids=new Set();
+  for(const [i,c] of b.customers.entries()){
+    if(!c||typeof c!=='object'){errors.push(`customers[${i}] is not an object`);continue;}
+    const id=String(c.id||'').trim(); if(!id) errors.push(`customers[${i}] is missing id`); else if(ids.has(id)) errors.push(`duplicate customer id: ${id}`); else ids.add(id);
+  }
+  const active=b.customers.filter(c=>!['Customer','Lost','Do Not Call','Closed','Duplicate','Not Qualified'].includes(String(c?.status||'Lead'))).length;
+  if(b.customers.length < VERIFIED_PRE_CORRUPTION_CRM_COUNT) errors.push(`customer floor not met: ${b.customers.length} < ${VERIFIED_PRE_CORRUPTION_CRM_COUNT}`);
+  if(active < VERIFIED_PRE_CORRUPTION_ACTIVE_LEADS) errors.push(`active-lead floor not met: ${active} < ${VERIFIED_PRE_CORRUPTION_ACTIVE_LEADS}`);
+  for(const [kind,rows] of [['quotes',b.quotes],['orders',b.orders],['renewals',b.renewals]]) for(const [i,r] of rows.entries()){const cid=r?.customerId||r?.customer_id;if(cid&&!ids.has(String(cid)))errors.push(`${kind}[${i}] references unknown customer ${cid}`);}
+  return {ok:errors.length===0,errors,b,counts:{customers:b.customers.length,activeLeads:active,quotes:b.quotes.length,orders:b.orders.length,renewals:b.renewals.length,activities:b.activities.length}};
+}
+app.post('/api/owner/recovery/import/validate',auth,ownerOnly,async(req,res)=>{try{const v=recoveryBundleValidate(req.body?.bundle||req.body);res.setHeader('Cache-Control','no-store');res.json({ok:true,valid:v.ok,errors:v.errors,counts:v.counts,verifiedBaseline:{customers:VERIFIED_PRE_CORRUPTION_CRM_COUNT,activeLeads:VERIFIED_PRE_CORRUPTION_ACTIVE_LEADS},readOnly:true,message:v.ok?'Bundle passes structural and production-floor validation. No database write occurred.':'Bundle rejected. No database write occurred.'});}catch(e){res.status(400).json({ok:false,valid:false,error:'RECOVERY_BUNDLE_INVALID',message:String(e?.message||e)});}});
+app.post('/api/owner/recovery/import/commit',auth,ownerOnly,async(req,res)=>{
+  let conn=null,started=false;
+  try{
+    if(String(req.body?.confirm||'')!=='RESTORE-AUTHORITATIVE-CRM') return res.status(400).json({ok:false,error:'OWNER_CONFIRMATION_REQUIRED',message:'Type RESTORE-AUTHORITATIVE-CRM to authorize the owner-controlled restore.'});
+    if(!mysqlPool) return res.status(503).json({ok:false,error:'MYSQL_UNAVAILABLE',message:'MySQL is unavailable. No restore was performed.'});
+    const v=recoveryBundleValidate(req.body?.bundle||{}); if(!v.ok)return res.status(422).json({ok:false,error:'RECOVERY_BUNDLE_REJECTED',errors:v.errors,counts:v.counts,message:'No database write was performed.'});
+    const [[existing]]=await mysqlPool.query(`SELECT (SELECT COUNT(*) FROM sbc_customers) customers,(SELECT COUNT(*) FROM sbc_quotes) quotes,(SELECT COUNT(*) FROM sbc_orders) orders,(SELECT COUNT(*) FROM sbc_renewals) renewals`);
+    const coreNow=Number(existing?.customers||0)+Number(existing?.quotes||0)+Number(existing?.orders||0)+Number(existing?.renewals||0); if(coreNow!==0)return res.status(409).json({ok:false,error:'CORE_NOT_EMPTY',counts:existing,message:'Restore is frozen because the authoritative relational core is no longer empty. No data was changed.'});
+    conn=await mysqlPool.getConnection(); await conn.ping(); await conn.beginTransaction(); started=true;
+    for(const c of v.b.customers) await conn.query('INSERT INTO sbc_customers(id,business_name,contact_name,phone,email,status,source,follow_up,notes,website,industry,website_status,assigned_to,account_notes_json,lead_intelligence_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[String(c.id),c.businessName||c.business_name||'',c.contactName||c.contact_name||'',c.phone||'',c.email||'',c.status||'Lead',c.source||'Recovery Import',sqlDate(c.followUp||c.follow_up),c.notes||'',c.website||'',c.industry||'',c.websiteStatus||c.website_status||'',c.assignedTo||c.assigned_to||'',JSON.stringify(c.accountNotes||c.account_notes||[]),JSON.stringify(c.leadIntelligence||c.lead_intelligence||{}),sqlDateTime(c.createdAt||c.created_at),sqlDateTime(c.updatedAt||c.updated_at)]);
+    for(const q of v.b.quotes) await conn.query('INSERT INTO sbc_quotes(id,quote_number,customer_id,customer_name,status,valid_until,notes,items_json,subtotal,discount,tax_rate,tax,total,payment_url,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[String(q.id),q.quoteNumber||q.quote_number||'',q.customerId||q.customer_id||'',q.customerName||q.customer_name||'',q.status||'Draft',sqlDate(q.validUntil||q.valid_until),q.notes||'',JSON.stringify(q.items||[]),Number(q.subtotal||0),Number(q.discount||0),Number(q.taxRate||q.tax_rate||0),Number(q.tax||0),Number(q.total||0),q.paymentUrl||q.payment_url||'',sqlDateTime(q.createdAt||q.created_at),sqlDateTime(q.updatedAt||q.updated_at)]);
+    for(const o of v.b.orders) await conn.query('INSERT INTO sbc_orders(id,customer_id,customer_name,product,quantity,status,cost,price,notes,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',[String(o.id),o.customerId||o.customer_id||'',o.customerName||o.customer_name||'',o.product||'',Number(o.quantity||1),o.status||'New',Number(o.cost||0),Number(o.price||0),o.notes||'',sqlDateTime(o.createdAt||o.created_at),sqlDateTime(o.updatedAt||o.updated_at)]);
+    for(const r of v.b.renewals) await conn.query('INSERT INTO sbc_renewals(id,customer_id,customer_name,service,due_date,amount,status,notes,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',[String(r.id),r.customerId||r.customer_id||'',r.customerName||r.customer_name||'',r.service||'',sqlDate(r.dueDate||r.due_date),Number(r.amount||0),r.status||'Upcoming',r.notes||'',sqlDateTime(r.createdAt||r.created_at),sqlDateTime(r.updatedAt||r.updated_at)]);
+    for(const a of v.b.activities.slice(0,200)) await conn.query('INSERT INTO sbc_activities(id,activity_type,message,meta_json,created_at) VALUES (?,?,?,?,?)',[String(a.id||`recovery-${Date.now()}-${Math.random().toString(16).slice(2)}`),a.type||a.activity_type||'recovery',a.message||'',JSON.stringify(a.meta||{}),sqlDateTime(a.createdAt||a.created_at)]);
+    await conn.commit(); started=false; MYSQL_RECOVERY_REQUIRED=false; storageMode='mysql-relational'; await readRelational();
+    console.log(`[SBC V64.2.25] OWNER RESTORE COMMITTED customers=${v.counts.customers} activeLeads=${v.counts.activeLeads} quotes=${v.counts.quotes} orders=${v.counts.orders} renewals=${v.counts.renewals}`);
+    res.json({ok:true,version:BUILD_VERSION,restored:v.counts,restartRequired:true,message:'Authoritative CRM restore committed. Reloading can show the restored data; restart the Node app before enabling background automation, Revenue PLAY, or Kim missions.'});
+  }catch(e){try{if(conn&&started)await conn.rollback()}catch{}res.status(500).json({ok:false,error:'RECOVERY_COMMIT_FAILED',message:String(e?.message||e),rolledBack:Boolean(started)});}finally{try{conn?.release()}catch{}}
+});
+
+async function readOnlyRecoveryLeadProjection(limit=1000){
+  if(!mysqlPool)return {ok:false,records:[],reason:'MYSQL_UNAVAILABLE'};
+  try{
+    const [[core]]=await mysqlPool.query(`SELECT (SELECT COUNT(*) FROM sbc_customers) customers,(SELECT COUNT(*) FROM sbc_quotes) quotes,(SELECT COUNT(*) FROM sbc_orders) orders,(SELECT COUNT(*) FROM sbc_renewals) renewals`);
+    const coreEmpty=!Number(core?.customers||0)&&!Number(core?.quotes||0)&&!Number(core?.orders||0)&&!Number(core?.renewals||0);
+    if(!coreEmpty&&!MYSQL_RECOVERY_REQUIRED)return {ok:true,records:[],authoritativeCore:true};
+    const [rows]=await mysqlPool.query(`SELECT id,batch_id,\`row_number\`,business_name,contact_name,email,phone,website,industry,address,source,status,created_at,updated_at FROM sbc_lead_mesh ORDER BY id DESC LIMIT ?`,[Math.min(Math.max(Number(limit)||1000,1),1000)]);
+    const records=(rows||[]).map(r=>({id:`recovery-lead-${String(r.id)}`,businessName:String(r.business_name||''),contactName:String(r.contact_name||''),email:String(r.email||''),phone:String(r.phone||''),website:String(r.website||''),industry:String(r.industry||''),address:String(r.address||''),source:String(r.source||'Lead Mesh'),status:'Lead',followUp:'',dealValue:0,createdAt:r.created_at||null,updatedAt:r.updated_at||null,_recoveryProjection:true,_leadMeshId:Number(r.id),_restored:false,_recoveryStatus:String(r.status||'PENDING_VERIFICATION')}));
+    return {ok:true,records,readOnly:true,authoritative:false,core,source:'sbc_lead_mesh'};
+  }catch(e){return {ok:false,records:[],reason:String(e?.message||e)}}
+}
+app.get('/api/owner/recovery/leads',auth,ownerOnly,async(req,res)=>{res.setHeader('Cache-Control','no-store');const out=await readOnlyRecoveryLeadProjection(1000);res.status(out.ok?200:503).json({version:BUILD_VERSION,...out});});
+app.get('/api/autonomy/control/status',auth,ownerOnly,async(req,res)=>{res.setHeader('Cache-Control','no-store');const s=SBC_AUTONOMY.summary(db);res.json({ok:true,version:BUILD_VERSION,autonomy:s,recoverySafe:Boolean(MYSQL_RECOVERY_REQUIRED),financialMutationsAllowed:false,ownerVeto:true});});
+app.get('/api/owner/unattended/status',auth,ownerOnly,async(req,res)=>{try{res.setHeader('Cache-Control','no-store');const a=SBC_AUTONOMY.summary(db);const providerHealth={};const g=UNATTENDED_OPS.gate({db,recoveryRequired:Boolean(MYSQL_RECOVERY_REQUIRED),providerHealth});let recoveryCensus={mysqlCustomers:null,preservedLeadMesh:null,quotes:null,orders:null,renewals:null,readOnly:true};if(mysqlPool){try{const [[c]]=await mysqlPool.query('SELECT (SELECT COUNT(*) FROM sbc_customers) mysqlCustomers,(SELECT COUNT(*) FROM sbc_lead_mesh) preservedLeadMesh,(SELECT COUNT(*) FROM sbc_quotes) quotes,(SELECT COUNT(*) FROM sbc_orders) orders,(SELECT COUNT(*) FROM sbc_renewals) renewals');recoveryCensus={mysqlCustomers:Number(c?.mysqlCustomers||0),preservedLeadMesh:Number(c?.preservedLeadMesh||0),quotes:Number(c?.quotes||0),orders:Number(c?.orders||0),renewals:Number(c?.renewals||0),readOnly:true};}catch(e){recoveryCensus.error='MYSQL_CENSUS_UNAVAILABLE';}}res.json({ok:true,version:BUILD_VERSION,gate:g,recoveryCensus,autonomy:{mode:a.mode,paused:a.paused,openExceptions:a.openExceptions.length},financialMutationsAllowed:false,ownerVeto:true});}catch(e){res.status(500).json({ok:false,error:'unattended_status_failed'});}});
+app.get('/api/owner/unattended/brief',auth,ownerOnly,async(req,res)=>{try{const a=SBC_AUTONOMY.summary(db);res.setHeader('Cache-Control','no-store');res.json({ok:true,brief:UNATTENDED_OPS.brief({db,recoveryRequired:Boolean(MYSQL_RECOVERY_REQUIRED),providerHealth:{},autonomy:{mode:a.mode,paused:a.paused,openExceptions:a.openExceptions.length}})});}catch(e){res.status(500).json({ok:false,error:'unattended_brief_failed'});}});
+app.get('/api/owner/unattended/simulate-21d',auth,ownerOnly,async(req,res)=>{try{const startingLeads=Number(req.query.startingLeads||UNATTENDED_OPS.inventory(db).crmLeads);const dailyNewLeads=Number(req.query.dailyNewLeads||0);const dailyOutreach=Number(req.query.dailyOutreach||25);const conversionRate=Number(req.query.conversionRate||0.02);const avgOrderValue=Number(req.query.avgOrderValue||349);res.json({ok:true,simulation:UNATTENDED_OPS.simulate21Day({startingLeads,dailyNewLeads,dailyOutreach,conversionRate,avgOrderValue})});}catch(e){res.status(400).json({ok:false,error:e.message});}});
+app.post('/api/autonomy/control/mode',auth,ownerOnly,async(req,res)=>{try{if(MYSQL_RECOVERY_REQUIRED)return res.status(423).json({ok:false,error:'MYSQL_RECOVERY_REQUIRED',readOnly:true});const mode=String(req.body?.mode||'GUARDED').toUpperCase();const result=SBC_AUTONOMY.setMode(db,mode);await saveData();res.json({ok:true,version:BUILD_VERSION,mode:result});}catch(e){res.status(400).json({ok:false,error:e.message});}});
+app.post('/api/autonomy/control/pause',auth,ownerOnly,async(req,res)=>{try{if(MYSQL_RECOVERY_REQUIRED)return res.status(423).json({ok:false,error:'MYSQL_RECOVERY_REQUIRED',readOnly:true});SBC_AUTONOMY.pause(db);await saveData();res.json({ok:true,paused:true});}catch(e){res.status(400).json({ok:false,error:e.message});}});
+app.post('/api/autonomy/control/resume',auth,ownerOnly,async(req,res)=>{try{if(MYSQL_RECOVERY_REQUIRED)return res.status(423).json({ok:false,error:'MYSQL_RECOVERY_REQUIRED',readOnly:true});SBC_AUTONOMY.resume(db);await saveData();res.json({ok:true,paused:false});}catch(e){res.status(400).json({ok:false,error:e.message});}});
+app.post('/api/autonomy/control/sweep',auth,ownerOnly,async(req,res)=>{try{if(MYSQL_RECOVERY_REQUIRED)return res.status(423).json({ok:false,error:'MYSQL_RECOVERY_REQUIRED',readOnly:true});const result=SBC_AUTONOMY.sweep(db,db);await saveData();res.json({ok:true,version:BUILD_VERSION,result});}catch(e){res.status(400).json({ok:false,error:e.message});}});
+app.get('/api/autonomy/control/simulate',auth,ownerOnly,async(req,res)=>res.json({ok:true,version:BUILD_VERSION,simulation:SBC_AUTONOMY.simulate()}));
+
+const {demoBootstrapData}=require('./enterprise/sbc-demo-bootstrap.cjs');
+/* SBC_OWNER_ROUTINE_RECOVERY_EVIDENCE_BEGIN */
+function sbcOwnerRoutineRecoveryEvidence({readOnly,recoveryEvaluated,recoveryRequired,writerLeaseReady,mysqlConnected,storage}={}){
+ return readOnly===false&&recoveryEvaluated===true&&recoveryRequired===false&&writerLeaseReady===true&&mysqlConnected===true&&storage==='mysql-relational'?{required:false,evaluated:true,writerLeaseReady:true}:null;
+}
+/* SBC_OWNER_ROUTINE_RECOVERY_EVIDENCE_END */
+app.get('/api/bootstrap',auth,async(req,res)=>{res.setHeader('Cache-Control','no-store');let recovery=null;let recoveryProjection=[];if(req.user.role==='demo'){const d=demoBootstrapData();return res.json({settings:{businessName:'Successful By Choice',tagline:'Digital & Print Solutions',slogan:'Because Why Not?',phone:'305-496-1065',email:'demo@example.com',city:'Miami, Florida',website:'https://sbcmia.com',websites:'https://sbcwebsites.com',office:'DEMO MODE'},customers:d.customers,activities:d.activities,catalog:{...CATALOG,publishedPackages:require('./enterprise/sbc-website-checkout-offers.cjs').publishedPriceBook()},callScripts:CALL_SCRIPTS,callReports:d.callReports,storage:storageMode,version:BUILD_VERSION,recovery:recovery,recoveryProjection:MYSQL_RECOVERY_REQUIRED?recoveryProjection:[],user:{id:req.user.id,username:req.user.username,name:req.user.name,role:req.user.role},quotes:d.quotes,orders:d.orders,renewals:d.renewals,appointments:d.appointments,sequences:d.sequences,sequenceEnrollments:d.sequenceEnrollments,emailTemplates:d.emailTemplates,tasks:d.tasks,portalAccounts:d.portalAccounts,portalMessages:d.portalMessages,readOnly:true,hotWebLeads:[],ecosystem:{webLeadBridge:true,squareWebhook:false,customerIntake:true,orderPipelines:{digital:{orders:1,value:699},print:{orders:0,value:0}}},opsSummary:{role:'demo',permissions:SBC_ROLE_PERMISSIONS.demo||[]}});}if(req.user.role==='owner'&&!MYSQL_RECOVERY_REQUIRED){ensureCoreTeamProfiles();}
+  if(MYSQL_RECOVERY_REQUIRED){
+    recovery={required:true,version:BUILD_VERSION,reason:'Authoritative MySQL recovery/reconciliation is required. No startup mutation pipeline is running.',counts:{},identity:{},migrations:{},verifiedBaseline:{customers:VERIFIED_PRE_CORRUPTION_CRM_COUNT,activeLeads:VERIFIED_PRE_CORRUPTION_ACTIVE_LEADS},relationalCore:0,restoredVerifiedLeads:Number((db.customers||[]).filter(c=>c?.leadIntelligence?.recoverySource==='sbc_lead_mesh').length),localCoreCount:(db.customers||[]).length+(db.quotes||[]).length+(db.orders||[]).length+(db.renewals||[]).length};
+    try{
+      if(mysqlPool){
+        const [[c]]=await mysqlPool.query(`SELECT (SELECT COUNT(*) FROM sbc_customers) customers,(SELECT COUNT(*) FROM sbc_quotes) quotes,(SELECT COUNT(*) FROM sbc_orders) orders,(SELECT COUNT(*) FROM sbc_renewals) renewals,(SELECT COUNT(*) FROM sbc_activities) activities,(SELECT COUNT(*) FROM sbc_workspace WHERE id=1) workspace`);
+        const [[i]]=await mysqlPool.query(`SELECT DATABASE() database_name,@@hostname server_host,@@version server_version`);
+        const [[m]]=await mysqlPool.query(`SELECT COUNT(*) applied,MAX(applied_at) lastAppliedAt FROM sbc_schema_migrations`);
+        recovery.counts=c||{}; recovery.identity={database:i?.database_name||null,serverHost:i?.server_host||null,serverVersion:i?.server_version||null}; recovery.migrations={applied:Number(m?.applied||0),lastAppliedAt:m?.lastAppliedAt||null};
+        recovery.relationalCore=Number(c?.customers||0)+Number(c?.quotes||0)+Number(c?.orders||0)+Number(c?.renewals||0); recovery.restoredVerifiedLeads=Number(c?.customers||0);
+        // V64.2.28 — Recovery projection: expose existing lead-mesh records to the UI
+        // without promoting them into authoritative CRM tables. This is read-only truth,
+        // explicitly marked so normal CRM mutation routes cannot mistake it for restored data.
+        try{
+          const [mesh]=await mysqlPool.query(`SELECT id,batch_id,\`row_number\`,business_name,contact_name,email,phone,website,industry,address,source,status,created_at,updated_at FROM sbc_lead_mesh ORDER BY id DESC LIMIT 1000`);
+          const [restoredMesh]=await mysqlPool.query(`SELECT id FROM sbc_customers WHERE id LIKE 'sbc_lm_%'`);
+          const restoredSet=new Set((restoredMesh||[]).map(r=>String(r.id)));
+          recoveryProjection=(mesh||[]).map(r=>({
+            id:`recovery-lead-${String(r.id)}`,businessName:String(r.business_name||''),contactName:String(r.contact_name||''),
+            email:String(r.email||''),phone:String(r.phone||''),website:String(r.website||''),industry:String(r.industry||''),
+            address:String(r.address||''),source:String(r.source||'Lead Mesh'),status:'Lead',followUp:'',dealValue:0,
+            createdAt:r.created_at||null,updatedAt:r.updated_at||null,_recoveryProjection:true,_leadMeshId:Number(r.id),_restored:restoredSet.has(`sbc_lm_${String(r.id)}`),
+            _recoveryStatus:String(r.status||'PENDING_VERIFICATION')
+          }));
+          recovery.recoveryProjection={source:'sbc_lead_mesh',records:recoveryProjection.length,readOnly:true,authoritative:false};
+        }catch(e){ recovery.recoveryProjection={source:'sbc_lead_mesh',records:0,readOnly:true,authoritative:false,error:String(e?.message||e)}; }
+
+      }
+    }catch(e){recovery.diagnosticError=String(e?.message||e);}
+  }
+  // Positive clearance is distinct from missing or unevaluated recovery evidence.
+  if(recovery===null&&req.user.role==='owner')recovery=sbcOwnerRoutineRecoveryEvidence({readOnly:SBC_RUNTIME_READ_ONLY,recoveryEvaluated:MYSQL_RECOVERY_EVALUATED,recoveryRequired:MYSQL_RECOVERY_REQUIRED,writerLeaseReady:sbcWriterLeaseReady,mysqlConnected:!!mysqlPool,storage:storageMode});
+  const projectedCustomers=db.customers; // Authoritative CRM only. Recovery candidates are exposed separately and remain read-only.
+  const base={readOnly:Boolean(SBC_RUNTIME_READ_ONLY||MYSQL_RECOVERY_REQUIRED),settings:{businessName:db.settings.businessName,tagline:db.settings.tagline,slogan:db.settings.slogan,phone:db.settings.phone,email:db.settings.email,city:db.settings.city,website:db.settings.website,websites:db.settings.websites,office:db.settings.office},customers:projectedCustomers,activities:db.activities,catalog:{...CATALOG,publishedPackages:require('./enterprise/sbc-website-checkout-offers.cjs').publishedPriceBook()},callScripts:CALL_SCRIPTS,callReports:db.callReports||[],storage:storageMode,version:BUILD_VERSION,recovery:recovery,recoveryProjection:MYSQL_RECOVERY_REQUIRED?recoveryProjection:[],user:{id:req.user.id,username:req.user.username,name:req.user.name,role:req.user.role},square:{configured:squareConfigured(),webhookConfigured:squareWebhookConfigured(),environment:squareEnvironment(),pendingPayments:squarePaymentRecords().filter(x=>x.status==='PENDING').length},hotWebLeads:(projectedCustomers||[]).filter(c=>c.webLead&&!['Customer','Lost','Do Not Call','Closed','Duplicate','Not Qualified'].includes(String(c.status||''))&&(req.user.role==='owner'||req.user.role==='manager'||!c.assignedTo||String(c.assignedTo)===String(req.user.id))).slice(0,25),ecosystem:{webLeadBridge:true,squareWebhook:squareWebhookConfigured(),customerIntake:true,orderPipelines:ecosystemOrderSplit(db.orders||[])},opsSummary:{role:req.user.role,permissions:SBC_ROLE_PERMISSIONS[req.user.role]||[],pipeline:opsOverview(req).pipeline,quality:opsOverview(req).counts.quality,duplicates:opsOverview(req).counts.duplicates}};if(req.user.role==='owner')Object.assign(base,{orderReconciliation:(()=>{try{return MYSQL_RECOVERY_REQUIRED?null:require('./enterprise/sbc-revenue-reporting-truth-v66142.cjs').ownerReconciliation(db,sbcTaskRequestTenant(req))}catch{return null}})(),settings:db.settings,quotes:db.quotes,orders:db.orders,renewals:db.renewals,appointments:db.appointments,sequences:db.sequences,sequenceEnrollments:db.sequenceEnrollments,emailTemplates:db.emailTemplates,messageTemplates:db.messageTemplates,tasks:db.tasks,megaOps:megaData(),users:(db.users||[]).map(u=>({id:u.id,username:u.username,name:u.name,email:u.email||u.profile?.email||'',role:u.role,active:u.active!==false,expiresAt:u.expiresAt||'',createdAt:u.createdAt})),auditLog:db.auditLog||[]});else{base.customers=(req.user.role==='lead_researcher'||isLornaLeadAccount(req.user))?db.customers.filter(c=>!c.assignedTo||c.assignedTo===req.user.id||String(c.researcherId||'')===String(req.user.id)):db.customers.filter(c=>!c.assignedTo||c.assignedTo===req.user.id);base.activities=(db.activities||[]).filter(a=>base.customers.some(c=>c.id===a.meta?.customerId)).slice(0,100);base.callReports=(db.callReports||[]).filter(r=>r.callerId===req.user.id||r.status==='Pending');base.orders=(db.orders||[]).filter(o=>!o.salesRepId||o.salesRepId===req.user.id||req.user.role==='fulfillment');}res.json(base)});
+
+app.get('/api/owner/recovery/projection',auth,ownerOnly,async(req,res)=>{
+  try{
+    if(!MYSQL_RECOVERY_REQUIRED) return res.json({ok:true,required:false,readOnly:false,records:db.customers||[],source:'authoritative-crm'});
+    if(!mysqlPool) return res.status(503).json({ok:false,error:'MYSQL_UNAVAILABLE',message:'MySQL is unavailable. No recovery projection was read.'});
+    const limit=Math.max(1,Math.min(1000,Number(req.query.limit||1000)));
+    const [rows]=await mysqlPool.query(`SELECT id,batch_id,\`row_number\`,business_name,contact_name,email,phone,website,industry,address,source,status,created_at,updated_at FROM sbc_lead_mesh ORDER BY id DESC LIMIT ?`,[limit]);
+    const records=(rows||[]).map(r=>({id:`recovery-lead-${String(r.id)}`,businessName:String(r.business_name||''),contactName:String(r.contact_name||''),email:String(r.email||''),phone:String(r.phone||''),website:String(r.website||''),industry:String(r.industry||''),address:String(r.address||''),source:String(r.source||'Lead Mesh'),status:'Lead',followUp:'',dealValue:0,createdAt:r.created_at||null,updatedAt:r.updated_at||null,_recoveryProjection:true,_leadMeshId:Number(r.id),_recoveryStatus:String(r.status||'PENDING_VERIFICATION')}));
+    res.setHeader('Cache-Control','no-store');
+    res.json({ok:true,required:true,readOnly:true,authoritative:false,source:'sbc_lead_mesh',records,counts:{records:records.length,authoritativeCustomers:0},message:'Recovery projection only. These records are not promoted into authoritative CRM tables.'});
+  }catch(e){res.status(503).json({ok:false,error:'RECOVERY_PROJECTION_UNAVAILABLE',message:String(e?.message||e)});}
+});
+
+// SBC_V6620_LEGACY_CRM_TENANT_GUARDS: explicitly scoped legacy routes; verified v6606 SQL PATCH remains available.
+const V6620_LEGACY_CRM=require('./enterprise/v6620-legacy-crm-tenant-guard.cjs');
+app.post('/api/customers',auth,ownerOnly,async(req,res)=>{if(SBC_RUNTIME_READ_ONLY||sbcShutdownStarted||!mysqlPool||!MYSQL_RECOVERY_EVALUATED)return res.status(423).json({ok:false,error:'CRM_RELATIONAL_WRITER_UNAVAILABLE',readOnly:true});if(MYSQL_RECOVERY_REQUIRED)return res.status(423).json({ok:false,error:'MYSQL_RECOVERY_REQUIRED',readOnly:true,message:'CRM writes are disabled until authoritative MySQL recovery is complete.'});const b=req.body||{};if(!b.businessName&&!b.contactName)return res.status(400).json({error:'Business or contact name is required.'});const candidate={businessName:String(b.businessName||'').trim(),contactName:String(b.contactName||'').trim(),phone:String(b.phone||'').trim(),email:String(b.email||'').trim(),city:String(b.city||'').trim()};const dup=leadDuplicateMatches(candidate).filter(m=>V6620_LEGACY_CRM.owns(m.customer,requireRequestTenant(req)));if(dup.length)return res.status(409).json({error:'Possible duplicate lead already exists.',duplicate:true,matches:dup.slice(0,5).map(x=>({id:x.customer.id,businessName:x.customer.businessName,phone:x.customer.phone,email:x.customer.email,reasons:x.reasons}))});const c={id:id('cust'),tenantId:requireRequestTenant(req),...candidate,status:b.status||'Lead',source:String(b.source||'Walk-in'),followUp:b.followUp||'',notes:String(b.notes||''),assignedTo:String(b.assignedTo||''),website:String(b.website||''),address:String(b.address||''),industry:String(b.industry||''),createdAt:now(),updatedAt:now()};normalizeLeadQuality(c);db.customers.unshift(c);addActivity('customer',`Added ${c.businessName||c.contactName}`,{customerId:c.id});audit(req.user,'customer_created',`Created ${c.businessName||c.contactName}`,{customerId:c.id});try{await saveData();}catch(error){console.error('[SBC LEGACY CRM] MySQL persistence rejected',error?.code||'MYSQL_WRITE_FAILED');return res.status(503).json({ok:false,error:'CRM_RELATIONAL_COMMIT_FAILED',retryable:true});}res.status(201).json(c)});
+app.put('/api/customers/:id',auth,ownerOnly,async(req,res)=>{if(SBC_RUNTIME_READ_ONLY||sbcShutdownStarted||!mysqlPool||!MYSQL_RECOVERY_EVALUATED)return res.status(423).json({ok:false,error:'CRM_RELATIONAL_WRITER_UNAVAILABLE',readOnly:true});if(MYSQL_RECOVERY_REQUIRED)return res.status(423).json({ok:false,error:'MYSQL_RECOVERY_REQUIRED',readOnly:true,message:'CRM writes are disabled until authoritative MySQL recovery is complete.'});if(MYSQL_RECOVERY_REQUIRED&&String(req.params.id).startsWith('recovery-lead-'))return res.status(409).json({ok:false,error:'RECOVERY_PROJECTION_READ_ONLY',message:'This lead is visible from the recovery projection. Authoritative CRM restore must be completed before CRM mutation is enabled.'});const c=db.customers.find(x=>x.id===req.params.id&&V6620_LEGACY_CRM.owns(x,requireRequestTenant(req)));if(!c)return res.status(404).json({error:'Customer not found.'});const candidate={...c,...(req.body||{})};const dup=leadDuplicateMatches(candidate,c.id).filter(m=>V6620_LEGACY_CRM.owns(m.customer,requireRequestTenant(req)));if(dup.length)return res.status(409).json({error:'Possible duplicate lead already exists.',duplicate:true,matches:dup.slice(0,5).map(x=>({id:x.customer.id,businessName:x.customer.businessName,phone:x.customer.phone,email:x.customer.email,reasons:x.reasons}))});const unsafe=V6620_LEGACY_CRM.validatePatch(req.body);if(unsafe)return res.status(400).json({ok:false,error:unsafe});Object.assign(c,req.body,{id:c.id,tenantId:c.tenantId,updatedAt:now()});normalizeLeadQuality(c);addActivity('customer',`Updated ${c.businessName||c.contactName}`,{customerId:c.id});audit(req.user,'customer_updated',`Updated ${c.businessName||c.contactName}`,{customerId:c.id});try{await saveData();}catch(error){console.error('[SBC LEGACY CRM] MySQL persistence rejected',error?.code||'MYSQL_WRITE_FAILED');return res.status(503).json({ok:false,error:'CRM_RELATIONAL_COMMIT_FAILED',retryable:true});}res.json(c)});
+app.post('/api/customers/:id/account-notes',auth,async(req,res)=>{if(SBC_RUNTIME_READ_ONLY||sbcShutdownStarted||!mysqlPool||!MYSQL_RECOVERY_EVALUATED)return res.status(423).json({ok:false,error:'CRM_RELATIONAL_WRITER_UNAVAILABLE',readOnly:true});if(MYSQL_RECOVERY_REQUIRED)return res.status(423).json({ok:false,error:'MYSQL_RECOVERY_REQUIRED',readOnly:true,message:'CRM writes are disabled until authoritative MySQL recovery is complete.'});if(!['owner','manager','caller','lead_researcher'].includes(req.user.role))return res.status(403).json({error:'Account notes are not available for this role.'});const c=db.customers.find(x=>x.id===req.params.id&&V6620_LEGACY_CRM.owns(x,requireRequestTenant(req)));if(!c)return res.status(404).json({error:'Customer not found.'});if(req.user.role==='caller'&&c.assignedTo&&c.assignedTo!==req.user.id)return res.status(403).json({error:'This lead is not assigned to you.'});const note=String(req.body?.note||'').trim();if(!note)return res.status(400).json({error:'Note cannot be empty.'});c.accountNotes=Array.isArray(c.accountNotes)?c.accountNotes:[];const n={id:id('anote'),customerId:c.id,authorId:req.user.id,authorName:req.user.name||'SBC Team',note:note.slice(0,3000),createdAt:now()};c.accountNotes.unshift(n);c.accountNotes=c.accountNotes.slice(0,100);c.updatedAt=now();addActivity('account_note',`${req.user.name||'SBC Team'} added an account note for ${c.businessName||c.contactName}`,{customerId:c.id,noteId:n.id});try{await saveData();}catch(error){console.error('[SBC LEGACY CRM] MySQL persistence rejected',error?.code||'MYSQL_WRITE_FAILED');return res.status(503).json({ok:false,error:'CRM_RELATIONAL_COMMIT_FAILED',retryable:true});}res.status(201).json(n)});
+
+app.delete('/api/customers/:id',auth,ownerOnly,async(req,res)=>{if(SBC_RUNTIME_READ_ONLY||sbcShutdownStarted||!mysqlPool||!MYSQL_RECOVERY_EVALUATED)return res.status(423).json({ok:false,error:'CRM_RELATIONAL_WRITER_UNAVAILABLE',readOnly:true});if(MYSQL_RECOVERY_REQUIRED)return res.status(423).json({ok:false,error:'MYSQL_RECOVERY_REQUIRED',readOnly:true,message:'CRM writes are disabled until authoritative MySQL recovery is complete.'});if(MYSQL_RECOVERY_REQUIRED&&String(req.params.id).startsWith('recovery-lead-'))return res.status(409).json({ok:false,error:'RECOVERY_PROJECTION_READ_ONLY',message:'Recovery-projected leads cannot be deleted until authoritative CRM recovery is completed.'});const i=db.customers.findIndex(x=>x.id===req.params.id&&V6620_LEGACY_CRM.owns(x,requireRequestTenant(req)));if(i<0)return res.status(404).json({error:'Customer not found.'});const c=db.customers[i];c.status='Deleted';c.updatedAt=now();addActivity('customer',`Deleted ${c.businessName||c.contactName}`,{});try{await saveData();}catch(error){console.error('[SBC LEGACY CRM] MySQL persistence rejected',error?.code||'MYSQL_WRITE_FAILED');return res.status(503).json({ok:false,error:'CRM_RELATIONAL_COMMIT_FAILED',retryable:true});}db.customers.splice(i,1);res.json({ok:true})});
+app.post('/api/customers/bulk-delete',auth,ownerOnly,async(req,res)=>{if(SBC_RUNTIME_READ_ONLY||sbcShutdownStarted||!mysqlPool||!MYSQL_RECOVERY_EVALUATED)return res.status(423).json({ok:false,error:'CRM_RELATIONAL_WRITER_UNAVAILABLE',readOnly:true});if(MYSQL_RECOVERY_REQUIRED)return res.status(423).json({ok:false,error:'MYSQL_RECOVERY_REQUIRED',readOnly:true,message:'CRM writes are disabled until authoritative MySQL recovery is complete.'});const tenantId=requireRequestTenant(req);const ids=Array.isArray(req.body?.ids)?req.body.ids.map(String).filter(Boolean):[];if(!ids.length)return res.status(400).json({error:'No leads selected.'});const removed=db.customers.filter(c=>ids.includes(String(c.id))&&V6620_LEGACY_CRM.owns(c,tenantId));removed.forEach(c=>{c.status='Deleted';c.updatedAt=now();});removed.forEach(c=>addActivity('customer',`Deleted ${c.businessName||c.contactName||c.phone||'lead'}`,{bulk:true}));try{await saveData();}catch(error){console.error('[SBC LEGACY CRM] MySQL persistence rejected',error?.code||'MYSQL_WRITE_FAILED');return res.status(503).json({ok:false,error:'CRM_RELATIONAL_COMMIT_FAILED',retryable:true});}db.customers=db.customers.filter(c=>!(ids.includes(String(c.id))&&V6620_LEGACY_CRM.owns(c,tenantId)));res.json({ok:true,deleted:removed.length})});
+
+
+/* SBC_V6606_QUOTE_WRITER_HARDENING: draft is not a payment or provisioning approval. */
+function sbcV6606QuoteWriterReady(req,res){
+  if(SBC_RUNTIME_READ_ONLY||sbcShutdownStarted||!mysqlPool||!MYSQL_RECOVERY_EVALUATED||
+     MYSQL_RECOVERY_REQUIRED||!sbcWriterLeaseReady){
+    res.status(423).json({ok:false,error:'QUOTE_WRITER_UNAVAILABLE',
+      message:'Published writer and authoritative MySQL recovery clearance are required. No quote was changed.'});
+    return false;
+  }
+  return true;
+}
+function sbcV6606QuoteCreateGate(req,res,next){
+  if(!sbcV6606QuoteWriterReady(req,res))return;
+  const tenant=requireRequestTenant(req);
+  const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
+  const status=String(body.status||'Draft').trim();
+  if(!['Draft','Sent','Won'].includes(status))
+    return res.status(409).json({ok:false,error:status==='Paid'?'PAYMENT_PROOF_REQUIRED':'INVALID_QUOTE_INITIAL_STATUS',
+      message:'Paid can only follow verified Square settlement; create a Draft, Sent or Won quote.'});
+  const requestId=String(body.clientRequestId||'').trim();
+  if(requestId&&!/^[a-zA-Z0-9_-]{12,90}$/.test(requestId))
+    return res.status(422).json({ok:false,error:'QUOTE_REQUEST_ID_INVALID'});
+  req.sbcClientRequestId=requestId;
+  if(requestId){
+    const existing=db.quotes.find(q=>Number(q.tenantId)===tenant&&q.clientRequestId===requestId);
+    if(existing)return res.status(200).json(existing); // idempotent retry; no duplicate quote or charge
+  }
+  if(status==='Draft'){
+    // The original quote route only stores a draft, never executes Square or provisions work.
+    // Remove any supplied payment URL so the draft is never mistaken for authorized checkout.
+    req.body={...body,status:'Draft',paymentUrl:'',
+      items:Array.isArray(body.items)?body.items.map(x=>({...x,paymentUrl:''})):body.items};
+    req.sbcDraftUnpriced=true;
+    return next();
+  }
+  return FINANCIAL_GOVERNOR.middleware('quote_generation')(req,res,next);
+}
+function sbcV6606QuoteUpdateGuard(req,res,next){
+  if(!sbcV6606QuoteWriterReady(req,res))return;
+  const tenant=requireRequestTenant(req);
+  const q=db.quotes.find(x=>x.id===req.params.id&&Number(x.tenantId)===tenant);
+  if(!q)return res.status(404).json({ok:false,error:'QUOTE_NOT_FOUND_IN_TENANT'});
+  const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
+  const allowed=['status','notes','validUntil'];
+  if(Object.keys(body).some(k=>!allowed.includes(k)))
+    return res.status(422).json({ok:false,error:'QUOTE_FINANCIAL_FIELDS_IMMUTABLE',
+      message:'Totals, customer identity, tenant, payment URL and line items cannot be overwritten by a quote-status request.'});
+  if(String(q.status||'').trim()==='Paid')
+    return res.status(409).json({ok:false,error:'SETTLED_QUOTE_IMMUTABLE',
+      message:'A settled quote cannot be changed through manual status editing.'});
+  const status=String(body.status||q.status||'Draft').trim();
+  if(status==='Paid')return res.status(409).json({ok:false,error:'PAYMENT_PROOF_REQUIRED',
+      message:'Only a verified provider settlement workflow may mark this quote Paid or trigger a paid commission.'});
+  if(!['Draft','Sent','Won','Lost'].includes(status))
+    return res.status(422).json({ok:false,error:'QUOTE_STATUS_INVALID'});
+  req.body={status,...(Object.prototype.hasOwnProperty.call(body,'notes')?{notes:String(body.notes||'').slice(0,10000)}:{}),
+    ...(Object.prototype.hasOwnProperty.call(body,'validUntil')?{validUntil:String(body.validUntil||'').slice(0,40)}:{})};
+  if(status!=='Sent'&&status!=='Won')return next();
+  if(status===q.status)return next();
+  // Check real tenant-scoped supplier costs before sending/accepting an obligation.
+  const savedBody=req.body;
+  req.body={...savedBody,items:q.items,total:q.total};
+  return FINANCIAL_GOVERNOR.middleware('quote_status_change')(req,res,()=>{
+    req.body=savedBody;
+    next();
+  });
+}
+
+app.post('/api/quotes',auth,ownerOnly,sbcV6606QuoteCreateGate,async(req,res)=>{const b=req.body||{};if(b.customerId&&!(db.customers||[]).some(c=>String(c.id)===String(b.customerId)&&Number(c.tenantId)===requireRequestTenant(req)))return res.status(404).json({ok:false,code:'CUSTOMER_NOT_FOUND_IN_TENANT'});const items=Array.isArray(b.items)?b.items.map(x=>({name:String(x.name||'Item'),qty:Math.max(1,Number(x.qty||1)),unitPrice:Math.max(0,Number(x.unitPrice||0)),paymentUrl:String(x.paymentUrl||'')})).filter(x=>x.name):[];if(!items.length)return res.status(400).json({error:'Add at least one quote item.'});const subtotal=totals(items),discount=Math.max(0,Number(b.discount||0)),taxRate=Math.max(0,Number(b.taxRate ?? db.settings.taxRate ?? 0)),tax=Math.max(0,subtotal-discount)*taxRate/100,total=Math.max(0,subtotal-discount)+tax;const q={id:id('quote'),tenantId:requireRequestTenant(req),clientRequestId:req.sbcClientRequestId||'',quoteNumber:`${db.settings.quotePrefix}-${db.settings.nextQuoteNumber++}`,customerId:String(b.customerId||''),customerName:String(b.customerName||'Customer'),status:b.status||'Draft',validUntil:b.validUntil||'',notes:String(b.notes||''),items,subtotal,discount,taxRate,tax,total,paymentUrl:String(b.paymentUrl||items.find(x=>x.paymentUrl)?.paymentUrl||''),createdAt:now(),updatedAt:now()};db.quotes.unshift(q);addActivity('quote',`Created ${q.quoteNumber} for ${q.customerName}`,{quoteId:q.id});await saveData();res.status(201).json(q)});
+app.put('/api/quotes/:id',auth,ownerOnly,sbcV6606QuoteUpdateGuard,async(req,res)=>{const q=db.quotes.find(x=>x.id===req.params.id&&Number(x.tenantId)===requireRequestTenant(req));if(!q)return res.status(404).json({error:'Quote not found.'});Object.assign(q,req.body||{},{id:q.id,tenantId:q.tenantId,updatedAt:now()});const c=db.customers.find(x=>x.id===q.customerId&&Number(x.tenantId)===requireRequestTenant(req));if(c&&['Won','Paid'].includes(q.status)){c.status='Customer';c.updatedAt=now();ensureProjectForCustomer(c,q.items?.[0]?.packageId||'',q.items?.[0]?.name||q.customerName);if(q.status==='Paid')ensureCommissionForSale({...q,quoteId:q.id,salesRepId:q.salesRepId||q.assignedTo||''});createMegaEvent('sale_won',`Sale won: ${q.customerName} · ${q.quoteNumber}`,{quoteId:q.id,customerId:c.id,total:q.total})}addActivity('quote',`Updated ${q.quoteNumber}`,{quoteId:q.id});await saveData();res.json(q)});
+app.delete('/api/quotes/:id',auth,ownerOnly,async(req,res)=>{if(!sbcV6606QuoteWriterReady(req,res))return;const tenantId=requireRequestTenant(req);const i=db.quotes.findIndex(x=>x.id===req.params.id&&Number(x.tenantId)===tenantId);if(i<0)return res.status(404).json({error:'Quote not found.'});const q=db.quotes[i];if(String(q.status||'').toLowerCase()==='paid'||q.paymentUrl)return res.status(409).json({ok:false,code:'SETTLED_OR_LINKED_QUOTE_IMMUTABLE'});q.status='Deleted';q.updatedAt=now();addActivity('quote',`Deleted ${q.quoteNumber}`,{});await saveData();db.quotes.splice(i,1);res.json({ok:true})});
+
+// V25 Sales Order Builder / fulfillment handoff
+const V25_BUNDLES={
+ starter:{id:'starter',name:'SBC Business Starter',price:199,officeBoxEntitlement:'upgrade',componentIds:['website','domain','hosting','cards100','launch'],paymentUrl:PAYMENT_LINKS.starter},
+ essentials:{id:'essentials',name:'Business Essentials',price:349,officeBoxEntitlement:'preferred-upgrade',componentIds:['website','domain','hosting','cards200','form','seo_basic','launch'],paymentUrl:PAYMENT_LINKS.basic},
+ professional:{id:'professional',name:'SBC Complete Business Launch',price:699,officeBoxEntitlement:'included-foundation',componentIds:['website','domain','domainprotection','wp','m365setup','ssl','cards500','launch'],paymentUrl:''}
+};
+function v25BundleMatch(ids){const set=new Set(ids);return Object.values(V25_BUNDLES).find(b=>b.componentIds.every(x=>set.has(x)))||null}
+function v25OrderItems(items){return Array.isArray(items)?items.map(x=>({id:String(x.id||''),name:String(x.name||'Item'),qty:Math.max(1,Number(x.qty||1)),unitPrice:Math.max(0,Number(x.unitPrice||0)),category:String(x.category||''),paymentUrl:String(x.paymentUrl||'')})).filter(x=>x.id&&x.name):[]}
+function v25SalesAccess(req,res,next){if(['owner','manager','caller'].includes(req.user?.role))return next();return res.status(403).json({error:'Sales order access required.'})}
+function squareBuyerPreflight(customer){
+  const raw=String(customer?.phone||'').trim();
+  const normalized=normalizeBuyerPhone(raw);
+  const email=String(customer?.email||'').trim().toLowerCase();
+  const checks=[
+    {name:'email',ok:!email||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),detail:email?'Email shape is valid.':'Email not supplied; Square checkout can still be generated.'},
+    {name:'phone',ok:!raw||Boolean(normalized),detail:!raw?'Phone not supplied; it will not be pre-populated.':normalized?`Phone normalized to ${normalized}.`:'Phone is not a supported E.164/10-digit/11-digit US format.'}
+  ];
+  return {ok:checks.every(x=>x.ok),rawPhone:raw,normalizedPhone:normalized||'',checks,provider:'Square',note:'Local preflight only; no Square request or charge is made.'};
+}
+app.post('/api/kim/square/preflight',auth,ownerOnly,(req,res)=>{res.json({ok:true,version:BUILD_VERSION,preflight:squareBuyerPreflight(req.body||{})});});
+/* SBC_V6670_QUOTE_ORDER_TRANSACTION_INTEGRITY */
+/* SBC_V66120_OFFICEBOX_RECURRING_SQUARE_BOUNDARY */
+const SBC_V66120_OB_COMMERCE=require('./enterprise/v66120-officebox-commerce-boundary.cjs');
+const SBC_V6670_QUOTE_ORDER=require('./enterprise/v6670-quote-order-integrity.cjs');
+app.post('/api/sales-orders',auth,v25SalesAccess,FINANCIAL_GOVERNOR.middleware('sales_order'),async(req,res)=>{const tenantId=requireRequestTenant(req);const b=req.body||{},items=v25OrderItems(b.items);const obSale=SBC_V66120_OB_COMMERCE.guardOneTimeSquareSale(b,items);if(!obSale.ok)return res.status(obSale.status).json({ok:false,code:obSale.code,noNewOrder:true,noNewPaymentLink:true,requiresRecurringCheckout:true,message:'Office Box subscription plans must use verified recurring subscription checkout; this Square order was not created.'});if(!String(b.customerName||'').trim())return res.status(400).json({error:'Customer name is required.'});if(!String(b.customerEmail||'').trim()||!String(b.customerPhone||'').trim())return res.status(400).json({error:'Customer email and phone are required before checkout.'});if(!items.length)return res.status(400).json({error:'Add at least one service or package.'});const subtotal=totals(items),discount=Math.max(0,Number(b.discount||0)),taxRate=Math.max(0,Number(b.taxRate??db.settings.taxRate??0)),tax=Math.max(0,subtotal-discount)*taxRate/100,total=Math.max(0,subtotal-discount)+tax;if(total<=0)return res.status(400).json({error:'Order total must be greater than $0.'});const bundle=v25BundleMatch(items.map(x=>x.id));const product=bundle?bundle.name:items.length===1?items[0].name:'Custom SBC Service Bundle';const review=SBC_V6670_QUOTE_ORDER.examine({
+ tenantId,customerId:b.customerId,quoteId:b.quoteId,clientRequestId:b.clientRequestId,
+ total,quotes:db.quotes,orders:db.orders,customers:db.customers,email:b.customerEmail
+});
+if(!review.ok)return res.status(review.status).json({ok:false,code:review.code,noNewOrder:true,noPaymentLinkCreated:true});
+if(review.existing)return res.status(200).json({
+ ok:true,existing:true,orderId:review.existing.id,
+ paymentStatus:'REQUIRES_AUTHORITATIVE_RECHECK',requiresReconciliation:true,
+ noNewOrder:true,noPaymentLinkCreated:true,automaticRetry:false,
+ message:'A matching order already exists. Check its saved payment link and Square status before continuing; do not charge again.'
+});let customerId=String(b.customerId||'');let cust=customerId?db.customers.find(x=>x.id===customerId):null;if(cust&&Number(cust.tenantId)!==tenantId)return res.status(404).json({error:'Customer not found in the authenticated tenant.'});if(!cust){cust={id:id('cust'),tenantId,businessName:String(b.customerName).trim(),contactName:String(b.contactName||'').trim(),phone:String(b.customerPhone).trim(),email:String(b.customerEmail).trim().toLowerCase(),status:'Proposal',source:'Sales Order',createdAt:now(),updatedAt:now(),assignedTo:req.user.id};db.customers.unshift(cust);customerId=cust.id;}else{cust.phone=String(b.customerPhone).trim();cust.email=String(b.customerEmail).trim().toLowerCase();if(b.contactName!==undefined)cust.contactName=String(b.contactName||'').trim();cust.updatedAt=now();}const quoteId=String(b.quoteId||'');const o={id:id('ord'),tenantId,customerId:customerId,customerName:String(b.customerName).trim(),product,quantity:1,status:'New',cost:0,price:total,quoteId,notes:JSON.stringify({v25:true,quoteId,clientRequestId:String(b.clientRequestId||''),items,bundleId:bundle?.id||'',bundleName:bundle?.name||'',subtotal,discount,taxRate,tax,total,paymentStatus:'Pending',fulfillmentStatus:'Awaiting Customer Payment',salesRepId:req.user.id,salesRepName:req.user.name,createdAt:now()}),salesRepId:req.user.id,salesRepName:req.user.name,paymentUrl:'',paymentStatus:'Pending',fulfillmentStatus:'Awaiting Customer Payment',createdAt:now(),updatedAt:now()};db.orders.unshift(o);const orderCust=db.customers.find(x=>x.id===o.customerId);if(orderCust){orderCust.status='Proposal';orderCust.updatedAt=now();orderCust.dealValue=total;orderCust.assignedTo=orderCust.assignedTo||req.user.id;}addActivity('sales_order',`Created ${product} order for ${o.customerName}`,{orderId:o.id,customerId:o.customerId,total,salesRepId:req.user.id,bundleId:bundle?.id||'',quoteId});if(quoteId){const linkedQuote=db.quotes.find(x=>x.id===quoteId);if(linkedQuote){linkedQuote.updatedAt=now();addActivity('quote_checkout',`Quote ${linkedQuote.quoteNumber} moved into checkout for ${o.customerName}`,{quoteId,orderId:o.id,total});}}await saveData();
+  let checkout=null;
+  if(b.generatePaymentLink!==false){try{checkout=await createSquarePaymentLinkForOrder(o,req)}catch(e){return res.status(201).json({ok:true,order:o,bundle:bundle?{id:bundle.id,name:bundle.name,price:bundle.price}:null,paymentUrl:'',paymentStatus:'Pending',dynamicCheckoutError:e.message,squareConfigured:squareConfigured(),requiresManualPayment:true});}}
+  res.status(201).json({ok:true,order:o,bundle:bundle?{id:bundle.id,name:bundle.name,price:bundle.price}:null,paymentUrl:checkout?.url||'',longUrl:checkout?.longUrl||'',paymentLinkId:checkout?.paymentLinkId||'',squareOrderId:checkout?.squareOrderId||'',paymentStatus:o.paymentStatus||'Pending',dynamicCheckout:true,requiresManualPayment:false});
+});
+/* SBC_V6672_SIGNED_WEBSITE_CHECKOUT */
+const SBC_V6672_SITE_CHECKOUT=require('./enterprise/v6672-site-checkout-integrity.cjs');
+const SBC_V6672_CHECKOUT_INFLIGHT=new Set();
+const PUBLIC_CHECKOUT_RATE=new Map();
+app.post('/api/public/checkout',async(req,res)=>{
+  let websiteCheckoutLock='';
+  try{
+    const ip=String(req.headers['x-forwarded-for']||req.socket.remoteAddress||'unknown').split(',')[0].trim();
+    const nowMs=Date.now(), recent=PUBLIC_CHECKOUT_RATE.get(ip)||[]; const fresh=recent.filter(t=>nowMs-t<60000);
+    if(fresh.length>=12)return res.status(429).json({error:'Too many checkout attempts. Please wait a minute and try again.'});
+    fresh.push(nowMs);PUBLIC_CHECKOUT_RATE.set(ip,fresh);
+    const b=req.body||{};
+    if(String(b.website||'').trim())return res.status(400).json({error:'Invalid checkout request.'});
+    const siteSigned=Boolean(req.headers['x-sbc-website-host']);
+    let tenantId;try{tenantId=siteSigned?sbcVerifiedWebsiteTenant(req):requireMappedRequestTenant(req)}catch(e){return res.status(e.status||403).json({ok:false,code:e.code||'WEBSITE_CHECKOUT_TENANT_REQUIRED'})}
+    const websiteRequestId=siteSigned?String(b.clientRequestId||'').trim():'';
+    const packageId=String(b.packageId||'').trim(); const pkg=siteSigned?require('./enterprise/sbc-website-checkout-offers.cjs').offer(packageId):CATALOG.packages.find(x=>String(x.id)===packageId);
+    if(!pkg)return res.status(400).json({error:'Approved package not found.'});
+    const name=String(b.customerName||b.businessName||'').trim(); const email=String(b.customerEmail||b.email||'').trim().toLowerCase(); const phone=normalizeBuyerPhone(b.customerPhone||b.phone);
+    if(!name||!email||!phone)return res.status(400).json({error:'Business name, email and phone are required.'});
+    if(siteSigned){
+      if(!['quickstart','starter','website-custom'].includes(packageId))return res.status(422).json({ok:false,code:'WEBSITE_CHECKOUT_PACKAGE_UNAVAILABLE'});
+      if(!require('./enterprise/sbc-website-checkout-offers.cjs').amountMatches(pkg,b.expectedAmountCents))return res.status(409).json({ok:false,code:'PUBLIC_OFFER_PRICE_CHANGED'});
+      if(!SBC_V6672_SITE_CHECKOUT.requestIdValid(websiteRequestId))return res.status(422).json({ok:false,code:'WEBSITE_CHECKOUT_REQUEST_ID_REQUIRED'});
+      const found=SBC_V6672_SITE_CHECKOUT.inspectExisting({tenantId,clientRequestId:websiteRequestId,packageId,email,businessName:name,orders:db.orders,customers:db.customers});
+      if(found.found)return res.status(found.ok?200:found.status).json(found);
+      const key=String(tenantId)+':'+websiteRequestId;
+      if(SBC_V6672_CHECKOUT_INFLIGHT.has(key))return res.status(409).json({ok:false,code:'WEBSITE_CHECKOUT_IN_PROGRESS',noNewOrder:true,noNewPaymentLink:true,automaticRetry:false});
+      SBC_V6672_CHECKOUT_INFLIGHT.add(key);websiteCheckoutLock=key;
+    }
+    // SBC_V6635_PUBLIC_CHECKOUT_PREFLIGHT: fail BEFORE creating customers/orders when Square or the writer is unavailable.
+    if(SBC_RUNTIME_READ_ONLY||!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!sbcWriterLeaseReady)return res.status(423).json({ok:false,code:'CHECKOUT_WRITER_LOCKED',error:'Checkout is temporarily unavailable. No customer or order was created.'});
+    if(RUNTIME_GATE.blocked('NEW_CHECKOUTS'))return res.status(423).json({ok:false,code:'CHECKOUT_OWNER_PAUSED',error:'Owner has paused new checkouts. No customer or order was created.'});
+    if(!squareConfigured())return res.status(503).json({ok:false,code:'SQUARE_NOT_CONFIGURED',error:'Secure checkout is not yet configured. No customer or order was created.'});
+    // SBC_V6666_PUBLIC_SQUARE_ZERO_GHOST_PREFLIGHT: bounded cached GET; no customer/order until Square location is healthy.
+    if(!squareWebhookConfigured())return res.status(503).json({ok:false,code:'SQUARE_WEBHOOK_NOT_CONFIGURED',error:'Secure checkout cannot confirm its payment webhook. No customer or order was created.'});
+    let squareLocationProbe;
+    try{squareLocationProbe=await SBC_SQUARE_LOCATION_PROBE({token:process.env.SQUARE_ACCESS_TOKEN,locationId:process.env.SQUARE_LOCATION_ID,environment:squareEnvironment(),apiVersion:SQUARE_API_VERSION});}
+    catch(_){return res.status(503).json({ok:false,code:'SQUARE_PREFLIGHT_UNAVAILABLE',error:'Secure checkout temporarily unavailable. No customer or order was created.'});}
+    if(!squareLocationProbe?.reachable)return res.status(503).json({ok:false,code:'SQUARE_PREFLIGHT_UNAVAILABLE',error:'Square location could not be verified. No customer or order was created.'});
+    const c=siteSigned?await SBC_CUSTOMER_JOURNEY.checkoutCustomer(tenantId,{
+      designConcept:b.designConcept,requestId:'checkout_'+websiteRequestId,businessName:name,contactName:String(b.contactName||'').trim(),phone,email,
+      serviceSlug:pkg.serviceSlug,serviceInterest:pkg.name,packageId:pkg.journeyPackage,intent:'checkout',
+      message:'Customer requested the published '+pkg.name+' checkout. Payment has not been confirmed.',sourcePage:b.sourcePage,privacyAcknowledged:b.privacyAcknowledged===true
+    }):{id:id('cust'),tenantId,businessName:name,contactName:String(b.contactName||'').trim(),phone,email,status:'Proposal',source:'Public Checkout',createdAt:now(),updatedAt:now()};
+    if(!siteSigned)db.customers.unshift(c);
+    const items=[{id:pkg.id,name:pkg.name,qty:1,unitPrice:Number(pkg.price),category:pkg.category}];
+    const o={id:id('ord'),tenantId,customerId:c.id,customerName:name,product:pkg.name,quantity:1,status:'New',cost:0,price:Number(pkg.price),notes:JSON.stringify({publicCheckout:true,websiteCheckoutRequestId:siteSigned?websiteRequestId:'',websiteCheckoutSource:siteSigned?'sbcmia.com':'',websiteCheckoutBuyer:siteSigned?{businessName:name,email}:null,websiteOfferFeatures:siteSigned?pkg.features:[],items,bundleId:pkg.id,bundleName:pkg.name,subtotal:Number(pkg.price),discount:0,taxRate:0,tax:0,total:Number(pkg.price),paymentStatus:'Pending',fulfillmentStatus:'Awaiting Customer Payment',createdAt:now()}),salesRepId:'',salesRepName:'SBC Web Checkout',paymentUrl:'',paymentStatus:'Pending',fulfillmentStatus:'Awaiting Customer Payment',createdAt:now(),updatedAt:now()};
+    db.orders.unshift(o); c.dealValue=o.price;
+    addActivity('public_checkout',`Customer started checkout for ${pkg.name}`,{orderId:o.id,customerId:c.id,packageId:pkg.id,total:o.price});
+    await saveData();
+    let checkout;
+    try{checkout=await createSquarePaymentLinkForOrder(o,{user:{id:'public-checkout',name:'SBC Web Checkout'}});}
+    catch(linkError){
+      // Unknown provider outcome: retain the pending record for reconciliation, never auto-retry.
+      updateOrderParsed(o,{checkoutLinkStatus:'RECONCILIATION_REQUIRED',checkoutLinkFailureAt:now()});
+      o.checkoutLinkStatus='RECONCILIATION_REQUIRED';
+      o.fulfillmentStatus='Blocked — Payment Link Unconfirmed';
+      addActivity('checkout_link_unconfirmed','Square payment link unconfirmed for order '+o.id,{orderId:o.id,tenantId:o.tenantId});
+      await saveData();
+      return res.status(503).json({ok:false,code:'SQUARE_LINK_UNCONFIRMED',orderId:o.id,recordedPendingOrder:true,automaticRetry:false,error:'The payment link could not be confirmed. An unpaid pending order was retained for owner reconciliation. Do not retry automatically.'});
+    }
+    res.status(201).json({ok:true,orderId:o.id,package:{id:pkg.id,name:pkg.name,price:pkg.price},paymentUrl:checkout.url,longUrl:checkout.longUrl||'',paymentLinkId:checkout.paymentLinkId,squareOrderId:checkout.squareOrderId,paymentStatus:'Pending',godKim:'armed_after_verified_square_payment'});
+  }catch(e){res.status(400).json({ok:false,error:e.message||'Checkout could not be created.'});}
+  finally{if(websiteCheckoutLock)SBC_V6672_CHECKOUT_INFLIGHT.delete(websiteCheckoutLock)}
+});
+
+app.get('/api/sales-orders',auth,v25SalesAccess,(req,res)=>res.json((db.orders||[]).filter(o=>req.user.role==='owner'||req.user.role==='manager'||!o.salesRepId||o.salesRepId===req.user.id||req.user.role==='fulfillment').map(o=>({...o,parsed:o.notes&&o.notes.startsWith('{')?(()=>{try{return JSON.parse(o.notes)}catch{return {}}})():{}}))));
+
+app.post('/api/owner/launch-qa/create-order',auth,ownerOnly,async(req,res)=>{
+ res.setHeader('Cache-Control','no-store');
+ if(SBC_RUNTIME_READ_ONLY||sbcShutdownStarted||!mysqlPool||
+    !MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!sbcWriterLeaseReady||
+    RUNTIME_GATE.blocked('NEW_CHECKOUTS'))
+  return res.status(423).json({ok:false,code:'LAUNCH_QA_WRITER_OR_CHECKOUT_LOCKED'});
+ let tenantId;
+ try{tenantId=requireRequestTenant(req)}catch(_){
+  return res.status(403).json({ok:false,code:'LAUNCH_QA_TENANT_REQUIRED'});
+ }
+ const email=String(req.body?.email||'').trim().toLowerCase();
+ if(email.length>254||!/^\S+@\S+\.\S+$/.test(email)||
+    email.endsWith('.invalid')||email.endsWith('.test'))
+  return res.status(400).json({ok:false,code:'LAUNCH_QA_CONTROLLED_EMAIL_REQUIRED'});
+ // The QA SKU has no outside vendor, shipping or provisioning cost by design.
+ // Register that *exact* item under the authenticated owner/tenant, using the
+ // financial governor's explicitly verified zero-vendor-cost contract.
+ // Never alter a commercial product or bypass the 20% margin calculation.
+ try{
+   await FINANCIAL_GOVERNOR.upsertCost({
+     tenantId,itemId:'SBC_LAUNCH_QA_1USD',itemName:'Owner-only $1 QA internal test',
+     wholesaleCost:0,shippingCost:0,source:'owner-verified-zero-vendor-cost',
+     actor:'owner-only-qa-route'
+   });
+ }catch(e){
+   return res.status(503).json({ok:false,code:'LAUNCH_QA_ECONOMIC_SETUP_REQUIRED',
+     message:'Owner QA test cost could not be registered; no order, payment link or provider charge created.'});
+ }
+ // One test per tenant and owner-provided email: cannot accidentally mint
+ // another charge by retrying after an ambiguous response.
+ const existing=(db.orders||[]).find(o=>Number(o.tenantId)===tenantId&&
+  String(o.product||'')==='SBC Launch QA - $1 Test Service'&&
+  orderParsed(o).sbcLaunchQa?.kind==='OWNER_ONLY_ONE_DOLLAR_CHECKOUT'&&
+  (db.customers||[]).some(c=>String(c.id)===String(o.customerId)&&
+    Number(c.tenantId)===tenantId&&String(c.email||'').toLowerCase()===email));
+ if(existing)return res.json({ok:true,existing:true,orderId:existing.id,
+  customerId:existing.customerId,amountCents:100,
+  paymentStatus:existing.paymentStatus||'Pending',paymentUrl:existing.paymentUrl||'',
+  next:'Reuse the existing order. Never issue a second checkout automatically.'});
+ const t=now();
+ const customer={id:id('cust'),tenantId,businessName:'SBC Launch QA Test Customer',
+  contactName:'Owner Internal Test',email,phone:'',status:'Internal Test',
+  source:'Owner Launch QA',notes:'Internal test: no vendor fulfillment or follow-up automation',
+  createdAt:t,updatedAt:t};
+ const order={id:id('ord'),tenantId,customerId:customer.id,
+  customerName:customer.businessName,product:'SBC Launch QA - $1 Test Service',
+  quantity:1,status:'New',cost:0,price:1,
+  notes:JSON.stringify({sbcLaunchQa:{kind:'OWNER_ONLY_ONE_DOLLAR_CHECKOUT',version:1},
+   items:[{id:'SBC_LAUNCH_QA_1USD',sku:'SBC_LAUNCH_QA_1USD',
+    name:'SBC Launch QA',qty:1,unitPrice:1}],
+   customerEmail:email,fulfillmentStatus:'QA - NO VENDOR FULFILLMENT'}),
+  launchQaOwnerCreated:true,paymentStatus:'Pending',
+  fulfillmentStatus:'QA - NO VENDOR FULFILLMENT',createdAt:t,updatedAt:t};
+ db.customers.unshift(customer);db.orders.unshift(order);
+ addActivity('launch_qa_order_created','Owner created controlled $1 Square checkout test',
+  {orderId:order.id,customerId:customer.id,amountCents:100});
+ try{await saveData()}catch(_){
+  return res.status(503).json({ok:false,code:'LAUNCH_QA_SAVE_UNCONFIRMED',
+   orderId:order.id,automaticRetry:false,
+   error:'Persistence uncertain; verify existing order before retry.'});
+ }
+ return res.status(201).json({ok:true,existing:false,orderId:order.id,
+  customerId:customer.id,amountCents:100,paymentStatus:'Pending',
+  next:'/api/payments/square/create-link/'+encodeURIComponent(order.id),
+  note:'Owner must generate checkout explicitly. This endpoint does not charge.'});
+});
+
+
+// SBC_V66129_OWNER_ZERO_CHARGE_CHECKOUT_LAB
+const SBC_V66129_LAB=require('./enterprise/v66129-owner-checkout-lab.cjs');
+function sbcV66129List(tenantId){
+  const all=Array.isArray(db.settings?.ownerCheckoutLab)?db.settings.ownerCheckoutLab:[];
+  return all.filter(o=>Number(o.tenantId)===Number(tenantId)&&SBC_V66129_LAB.isLab(o));
+}
+async function sbcV66129Committed(tenantId){
+ if(!mysqlPool)throw Object.assign(Error('OWNER_LAB_MYSQL_REQUIRED'),{status:503,code:'OWNER_LAB_MYSQL_REQUIRED'});
+ const [rows]=await mysqlPool.query('SELECT setting_value FROM sbc_settings WHERE setting_key=? LIMIT 1',['ownerCheckoutLab']);
+ const raw=rows?.[0]?.setting_value;
+ if(raw==null)return [];
+ let arr;try{arr=typeof raw==='string'?JSON.parse(raw):raw}catch{throw Object.assign(Error('OWNER_LAB_LEDGER_CORRUPT'),{status:503,code:'OWNER_LAB_LEDGER_CORRUPT'})}
+ if(!Array.isArray(arr))throw Object.assign(Error('OWNER_LAB_LEDGER_CORRUPT'),{status:503,code:'OWNER_LAB_LEDGER_CORRUPT'});
+ return arr.filter(o=>Number(o?.tenantId)===Number(tenantId)&&SBC_V66129_LAB.isLab(o));
+}
+app.get('/api/owner/checkout-lab/catalog',auth,ownerOnly,(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{requireRequestTenant(req);res.json({ok:true,kind:'INTERNAL_ZERO_DOLLAR_QA',
+    catalog:SBC_V66129_LAB.catalog(CATALOG),chargeCents:0,providerCalls:0});}
+  catch(_){res.status(403).json({ok:false,error:'OWNER_LAB_TENANT_REQUIRED'});}
+});
+app.get('/api/owner/checkout-lab/orders',auth,ownerOnly,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+   const t=requireRequestTenant(req);
+   if(!mysqlPool||MYSQL_RECOVERY_REQUIRED||!MYSQL_RECOVERY_EVALUATED)return res.status(503).json({ok:false,error:'OWNER_LAB_DB_NOT_READY'});
+   const records=(await sbcV66129Committed(t)).slice(-80).reverse().map(SBC_V66129_LAB.publicRecord);
+   return res.json({ok:true,records,source:'PERSISTED_OWNER_QA_LEDGER',readOnly:true});
+  }catch(_){return res.status(503).json({ok:false,error:'OWNER_LAB_READ_UNAVAILABLE'});}
+});
+app.post('/api/owner/checkout-lab/order',auth,ownerOnly,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+   const t=requireRequestTenant(req);SBC_V6649_REQUIRE_WRITER();
+   const b=req.body||{};
+   if(b.confirm!=='CREATE_ZERO_DOLLAR_QA'||Number(b.discountPercent)!==100)
+     return res.status(422).json({ok:false,error:'OWNER_LAB_EXACT_100_PERCENT_DISCOUNT_REQUIRED'});
+   if(Object.keys(b).some(k=>!['confirm','discountPercent','productId','requestId'].includes(k)))
+     return res.status(422).json({ok:false,error:'OWNER_LAB_UNEXPECTED_INPUT'});
+   const requestId=String(b.requestId||''),all=sbcV66129List(t);
+   const committed=await sbcV66129Committed(t);
+   const existing=committed.find(o=>SBC_V66129_LAB.parse(o).ownerCheckoutLab?.requestId===requestId);
+   if(!existing&&all.some(o=>SBC_V66129_LAB.parse(o).ownerCheckoutLab?.requestId===requestId))
+     return res.status(503).json({ok:false,error:'OWNER_LAB_UNCOMMITTED_STATE',automaticRetry:false});
+   if(existing)return res.json({ok:true,existing:true,record:SBC_V66129_LAB.publicRecord(existing)});
+   const chosen=[...(CATALOG.packages||[]),...(CATALOG.services||[])].find(p=>p.id===b.productId&&!p.testOnly);
+   if(!chosen)return res.status(404).json({ok:false,error:'OWNER_LAB_PRODUCT_NOT_IN_CATALOG'});
+   const record=SBC_V66129_LAB.create({tenantId:t,product:chosen,requestId,actor:req.user,
+     orderId:id('qaorder'),at:now(),customerName:'SBC INTERNAL QA — DO NOT FULFILL'});
+   db.settings.ownerCheckoutLab=Array.isArray(db.settings.ownerCheckoutLab)?db.settings.ownerCheckoutLab:[];
+   db.settings.ownerCheckoutLab.push(record);
+   try{await saveData()}catch(_){return res.status(503).json({ok:false,
+     error:'OWNER_LAB_SAVE_UNCONFIRMED',orderId:record.id,automaticRetry:false});}
+   const persisted=(await sbcV66129Committed(t)).find(x=>String(x.id)===String(record.id));
+   if(!persisted)return res.status(503).json({ok:false,error:'OWNER_LAB_COMMIT_NOT_VERIFIED',orderId:record.id,automaticRetry:false});
+   audit(req.user,'owner_checkout_lab_created','Created $0 internal checkout QA',{
+     qaOrderId:record.id,productId:String(chosen.id),listPriceCents:SBC_V66129_LAB.publicRecord(record).listPriceCents});
+   return res.status(201).json({ok:true,existing:false,record:SBC_V66129_LAB.publicRecord(persisted)});
+  }catch(e){return res.status(Number(e.status||503)).json({ok:false,error:String(e.code||'OWNER_LAB_CREATE_UNAVAILABLE')});}
+});
+app.post('/api/owner/checkout-lab/order/:orderId/advance',auth,ownerOnly,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+   const t=requireRequestTenant(req);SBC_V6649_REQUIRE_WRITER();
+   const all=sbcV66129List(t),o=all.find(x=>String(x.id)===String(req.params.orderId||''));
+   if(!o)return res.status(404).json({ok:false,error:'OWNER_LAB_ORDER_NOT_FOUND'});
+   const committed=(await sbcV66129Committed(t)).find(x=>String(x.id)===String(o.id));
+   if(!committed||SBC_V66129_LAB.parse(committed).ownerCheckoutLab.stage!==SBC_V66129_LAB.parse(o).ownerCheckoutLab.stage)
+     return res.status(409).json({ok:false,error:'OWNER_LAB_PERSISTED_STATE_MISMATCH',automaticRetry:false});
+   const result=SBC_V66129_LAB.next(o,{stage:req.body?.stage,actor:req.user,
+     at:now(),confirm:req.body?.confirm});
+   if(!result.unchanged){
+    const idx=db.settings.ownerCheckoutLab.findIndex(x=>String(x.id)===String(o.id));
+    db.settings.ownerCheckoutLab[idx]=result.order;
+    try{await saveData()}catch(_){return res.status(503).json({ok:false,
+      error:'OWNER_LAB_SAVE_UNCONFIRMED',orderId:o.id,automaticRetry:false});}
+    const verified=(await sbcV66129Committed(t)).find(x=>String(x.id)===String(o.id));
+    if(!verified||SBC_V66129_LAB.parse(verified).ownerCheckoutLab.stage!==req.body?.stage)
+      return res.status(503).json({ok:false,error:'OWNER_LAB_COMMIT_NOT_VERIFIED',automaticRetry:false});
+    audit(req.user,'owner_checkout_lab_stage','Advanced internal QA fulfillment',{
+      qaOrderId:o.id,stage:req.body?.stage});
+   }
+   return res.json({ok:true,unchanged:result.unchanged,record:SBC_V66129_LAB.publicRecord(result.order)});
+  }catch(e){return res.status(Number(e.status||503)).json({ok:false,error:String(e.code||'OWNER_LAB_ADVANCE_UNAVAILABLE')});}
+});
+/* SBC_V6630_CUSTOMER_JOURNEY_ORDER_GUARDS: legacy CRUD cannot mint financial proof. */
+function sbcV6630OrderLinked(o){
+ const n=orderParsed(o);
+ return !!(n.squareOrderId||n.squarePaymentId||n.squarePaymentLinkId||
+   o.squareOrderId||o.squarePaymentId||o.paymentUrl||
+   String(o.paymentStatus||'').toUpperCase()==='PAID');
+}
+function sbcV6630ProtectedNotes(v){
+ if(typeof v!=='string')return true;
+ let n={};try{n=JSON.parse(v)}catch{return false}
+ if(!n||typeof n!=='object')return false;
+ if(SBC_V66120_OB_COMMERCE.protectedNotes(n))return true;
+ return ['squareOrderId','squarePaymentId','squarePaymentStatus','squarePaymentLinkId',
+   'squarePaymentCompletedAt','sbcLaunchQa','manualPaymentEvidence',
+   'manualPaymentConfirmation','sbcLaunchQaPaidVerified'].some(k=>Object.prototype.hasOwnProperty.call(n,k));
+}
+function sbcV6630OrderAllowed(req,res,tenantId,b,existing){
+ if(!sbcV6606QuoteWriterReady(req,res))return false;
+ if(!b||typeof b!=='object'||Array.isArray(b)){
+   res.status(422).json({ok:false,code:'ORDER_PATCH_INVALID'});return false;
+ }
+ const forbidden=new Set(['id','tenantId','tenant_id','createdAt','updatedAt','paymentStatus',
+   'paymentUrl','squareOrderId','squarePaymentId','squarePaymentStatus',
+   'squarePaymentLinkId','squarePaymentCompletedAt','launchQaOwnerCreated',
+   'sbcLaunchQaPaidVerified','fulfillmentStatus']);
+ if(Object.keys(b).some(k=>forbidden.has(k))){
+   res.status(422).json({ok:false,code:'ORDER_FINANCIAL_FIELDS_IMMUTABLE'});return false;
+ }
+ if(existing&&Object.keys(b).some(k=>!new Set(['customerName','product','quantity','cost','price','status','notes']).has(k))){
+   res.status(422).json({ok:false,code:'ORDER_PATCH_FIELD_NOT_ALLOWED'});return false;
+ }
+ const status=String(b.status||'').trim();
+ if(/^(paid|completed|fulfilled|delivered|ready for fulfillment)$/i.test(status)){
+   res.status(409).json({ok:false,code:'PAYMENT_PROOF_REQUIRED'});return false;
+ }
+ if(Object.prototype.hasOwnProperty.call(b,'notes')&&sbcV6630ProtectedNotes(b.notes)){
+   res.status(409).json({ok:false,code:'PROVIDER_PAYMENT_NOTES_IMMUTABLE'});return false;
+ }
+ for(const k of ['price','cost','quantity']){
+   if(Object.prototype.hasOwnProperty.call(b,k) &&
+      (!Number.isFinite(Number(b[k]))||Number(b[k])<(k==='quantity'?0.000001:0))){
+     res.status(422).json({ok:false,code:'ORDER_AMOUNT_INVALID'});return false;
+   }
+ }
+ if(b.customerId&&!(db.customers||[]).some(c=>String(c.id)===String(b.customerId)&&Number(c.tenantId)===tenantId)){
+   res.status(404).json({ok:false,code:'CUSTOMER_NOT_FOUND_IN_TENANT'});return false;
+ }
+ if(existing){
+   if(orderParsed(existing).sbcLaunchQa||String(existing.fulfillmentStatus||'').startsWith('QA ')||sbcV6630OrderLinked(existing)){
+     res.status(409).json({ok:false,code:'PAYMENT_LINKED_ORDER_IMMUTABLE'});return false;
+   }
+ }
+ return true;
+}
+function sbcV6630OrderCanDelete(req,res,o){
+ if(!sbcV6606QuoteWriterReady(req,res))return false;
+ if(orderParsed(o).sbcLaunchQa||String(o.fulfillmentStatus||'').startsWith('QA ')||sbcV6630OrderLinked(o)){
+   res.status(409).json({ok:false,code:'PAYMENT_LINKED_ORDER_IMMUTABLE'});return false;
+ }
+ return true;
+}
+
+app.post('/api/orders',auth,ownerOnly,async(req,res)=>{const tenantId=requireRequestTenant(req);const b=req.body||{};if(!sbcV6630OrderAllowed(req,res,tenantId,b,null))return;if(!b.customerName||!b.product)return res.status(400).json({error:'Customer and product are required.'});const o={id:id('ord'),tenantId,customerId:String(b.customerId||''),customerName:String(b.customerName),product:String(b.product),quantity:Number(b.quantity||1),status:b.status||'New',cost:Number(b.cost||0),price:Number(b.price||0),notes:String(b.notes||''),createdAt:now(),updatedAt:now()};db.orders.unshift(o);addActivity('order',`Created print order for ${o.customerName}`,{orderId:o.id});await saveData();res.status(201).json(o)});
+app.put('/api/orders/:id',auth,ownerOnly,async(req,res)=>{const tenantId=requireRequestTenant(req);const o=db.orders.find(x=>x.id===req.params.id&&Number(x.tenantId)===tenantId);if(!o)return res.status(404).json({error:'Order not found.'});if(!sbcV6630OrderAllowed(req,res,tenantId,req.body||{},o))return;Object.assign(o,req.body||{},{id:o.id,tenantId:o.tenantId,updatedAt:now()});await saveData();res.json(o)});
+app.delete('/api/orders/:id',auth,ownerOnly,async(req,res)=>{const tenantId=requireRequestTenant(req);const i=db.orders.findIndex(x=>x.id===req.params.id&&Number(x.tenantId)===tenantId);if(i<0)return res.status(404).json({error:'Order not found.'});if(!sbcV6630OrderCanDelete(req,res,db.orders[i]))return;db.orders[i].status='Deleted';db.orders[i].updatedAt=now();await saveData();db.orders.splice(i,1);res.json({ok:true})});
+
+const SBC_LEGACY_RENEWALS=require('./routes/sbc-legacy-renewals-v1.cjs').createLegacyRenewalHandlers(()=>({db,requireRequestTenant,id,now,addActivity,saveData}));
+app.post('/api/renewals',auth,ownerOnly,SBC_LEGACY_RENEWALS.create);
+app.put('/api/renewals/:id',auth,ownerOnly,SBC_LEGACY_RENEWALS.update);
+app.delete('/api/renewals/:id',auth,ownerOnly,SBC_LEGACY_RENEWALS.remove);
+
+app.put('/api/settings',auth,ownerOnly,async(req,res)=>{const b=req.body||{};for(const k of ['businessName','tagline','slogan','phone','email','city','address','office','website','websites','quotePrefix','crmApiKey'])if(b[k]!==undefined)db.settings[k]=String(b[k]);if(b.automationEnabled!==undefined)db.settings.automationEnabled=Boolean(b.automationEnabled);if(b.taxRate!==undefined)db.settings.taxRate=Number(b.taxRate||0);await saveData();res.json(db.settings)});
+// V30.1.3 — SBC Business Intelligence & Control Center.
+// Calculates from existing records only; unavailable inputs are explicitly reported as data gaps.
+app.get('/api/intelligence',auth,(req,res)=>{
+  if(!['owner','manager'].includes(req.user.role)) return res.status(403).json({error:'Business intelligence is restricted to owner/manager accounts.'});
+  const nowMs=Date.now(), dayMs=86400000, isoDay=new Date().toISOString().slice(0,10), monthStart=new Date(nowMs-30*dayMs);
+  const customers=db.customers||[], quotes=db.quotes||[], orders=db.orders||[], renewals=db.renewals||[], activities=db.activities||[], tasks=db.tasks||[];
+  const mega=megaData();
+  const closedQuotes=quotes.filter(q=>['Won','Paid'].includes(String(q.status||'')));
+  const paidOrders=orders.filter(o=>String(o.paymentStatus||orderParsed(o).squarePaymentStatus||'').toUpperCase()==='PAID' || ['Paid','Completed','Delivered'].includes(String(o.status||'')));
+  const revenueRecords=[...closedQuotes.map(q=>({amount:money(q.total),createdAt:q.updatedAt||q.createdAt,source:'quote',product:(q.items||[]).map(x=>x.name).join(', ')||q.packageName||'Quote'})),...paidOrders.map(o=>({amount:money(o.price),createdAt:o.updatedAt||o.createdAt,source:'order',product:o.product||'Order'}))];
+  const revenueToday=revenueRecords.filter(x=>String(x.createdAt||'').slice(0,10)===isoDay).reduce((a,x)=>a+x.amount,0);
+  const revenue30=revenueRecords.filter(x=>x.createdAt&&new Date(x.createdAt)>=monthStart).reduce((a,x)=>a+x.amount,0);
+  const orderCost=orders.reduce((a,o)=>a+money(o.cost),0);
+  const quoteCost=closedQuotes.reduce((a,q)=>a+money(q.cost),0);
+  const grossContribution=revenueRecords.reduce((a,x)=>a+x.amount,0)-(orderCost+quoteCost);
+  const grossRevenue=revenueRecords.reduce((a,x)=>a+x.amount,0);
+  const grossMarginData={status:grossRevenue>0?'available':'insufficient_data'};
+  const packageMap={};
+  [...closedQuotes.map(q=>({name:q.packageName||q.product||'Quote',revenue:money(q.total),cost:money(q.cost),sale:1})),...paidOrders.map(o=>({name:o.product||'Order',revenue:money(o.price),cost:money(o.cost),sale:1}))].forEach(x=>{const k=x.name||'Unspecified';packageMap[k]??={package:k,orders:0,revenue:0,cost:0};packageMap[k].orders+=1;packageMap[k].revenue+=x.revenue;packageMap[k].cost+=x.cost});
+  const byPackage=Object.values(packageMap).map(x=>({...x,gross:x.revenue-x.cost,margin:x.revenue?((x.revenue-x.cost)/x.revenue*100):null})).sort((a,b)=>b.revenue-a.revenue);
+  const recurringRevenue=renewals.filter(r=>!['Paid','Cancelled','Expired'].includes(String(r.status||''))).reduce((a,r)=>a+money(r.amount),0);
+  const revPerCustomer={};revenueRecords.forEach(x=>{const source=x.source==='quote'?closedQuotes.find(q=>(q.updatedAt||q.createdAt)===x.createdAt&&money(q.total)===x.amount):paidOrders.find(o=>(o.updatedAt||o.createdAt)===x.createdAt&&money(o.price)===x.amount);const cid=source?.customerId;if(cid)revPerCustomer[cid]=(revPerCustomer[cid]||0)+x.amount});
+  const revenuePerCustomerValue=customers.length?Object.values(revPerCustomer).reduce((a,x)=>a+x,0)/Math.max(1,customers.filter(c=>revPerCustomer[c.id]>0).length):null;
+  const marketingSpend=Number(db.settings?.marketingSpend30||0);
+  const cacData=marketingSpend>0&&closedQuotes.length?{status:'available',value:marketingSpend/closedQuotes.length}:{status:'insufficient_data',reason:'Add 30-day marketing spend to SBC settings to calculate CAC.'};
+  const activeRenewals=renewals.filter(r=>!['Paid','Cancelled','Expired'].includes(String(r.status||'')));
+  const expiredRenewals=renewals.filter(r=>['Expired','Cancelled'].includes(String(r.status||'')));
+  const churnData=renewals.length?{status:'available',value:expiredRenewals.length/renewals.length*100}:{status:'insufficient_data',reason:'Renewal history is required to calculate churn.'};
+  const ltvData=churnData.value>0&&recurringRevenue>0?{status:'available',value:(recurringRevenue/Math.max(1,activeRenewals.length))/(churnData.value/100)}:{status:'insufficient_data',reason:'Recurring revenue and usable churn history are required to calculate LTV.'};
+  const commissionApprovals=(mega.approvals||[]).filter(x=>x.type==='commission');
+  const commissionExpense=commissionApprovals.reduce((a,x)=>a+money(x.amount||x.commissionAmount||x.value),0);
+  const conversionData=quotes.length?{status:'available',value:closedQuotes.length/quotes.length*100}:{status:'insufficient_data',reason:'Quote history is required.'};
+  const decidedQuotes=quotes.filter(q=>['Won','Paid','Lost'].includes(String(q.status||'')));
+  const cycleValues=closedQuotes.map(q=>{const a=new Date(q.createdAt||0),b=new Date(q.updatedAt||q.createdAt||0);return a>0&&b>=a?(b-a)/dayMs:null}).filter(x=>x!=null&&isFinite(x));
+  const bySource={};customers.forEach(c=>{const k=String(c.source||'Unknown');bySource[k]??={source:k,leads:0,won:0,revenue:0,spend:null};bySource[k].leads++;closedQuotes.filter(q=>q.customerId===c.id).forEach(q=>{bySource[k].won++;bySource[k].revenue+=money(q.total)});paidOrders.filter(o=>o.customerId===c.id).forEach(o=>bySource[k].revenue+=money(o.price))});
+  Object.values(bySource).forEach(x=>x.conversion=x.leads?x.won/x.leads*100:null);
+  const bySalesperson={};(db.users||[]).filter(u=>u.active!==false&&u.role!=='owner').forEach(u=>{bySalesperson[u.id]={name:u.name||u.username,leads:0,calls:0,sales:0,revenue:0,commission:0}});
+  customers.forEach(c=>{if(c.assignedTo&&bySalesperson[c.assignedTo])bySalesperson[c.assignedTo].leads++});
+  (db.callReports||[]).forEach(r=>{const k=r.ownerId||r.assignedTo||r.userId;if(bySalesperson[k]){bySalesperson[k].calls++;if(['Sale','Won','Closed'].includes(String(r.outcome||r.status||''))){bySalesperson[k].sales++;bySalesperson[k].revenue+=money(r.saleValue||r.amount||0)}}});
+  commissionApprovals.forEach(x=>{if(bySalesperson[x.employeeId])bySalesperson[x.employeeId].commission+=money(x.amount||x.commissionAmount||x.value)});
+  Object.values(bySalesperson).forEach(x=>x.conversion=x.leads?x.sales/x.leads*100:null);
+  const lostReasons={};quotes.filter(q=>q.status==='Lost').forEach(q=>{const k=String(q.lostReason||q.reason||'Not specified');lostReasons[k]=(lostReasons[k]||0)+1});
+  const healthList=customers.map(c=>{let score=100,reason='Active account';const customerActivities=activities.filter(a=>a.meta?.customerId===c.id);const recent=customerActivities.some(a=>a.createdAt&&nowMs-new Date(a.createdAt).getTime()<=30*dayMs);const overdue=!!(c.followUp&&new Date(c.followUp)<new Date(isoDay));const unpaid=orders.some(o=>o.customerId===c.id&&['Pending','Unpaid'].includes(String(o.paymentStatus||orderParsed(o).squarePaymentStatus||'')));const waiting=mega.projects.some(p=>p.customerId===c.id&&p.waitingOn==='Customer'&&!['Completed','Cancelled'].includes(p.status));if(overdue){score-=25;reason='Overdue follow-up'}if(unpaid){score-=25;reason='Unpaid order'}if(waiting){score-=15;reason='Waiting on customer'}if(!recent&&customerActivities.length){score-=15;reason='No recent activity'}if(!customerActivities.length)score-=10;const status=score>=80?'Healthy':score>=40?'At Risk':'Critical';return {name:c.businessName||c.contactName||c.email||c.id,score,status,reason,nextAction:status==='Critical'?'Owner review':status==='At Risk'?'Follow up':'Maintain relationship'}}).sort((a,b)=>a.score-b.score);
+  const health={healthy:healthList.filter(x=>x.status==='Healthy').length,atRisk:healthList.filter(x=>x.status==='At Risk').length,critical:healthList.filter(x=>x.status==='Critical').length};
+  const renewals30=activeRenewals.filter(r=>r.dueDate&&new Date(r.dueDate)<=new Date(nowMs+30*dayMs)).length;
+  const abandonedCheckouts=orders.filter(o=>o.paymentUrl&&String(o.paymentStatus||orderParsed(o).squarePaymentStatus||'').toUpperCase()!=='PAID'&&['New','Pending','Awaiting Payment'].includes(String(o.status||'New'))).length;
+  const inactiveCustomers=customers.filter(c=>{const last=activities.filter(a=>a.meta?.customerId===c.id).sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt))[0];return last&&nowMs-new Date(last.createdAt).getTime()>60*dayMs}).length;
+  const upsellOpportunities=customers.filter(c=>{const hasWeb=Boolean(c.website);const hasRenew=renewals.some(r=>r.customerId===c.id);const hasPrint=orders.some(o=>o.customerId===c.id&&/card|print|flyer|banner/i.test(String(o.product||'')));return (!hasWeb||!hasRenew||!hasPrint)&&c.status==='Customer'}).length;
+  const repeatPrintReminders=orders.filter(o=>/card|print|flyer|banner/i.test(String(o.product||''))&&o.createdAt&&nowMs-new Date(o.createdAt).getTime()>90*dayMs&&String(o.status||'')!=='Cancelled').length;
+  const openFulfillment=orders.filter(o=>!['Delivered','Completed','Cancelled'].includes(String(o.status||''))).length;
+  const fulfillmentAging=orders.filter(o=>!['Delivered','Completed','Cancelled'].includes(String(o.status||''))).map(o=>{const age=Math.max(0,Math.floor((nowMs-new Date(o.createdAt||nowMs).getTime())/dayMs));const sla=Number(o.slaDays||3);return {id:o.id,customer:o.customerName||'',product:o.product||'',ageDays:age,status:o.status||'New',slaStatus:age>sla?'OVER SLA':'Within SLA'}}).sort((a,b)=>b.ageDays-a.ageDays);
+  const agingOverSla=fulfillmentAging.filter(x=>x.slaStatus==='OVER SLA').length;
+  const failed=(mega.automationFailures||[]).filter(x=>x.status!=='Resolved').length;
+  const webhookEvents=db.squareWebhookEvents||[];const webhooks24=webhookEvents.filter(x=>x.receivedAt&&nowMs-new Date(x.receivedAt).getTime()<=dayMs).length;const webhookFailures=webhookEvents.filter(x=>['Failed','Retrying','Error'].includes(String(x.status||''))).length;const lastWebhook=webhookEvents.slice().sort((a,b)=>new Date(b.receivedAt||b.createdAt)-new Date(a.receivedAt||a.createdAt))[0];
+  const audit=(db.auditLog||[]).slice(0,50).map(x=>({createdAt:x.createdAt||'',userName:x.userName||'',role:x.role||'',eventType:x.eventType||'',message:x.message||''}));
+  const recentOrders=orders.slice().sort((a,b)=>new Date(b.updatedAt||b.createdAt||0)-new Date(a.updatedAt||a.createdAt||0)).slice(0,12).map(o=>{
+    const payment=String(o.paymentStatus||orderParsed(o).squarePaymentStatus||o.payment_state||'Pending');
+    const paymentUpper=payment.toUpperCase();
+    const jobs=(mega.fulfillmentJobs||[]).filter(j=>String(j.orderId)===String(o.id));
+    const latestJob=jobs.slice().sort((a,b)=>new Date(b.updatedAt||b.createdAt||0)-new Date(a.updatedAt||a.createdAt||0))[0];
+    const fulfillment=String(o.fulfillmentStatus||o.fulfillmentStage||latestJob?.status||'NOT STARTED');
+    const status=String(o.status||'New');
+    let overall='ORDER CREATED', tone='blue';
+    if(['FAILED','ERROR','DECLINED','CANCELED','CANCELLED'].includes(paymentUpper)||/failed|declined|error/i.test(status)){overall='PAYMENT FAILED';tone='red';}
+    else if(paymentUpper!=='PAID'&&paymentUpper!=='COMPLETED'&&!['Paid','Completed','Delivered'].includes(status)){overall='PAYMENT PENDING';tone='orange';}
+    else if(/blocked|failed|error|action required/i.test(fulfillment)){overall='ACTION REQUIRED';tone='red';}
+    else if(['Delivered','Completed'].includes(status)||/complete|deliver/i.test(fulfillment)){overall='COMPLETED';tone='green';}
+    else if(paymentUpper==='PAID'||['Paid','Completed','Delivered'].includes(status)){overall=/queue|ready|not started/i.test(fulfillment)?'IN FULFILLMENT':'PAID';tone='blue';}
+    return {id:o.id||'',customer:o.customerName||'',customerId:o.customerId||'',product:o.product||'Order',amount:money(o.price),quantity:Number(o.quantity||1),paymentStatus:payment,fulfillmentStatus:fulfillment,orderStatus:status,overallStatus:overall,overallTone:tone,createdAt:o.createdAt||'',updatedAt:o.updatedAt||o.createdAt||'',fulfillmentJobId:latestJob?.id||'',fulfillmentJobStatus:latestJob?.status||'',vendor:latestJob?.vendor||''};
+  });
+  res.json({ok:true,version:BUILD_VERSION,generatedAt:new Date().toISOString(),recentOrders,financial:{revenueToday,revenue30,grossContribution,grossContributionSource:'Recorded revenue less recorded direct cost',grossMarginData,grossMargin:grossRevenue?grossContribution/grossRevenue*100:null,aovData:closedQuotes.length?{status:'available',value:closedQuotes.reduce((a,q)=>a+money(q.total),0)/closedQuotes.length}:{status:'insufficient_data'},byPackage,cacData,ltvData,recurringRevenue,commissionExpense,revenuePerCustomerData:revenuePerCustomerValue!=null?{status:'available',value:revenuePerCustomerValue}:{status:'insufficient_data'} ,churnData},customer:{total:customers.length,health,healthList,renewals30,abandonedCheckouts,inactiveCustomers,upsellOpportunities,repeatPrintReminders},sales:{pipelineValue:quotes.filter(q=>!['Lost','Paid','Won'].includes(String(q.status||''))).reduce((a,q)=>a+money(q.total),0),conversionData,aovData:closedQuotes.length?{status:'available',value:closedQuotes.reduce((a,q)=>a+money(q.total),0)/closedQuotes.length}:{status:'insufficient_data'},averageSalesCycleDays:cycleValues.length?cycleValues.reduce((a,x)=>a+x,0)/cycleValues.length:null,salesCycleData:cycleValues.length?{status:'available'}:{status:'insufficient_data'},pipelineVelocityData:decidedQuotes.length?{status:'available',value:quotes.filter(q=>!['Lost','Paid','Won'].includes(String(q.status||''))).reduce((a,q)=>a+money(q.total),0)/30}:{status:'insufficient_data'},lostDeals:quotes.filter(q=>q.status==='Lost').length,bySource:Object.values(bySource),bySalesperson:Object.values(bySalesperson),lostReasons:Object.entries(lostReasons).map(([reason,count])=>({reason,count})).sort((a,b)=>b.count-a.count)},operations:{openFulfillment,agingOverSla,openTickets:(mega.tickets||[]).filter(x=>x.status!=='Resolved').length,fulfillmentAging,webhooks24,webhookFailures,lastWebhook:lastWebhook?.receivedAt||lastWebhook?.createdAt||'',uptime:`${Math.floor(process.uptime()/3600)}h ${Math.floor(process.uptime()%3600/60)}m`},automation:{enabled:db.settings?.automationEnabled!==false,failed},security:{backup:{status:'available',message:'The owner-only backup endpoint is available. A backup download is not the same as a verified restore.'},dr:{statusLabel:'NOT TESTED',message:'No successful disaster-recovery restore test is recorded in the Command Center data.'},audit}});
+});
+
+// SBC_OWNER_CRM_EXPORT_SCOPE
+app.get('/api/export',auth,ownerOnly,(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  if(!MYSQL_RECOVERY_EVALUATED || MYSQL_RECOVERY_REQUIRED){
+    return res.status(503).json({ok:false,error:'CRM_EXPORT_UNAVAILABLE',message:'Wait until the workspace data is ready to export.'});
+  }
+  const tenantId = requireRequestTenant(req);
+  const createdAt = new Date().toISOString();
+  const fields = (record, keys) => Object.fromEntries(keys.flatMap(key => {
+    const value = record?.[key];
+    return value === null || ['string','number','boolean'].includes(typeof value) ? [[key,value]] : [];
+  }));
+  const base = ['id','createdAt','updatedAt'];
+  const sale = ['customerId','customerName','status','notes'];
+  const rows = (name, keys) => tenantFilter(req,(db[name] || []).filter(Boolean))
+    .map(record => ({...fields(record,[...base,...keys]),tenantId}));
+  const quotes = tenantFilter(req,(db.quotes || []).filter(Boolean)).map(quote => ({
+    ...fields(quote,[...base,...sale,'quoteNumber','validUntil','subtotal','discount','taxRate','tax','total']),
+    tenantId,
+    items: Array.isArray(quote.items) ? quote.items.map(item => fields(item,['id','name','category','qty','unitPrice'])) : []
+  }));
+  const result = {
+    version:1,kind:'sbc-crm-export',createdAt,tenantId,
+    customers:rows('customers',['businessName','contactName','phone','email','status','source','followUp','notes','website','websiteStatus','industry','assignedTo','verificationStatus','address','city','region','zip']),
+    quotes,
+    orders:rows('orders',[...sale.filter(key => key !== 'notes'),'product','quantity','cost','price','paymentStatus','fulfillmentStatus','fulfillmentUpdatedAt']),
+    renewals:rows('renewals',[...sale,'service','dueDate','amount']),
+    activities:rows('activities',['type','message'])
+  };
+  res.setHeader('Content-Disposition','attachment; filename="sbc-crm-export-'+createdAt.slice(0,10)+'.json"');
+  return res.json(result);
+});
+
+app.post('/api/import',auth,ownerOnly,(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  return res.status(410).json({ok:false,error:'LEGACY_WORKSPACE_IMPORT_RETIRED',message:'Use the CRM lead importer for new leads. For database recovery, restore a MySQL backup into a separate database first.'});
+});
+app.post('/api/activities',auth,ownerOnly,async(req,res)=>{const b=req.body||{};if(!b.customerId||!b.type||!b.message)return res.status(400).json({error:'Customer, activity type and note are required.'});const c=db.customers.find(x=>x.id===b.customerId);const a={id:id('act'),type:String(b.type),message:String(b.message).slice(0,500),meta:{customerId:b.customerId,customerName:c?.businessName||c?.contactName||''},createdAt:now()};db.activities.unshift(a);db.activities=db.activities.slice(0,200);if(c&&b.nextFollowUp)c.followUp=String(b.nextFollowUp).slice(0,10);await saveData();res.status(201).json(a)});
+// SBC_TEAM_TASK_TENANT_GUARD: preserve legacy records; ambiguous ownership requires reconciliation.
+function sbcTaskTenant(record){
+ const t=Number(record?.tenantId??record?.tenant_id);
+ if(!Number.isSafeInteger(t)||t<1)return null;
+ if(record.tenantId!=null&&record.tenant_id!=null&&Number(record.tenantId)!==Number(record.tenant_id))return null;
+ return t;
+}
+function sbcTaskUnique(rows,key){
+ const matches=(rows||[]).filter(r=>String(r.id)===String(key));
+ return matches.length===1?matches[0]:null;
+}
+function sbcTaskOwnership(task){
+ if(task.tenantId!=null||task.tenant_id!=null)return sbcTaskTenant(task);
+ const refs=[[db.users,task.assignedTo],[db.users,task.createdBy],[db.customers,task.customerId]].filter(([,key])=>key);
+ const tenants=refs.map(([rows,key])=>sbcTaskTenant(sbcTaskUnique(rows,key)));
+ return tenants.length&&tenants.every(t=>t&&t===tenants[0])?tenants[0]:null;
+}
+function sbcTaskWriterReady(){return !SBC_RUNTIME_READ_ONLY&&MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&sbcWriterLeaseReady&&!sbcShutdownStarted&&Boolean(mysqlPool);}
+function sbcTaskAssignee(key,tenant){const u=sbcTaskUnique(db.users,key);return u&&sbcTaskTenant(u)===tenant&&u.active!==false&&u.role!=='owner'?u:null;}
+let sbcTaskMutationTail=Promise.resolve();
+function sbcTaskSerialize(fn){const result=sbcTaskMutationTail.then(fn);sbcTaskMutationTail=result.catch(()=>{});return result;}
+function sbcTaskError(res,status,error){return res.status(status).json({ok:false,error});}
+function sbcTaskRequestTenant(req){try{return requireRequestTenant(req);}catch{return null;}}
+function sbcTaskText(value,max){return typeof value==='string'&&value.length<=max?value:null;}
+// Account manager requests are internal owner-review tasks, not quotes or payment authorization.
+function sbcAccountHandoffInput(body){
+ if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['kind','customerId','product','note'].includes(k)))throw Error('INVALID_HANDOFF_REQUEST');
+ const {kind,customerId}=body;
+ if(!['quote','support'].includes(kind)||typeof customerId!=='string'||!/^[A-Za-z0-9_.:-]{1,80}$/.test(customerId)||typeof body.note!=='string')throw Error('INVALID_HANDOFF_REQUEST');
+ const note=body.note.trim(),product=typeof body.product==='string'?body.product.trim():'';
+ if(note.length<12||note.length>1000||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(note)||product.length>160||/[\x00-\x1f\x7f]/.test(product)||(kind==='quote'&&!product)||(kind==='support'&&product))throw Error('INVALID_HANDOFF_REQUEST');
+ return {kind,customerId,product,note};
+}
+app.post('/api/workforce/account-handoffs',auth,async(req,res)=>sbcTaskSerialize(async()=>{
+ res.setHeader('Cache-Control','no-store');
+ const tenant=sbcTaskRequestTenant(req),actor=sbcTaskUnique(db.users,req.user.id);
+ if(!tenant||!actor||sbcTaskTenant(actor)!==tenant||actor.active===false||req.user.active===false||actor.role!==req.user.role||!['account_manager','owner'].includes(actor.role)||(actor.expiresAt&&(!Number.isFinite(Date.parse(actor.expiresAt))||Date.parse(actor.expiresAt)<=Date.now())))return sbcTaskError(res,403,'Active account manager or owner required.');
+ if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+ let input;try{input=sbcAccountHandoffInput(req.body);}catch{return sbcTaskError(res,400,'Invalid internal handoff. Select a product for quote review and enter the specific request.');}
+ const c=sbcTaskUnique(db.customers,input.customerId);
+ if(!c||sbcTaskTenant(c)!==tenant||c._recoveryProjection)return sbcTaskError(res,404,'Account not found.');
+ try{
+  const [rows]=await mysqlPool.query('SELECT id,tenant_id,assigned_to,status,business_name FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 2',[tenant,input.customerId]);
+  if(!Array.isArray(rows)||rows.length!==1||Number(rows[0].tenant_id)!==tenant||String(rows[0].assigned_to||'')!==String(c.assignedTo||'')||String(rows[0].status||'')!==String(c.status||''))return sbcTaskError(res,409,'Account changed. Refresh the account.');
+  if(actor.role==='account_manager'&&String(rows[0].assigned_to||'')!==String(actor.id))return sbcTaskError(res,403,'Account not assigned to you.');
+  if(input.kind==='quote'&&(SBC_CALL_ROUTING.hasDnc(c)||['lost','deleted','bad number','wrong number','closed','duplicate','not interested','not qualified'].includes(String(rows[0].status||'').trim().toLowerCase())))return sbcTaskError(res,409,'Contact restricted; quote review unavailable.');
+  const taskId='account_handoff_'+require('node:crypto').createHash('sha256').update(JSON.stringify([tenant,String(actor.id),input])).digest('hex');
+  const read=async()=>{const [ws]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");if(ws?.length!==1)throw Error('HANDOFF_READBACK_UNAVAILABLE');const raw=ws[0].tasks,items=typeof raw==='string'?JSON.parse(raw):raw;if(!Array.isArray(items))throw Error('HANDOFF_READBACK_UNAVAILABLE');const matches=items.filter(t=>String(t.id)===taskId);if(matches.length>1)throw Error('HANDOFF_DUPLICATE');return matches[0]||null;};
+  const matches=(db.tasks||[]).filter(t=>String(t.id)===taskId);if(matches.length>1)throw Error('HANDOFF_DUPLICATE');
+  const local=matches[0]||null,stored=await read();
+  const verified=t=>!!t&&sbcTaskOwnership(t)===tenant&&String(t.customerId)===input.customerId&&String(t.createdBy)===String(actor.id)&&t.accountHandoffV1?.kind===input.kind&&t.accountHandoffV1?.product===input.product&&t.accountHandoffV1?.note===input.note&&t.accountHandoffV1?.contactAuthorized===false;
+  const receipt=t=>({ok:true,durable:true,handoffSaved:true,taskId,status:String(t.status||''),kind:input.kind,quoteCreated:false,paymentCreated:false,contactSent:false});
+  if(local||stored){if(!verified(local)||!verified(stored)||String(local.status)!==String(stored.status))return sbcTaskError(res,409,'Handoff needs reconciliation; do not submit another request.');return res.json({...receipt(stored),duplicate:true});}
+  if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+  // Recheck assignment after the durable task read before creating the task.
+  const [fresh]=await mysqlPool.query('SELECT id,tenant_id,assigned_to,status,business_name FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 2',[tenant,input.customerId]);
+  if(fresh?.length!==1||Number(fresh[0].tenant_id)!==tenant||String(fresh[0].assigned_to||'')!==String(rows[0].assigned_to||'')||String(fresh[0].status||'')!==String(rows[0].status||'')||sbcTaskUnique(db.customers,input.customerId)!==c||String(c.assignedTo||'')!==String(fresh[0].assigned_to||'')||String(c.status||'')!==String(fresh[0].status||'')||(input.kind==='quote'&&SBC_CALL_ROUTING.hasDnc(c)))return sbcTaskError(res,409,'Account changed. Refresh before requesting review.');
+  const at=now(),name=String(fresh[0].business_name||c.businessName||'Business').slice(0,200),kindLabel=input.kind==='quote'?'Quote review':'Internal support';
+  const t={id:taskId,tenantId:tenant,customerId:input.customerId,customerName:name,title:kindLabel+' · '+name,dueAt:new Date(Date.parse(at)+86400000).toISOString(),type:kindLabel,priority:'Normal',status:'Open',notes:(input.product?'Requested product: '+input.product+'\n':'')+input.note+'\nInternal owner review only. Confirm scope, price and next steps. No quote, charge or customer contact authorized.',assignedTo:'',assignedToName:'Owner review',createdBy:String(actor.id),createdAt:at,updatedAt:at,accountHandoffV1:{kind:input.kind,product:input.product,note:input.note,contactAuthorized:false}};
+  if(!sbcTaskWriterReady()||(db.tasks||[]).some(x=>String(x.id)===taskId))return sbcTaskError(res,409,'Handoff changed. Refresh before retrying.');
+  db.tasks.unshift(t);
+  const saved=await saveData();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('HANDOFF_SAVE_UNCONFIRMED');
+  const committed=await read();if(!verified(committed)||committed.status!=='Open')throw Error('HANDOFF_SAVE_UNCONFIRMED');
+  return res.status(201).json({...receipt(committed),duplicate:false});
+ }catch{return sbcTaskError(res,503,'Handoff not confirmed. Retry the identical request or ask the owner to reconcile; do not create a second task.');}
+}));
+// Employee Feedback 360 uses the existing serialized owner task store.
+function sbcFeedbackInput(b){
+ if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).some(k=>!['category','title','detail','requestId'].includes(k)))throw Error('INVALID_FEEDBACK');
+ const {category,requestId}=b;
+ if(!['workflow','bug','training','tools','suggestion'].includes(category)||typeof requestId!=='string'||!/^[a-f0-9]{32}$/.test(requestId)||typeof b.title!=='string'||typeof b.detail!=='string')throw Error('INVALID_FEEDBACK');
+ const title=b.title.trim(),detail=b.detail.trim();
+ if(!title||title.length>120||!detail||detail.length>2000||/[\x00-\x1f\x7f]/.test(title)||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(detail))throw Error('INVALID_FEEDBACK');
+ return {category,title,detail,requestId};
+}
+function sbcFeedbackTransition(status,action,role){
+ const next=role==='owner'&&action==='review'&&status==='SUBMITTED'?'IN_REVIEW':
+ role==='owner'&&action==='resolve'&&status==='IN_REVIEW'?'AWAITING_VERIFICATION':
+ role==='account_manager'&&action==='verify'&&status==='AWAITING_VERIFICATION'?'VERIFIED':
+ role==='account_manager'&&action==='reopen'&&status==='AWAITING_VERIFICATION'?'IN_REVIEW':'';
+ if(!next)throw Error('FEEDBACK_TRANSITION_INVALID');return next;
+}
+function sbcFeedbackActor(req,ownerOnly=false){
+ const tenant=sbcTaskRequestTenant(req),actor=sbcTaskUnique(db.users,req.user?.id);
+ if(!tenant||!actor||sbcTaskTenant(actor)!==tenant||actor.active===false||req.user?.active===false||actor.role!==req.user?.role||!(ownerOnly?actor.role==='owner':actor.role==='account_manager')||(actor.expiresAt&&(!Number.isFinite(Date.parse(actor.expiresAt))||Date.parse(actor.expiresAt)<=Date.now())))return null;
+ return {tenant,actor};
+}
+async function sbcFeedbackRows(){
+ if(!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!mysqlPool)throw Error('FEEDBACK_STORAGE_UNAVAILABLE');
+ const [ws]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");
+ if(ws?.length!==1)throw Error('FEEDBACK_STORAGE_UNAVAILABLE');
+ const raw=ws[0].tasks,rows=typeof raw==='string'?JSON.parse(raw):raw;
+ if(!Array.isArray(rows))throw Error('FEEDBACK_STORAGE_UNAVAILABLE');
+ return rows;
+}
+function sbcFeedbackView(t){
+ const f=t.accountFeedbackV1;
+ return {id:String(t.id),title:f.title,category:f.category,detail:f.detail,employeeId:String(t.createdBy),employeeName:f.employeeName,status:f.status,revision:f.revision,createdAt:t.createdAt,updatedAt:t.updatedAt,history:f.history};
+}
+function sbcFeedbackMatches(t,tenant,actor,ownerView){return t?.accountFeedbackV1?.schema===1&&sbcTaskTenant(t)===tenant&&(ownerView||String(t.createdBy)===String(actor.id));}
+for(const [endpoint,ownerView] of [['/api/workforce/feedback',false],['/api/owner/workforce/feedback',true]]){
+ app.get(endpoint,auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const a=sbcFeedbackActor(req,ownerView);if(!a)return sbcTaskError(res,403,'Feedback access denied.');
+  try{const rows=(await sbcFeedbackRows()).filter(t=>sbcFeedbackMatches(t,a.tenant,a.actor,ownerView)).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
+   if(new Set(rows.map(t=>String(t.id))).size!==rows.length)throw Error('FEEDBACK_DUPLICATE');
+   return res.json({ok:true,items:rows.slice(0,100).map(sbcFeedbackView),total:rows.length,truncated:rows.length>100,readOnly:!sbcTaskWriterReady()});
+  }catch{return sbcTaskError(res,503,'Feedback could not be loaded. Do not assume there are no reports.');}
+ });
+}
+app.post('/api/workforce/feedback',auth,async(req,res)=>sbcTaskSerialize(async()=>{
+ res.setHeader('Cache-Control','no-store');
+ const a=sbcFeedbackActor(req);if(!a)return sbcTaskError(res,403,'Feedback access denied.');
+ if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+ let input;try{input=sbcFeedbackInput(req.body);}catch{return sbcTaskError(res,400,'Choose a category and enter a title and description.');}
+ const {tenant,actor}=a,taskId='feedback_'+require('node:crypto').createHash('sha256').update(JSON.stringify([tenant,String(actor.id),input.requestId])).digest('hex');
+ const same=t=>sbcFeedbackMatches(t,tenant,actor,false)&&t.accountFeedbackV1.title===input.title&&t.accountFeedbackV1.category===input.category&&t.accountFeedbackV1.detail===input.detail;
+ try{
+  const stored=sbcTaskUnique(await sbcFeedbackRows(),taskId),local=sbcTaskUnique(db.tasks,taskId);
+  if(stored||local){if(!same(stored)||!same(local)||JSON.stringify(stored.accountFeedbackV1)!==JSON.stringify(local.accountFeedbackV1))return sbcTaskError(res,409,'Feedback needs reconciliation. Retry the original request.');return res.json({ok:true,durable:true,duplicate:true,item:sbcFeedbackView(stored)});}
+  if(!sbcTaskWriterReady()||db.tasks.some(t=>String(t.id)===taskId))return sbcTaskError(res,409,'Feedback state changed.');
+  const at=now(),f={schema:1,title:input.title,detail:input.detail,category:input.category,employeeName:String(actor.name||actor.username||actor.id).slice(0,160),status:'SUBMITTED',revision:1,history:[{action:'submit',actorId:String(actor.id),at,note:''}]};
+  const task={id:taskId,tenantId:tenant,title:'Employee feedback · '+input.title,type:'Employee Feedback',priority:'Normal',status:'Open',dueAt:new Date(Date.parse(at)+86400000).toISOString(),notes:'Review through Employee Feedback 360.',createdBy:String(actor.id),assignedTo:'',assignedToName:'Owner review',createdAt:at,updatedAt:at,accountFeedbackV1:f};
+  db.tasks.unshift(task);
+  const saved=await saveData();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('FEEDBACK_SAVE_UNCONFIRMED');
+  const committed=sbcTaskUnique(await sbcFeedbackRows(),taskId);
+  if(!same(committed)||JSON.stringify(committed.accountFeedbackV1)!==JSON.stringify(f))throw Error('FEEDBACK_SAVE_UNCONFIRMED');
+  return res.status(201).json({ok:true,durable:true,duplicate:false,item:sbcFeedbackView(committed)});
+ }catch{return sbcTaskError(res,503,'Feedback save not confirmed. Retry the identical report; do not create another.');}
+}));
+for(const [endpoint,ownerView] of [['/api/workforce/feedback/:id/action',false],['/api/owner/workforce/feedback/:id/action',true]]){
+ app.post(endpoint,auth,async(req,res)=>sbcTaskSerialize(async()=>{
+  res.setHeader('Cache-Control','no-store');
+  const a=sbcFeedbackActor(req,ownerView);if(!a)return sbcTaskError(res,403,'Feedback access denied.');
+  if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+  const b=req.body||{},id=String(req.params.id||'');
+  if(!/^feedback_[a-f0-9]{64}$/.test(id)||Object.keys(b).some(k=>!['action','revision','note'].includes(k))||!Number.isSafeInteger(b.revision)||typeof b.note!=='string'||b.note.trim().length>1000||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(b.note)||(['resolve','reopen'].includes(b.action)&&!b.note.trim()))return sbcTaskError(res,400,'Invalid feedback action or missing resolution details.');
+  try{
+   const t=sbcTaskUnique(db.tasks,id),stored=sbcTaskUnique(await sbcFeedbackRows(),id);
+   if(!sbcFeedbackMatches(stored,a.tenant,a.actor,ownerView)||!sbcFeedbackMatches(t,a.tenant,a.actor,ownerView))return sbcTaskError(res,404,'Feedback not found.');
+   const f=t.accountFeedbackV1;
+   if(f.revision!==b.revision||JSON.stringify(f)!==JSON.stringify(stored.accountFeedbackV1))return sbcTaskError(res,409,'Feedback changed. Refresh and review.');
+   let status;try{status=sbcFeedbackTransition(f.status,b.action,a.actor.role)}catch{return sbcTaskError(res,409,'Feedback action not permitted.');}
+   if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+   const at=now(),next={...f,status,revision:f.revision+1,history:[...f.history,{action:b.action,actorId:String(a.actor.id),at,note:b.note.trim()}]};
+   if(next.history.length>200)return sbcTaskError(res,409,'Feedback history requires owner reconciliation.');
+   t.accountFeedbackV1=next;t.updatedAt=at;t.status=status==='VERIFIED'?'Completed':'Open';
+   const saved=await saveData();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('FEEDBACK_SAVE_UNCONFIRMED');
+   const committed=sbcTaskUnique(await sbcFeedbackRows(),id);
+   if(!sbcFeedbackMatches(committed,a.tenant,a.actor,ownerView)||JSON.stringify(committed.accountFeedbackV1)!==JSON.stringify(next))throw Error('FEEDBACK_SAVE_UNCONFIRMED');
+   return res.json({ok:true,durable:true,item:sbcFeedbackView(committed)});
+  }catch{return sbcTaskError(res,503,'Feedback action not confirmed. Refresh before retrying.');}
+ }));
+}
+// Durable incomplete research is private to the current assignee and is never completion evidence.
+app.post('/api/workforce/assigned-tasks/:id/draft',auth,async(req,res)=>sbcTaskSerialize(async()=>{
+ res.setHeader('Cache-Control','no-store');
+ const roles=['lead_researcher','lead_generator','researcher','prospector'],tenant=sbcTaskRequestTenant(req),actor=sbcTaskUnique(db.users,req.user.id);
+ if(!tenant||!roles.includes(String(req.user.role||'').toLowerCase())||!actor||sbcTaskTenant(actor)!==tenant||actor.active===false||!roles.includes(String(actor.role||'').toLowerCase()))return sbcTaskError(res,403,'Researcher access required.');
+ if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+ const t=sbcTaskUnique(db.tasks,req.params.id);
+ if(!t||sbcTaskOwnership(t)!==tenant||String(t.assignedTo||'')!==String(actor.id)||t.phoneResearchHandoff!==true)return sbcTaskError(res,404,'Research assignment not found.');
+ if(String(t.status||'').toLowerCase()!=='in progress')return sbcTaskError(res,409,'Start or reopen the assignment before saving a draft.');
+ const b=req.body||{},limits={outcome:20,phone:40,sourceUrl:1000,checkedDate:10,notes:1000,businessName:250,address:500,city:150,zip:30,website:500};
+ if(Object.keys(b).some(k=>!['version','fields'].includes(k))||!Number.isSafeInteger(b.version)||b.version<0||!b.fields||typeof b.fields!=='object'||Array.isArray(b.fields)||Object.keys(b.fields).some(k=>!Object.hasOwn(limits,k)))return sbcTaskError(res,400,'Invalid draft request.');
+ const fields={};
+ for(const [k,max] of Object.entries(limits)){const v=b.fields[k]??'';if(typeof v!=='string'||v.length>max||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(v))return sbcTaskError(res,400,'Invalid draft field: '+k);fields[k]=v;}
+ if(!['','FOUND','NOT_FOUND','CONFLICT'].includes(fields.outcome))return sbcTaskError(res,400,'Invalid draft outcome.');
+ const previous=t.researchDraft,owned=previous&&previous.assigneeId===String(actor.id),version=owned?previous.version:0;
+ if(b.version!==version)return sbcTaskError(res,409,'Draft changed in another session. Refresh and review before saving.');
+ const draft={version:version+1,assigneeId:String(actor.id),savedAt:now(),fields};
+ t.researchDraft=draft;
+ let saveReturned=false;
+ try{
+  const saved=await saveData();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('SAVE_UNCONFIRMED');saveReturned=true;
+  const [rows]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");
+  const raw=rows?.length===1?rows[0].tasks:null,items=typeof raw==='string'?JSON.parse(raw):raw;
+  const matches=Array.isArray(items)?items.filter(x=>String(x.id)===String(t.id)):[];
+  const found=matches[0],d=found?.researchDraft;
+  if(matches.length!==1||sbcTaskOwnership(found)!==tenant||String(found.assignedTo)!==String(actor.id)||d?.assigneeId!==draft.assigneeId||d.version!==draft.version||d.savedAt!==draft.savedAt||!Object.keys(fields).every(k=>d.fields?.[k]===fields[k]))throw Error('DRAFT_READBACK_UNCONFIRMED');
+  return res.json({ok:true,draft:{version:draft.version,savedAt:draft.savedAt,fields:draft.fields}});
+ }catch{
+  if(!saveReturned){if(previous===undefined)delete t.researchDraft;else t.researchDraft=previous;}
+  return sbcTaskError(res,503,'Draft persistence not confirmed. Keep this form open and refresh before retrying if the server may have saved it.');
+ }
+}));
+// Researcher readback uses the same ownership rules as the existing Task Center.
+app.get('/api/workforce/assigned-tasks',auth,(req,res)=>{
+ res.setHeader('Cache-Control','no-store');
+ const roles=['lead_researcher','lead_generator','researcher','prospector'];
+ const tenant=sbcTaskRequestTenant(req),actor=sbcTaskUnique(db.users,req.user.id);
+ if(!tenant||!roles.includes(String(req.user.role||'').toLowerCase())||!actor||sbcTaskTenant(actor)!==tenant||actor.active===false||!roles.includes(String(actor.role||'').toLowerCase()))return sbcTaskError(res,403,'Researcher access required.');
+ if(!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!mysqlPool)return sbcTaskError(res,503,'Assigned tasks are temporarily unavailable.');
+ const rows=(db.tasks||[]).filter(t=>sbcTaskOwnership(t)===tenant&&String(t.assignedTo||'')===String(actor.id)&&!['completed','cancelled','canceled'].includes(String(t.status||'').toLowerCase()));
+ rows.sort((a,b)=>(Date.parse(a.dueAt)||Infinity)-(Date.parse(b.dueAt)||Infinity)||String(a.id).localeCompare(String(b.id)));
+ const researchLead=t=>{if(t.phoneResearchHandoff!==true||!t.customerId)return null;const c=sbcTaskUnique(db.customers,t.customerId);if(!c||sbcTaskTenant(c)!==tenant||c._recoveryProjection)return null;return {id:String(c.id),phone:String(c.phone||'').slice(0,80),businessName:String(c.businessName||'').slice(0,250),city:String(c.city||'').slice(0,150),address:String(c.address||'').slice(0,500),zip:String(c.zip||'').slice(0,30),website:String(c.website||'').slice(0,500)};};
+ const q=String(req.query?.q||'').trim().slice(0,250).toLowerCase();
+ const filtered=q?rows.filter(t=>{const c=researchLead(t);return String(t.id).toLowerCase()===q||String(t.title||'').toLowerCase().includes(q)||Boolean(c&&(c.id.toLowerCase()===q||c.businessName.toLowerCase().includes(q)));}):rows;
+ const requested=Number(req.query?.page||1),pages=Math.max(1,Math.ceil(filtered.length/100)),page=Number.isSafeInteger(requested)&&requested>0?Math.min(requested,pages):1;
+ return res.json({ok:true,readOnly:!sbcTaskWriterReady(),total:filtered.length,assignmentTotal:rows.length,page,pages,tasks:filtered.slice((page-1)*100,page*100).map(t=>({id:String(t.id),title:String(t.title||''),notes:String(t.notes||''),dueAt:String(t.dueAt||''),type:String(t.type||''),priority:String(t.priority||''),status:String(t.status||'Open'),phoneResearchHandoff:t.phoneResearchHandoff===true,researchLead:researchLead(t),researchDraft:t.phoneResearchHandoff===true&&String(t.status||'').toLowerCase()==='in progress'&&t.researchDraft?.assigneeId===String(actor.id)?{version:t.researchDraft.version,savedAt:t.researchDraft.savedAt,fields:t.researchDraft.fields}:null}))});
+});
+// Dedicated production staff can review only their own owner-assigned work.
+app.get('/api/production-workstation/tasks',auth,(req,res)=>{
+ res.setHeader('Cache-Control','no-store');
+ const tenant=sbcTaskRequestTenant(req),actor=sbcTaskUnique(db.users,req.user.id);
+ if(!tenant||req.user.role!=='fulfillment'||!actor||actor.role!=='fulfillment'||actor.active===false||sbcTaskTenant(actor)!==tenant)return sbcTaskError(res,403,'Production staff access required.');
+ if(!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!mysqlPool)return sbcTaskError(res,503,'Assigned tasks are temporarily unavailable.');
+ const rows=(db.tasks||[]).filter(t=>sbcTaskOwnership(t)===tenant&&String(t.assignedTo||'')===String(actor.id)&&!['completed','cancelled','canceled'].includes(String(t.status||'').toLowerCase()));
+ rows.sort((a,b)=>(Date.parse(a.dueAt)||Infinity)-(Date.parse(b.dueAt)||Infinity)||String(a.id).localeCompare(String(b.id)));
+ return res.json({ok:true,readOnly:true,total:rows.length,tasks:rows.slice(0,100).map(t=>({id:String(t.id),title:String(t.title||''),notes:String(t.notes||''),dueAt:String(t.dueAt||''),type:String(t.type||''),priority:String(t.priority||''),status:String(t.status||'Open')}))});
+});
+// SBC production lifecycle reuses the existing durable serialized task store.
+require('./routes/sbc-production-lifecycle.cjs').register(app,{auth,getDb:()=>db,tenantForRead:sbcTaskRequestTenant,ownership:sbcTaskOwnership,unique:sbcTaskUnique,writerReady:sbcTaskWriterReady,readReady:()=>MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&Boolean(mysqlPool),serialize:sbcTaskSerialize,save:saveData,getPool:()=>mysqlPool,
+ resolveFollowupManager:async(tenant,customerId)=>{
+  const c=sbcTaskUnique(db.customers,customerId);
+  if(!c||sbcTaskTenant(c)!==tenant||c.doNotContact||c.doNotCall||c.salesSuppressed||!mysqlPool)return null;
+  const [rows]=await mysqlPool.query('SELECT assigned_to,status,tenant_id FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 2',[tenant,customerId]);
+  if(!Array.isArray(rows)||rows.length!==1||Number(rows[0].tenant_id)!==tenant||['lost','deleted','do not contact','do not call','dnc','opt out','unsubscribe','bad number','wrong number'].includes(String(rows[0].status||'').trim().toLowerCase()))return null;
+  const manager=sbcTaskUnique(db.users,rows[0].assigned_to);
+  return manager&&manager.role==='account_manager'&&manager.active!==false&&sbcTaskTenant(manager)===tenant?manager:null;
+ },
+ verifyPaidOrder:async(tenant,customerId,orderId)=>{
+  const order=sbcTaskUnique(db.orders,orderId),customer=sbcTaskUnique(db.customers,customerId);
+  if(!order||!customer||sbcTaskTenant(order)!==tenant||sbcTaskTenant(customer)!==tenant||String(order.customerId)!==String(customerId)||require('./enterprise/sbc-revenue-reporting-truth-v66142.cjs').isQaOrder(order,customer))return false;
+  try{SBC_V6651_REQUIRE_PAID(order,tenant);}catch{return false;}
+  return true;
+ },
+ verifyDelivery:async(tenant,orderId)=>{
+  const order=sbcTaskUnique(db.orders,orderId);
+  if(!order||sbcTaskTenant(order)!==tenant||!mysqlPool)return false;
+  const [orderRows]=await mysqlPool.query('SELECT id,customer_id,status,fulfillment_status FROM sbc_orders WHERE tenant_id=? AND id=? LIMIT 2',[tenant,orderId]);
+  const [jobs]=await mysqlPool.query('SELECT item_id,product,vendor,status,vendor_status,vendor_order_number,tracking_number FROM sbc_fulfillment_jobs WHERE tenant_id=? AND order_id=?',[tenant,orderId]);
+  const customer=sbcTaskUnique(db.customers,order.customerId);
+  if(orderRows.length!==1)return false;
+  return require('./enterprise/v66144-order-delivery-acceptance.cjs').inspect({tenantId:tenant,order,customer,components:fulfillmentItemsForOrder(order),jobs,committedOrder:orderRows[0],fulfillment:V400.state.orders?.[orderId]||null}).recordedWorkflowComplete===true;
+ }});
+// Narrow researcher status action: preserve instructions and never credit lead or payroll metrics.
+app.post('/api/workforce/assigned-tasks/:id/status',auth,async(req,res)=>sbcTaskSerialize(async()=>{
+ res.setHeader('Cache-Control','no-store');
+ const roles=['lead_researcher','lead_generator','researcher','prospector'];
+ const tenant=sbcTaskRequestTenant(req),actor=sbcTaskUnique(db.users,req.user.id);
+ if(!tenant||!roles.includes(String(req.user.role||'').toLowerCase())||!actor||sbcTaskTenant(actor)!==tenant||actor.active===false||!roles.includes(String(actor.role||'').toLowerCase()))return sbcTaskError(res,403,'Researcher access required.');
+ if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+ const t=sbcTaskUnique(db.tasks,req.params.id);
+ if(!t||sbcTaskOwnership(t)!==tenant||String(t.assignedTo||'')!==String(actor.id))return sbcTaskError(res,404,'Assignment not found.');
+ const b=req.body||{};
+ const H=require('./enterprise/sbc-phone-research-evidence.cjs'),required=H.required(t),completing=b.status==='Completed';
+ if(!['In Progress','Completed'].includes(b.status)||Object.keys(b).some(k=>k!=='status'&&!(required&&completing&&k==='researchEvidence')))return sbcTaskError(res,400,'Only In Progress or Completed status may be reported.');
+ let evidence=null;
+ if(required&&completing){try{evidence=H.validate(b.researchEvidence,now());}catch(e){return sbcTaskError(res,400,e.message);}}
+ const sameEvidence=(left,right)=>Boolean(left&&right&&typeof left==='object'&&typeof right==='object'&&Object.keys(left).length===Object.keys(right).length&&Object.keys(right).every(key=>Object.hasOwn(left,key)&&left[key]===right[key]));
+ const persisted=async()=>{
+  const [rows]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");
+  if(rows?.length!==1)throw Error('RESEARCH_EVIDENCE_UNCONFIRMED');
+  const tasks=typeof rows[0].tasks==='string'?JSON.parse(rows[0].tasks):rows[0].tasks;
+  const matches=Array.isArray(tasks)?tasks.filter(x=>String(x.id)===String(t.id)):[];
+  const found=matches[0];
+  if(matches.length!==1||sbcTaskOwnership(found)!==tenant||String(found.assignedTo)!==String(actor.id)||found.status!=='Completed'||found.completionBasis!=='research_evidence_owner_review'||!sameEvidence(found.researchEvidence,evidence))throw Error('RESEARCH_EVIDENCE_UNCONFIRMED');
+ };
+
+ const current=String(t.status||'Open').toLowerCase(),next=b.status.toLowerCase();
+ const receipt=()=>({id:String(t.id),status:t.status,completedAt:t.completedAt||null,completionBasis:t.completionBasis||null});
+ if(current===next){
+  if(required&&completing){
+   if(!sameEvidence(t.researchEvidence,evidence))return sbcTaskError(res,409,'A different research report is already recorded. Ask the owner to review it.');
+   try{await persisted();}catch{return sbcTaskError(res,503,'Research evidence save could not be confirmed. Ask the owner to reconcile before retrying.');}
+  }
+  return res.json({ok:true,replayed:true,task:receipt()});
+ }
+ if(required&&completing&&current!=='in progress')return sbcTaskError(res,409,'Start work before submitting research evidence.');
+ if(!['open','pending','in progress','blocked','overdue'].includes(current))return sbcTaskError(res,409,'This assignment is closed. Ask the owner to review it.');
+ const previous={...t},stamp=now();
+ Object.assign(t,{tenantId:tenant,status:b.status,updatedAt:stamp});
+ if(b.status==='Completed')Object.assign(t,{completedAt:stamp,completedBy:String(actor.id),completionBasis:'researcher_self_report'});
+ if(evidence){
+  t.researchEvidence=evidence;t.completionBasis='research_evidence_owner_review';delete t.researchDraft;
+  t.notes=String(t.notes||'')+'\n\nRESEARCH RESULT — OWNER REVIEW REQUIRED (no outreach authorized)\nOutcome: '+evidence.outcome+'\nPublic phone: '+(evidence.phone||'Not confirmed')+'\nBusiness: '+(evidence.businessName||'Not supplied')+'\nAddress: '+([evidence.address,evidence.city,evidence.zip].filter(Boolean).join(', ')||'Not supplied')+'\nWebsite: '+(evidence.website||'Not supplied')+'\nSource: '+evidence.sourceUrl+'\nChecked: '+evidence.checkedDate+'\nNotes: '+evidence.notes;
+ }
+ let saveReturned=false;
+ try{const saved=await saveData();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('SAVE_UNCONFIRMED');saveReturned=true;if(evidence)await persisted();return res.json({ok:true,replayed:false,task:receipt()});}
+ catch{if(evidence&&saveReturned)return sbcTaskError(res,503,'Research evidence save could not be confirmed. Ask the owner to reconcile before retrying.');for(const k of Object.keys(t))if(!Object.hasOwn(previous,k))delete t[k];Object.assign(t,previous);return sbcTaskError(res,503,'Assignment status save could not be confirmed.');}
+}));
+// SBC_OWNER_SMART_RESEARCH_ASSIGNMENT_V1
+async function sbcOwnerPhoneBacklog(tenant,managerId=null){
+ const [rows]=await mysqlPool.query("SELECT id,tenant_id,business_name,assigned_to,status,phone FROM sbc_customers WHERE tenant_id=? ORDER BY id LIMIT 5001",[tenant]);
+ const [workspace]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");
+ if(workspace?.length!==1)throw Error('RESEARCH_BACKLOG_UNVERIFIED');
+ const raw=workspace[0].tasks,persistedTasks=typeof raw==='string'?JSON.parse(raw):raw;
+ const plan=require('./enterprise/sbc-phone-research-handoffs.cjs').planOwnerBacklog({tenant,rows,customers:db.customers,tasks:db.tasks,persistedTasks,managerId});
+ const staff=(db.users||[]).filter(u=>sbcTaskTenant(u)===tenant&&u.active!==false&&sbcResearchRole(u)&&sbcTaskUnique(db.users,u.id)===u&&(!u.expiresAt||Date.parse(u.expiresAt)>Date.parse(now()))).map(u=>({id:String(u.id),name:String(u.name||u.username||'Researcher')}));
+ return {plan,staff,persistedTasks};
+}
+app.get('/api/owner/phone-research-backlog',auth,ownerOnly,async(req,res)=>{
+ res.setHeader('Cache-Control','no-store');const tenant=sbcPhoneReviewOwner(req);
+ if(!tenant)return sbcTaskError(res,403,'Owner access required.');
+ if(!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!mysqlPool)return sbcTaskError(res,503,'Research backlog unavailable.');
+ const managerId=req.query?.managerId??null;
+ if(managerId!==null&&(typeof managerId!=='string'||!/^[A-Za-z0-9_.:-]{1,80}$/.test(managerId)||!(db.users||[]).some(u=>String(u.id)===managerId&&sbcTaskTenant(u)===tenant&&u.role==='account_manager'&&u.active!==false)))return sbcTaskError(res,403,'Active account manager required.');
+ try{const {plan,staff}=await sbcOwnerPhoneBacklog(tenant,managerId);return res.json({ok:true,managerId,readOnly:!sbcTaskWriterReady(),missing:plan.missing,covered:plan.covered,held:plan.held,eligible:plan.candidates.length,candidates:plan.candidates.slice(0,25),assignees:staff});}catch{return sbcTaskError(res,503,'Research backlog could not be reconciled.');}
+});
+app.post('/api/owner/phone-research-backlog/assign',auth,ownerOnly,async(req,res)=>sbcTaskSerialize(async()=>{
+ res.setHeader('Cache-Control','no-store');const tenant=sbcPhoneReviewOwner(req),b=req.body||{};
+ if(!tenant)return sbcTaskError(res,403,'Owner access required.');
+ if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+ if(Object.keys(b).some(k=>!['approved','assigneeId','customerIds'].includes(k))||b.approved!==true||typeof b.assigneeId!=='string'||!Array.isArray(b.customerIds)||b.customerIds.length<1||b.customerIds.length>25||b.customerIds.some(id=>typeof id!=='string'||!/^[A-Za-z0-9_.:-]{1,80}$/.test(id))||new Set(b.customerIds).size!==b.customerIds.length)return sbcTaskError(res,400,'Approve an explicit batch of 1–25 unique CRM records.');
+ try{
+  const {plan,staff}=await sbcOwnerPhoneBacklog(tenant),assignee=staff.find(u=>u.id===b.assigneeId),index=new Map(plan.candidates.map(c=>[c.id,c]));
+  if(!assignee||b.customerIds.some(id=>!index.has(id)))return sbcTaskError(res,409,'Assignee or research backlog changed. Refresh and review the batch.');
+  const stamp=now(),created=b.customerIds.map(cid=>{const c=index.get(cid),tid='phone_research_'+require('node:crypto').createHash('sha256').update(JSON.stringify([tenant,cid])).digest('hex');return {id:tid,tenantId:tenant,customerId:cid,customerName:c.name,title:'Verify business phone · '+c.name,dueAt:new Date(Date.parse(stamp)+86400000).toISOString(),type:'Research',priority:c.priority,status:'Open',notes:'Owner-approved missing-phone research. Match exact business and location; record public source, checked date and notes. If unresolved, report that outcome. No calls, texts, emails, CRM edits or inferred consent.',assignedTo:assignee.id,assignedToName:assignee.name,createdBy:'sbc-phone-research-automation',ownerApprovedBy:String(req.user.id),createdAt:stamp,updatedAt:stamp,phoneResearchHandoff:true,contactAuthorized:false};});
+  if(!sbcTaskWriterReady()||created.some(t=>(db.tasks||[]).some(x=>String(x.id)===t.id)))return sbcTaskError(res,409,'Assignment changed. Refresh before retrying.');
+  db.tasks.unshift(...created);
+  const saved=await saveData();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('RESEARCH_ASSIGNMENT_UNCONFIRMED');
+  const [workspace]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");
+  const raw=workspace?.length===1?workspace[0].tasks:null,stored=typeof raw==='string'?JSON.parse(raw):raw;
+  if(!Array.isArray(stored)||created.some(t=>{const matches=stored.filter(x=>String(x.id)===t.id);return matches.length!==1||sbcTaskOwnership(matches[0])!==tenant||matches[0].customerId!==t.customerId||matches[0].assignedTo!==t.assignedTo||matches[0].status!=='Open'||matches[0].phoneResearchHandoff!==true||matches[0].contactAuthorized!==false;}))throw Error('RESEARCH_ASSIGNMENT_UNCONFIRMED');
+  return res.status(201).json({ok:true,created:created.length,ids:created.map(t=>t.id),persistence:{verified:true},contactAuthorized:false});
+ }catch{return sbcTaskError(res,503,'Assignment save not confirmed. Refresh and reconcile before retrying; do not create a second assignment.');}
+}));
+
+// SBC_OWNER_LANGUAGE_EVIDENCE_V1: only explicit, per-account owner evidence.
+// No phone permissions, call logs, assignments or suppression flags are changed.
+app.post('/api/owner/language-review/confirm',auth,ownerOnly,async(req,res)=>sbcTaskSerialize(async()=>{
+ res.setHeader('Cache-Control','no-store');const tenant=sbcPhoneReviewOwner(req),b=req.body||{};
+ if(!tenant)return sbcTaskError(res,403,'Owner access required.');
+ if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+ if(b.approved!==true||!Array.isArray(b.items)||b.items.length<1||b.items.length>25||Object.keys(b).some(k=>!['approved','items'].includes(k)))return sbcTaskError(res,400,'Approve 1–25 reviewed records.');
+ const items=b.items;
+ function valid(i){
+  if(!i||typeof i!=='object'||Object.keys(i).some(k=>!['id','revision','kind','note','url'].includes(k))||typeof i.id!=='string'||!/^[A-Za-z0-9_.:-]{1,80}$/.test(i.id)||typeof i.revision!=='string'||!/^[a-f0-9]{64}$/.test(i.revision)||!['DIRECT_CONFIRMATION','EXPLICIT_BUSINESS_STATEMENT'].includes(i.kind)||typeof i.note!=='string'||i.note.trim().length<20||i.note.length>500||typeof i.url!=='string'||i.url.length>500)return false;
+  if(i.kind==='DIRECT_CONFIRMATION')return i.url==='';
+  try{const u=new URL(i.url);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password&&!!u.hostname;}catch{return false;}
+ }
+ if(!items.every(valid)||new Set(items.map(i=>i.id)).size!==items.length)return sbcTaskError(res,400,'Explicit evidence per unique account required. Never infer language from a name or address.');
+ try{
+  const [rows]=await mysqlPool.query('SELECT id,assigned_to,status,phone,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=? AND id IN ('+items.map(()=>'?').join(',')+') ORDER BY id',[tenant,...items.map(i=>i.id)]);
+  if(rows.length!==items.length)return sbcTaskError(res,409,'Review records changed.');
+  const plan=require('./routes/account-portfolios-v1.cjs').planAllocation({rows,customers:db.customers||[],users:[],callLogs:db.callLogs||[],tenantId:tenant,limit:25});
+  const index=new Map(plan.languageReview.items.map(i=>[i.id,i]));
+  if(items.some(i=>index.get(i.id)?.revision!==i.revision))return sbcTaskError(res,409,'Evidence or account state changed; reload the review.');
+  const changes=items.map(i=>({i,c:sbcTaskUnique(db.customers,i.id)}));
+  if(changes.some(x=>!x.c||sbcTaskTenant(x.c)!==tenant)||!sbcTaskWriterReady())return sbcTaskError(res,409,'Account state changed.');
+  const stamp=now(),actor=String(req.user.id);
+  for(const {i,c} of changes){c.salesLanguageReviewPending=true;c.preferredContactLanguage='en';c.salesLanguageEvidenceKind=i.kind;c.salesLanguageEvidenceNote=i.note.trim();c.salesLanguageEvidenceUrl=i.url;c.salesLanguageConfirmedBy=actor;c.salesLanguageConfirmedAt=stamp;}
+  const saved=await saveData();
+  if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('LANGUAGE_SAVE_UNCONFIRMED');
+  const [workspace]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.callRoutingStateV1.customers') AS routing FROM sbc_workspace WHERE id=1 LIMIT 2");
+  const raw=workspace?.length===1?workspace[0].routing:null,stored=typeof raw==='string'?JSON.parse(raw):raw;
+  if(!Array.isArray(stored)||changes.some(({i})=>{const m=stored.filter(x=>Number(x.tenantId)===tenant&&String(x.id)===i.id),f=m[0]?.fields;return m.length!==1||f?.preferredContactLanguage!=='en'||f.salesLanguageEvidenceKind!==i.kind||f.salesLanguageEvidenceNote!==i.note.trim()||f.salesLanguageEvidenceUrl!==i.url||f.salesLanguageConfirmedBy!==actor||f.salesLanguageConfirmedAt!==stamp;}))throw Error('LANGUAGE_READBACK_UNCONFIRMED');
+  for(const {c} of changes)delete c.salesLanguageReviewPending;
+  return res.json({ok:true,durable:true,confirmed:items.length,callingAuthorized:false,assignmentsChanged:false});
+ }catch{return sbcTaskError(res,503,'Language save not confirmed. Reconcile the stored state before retrying; no calling authorization granted.');}
+}));
+
+// National research approvals reuse the existing durable team-task store.
+const SBC_NATIONAL_ASSIGN_STATES=new Set('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY'.split(' '));
+const SBC_NATIONAL_ASSIGN_INDUSTRIES=Object.freeze({auto:'Auto repair, collision repair, tire and wheel shops, and window tinting',beauty:'Barbershops, beauty salons and hair salons',food:'Independent restaurants and food service',retail:'Independent local retail stores',services:'Independent home and professional service businesses'});
+const sbcResearchRole=u=>['lead_researcher','lead_generator','researcher','prospector'].includes(String(u?.role||'').toLowerCase());
+app.get('/api/owner/national-research/assignees',auth,ownerOnly,(req,res)=>{
+ res.setHeader('Cache-Control','no-store');
+ const tenant=sbcTaskRequestTenant(req);
+ if(!tenant||req.user.role!=='owner')return sbcTaskError(res,403,'Owner access required.');
+ const assignees=(db.users||[]).filter(u=>sbcTaskTenant(u)===tenant&&u.active!==false&&sbcResearchRole(u)&&sbcTaskUnique(db.users,u.id)===u).map(u=>({id:String(u.id),name:String(u.name||u.username||'Researcher')}));
+ return res.json({ok:true,readOnly:!sbcTaskWriterReady(),assignees});
+});
+app.post('/api/owner/national-research/assignments',auth,ownerOnly,async(req,res)=>sbcTaskSerialize(async()=>{
+ const tenant=sbcTaskRequestTenant(req);
+ if(!tenant||req.user.role!=='owner')return sbcTaskError(res,403,'Owner access required.');
+ if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+ const b=req.body||{},staff=sbcTaskAssignee(b.assignedTo,tenant);
+ const month=v=>typeof v==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+ const monthNum=v=>Number(v.slice(0,4))*12+Number(v.slice(5));
+ if(b.approved!==true||typeof b.requestId!=='string'||!/^nr_[a-f0-9]{32}$/.test(b.requestId)||!staff||!sbcResearchRole(staff)||!Array.isArray(b.states)||b.states.length<1||b.states.length>5||new Set(b.states).size!==b.states.length||!b.states.every(v=>SBC_NATIONAL_ASSIGN_STATES.has(v))||!Object.hasOwn(SBC_NATIONAL_ASSIGN_INDUSTRIES,b.industry)||![16,20].includes(b.target)||typeof b.dueAt!=='string'||b.dueAt.length>80||!Number.isFinite(Date.parse(b.dueAt))||Date.parse(b.dueAt)<=Date.parse(now())||!month(b.periodStart)||!month(b.periodEnd)||monthNum(b.periodEnd)-monthNum(b.periodStart)!==2)return sbcTaskError(res,400,'Valid research plan, active researcher, due date and explicit approval required.');
+ const plan={assignedTo:String(staff.id),states:b.states.slice(),industry:b.industry,target:b.target,dueAt:b.dueAt,periodStart:b.periodStart,periodEnd:b.periodEnd};
+ const existing=(db.tasks||[]).filter(t=>sbcTaskOwnership(t)===tenant&&t.researchRequestId===b.requestId);
+ if(existing.length){
+  if(existing.length!==1||JSON.stringify(existing[0].researchPlan)!==JSON.stringify(plan)||String(existing[0].assignedTo)!==plan.assignedTo)return sbcTaskError(res,409,'Research request conflicts with an existing assignment.');
+  return res.json({ok:true,replayed:true,task:existing[0]});
+ }
+ const base=Math.floor(plan.target/plan.states.length),extra=plan.target%plan.states.length,stamp=now();
+ const notes=[
+  'SBC — OWNER-APPROVED NATIONAL RESEARCH ASSIGNMENT',
+  plan.target+' research candidates · '+SBC_NATIONAL_ASSIGN_INDUSTRIES[plan.industry],
+  'Owner-selected Census research window: '+plan.periodStart+' to '+plan.periodEnd+'. Geographic research signal only; not verified buyers.',
+  ...plan.states.map((state,i)=>state+': '+(base+(i<extra?1:0))+' candidates'),
+  'Prioritize a documented website gap. Record business name, verified decision maker if available, primary business phone, email, street/city/state/ZIP, Google Business Profile URL and separate GBP address, industry, website status, research source and evidence URLs.',
+  'Flag address mismatches, residential and service-area records. Check CRM for duplicates and suppression before submitting. Never overwrite existing records.',
+  'Do not infer language from names, locations, ethnicity or photos. Record language only if directly confirmed; otherwise unknown.',
+  'Flag missing or contradictory evidence for owner review. Contact data is not consent or sales readiness. No calling or messaging is authorized by this assignment.'
+ ].join('\n');
+ const t={id:id('task'),tenantId:tenant,customerId:'',customerName:'',title:'National research · '+plan.states.join(', ')+' · '+plan.target+' candidates',dueAt:plan.dueAt,type:'Research',priority:'Normal',status:'Open',notes,assignedTo:staff.id,assignedToName:staff.name||staff.username||'Researcher',createdBy:req.user.id,createdAt:stamp,updatedAt:stamp,researchRequestId:b.requestId,researchPlan:plan};
+ db.tasks.unshift(t);let activity;
+ try{activity=addActivity('task','National research assigned: '+t.title,{taskId:t.id,assignedTo:t.assignedTo},tenant);await saveData();return res.status(201).json({ok:true,replayed:false,task:t});}
+ catch{db.tasks=db.tasks.filter(x=>x!==t);if(activity)db.activities=db.activities.filter(x=>x!==activity);return sbcTaskError(res,503,'Research assignment save could not be confirmed.');}
+}));
+// SBC_OWNER_PHONE_RESEARCH_APPROVAL_V1
+function sbcPhoneResearchPending(t){return t?.phoneResearchHandoff===true&&t.contactAuthorized===false&&t.status==='Completed'&&t.completionBasis==='research_evidence_owner_review'&&t.researchEvidence?.ownerReviewRequired===true&&t.researchEvidence?.contactAuthorized===false&&!t.researchDecision;}
+function sbcPhoneResearchStable(e){return JSON.stringify(Object.keys(e||{}).sort().map(k=>[k,e[k]]));}
+function sbcPhoneResearchRevision(t,c){return require('node:crypto').createHash('sha256').update(JSON.stringify([String(t.id),String(t.customerId),String(t.assignedTo),sbcPhoneResearchStable(t.researchEvidence),c?SNAPSHOT_TENANTS.researchRevision(c):null])).digest('hex');}
+function sbcPhoneReviewOwner(req){const tenant=sbcTaskRequestTenant(req),actor=sbcTaskUnique(db.users,req.user.id);return tenant&&req.user.role==='owner'&&actor?.role==='owner'&&actor.active!==false&&sbcTaskTenant(actor)===tenant?tenant:null;}
+app.get('/api/owner/phone-research-approvals',auth,ownerOnly,(req,res)=>{
+ res.setHeader('Cache-Control','no-store');const tenant=sbcPhoneReviewOwner(req);
+ if(!tenant)return sbcTaskError(res,403,'Owner access required.');
+ if(!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!mysqlPool)return sbcTaskError(res,503,'Research reviews unavailable.');
+ const rows=(db.tasks||[]).filter(t=>sbcTaskOwnership(t)===tenant&&sbcPhoneResearchPending(t));
+ const pages=Math.max(1,Math.ceil(rows.length/50)),requested=Number(req.query?.page||1),page=Number.isSafeInteger(requested)&&requested>0?Math.min(pages,requested):1;
+ return res.json({ok:true,readOnly:!sbcTaskWriterReady(),total:rows.length,page,pages,items:rows.slice((page-1)*50,page*50).map(t=>{
+  const c=sbcTaskUnique(db.customers,t.customerId),linked=c&&sbcTaskTenant(c)===tenant?c:null;
+  return {id:String(t.id),customerId:String(t.customerId||''),businessName:linked?.businessName||t.customerName||'',currentPhone:linked?.phone||'',linked:!!linked,researcher:String(t.assignedToName||t.assignedTo||''),evidence:t.researchEvidence,revision:sbcPhoneResearchRevision(t,linked)};
+ })});
+});
+app.post('/api/owner/phone-research-approvals/:id',auth,ownerOnly,async(req,res)=>sbcTaskSerialize(async()=>{
+ res.setHeader('Cache-Control','no-store');const tenant=sbcPhoneReviewOwner(req);
+ if(!tenant)return sbcTaskError(res,403,'Owner access required.');
+ if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+ const t=sbcTaskUnique(db.tasks,req.params.id),b=req.body||{};
+ if(!t||sbcTaskOwnership(t)!==tenant)return sbcTaskError(res,404,'Research report not found.');
+ if(!sbcPhoneResearchPending(t))return sbcTaskError(res,409,'Research report is not pending owner review.');
+ if(Object.keys(b).some(k=>!['decision','revision'].includes(k))||!['APPROVE_PHONE','RECORD_NO_CHANGE'].includes(b.decision)||typeof b.revision!=='string')return sbcTaskError(res,400,'Choose an explicit research decision.');
+ const c=sbcTaskUnique(db.customers,t.customerId);
+ if(!c||sbcTaskTenant(c)!==tenant||c._recoveryProjection||sbcPhoneResearchRevision(t,c)!==b.revision)return sbcTaskError(res,409,'Linked CRM record or evidence changed. Reload the review.');
+ const H=require('./enterprise/sbc-phone-research-evidence.cjs'),P=require('./enterprise/sbc-call-command-live-v3.cjs');
+ let e;try{const {ownerReviewRequired,contactAuthorized,...fields}=t.researchEvidence;e=H.validate(fields,now());if(sbcPhoneResearchStable(e)!==sbcPhoneResearchStable(t.researchEvidence))throw Error('Evidence mismatch');}catch{return sbcTaskError(res,409,'Research evidence requires manual reconciliation.');}
+ const approve=b.decision==='APPROVE_PHONE',previous={phone:c.phone,verificationStatus:c.verificationStatus,updatedAt:c.updatedAt,leadIntelligence:c.leadIntelligence};
+ let saved=false,mutated=false;
+ const readTask=async()=>{const [rows]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");const raw=rows?.length===1?rows[0].tasks:null,items=typeof raw==='string'?JSON.parse(raw):raw;const matches=Array.isArray(items)?items.filter(x=>String(x.id)===String(t.id)):[];const r=matches[0];if(matches.length!==1||sbcTaskOwnership(r)!==tenant||String(r.customerId)!==String(c.id)||String(r.assignedTo)!==String(t.assignedTo)||sbcPhoneResearchStable(r.researchEvidence)!==sbcPhoneResearchStable(e))throw Error('Research report readback unavailable');return r;};
+ const readCustomer=async()=>{const [rows]=await mysqlPool.query('SELECT id,tenant_id,business_name,phone,assigned_to,status,lead_intelligence_json FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 2',[tenant,c.id]);if(rows?.length!==1||Number(rows[0].tenant_id)!==tenant||String(rows[0].id)!==String(c.id))throw Error('CRM record readback unavailable');return rows[0];};
+ try{
+  const stored=await readTask(),row=await readCustomer();
+  if(!sbcPhoneResearchPending(stored)||String(row.phone||'')!==String(c.phone||'')||String(row.assigned_to||'')!==String(c.assignedTo||'')||String(row.status||'')!==String(c.status||'')||String(row.business_name||'')!==String(c.businessName||''))return sbcTaskError(res,409,'CRM or research snapshot changed; reconcile before approving.');
+  if(approve){
+   if(e.outcome!=='FOUND'||!P.phone(e.phone)||String(c.phone||'').trim()||P.isSuppressed(row,c)||c.optedOut||c.emailOptOut||c.smsOptOut||c.sbcSmsOptOut||c.test||c.isTestRecord||SBC_PHONE_RECOVERY.isHeld(c)||!['new','lead','prospect','qualified','contacted','customer'].includes(String(c.status||'').toLowerCase()))return sbcTaskError(res,409,'Phone cannot be applied automatically; preserve the record for manual review.');
+   if(e.businessName&&e.businessName.trim().toLowerCase()!==String(c.businessName||'').trim().toLowerCase())return sbcTaskError(res,409,'Research business name differs from the CRM record.');
+   const [peers]=await mysqlPool.query('SELECT id,tenant_id,phone FROM sbc_customers WHERE tenant_id=? ORDER BY id LIMIT 5001',[tenant]);
+   if(!Array.isArray(peers)||peers.length>5000||peers.some(x=>Number(x.tenant_id)!==tenant)||peers.some(x=>String(x.id)!==String(c.id)&&P.phone(x.phone)===P.phone(e.phone))||(db.customers||[]).some(x=>sbcTaskTenant(x)===tenant&&String(x.id)!==String(c.id)&&P.phone(x.phone)===P.phone(e.phone)))return sbcTaskError(res,409,'Possible duplicate phone or incomplete duplicate check; manual review required.');
+  }
+  if(!sbcTaskWriterReady()||!sbcPhoneResearchPending(t)||sbcPhoneResearchRevision(t,c)!==b.revision)return sbcTaskError(res,409,'Research state changed; reload before applying.');
+  const decision={decision:b.decision,actorId:String(req.user.id),at:now(),customerId:String(c.id),phone:approve?e.phone:'',sourceUrl:e.sourceUrl,checkedDate:e.checkedDate,contactAuthorized:false};
+  if(approve){c.phone=e.phone;c.verificationStatus='Needs Verification';c.updatedAt=decision.at;c.leadIntelligence={...(c.leadIntelligence||{}),phoneResearchApprovalV1:{...decision,taskId:String(t.id)}};}
+  t.researchDecision=decision;mutated=true;
+  const result=await saveData();if(result?.skipped===true||result?.ok===false||result?.persisted===false)throw Error('Save not confirmed');saved=true;
+  const committedTask=await readTask(),committed=await readCustomer(),raw=committed.lead_intelligence_json,li=typeof raw==='string'?JSON.parse(raw):raw;
+  if(sbcPhoneResearchStable(committedTask.researchDecision)!==sbcPhoneResearchStable(decision)||String(committed.assigned_to||'')!==String(c.assignedTo||'')||String(committed.status||'')!==String(c.status||'')||String(committed.phone||'')!==String(c.phone||'')||(approve&&(li?.phoneResearchApprovalV1?.taskId!==String(t.id)||li?.verificationStatus!=='Needs Verification')))throw Error('Decision readback not confirmed');
+  return res.json({ok:true,decision,persistence:{verified:true},contactAuthorized:false});
+ }catch{
+  if(mutated&&!saved){for(const [k,v] of Object.entries(previous)){if(v===undefined)delete c[k];else c[k]=v;}delete t.researchDecision;}
+  return sbcTaskError(res,503,'Research decision persistence not confirmed. Reconcile durable state before retrying.');
+ }
+}));
+app.post('/api/tasks',auth,async(req,res)=>sbcTaskSerialize(async()=>{
+ if(!['owner','manager'].includes(req.user.role))return sbcTaskError(res,403,'Only owner or manager can create and assign team tasks.');
+ const tenant=sbcTaskRequestTenant(req);if(!tenant)return sbcTaskError(res,403,'Tenant context required.');
+ if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+ const b=req.body||{},title=sbcTaskText(b.title,300),dueAt=sbcTaskText(b.dueAt,80),notes=sbcTaskText(b.notes??'',12000);
+ if(!title?.trim()||!dueAt||!Number.isFinite(Date.parse(dueAt))||notes===null)return sbcTaskError(res,400,'Valid task title, due date and notes are required.');
+ const c=b.customerId?sbcTaskUnique(db.customers,b.customerId):null;
+ if(b.customerId&&(!c||sbcTaskTenant(c)!==tenant))return sbcTaskError(res,400,'Select a customer in your workspace.');
+ const assignee=b.assignedTo?sbcTaskAssignee(b.assignedTo,tenant):null;
+ if(b.assignedTo&&!assignee)return sbcTaskError(res,400,'Select an active team member in your workspace.');
+ const stamp=now(),t={id:id('task'),tenantId:tenant,customerId:c?.id||'',customerName:c?.businessName||c?.contactName||'',title:title.trim(),dueAt,type:String(b.type||'Follow-up').slice(0,80),priority:String(b.priority||'Normal').slice(0,80),status:'Open',notes,assignedTo:assignee?.id||'',assignedToName:assignee?.name||'Unassigned',createdBy:req.user.id,createdAt:stamp,updatedAt:stamp};
+ db.tasks.unshift(t);let activity;
+ try{activity=addActivity('task','Task created: '+t.title,{taskId:t.id,customerId:t.customerId,assignedTo:t.assignedTo},tenant);await saveData();return res.status(201).json(t);}
+ catch{db.tasks=db.tasks.filter(x=>x!==t);if(activity)db.activities=db.activities.filter(x=>x!==activity);return sbcTaskError(res,503,'Task save could not be confirmed.');}
+}));
+app.put('/api/tasks/:id',auth,async(req,res)=>sbcTaskSerialize(async()=>{
+ const tenant=sbcTaskRequestTenant(req);if(!tenant)return sbcTaskError(res,403,'Tenant context required.');
+ if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+ const t=sbcTaskUnique(db.tasks,req.params.id);
+ if(!t||sbcTaskOwnership(t)!==tenant)return sbcTaskError(res,404,'Task not found.');
+ if(t.production||t.productionFollowUp)return sbcTaskError(res,409,'Use the production lifecycle review for this assignment.');
+ if(t.accountFeedbackV1)return sbcTaskError(res,409,'Use Employee Feedback 360 for this task.');
+ const manager=['owner','manager'].includes(req.user.role);
+ if(!manager){if(String(t.assignedTo||'')!==String(req.user.id))return sbcTaskError(res,403,'Not assigned to you.');}
+ const b=req.body||{};
+ if(!manager&&Object.hasOwn(b,'assignedTo'))return sbcTaskError(res,403,'Only owner or manager can reassign tasks.');
+ const allowed=new Set(manager?['title','dueAt','type','priority','status','notes','assignedTo']:['status','notes']);
+ if(Object.keys(b).some(k=>!allowed.has(k)))return sbcTaskError(res,400,'Unsupported or protected task field.');
+ const patch={};
+ for(const k of ['title','dueAt','type','priority','status','notes'])if(Object.hasOwn(b,k)){
+  const value=sbcTaskText(b[k],k==='notes'?12000:k==='title'?300:80);
+  if(value===null||(k==='title'&&!value.trim())||(k==='dueAt'&&!Number.isFinite(Date.parse(value))))return sbcTaskError(res,400,'Invalid task field.');
+  if(k==='status'&&!['Open','Pending','In Progress','Completed','Cancelled','Canceled','Blocked','Overdue'].includes(value))return sbcTaskError(res,400,'Invalid task status.');
+  patch[k]=value;
+ }
+ if(Object.hasOwn(b,'assignedTo')){
+  const assignee=b.assignedTo?sbcTaskAssignee(b.assignedTo,tenant):null;
+  if(b.assignedTo&&!assignee)return sbcTaskError(res,400,'Select an active team member in your workspace.');
+  patch.assignedTo=assignee?.id||'';patch.assignedToName=assignee?.name||'Unassigned';
+ }
+ const previous={...t};Object.assign(t,patch,{tenantId:tenant,updatedAt:now()});
+ if(t.status==='Completed'&&!t.completedAt)t.completedAt=now();
+ try{await saveData();return res.json(t);}
+ catch{for(const k of Object.keys(t))if(!Object.hasOwn(previous,k))delete t[k];Object.assign(t,previous);return sbcTaskError(res,503,'Task save could not be confirmed.');}
+}));
+app.delete('/api/tasks/:id',auth,ownerOnly,async(req,res)=>sbcTaskSerialize(async()=>{
+ if(req.user.role!=='owner')return sbcTaskError(res,403,'Owner access required.');
+ const tenant=sbcTaskRequestTenant(req);if(!tenant)return sbcTaskError(res,403,'Tenant context required.');
+ if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+ const t=sbcTaskUnique(db.tasks,req.params.id);
+ if(!t||sbcTaskOwnership(t)!==tenant)return sbcTaskError(res,404,'Task not found.');
+ if(t.production||t.productionFollowUp)return sbcTaskError(res,409,'Production lifecycle evidence must be retained.');
+ const index=db.tasks.indexOf(t);db.tasks.splice(index,1);
+ try{await saveData();return res.json({ok:true});}
+ catch{if(!db.tasks.includes(t))db.tasks.splice(Math.min(index,db.tasks.length),0,t);return sbcTaskError(res,503,'Task delete could not be confirmed.');}
+}));
+// SBC_P0P1_BOOKING_AND_DAILY_REVENUE: assigned account managers book before private site generation.
+// The new module reuses authenticated tenant context, writer lease and existing relational persistence.
+const SBC_SALES_P0P1 = require('./enterprise/sbc-sales-p0p1.cjs');
+SBC_SALES_P0P1.register(app,{auth,requireTenant:requireRequestTenant,db:SBC_CUSTOMER_JOURNEY.db,serialize:SBC_CUSTOMER_JOURNEY.serialize,
+ economicPreview:args=>FINANCIAL_GOVERNOR.preview(args),
+ checkoutEnabled:()=>process.env.SBC_SMART_CHECKOUT_ENABLED==='true'&&squareConfigured()&&!RUNTIME_GATE.blocked('NEW_CHECKOUTS'),
+ createCheckout:(order,req)=>createSquarePaymentLinkForOrder(order,req),
+ save:()=>saveData(),id,now,addActivity,
+ writerReady:()=>!SBC_RUNTIME_READ_ONLY&&!sbcShutdownStarted&&Boolean(mysqlPool)&&
+  MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&sbcWriterLeaseReady});
+app.post('/api/sequences',auth,ownerOnly,async(req,res)=>{const b=req.body||{};if(!b.name||!Array.isArray(b.steps)||!b.steps.length)return res.status(400).json({error:'Sequence name and at least one step are required.'});const seq={id:id('seq'),name:String(b.name),description:String(b.description||''),active:b.active!==false,steps:b.steps.map((x,i)=>({id:id('step'),day:Number(x.day||i),channel:String(x.channel||'Task'),subject:String(x.subject||''),body:String(x.body||'')})),createdAt:now(),updatedAt:now()};db.sequences.unshift(seq);await saveData();res.status(201).json(seq)});
+app.post('/api/sequences/:id/enroll',auth,ownerOnly,async(req,res)=>{const seq=db.sequences.find(x=>x.id===req.params.id),c=db.customers.find(x=>x.id===req.body?.customerId);if(!seq||!c)return res.status(404).json({error:'Sequence or customer not found.'});const start=new Date(req.body.startDate||Date.now());const e={id:id('enr'),sequenceId:seq.id,customerId:c.id,status:'Active',startedAt:start.toISOString(),currentStep:0,nextStepAt:new Date(start.getTime()+Number(seq.steps[0].day||0)*864e5).toISOString(),createdAt:now(),updatedAt:now()};db.sequenceEnrollments.unshift(e);addActivity('sequence',`Enrolled ${c.businessName||c.contactName} in ${seq.name}`,{sequenceId:seq.id,customerId:c.id});await saveData();res.status(201).json(e)});
+app.put('/api/sequence-enrollments/:id',auth,ownerOnly,async(req,res)=>{const e=db.sequenceEnrollments.find(x=>x.id===req.params.id);if(!e)return res.status(404).json({error:'Enrollment not found.'});Object.assign(e,req.body||{},{id:e.id,updatedAt:now()});await saveData();res.json(e)});
+app.post('/api/email-templates',auth,ownerOnly,async(req,res)=>{const b=req.body||{};if(!b.name||!b.subject||!b.body)return res.status(400).json({error:'Template name, subject and body are required.'});const t={id:id('tpl'),name:String(b.name),purpose:String(b.purpose||'general'),description:String(b.description||''),subject:String(b.subject),body:String(b.body),active:b.active!==false,systemDefault:false,createdAt:now(),updatedAt:now()};db.emailTemplates.unshift(t);await saveData();res.status(201).json(t)});
+app.put('/api/email-templates/:id',auth,ownerOnly,async(req,res)=>{const t=db.emailTemplates.find(x=>x.id===req.params.id);if(!t)return res.status(404).json({error:'Template not found.'});Object.assign(t,req.body||{},{id:t.id,updatedAt:now()});t.purpose=String(t.purpose||'general');t.active=t.active!==false;await saveData();res.json(t)});
+app.delete('/api/email-templates/:id',auth,ownerOnly,async(req,res)=>{const i=db.emailTemplates.findIndex(x=>x.id===req.params.id);if(i<0)return res.status(404).json({error:'Template not found.'});db.emailTemplates.splice(i,1);await saveData();res.json({ok:true})});
+app.get('/api/message-templates',auth,ownerOnly,(req,res)=>{
+  const templates=(db.messageTemplates||[]).map(t=>({...t}));
+  res.json({templates});
+});
+app.post('/api/message-templates',auth,ownerOnly,async(req,res)=>{
+  const b=req.body||{}, channel=String(b.channel||'sms').toLowerCase();
+  if(!['sms','email'].includes(channel)||!b.name||!b.body)return res.status(400).json({error:'Template name, channel and body are required.'});
+  const t={id:id('mtpl'),name:String(b.name).trim(),channel,subject:String(b.subject||'').trim(),body:String(b.body),createdAt:now(),updatedAt:now()};
+  db.messageTemplates.unshift(t);await saveData();res.status(201).json(t);
+});
+app.put('/api/message-templates/:id',auth,ownerOnly,async(req,res)=>{
+  const t=(db.messageTemplates||[]).find(x=>x.id===req.params.id);if(!t)return res.status(404).json({error:'Template not found.'});
+  Object.assign(t,req.body||{},{id:t.id,updatedAt:now()});if(!['sms','email'].includes(String(t.channel)))t.channel='sms';
+  await saveData();res.json(t);
+});
+app.delete('/api/message-templates/:id',auth,ownerOnly,async(req,res)=>{
+  const i=(db.messageTemplates||[]).findIndex(x=>x.id===req.params.id);if(i<0)return res.status(404).json({error:'Template not found.'});
+  db.messageTemplates.splice(i,1);await saveData();res.json({ok:true});
+});
+
+
+// V8.2 CLEAN START: clear existing lead/customer records exactly once.
+async function resetCurrentLeadsOnce(){
+  if(db.settings?.v82LeadResetDone===true) return {deleted:0,skipped:true};
+  console.warn('[SBC DATA SAFETY] Legacy V8.2 lead reset is permanently disabled in V64.2.16. No CRM rows will be cleared by startup logic.');
+  db.settings={...(db.settings||{}),v82LeadResetDone:true};
+  await saveData();
+  return {deleted:0,skipped:false,blocked:true};
+}
+
+
+const CLIENTFINDR_REPAIR = {
+  "7869474093":["Luxe Landscaping & Lawn Care of Miami", "Landscaping"],
+  "3052230041":["Conde Landscaping Services, INC.", "Landscaping"],
+  "3054577742":["Pico's Lawn and Landscaping, Inc.", "Landscaping"],
+  "3053163884":["AS4Less Landscaping", "Landscaping"],
+  "7867511760":["M.C. General Landscaping, INC.", "Landscaping"],
+  "3053009429":["Santos Gonzalez Lawn Service & Landscaping", "Landscaping"],
+  "3054965155":["Knoll Landscape Design", "Landscaping"],
+  "7869075909":["Beautiful Landscaping Miami FL", "Landscaping"],
+  "3059677557":["Monster Grass and Artificial Turf Installers", "Landscaping"],
+  "3056627045":["Landscaping By Steve Blaum Inc", "Landscaping"],
+  "7867124489":["Sabino Pastor Landscaping", "Landscaping"],
+  "7866066384":["BNB Landscaping | Landscaping Company", "Landscaping"],
+  "7862475439":["Those Plant Guys", "Landscaping"],
+  "7866473622":["On-Time Turf", "Landscaping"],
+  "7863461864":["Greenfield Landscaping & Services", "Landscaping"],
+  "3053921791":["Casapanta Garden Center", "Landscaping"],
+  "7862262614":["landscaping service", "Landscaping"],
+  "3059301932":["Garden of Eden Landscaping LLC", "Landscaping"],
+  "3058586307":["Grove Tree Service & Landscaping", "Landscaping"],
+  "3059077171":["Lawn Guys Mia", "Landscaping"],
+  "3053494969":["Studio-D Brickell", "Salon / Beauty / Spa"],
+  "7862207796":["Trini Salon & Spa", "Salon / Beauty / Spa"],
+  "7862754561":["PLT Beauty Salon", "Salon / Beauty / Spa"],
+  "3054578272":["Stubborn Hair", "Salon / Beauty / Spa"],
+  "7867070380":["Wynwood Salon", "Salon / Beauty / Spa"],
+  "7865749609":["Salon Ethos", "Salon / Beauty / Spa"],
+  "3055717279":["Elite Styles", "Salon / Beauty / Spa"],
+  "3055735520":["IGK SALON", "Salon / Beauty / Spa"],
+  "3057983384":["Hairports_Miami", "Salon / Beauty / Spa"],
+  "3054650998":["House of Mane", "Salon / Beauty / Spa"],
+  "3052342900":["Peter Alexander Salon", "Salon / Beauty / Spa"],
+  "3056844033":["Salon Miami", "Salon / Beauty / Spa"],
+  "7866447022":["Hello Beauty Concept", "Salon / Beauty / Spa"],
+  "3053068238":["STATUS Hair Studio", "Salon / Beauty / Spa"],
+  "7865749850":["YSV Hair Salon & Spa", "Salon / Beauty / Spa"],
+  "7863601018":["DO MY HAIR Salon / Head Spa", "Salon / Beauty / Spa"],
+  "3056432252":["Hair Healers Beauty Salon", "Salon / Beauty / Spa"],
+  "3058904186":["Perfect Home Services LLC", "Pressure Washing"],
+  "3054640648":["Aurum Eco Power Wash", "Pressure Washing"],
+  "7863775868":["Palm Shine Pros Pressure Washing & Exterior Cleaning", "Pressure Washing"],
+  "3052032771":["Pressure Washers USA, Miami FL", "Pressure Washing"],
+  "7869818200":["Washing Guru", "Pressure Washing"],
+  "7862296587":["AM Luxclear | Pressure Washing Miami", "Pressure Washing"],
+  "7868946585":["Charlie's Pressure Washing", "Pressure Washing"],
+  "7868121801":["M & W Pressure Cleaning Miami", "Pressure Washing"],
+  "7866514447":["Super Clean Pressure Washing Services INC", "Pressure Washing"],
+  "3059282880":["Rolling Suds of Miami-Doral", "Pressure Washing"],
+  "7863032914":["Under Pressure Power Washing SFL", "Pressure Washing"],
+  "7868820608":["Miami Softwash & Pressure Cleaning", "Pressure Washing"],
+  "7867470777":["Pressure Cleaning Plus", "Pressure Washing"],
+  "9547340822":["HypPower Cleaning Services", "Pressure Washing"],
+  "3057833133":["Magic City Pressure Washing", "Pressure Washing"],
+  "3059096060":["Atom Pressure Cleaning Miami", "Pressure Washing"],
+  "3053858838":["MaidPro South Miami", "Cleaning"],
+  "3059901669":["Sparkly Maid Miami Cleaning Services", "Cleaning"],
+  "3058747443":["Cleany Miami", "Cleaning"],
+  "7862753076":["Clean Ready Miami", "Cleaning"],
+  "3058740260":["Wiz Cleaners", "Cleaning"],
+  "3058006243":["Maid Svc", "Cleaning"],
+  "7866004088":["The Sparkle Squad Cleaning", "Cleaning"],
+  "3053803305":["Gold Standard Cleaning Collective", "Cleaning"],
+  "9542378725":["Clean Casa Miami", "Cleaning"],
+  "7865153947":["Magico Cleaners", "Cleaning"],
+  "7866924659":["Catalina Cleaning", "Cleaning"],
+  "7862775752":["Deni Cleaning Service Miami", "Cleaning"],
+  "3056843766":["MaidPro", "Cleaning"],
+  "7865891184":["Nekoblue Services", "Cleaning"],
+  "3059865757":["La Gota Cleaning | Professional House Cleaning Services", "Cleaning"],
+  "7543546072":["Miami House Cleaning", "Cleaning"],
+  "3059741220":["Green House Cleaning Service Miami", "Cleaning"],
+  "3055905740":["Cleanz​en Miami Cleaning Services", "Cleaning"],
+  "3055752776":["The Prime Cleaner", "Cleaning"],
+  "7866872752":["Clean My Mess Cleaning Services Miami", "Cleaning"],
+  "7864706303":["Leyder Barber Studio @allstar Barber Shop", "Barber"],
+  "3054576087":["Connection barbershop", "Barber"],
+  "7865588533":["Barber Love Barbershop", "Barber"],
+  "7868911859":["The Spot Barbershop - Brickell Heights", "Barber"],
+  "3054001709":["Armando Palacios Barber Studio - Brickell", "Barber"],
+  "3053798615":["Churchills BarberShop", "Barber"],
+  "7865369064":["Barber & Co Miami", "Barber"],
+  "7865664450":["23vz Barber Studio", "Barber"],
+  "7868574237":["N1C4 Barber Studio, Barber Shop, Barberia, Midtown Miami", "Barber"],
+  "3213332514":["Gold Standard Barber Miami", "Barber"],
+  "7862299164":["Smith 4 Barber Shop LLC", "Barber"],
+  "3468995596":["FRESH CUTS BARBER STUDIO MIAMI", "Barber"],
+  "7866154005":["Fade Masters of Miami", "Barber"],
+  "7863810325":["Flyy City Barbershop", "Barber"],
+  "7864138494":["Kontrol Barber Shop", "Barber"],
+  "7865783969":["Brickell VIP Barber Shop", "Barber"],
+  "7864481212":["Miami Vip Barbershop", "Barber"],
+  "7866274711":["The Spot Barbershop - Downtown Miami", "Barber"],
+  "9544409318":["The Miami drip barbershop", "Barber"],
+  "7867799622":["Royalty Auto Wash - Premium Car Wash & Auto Detailing", "Auto Detailing"],
+  "3059859227":["Reflekt Auto Finishes", "Auto Detailing"],
+  "7863388866":["Perfect Shine 305 Mobile Auto Detailing", "Auto Detailing"],
+  "3053957717":["Detail Boutique", "Auto Detailing"],
+  "7866429018":["RESERVE Detailing", "Auto Detailing"],
+  "3057629337":["Mobile Spa Miami – Mobile Detailing & Window Tinting", "Auto Detailing"],
+  "3057710879":["Prompt Mobile Car Detailing Of Coconut Grove", "Auto Detailing"],
+  "7862094520":["Tridell Auto Spa", "Auto Detailing"],
+  "3055426301":["Yosnel Exotic Paint Correction Car Detailing", "Auto Detailing"],
+  "7867689740":["Xtreme Pro Detailers", "Auto Detailing"],
+  "7867512555":["G-Waxsh Auto Detailing - 3 Miami Central", "Auto Detailing"],
+  "7722684342":["South Beach Auto Spa Mobile Car Detailing & Car Wash", "Auto Detailing"],
+  "7624990852":["Aurex Auto Spa", "Auto Detailing"],
+  "3059853972":["Spotless Shine Mobile Car Detailing of Miami Shores", "Auto Detailing"],
+  "7866379111":["Dr. Whiteout Mobile Auto Detailer", "Auto Detailing"],
+  "3058512024":["B & B Mobile Detailing", "Auto Detailing"],
+  "2396343216":["King Car Detailing Miami", "Auto Detailing"],
+  "3054817134":["MIAMI AUTO SPA", "Auto Detailing"],
+  "3057940108":["The Detailing Chef", "Auto Detailing"],
+  "3054191190":["Prompt Mobile Car Detailing Of Miami", "Auto Detailing"],
+  "3055700910":["Ace Handyman Services Miami Kendall", "Handyman"],
+  "7863530439":["Eugene Soul Handyman Miami", "Handyman"],
+  "3059000449":["NEEDS FIXING LLC", "Handyman"],
+  "7869563413":["Handyman - Handyvip.Com", "Handyman"],
+  "3058321140":["Pro Handyman", "Handyman"],
+  "3054142781":["Ace Handyman Services South Miami Dade", "Handyman"],
+  "3056145237":["KW Handyman Miami", "Handyman"],
+  "7542706604":["Miami Handyman Services", "Handyman"],
+  "3054176049":["Mr. Handyman serving Miami, and Aventura to Kendall", "Handyman"],
+  "7866365512":["Miami-Handyman", "Handyman"],
+  "3059995459":["Complete Handyman", "Handyman"],
+  "7869642356":["ServiceWiz Miami", "Handyman"],
+  "3057990982":["Andromeda Handyman Services", "Handyman"],
+  "3057446038":["Tri Miami Handyman Services", "Handyman"],
+  "7863001398":["MIAndy Handyman Solutions LLC", "Handyman"],
+  "3057854589":["A1 MIAMI", "Handyman"],
+  "9292629937":["Goose Fix Handyman Services", "Handyman"],
+  "3053600342":["Handyman In Miami", "Handyman"],
+  "7866973784":["Smart Handymen in Miami", "Handyman"],
+  "7865437991":["Exclusive Handyman Services", "Handyman"],
+  "8664078535":["Miami Heat Pump - Geothermal Heat Pump", "HVAC / Air Conditioning"],
+  "3059699331":["Immanuel Air Conditioning, Inc.", "HVAC / Air Conditioning"],
+  "3054400621":["Sunny Bliss Plumbing & Air", "HVAC / Air Conditioning"],
+  "3057632788":["Acree Air Miami", "HVAC / Air Conditioning"],
+  "9543090717":["Apogee HVAC Solutions LLC", "HVAC / Air Conditioning"],
+  "3052262665":["Cool Breeze Air Conditioning", "HVAC / Air Conditioning"],
+  "3052335820":["Weathermakers Air Conditioning Contractors, Inc.", "HVAC / Air Conditioning"],
+  "3052323000":["Kendale Air Conditioning", "HVAC / Air Conditioning"],
+  "3056095132":["TemPros Air Conditioning & Heating, Inc.", "HVAC / Air Conditioning"],
+  "3053513087":["Coldlife AC - Air Conditioning Services", "HVAC / Air Conditioning"],
+  "3053355865":["Green Air Innovations", "HVAC / Air Conditioning"],
+  "7862220693":["Xtreme HVAC Services", "HVAC / Air Conditioning"],
+  "7864747519":["Colder of Miami Inc.", "HVAC / Air Conditioning"],
+  "7863615852":["60 Degrees", "HVAC / Air Conditioning"],
+  "3057806138":["National Service Pros", "HVAC / Air Conditioning"],
+  "3054443646":["ECO AC Repair Miami", "HVAC / Air Conditioning"],
+  "7868845021":["Direct Air Conditioning", "HVAC / Air Conditioning"],
+  "3053963728":["RCI Air Conditioning Company", "HVAC / Air Conditioning"],
+  "3052645051":["Flow-Tech Air Conditioning Corp.", "HVAC / Air Conditioning"],
+  "3052396994":["ARS / Rescue Rooter", "HVAC / Air Conditioning"],
+  "3058157208":["A&E Brothers Roofing", "Roofing"],
+  "3056767043":["T&S Roofing Systems", "Roofing"],
+  "7865641020":["4EVER ROOFING", "Roofing"],
+  "7863158352":["T & E Roofing Inc", "Roofing"],
+  "3057227606":["Miami Roof-Tech", "Roofing"],
+  "7869339660":["Top Hat Roofing", "Roofing"],
+  "7863724754":["Centurion Roofing", "Roofing"],
+  "7868035439":["Palma Roofing", "Roofing"],
+  "7866500094":["Panhandle Premier Roofing", "Roofing"],
+  "7865500901":["Bayfront Roofing LLC", "Roofing"],
+  "7864018964":["Atlantic Roofing Miami", "Roofing"],
+  "9543539770":["Citrus County Roofing", "Roofing"],
+  "3053012017":["Rainbow Roofing Master", "Roofing"],
+  "3059081450":["Florida Commercial Roofing and Construction", "Roofing"],
+  "6456661250":["Roofers Core Builders", "Roofing"],
+  "7868897502":["Martinez Wood Floors", "Flooring"],
+  "3059006760":["Storia Flooring", "Flooring"],
+  "3055914141":["Dolphin Carpet and Tile", "Flooring"],
+  "3057672993":["Miami Floor Polishing", "Flooring"],
+  "3052227271":["European Flooring of Miami", "Flooring"],
+  "3057352505":["FLOOR MIAMI (Laminate Flooring Inc)", "Flooring"],
+  "3053955558":["VOGUE Parquet®", "Flooring"],
+  "3056153426":["Footprints Floors Miami / Broward", "Flooring"],
+  "3056298626":["Best Floors and More", "Flooring"],
+  "3054673378":["Miami Flooring and Tile", "Flooring"],
+  "7866350216":["Floor & Decor", "Flooring"],
+  "3052332619":["Pride Flooring and Home Decor", "Flooring"],
+  "3059872664":["Best Laminate Flooring", "Flooring"],
+  "3058594848":["Deco27 Wood Floors Miami", "Flooring"],
+  "3057571560":["Don Bailey Flooring", "Flooring"],
+  "7865822631":["Floor & Decor", "Flooring"],
+  "7862061111":["Wynwood Floors", "Flooring"],
+  "7862915459":["Global Flooring Enterprise", "Flooring"],
+  "7867237407":["Container Direct LVP Flooring", "Flooring"],
+  "3055763141":["Pianeta Legno Floors USA, Inc.", "Flooring"],
+};
+function repairClientFindrRecords(){let changed=0;for(const c of db.customers||[]){const key=String(c.phone||'').replace(/\D/g,'');const hit=CLIENTFINDR_REPAIR[key];if(!hit)continue;if(!c.businessName||['Unnamed','—','-'].includes(String(c.businessName).trim())){c.businessName=hit[0];changed++}if(!c.industry)c.industry=hit[1];if(!c.website&&(!c.websiteStatus||c.websiteStatus===''))c.websiteStatus='No Website';}return changed;}
+
+
+const CALL_SCRIPTS={
+  ready:{title:'SBC Confident / Ready Buyer Call',goal:'Earn permission, diagnose the business need, tailor the offer, and secure a concrete next step.',sections:[
+    {name:'1. Permission + Pattern Break',lines:[
+      '"Hi, is this the owner or the person who handles the business website and marketing?"',
+      '"Perfect. My name is [CALLER] with Successful By Choice here in Miami. I know I caught you out of the blue, so I will be brief. We help local businesses tighten up the pieces customers see first — their website, Google presence, business email, hosting and printed marketing. I was looking at [BUSINESS] and had one quick question. Is now a terrible time, or do you have about 60 seconds?"'
+    ]},
+    {name:'2. Credibility Without the Pitch',lines:[
+      '"The reason I called is simple: a lot of good businesses lose opportunities not because their service is bad, but because their online presence makes a customer hesitate. I do not know if that is happening to you — I would rather ask than assume."'
+    ]},
+    {name:'3. Discovery — Ask, Then Listen',questions:[
+      '"How are you currently handling your website and online presence?"',
+      '"When a new customer hears about you, where do you want them to go first — Google, your website, social media, or somewhere else?"',
+      '"What is working well right now, and what would you change if you could?"',
+      '"Are you happy with the way your business looks online compared with the quality of the work you actually do?"',
+      '"If someone searches your business today, what do you want them to see and be able to do immediately?"'
+    ]},
+    {name:'4. Implication — Make the Cost of Inaction Visible',questions:[
+      '"When a customer cannot quickly find the information they need, what usually happens — do they call, message, or do you think some simply move on?"',
+      '"How much time do you or your staff spend answering questions that a good website or business profile could answer for you?"',
+      '"If nothing changed for the next six months, would you be comfortable with the way new customers are finding and judging the business?"'
+    ]},
+    {name:'5. Need-Payoff — Let the Owner Describe the Win',questions:[
+      '"If customers could find you, understand what you offer, see that you are legitimate, and know exactly how to contact or buy from you, what would that do for the business?"',
+      '"If we could handle the pieces that are taking time off your plate, would that be useful?"'
+    ]},
+    {name:'6. Tailored Recommendation',lines:[
+      '"Based on what you just told me, I would not recommend you buy everything. I would start with [RECOMMENDED SERVICE/PACKAGE] because it addresses [THEIR PROBLEM]. Then, if you need the other pieces later, we can add them. That is how we try to keep this practical instead of selling you things you do not need."'
+    ]},
+    {name:'7. Close — Specific Next Step',lines:[
+      '"Here is what I recommend: let us get the information together, confirm exactly what you need, and either get you the right order link or have someone walk you through it. Would [DAY/TIME] or [DAY/TIME] work better?"',
+      'If ready to buy: "Great. I will document exactly what you want so there are no surprises. I will confirm the package, quantity, contact information and next step before anything is charged."'
+    ]}
+  ],objections:{'Just send me information':'"Absolutely. I can do that. To make sure I send something useful instead of a generic brochure, what are you most interested in — website, Google, email, hosting, printing, or a combination?" Then: "And if the information looks good, would it be fair for me to follow up [specific day]?"','We already have a website':'"That makes sense. I am not calling because every business needs another website. What I would want to know is whether the current one is actually doing the job you need it to do. What would you change about it if you could?"','We do not need anything':'"Totally fair. I am not going to argue with you. Just so I know whether I should close this out: if you could improve one thing about how customers find or contact the business, what would it be?"','Too expensive':'"I understand. When you say expensive, is it the total investment, or are you unsure the result would justify it?" Then diagnose before discounting.','I am busy':'"I hear you. Give me the shortest version: if I can identify one thing that could make getting customers easier, is 30 seconds worth it? If not, I will get out of your way."'}},
+  calm:{title:'SBC Calm / Defensive or Irritated Buyer Call',goal:'Lower pressure first. Do not defend, argue, interrupt, or chase the sale. Restore control to the business owner, then earn permission to continue.',sections:[
+    {name:'1. De-escalate Immediately',lines:[
+      '"I hear you. I am not trying to make your day harder, and I apologize if the call caught you at a bad time."',
+      '"You do not owe me a conversation. If you would rather I take you off our call list, I can document that right now."',
+      'If they continue: "If you are willing, give me 20 seconds to explain why I called, and then you can tell me yes or no. Fair?"'
+    ]},
+    {name:'2. Label Without Arguing',lines:[
+      '"It sounds like you are getting a lot of calls from people trying to sell you something."',
+      '"It sounds like you have already dealt with companies that promised more than they delivered."',
+      '"It sounds like the last thing you need is another salesperson taking up your time."'
+    ]},
+    {name:'3. Give Control Back',lines:[
+      '"What would make this call useful enough to continue for another minute?"',
+      '"Would you rather tell me what you are already handling, or would you prefer I simply give you the reason for my call and get out of your way?"'
+    ]},
+    {name:'4. Reset the Conversation',lines:[
+      '"Fair enough. Successful By Choice helps local businesses with websites, hosting, business email, Google visibility and printing. I am not going to tell you that you need all of it. I want to find out whether there is one problem we can actually solve."'
+    ]},
+    {name:'5. One-Question Diagnosis',questions:[
+      '"What is the biggest headache right now when it comes to getting customers or presenting the business professionally?"',
+      '"What have you already tried?"',
+      '"What happened?"',
+      '"If that were fixed, what would be different for you?"'
+    ]},
+    {name:'6. Calm Recommendation',lines:[
+      '"Based on what you just told me, I can see why you would not want another generic sales pitch. The only thing I would recommend looking at is [SOLUTION], because it directly addresses [PROBLEM]. If that does not make sense, we stop there."'
+    ]},
+    {name:'7. Low-Pressure Close',lines:[
+      '"Would it be unreasonable to take the next step and let us show you exactly what that would look like?"',
+      'If yes: "Great. I will keep it simple and document what you asked for. You stay in control of the decision."',
+      'If no: "Understood. I will respect that. Would you like me to mark this number as do-not-call so we do not bother you again?"'
+    ]}
+  ],objections:{'Stop calling me':'Immediately stop. Confirm the request and record a Do Not Call flag. Do not argue, pitch, or schedule another call.','Not interested':'"Understood. I will not push you. Before I close this out, is it that you do not need these services, or that the timing is not right?" If they say do not call again, stop and record DNC.','Bad experience with companies like this':'"I understand why you would be cautious. What went wrong last time?" Listen. Then respond only to the actual concern. Never promise what SBC cannot guarantee.','You people always want money':'"That is fair. You should know exactly what you are paying for before you spend anything. If we continue, I will make the scope, price and next step clear before you make a decision."','I do not have time':'"Understood. I will make this easy. Do you want me to give you the 15-second reason for the call, or should I close this out?"'}}
+};
+
+const PROCESS_FLOWS={
+  opening:{title:'Opening & Permission',steps:[
+    {say:'Hi, this is [Name] with Successful By Choice. We help local businesses strengthen their online presence and business tools. Did I catch you with a quick minute?',if:'YES / receptive',next:'discovery'},
+    {say:'If now is not a good time, I can keep it brief or schedule a better time.',if:'BUSY / defensive',next:'callback'},
+    {say:'Thank you. I just want to understand what your business is using today before I recommend anything.',if:'PERMISSION GRANTED',next:'discovery'}]},
+  discovery:{title:'Discovery — Find the Need',steps:[
+    {say:'How are customers currently finding you online?',if:'Has website / strong presence',next:'gap'},
+    {say:'What would you most like to improve — website, business email, Google presence, printing, or something else?',if:'Names a need',next:'match'},
+    {say:'If they are unsure: No problem. I can ask two quick questions and point you in the right direction.',if:'UNSURE',next:'gap'}]},
+  gap:{title:'Identify the Opportunity',steps:[
+    {say:'What is working well today, and what is frustrating you?',if:'Problem identified',next:'match'},
+    {say:'If no website: We can look at getting your business represented professionally online.',if:'NO WEBSITE',next:'match'},
+    {say:'If website exists: Is it bringing you the results you want, or does it need improvement?',if:'WEAK / OUTDATED SITE',next:'match'}]},
+  match:{title:'Recommend One Fit',steps:[
+    {say:'Based on what you told me, I would recommend [ONE SBC PACKAGE OR SERVICE] because it addresses [THEIR NEED].',if:'Customer asks why',next:'value'},
+    {say:'Do not list every package. Recommend the one that matches the problem.',if:'Avoid over-selling',next:'value'}]},
+  value:{title:'Present Value & Price',steps:[
+    {say:'The investment is $[PRICE]. That includes [KEY INCLUDED ITEMS].',if:'Interested',next:'close'},
+    {say:'If price concern: I understand. Would it help to start with the smaller solution that addresses the immediate need?',if:'PRICE OBJECTION',next:'close_or_followup'},
+    {say:'If service is not priced: I do not want to guess. I will use the quote workflow and get the approved price.',if:'UNPRICED REQUEST',next:'quote'}]},
+  close:{title:'Close & Handoff',steps:[
+    {say:'Would you like to move forward with that today?',if:'YES',next:'payment'},
+    {say:'Great. I will record the requirements and send you to the approved checkout/order step.',if:'PAYMENT',next:'handoff'},
+    {say:'If not ready: What would be the best next step and time to follow up?',if:'NOT READY',next:'followup'}]},
+  callback:{title:'Busy / Defensive Customer',steps:[
+    {say:'Absolutely — I respect your time. What day/time works better?',if:'WILL SCHEDULE',next:'followup'},
+    {say:'If they decline: Understood. Thank you for your time.',if:'NO',next:'dnc_check'}]},
+  quote:{title:'Quote / Owner Escalation',steps:[
+    {say:'I want to make sure you receive an accurate price. I will put this into our quote process rather than inventing a number.',if:'UNPRICED',next:'followup'}]},
+  followup:{title:'Follow-Up',steps:[
+    {say:'Confirm the date/time, what was discussed, and the exact next action. Record it in the Command Center before ending the call.',if:'ALWAYS',next:'done'}]},
+  dnc_check:{title:'Do Not Call',steps:[
+    {say:'If the person asks not to be called, stop the sales conversation and record the request immediately.',if:'DNC REQUEST',next:'done'}]}
+};
+app.get('/api/process-flows',auth,(req,res)=>res.json(PROCESS_FLOWS));
+app.get('/api/call-scripts',auth,(req,res)=>res.json(CALL_SCRIPTS));
+
+// ===== V26.1 DYNAMIC SALES QUEUE AUTOMATION =====
+const SBC_PHONE_RECOVERY=require('./enterprise/sbc-phone-recovery-v66137.cjs');
+const SBC_CALL_ROUTING=require('./enterprise/sbc-call-routing-v1.cjs');
+const SBC_VOICE_LEDGER=require('./enterprise/sbc-voice-ledger-v1.cjs');
+// SBC_V66137_PHONE_RECOVERY
+const TERMINAL_SALES_OUTCOMES=new Set(['Not Interested','Bad Number','Do Not Call','Closed Business','Not Qualified','Duplicate']);
+const ACTIVE_SALES_OUTCOMES=new Set(['Interested','Appointment Requested','Order Ready']);
+const RETRY_SALES_OUTCOMES=new Set(['No Answer','Left Voicemail']);
+const CALLBACK_SALES_OUTCOMES=new Set(['Call Back','Callback']);
+function salesQueueStore(){
+  const m=megaData();
+  if(!m.salesQueues||typeof m.salesQueues!=='object')m.salesQueues={};
+  if(!m.settings.salesQueueTarget)m.settings.salesQueueTarget=50;
+  return m;
+}
+function queueForCaller(callerId){
+  const m=salesQueueStore(),q=m.salesQueues[callerId]||{target:Number(m.settings.salesQueueTarget||50),leadIds:[],updatedAt:now()};
+  q.target=Math.max(1,Math.min(250,Number(q.target||50)));
+  q.leadIds=Array.isArray(q.leadIds)?q.leadIds:[];
+  return {m,q};
+}
+function salesQueueCandidates(callerId){
+  const {q}=queueForCaller(callerId);
+  const caller=(db.users||[]).find(u=>String(u.id)===String(callerId));
+  if(!caller)return [];
+  const tenant=tenantIdForUser(caller);
+  const existing=new Set(q.leadIds.map(String));
+  const terminalStatuses=new Set(['Customer','Lost','Do Not Call','Closed','Duplicate','Not Qualified']);
+  // Preserve active sales portfolio ownership when refilling any owner's calling queue.
+  const activeSalesOwnerIds=new Set((db.users||[]).filter(u=>['caller','account_manager','manager'].includes(String(u.role||''))&&u.active!==false).map(u=>String(u.id)));
+  return (db.customers||[]).filter(c=>{
+    if(existing.has(String(c.id)))return false;
+    if(!SBC_CALL_ROUTING.eligibleForEnglish(c,db.callLogs||[],tenant,new Date()))return false;
+    if(terminalStatuses.has(String(c.status||''))||SBC_PHONE_RECOVERY.isHeld(c)||SBC_PHONE_RECOVERY.hasUnreachableLog(c,db.callLogs||[]))return false;
+    if(c.status==='Customer'||c.status==='Lost')return false;
+    if(!String(c.phone||'').trim())return false;
+
+    // V55.12.5 Revenue PLAY queue-admission fix:
+    // Lead-generator/owner assignment must not strand a verified phone lead.
+    // Preserve ownership when another active CALLER owns the lead, but allow
+    // leads assigned to research/admin/non-caller users to enter the caller queue.
+    if(c.assignedTo && String(c.assignedTo)!==String(callerId) && activeSalesOwnerIds.has(String(c.assignedTo)))return false;
+
+    const queueState=String(c.salesQueueState||'');
+    if(['pipeline','retired','processed'].includes(queueState))return false;
+    if(['retry','callback'].includes(queueState) && c.salesNextAttemptAt && new Date(c.salesNextAttemptAt)>new Date())return false;
+    const verification=String(c.verificationStatus||'').toLowerCase();
+    if(!c.workableOverride && !['verified','sales ready'].includes(verification))return false;
+
+    // Revenue PLAY human-call fallback is explicitly admitted once the lead is
+    // Sales Ready + Warm/Hot + phone-present. Do not require SMS consent here:
+    // the queue is for a HUMAN VOICE CALL, not an SMS send.
+    if(String(c.pipelineStage||'')==='Human Call Pending'){
+      const state=String(c.verificationStatus||'').toLowerCase();
+      const temp=String(c.leadTemperature||'').toLowerCase();
+      if(!['verified','sales ready'].includes(state)||!['warm','hot'].includes(temp)||!String(c.phone||'').trim())return false;
+      // Human Call Pending is an explicit voice-work stage. Do not require the
+      // automated channel router to remain ROUTED_HUMAN_CALL when an email also exists.
+    }
+    return true;
+  }).sort((a,b)=>{
+    const revenuePriority=c=>String(c.pipelineStage||'')==='Human Call Pending'?100:0;
+    const score=c=> revenuePriority(c)+(Number(c.leadScore||0))+(c.websiteStatus==='No Website'?3:0)+(c.email?2:0)+(c.contactName?2:0)+(c.industry?1:0);
+    return score(b)-score(a);
+  });
+}
+async function replenishSalesQueue(callerId,reason='queue_sync'){
+  const {m,q}=queueForCaller(callerId);
+  const caller=(db.users||[]).find(u=>String(u.id)===String(callerId));
+  if(!caller)throw Error('SALES_CALLER_NOT_FOUND');
+  const tenant=tenantIdForUser(caller);
+  const activeSalesOwnerIds=new Set((db.users||[]).filter(u=>['caller','account_manager','manager'].includes(String(u.role||''))&&u.active!==false).map(u=>String(u.id)));
+  const before=q.leadIds.length;
+  q.leadIds=q.leadIds.filter(idv=>{
+    const c=db.customers.find(x=>String(x.id)===String(idv));
+    return c && (!activeSalesOwnerIds.has(String(c.assignedTo||''))||String(c.assignedTo)===String(callerId)) && SBC_CALL_ROUTING.eligibleForEnglish(c,db.callLogs||[],tenant,new Date()) && !SBC_PHONE_RECOVERY.isHeld(c) && !SBC_PHONE_RECOVERY.hasUnreachableLog(c,db.callLogs||[]) && !['Customer','Lost','Do Not Call','Closed','Duplicate','Not Qualified'].includes(String(c.status||''));
+  });
+  const need=Math.max(0,q.target-q.leadIds.length);
+  if(need){
+    const candidates=salesQueueCandidates(callerId).slice(0,need);
+    candidates.forEach(c=>{c.assignedTo=callerId;q.leadIds.push(c.id);});
+  }
+  q.updatedAt=now();m.salesQueues[callerId]=q;
+  if(q.leadIds.length!==before){
+    m.automationEvents.unshift({id:id('evt'),type:'sales_queue_replenished',message:`Sales queue replenished for caller ${callerId}: ${q.leadIds.length}/${q.target}`,meta:{callerId,reason,before,after:q.leadIds.length},createdAt:now()});
+    m.automationEvents=m.automationEvents.slice(0,500);
+  }
+  await megaSave(m);
+  return q;
+}
+function removeFromSalesQueue(callerId,customerId){
+  const {m,q}=queueForCaller(callerId);
+  q.leadIds=q.leadIds.filter(x=>String(x)!==String(customerId));
+  m.salesQueues[callerId]=q;
+  return {m,q};
+}
+async function processSalesDisposition(report,c){
+  const callerId=report.callerId;
+  if(!callerId)return;
+  const outcome=String(report.outcome||'').trim();
+  const {m,q}=removeFromSalesQueue(callerId,c.id);
+  if(outcome==='Bad Number'||outcome==='Bad number'){SBC_PHONE_RECOVERY.flag(c,{at:now(),actor:callerId});c.verificationStatus='Needs Verification';}else if(TERMINAL_SALES_OUTCOMES.has(outcome)){
+    c.status=outcome==='Do Not Call'?'Do Not Call':outcome==='Closed Business'?'Lost':outcome==='Duplicate'?'Duplicate':'Lost';
+    c.salesQueueState='retired';
+    c.salesDisposition=outcome;
+    c.updatedAt=now();
+  }else if(outcome==='Spanish callback needed'){
+    SBC_CALL_ROUTING.routingUpdate(c,{id:report.id,tenantId:c.tenantId,status:'completed',outcome,endedAt:report.createdAt},report.createdAt);
+  }else if(RETRY_SALES_OUTCOMES.has(outcome)){
+    c.salesQueueState='retry';
+    c.salesDisposition=outcome;
+    c.salesNextAttemptAt=new Date(Date.now()+24*3600000).toISOString();
+    c.followUp=c.salesNextAttemptAt;
+  }else if(CALLBACK_SALES_OUTCOMES.has(outcome)){
+    c.salesQueueState='callback';
+    c.salesDisposition=outcome;
+    c.salesNextAttemptAt=report.callbackAt||new Date(Date.now()+24*3600000).toISOString();
+    c.followUp=String(c.salesNextAttemptAt).slice(0,10);
+    m.nextActions.unshift({id:id('next'),customerId:c.id,customerName:c.businessName||c.contactName||'Lead',title:'Call customer back',type:'Call Back',priority:'High',status:'Open',dueAt:c.salesNextAttemptAt,ownerId:callerId,notes:'Created automatically from call disposition.',createdAt:now(),updatedAt:now()});
+  }else if(ACTIVE_SALES_OUTCOMES.has(outcome)||report.orderReady||report.appointmentRequested){
+    c.salesQueueState='pipeline';
+    c.salesDisposition=outcome||'Interested';
+    if(report.appointmentRequested)c.status='Qualified'; else if(c.status==='Lead')c.status='Contacted';
+    m.nextActions.unshift({id:id('next'),customerId:c.id,customerName:c.businessName||c.contactName||'Lead',title:report.orderReady?'Build customer order':'Follow up sales opportunity',type:report.orderReady?'Sales Order':'Sales Follow-Up',priority:'High',status:'Open',dueAt:now(),ownerId:callerId,notes:'Created automatically from call disposition.',createdAt:now(),updatedAt:now()});
+  }else{
+    c.salesQueueState='processed';
+    c.salesDisposition=outcome;
+  }
+  // Persist the queue change in the same automation cycle, then refill to target.
+  q.updatedAt=now();m.salesQueues[callerId]=q;
+  await megaSave(m);
+  return replenishSalesQueue(callerId,'call_disposition');
+}
+async function syncAllSalesQueues(){
+  const callers=(db.users||[]).filter(u=>u.role==='caller'&&u.active!==false);
+  for(const u of callers)await replenishSalesQueue(u.id,'startup_sync');
+}
+
+
+app.get('/api/sales/queue',auth,async(req,res)=>{
+  if(!['owner','manager','caller'].includes(req.user.role))return res.status(403).json({error:'Sales queue access required.'});
+  const target=Math.max(1,Math.min(250,Number(req.query.target||50)));
+  const {m,q}=queueForCaller(req.user.id);q.target=target;m.salesQueues[req.user.id]=q;
+  const fresh=await replenishSalesQueue(req.user.id,'queue_open');
+  const leads=fresh.leadIds.map(idv=>db.customers.find(c=>String(c.id)===String(idv))).filter(Boolean);
+  res.json({target:fresh.target,count:leads.length,leads,available:salesQueueCandidates(req.user.id).length,updatedAt:fresh.updatedAt});
+});
+app.post('/api/sales/queue/replenish',auth,async(req,res)=>{
+  if(!['owner','manager','caller'].includes(req.user.role))return res.status(403).json({error:'Sales queue access required.'});
+  const q=await replenishSalesQueue(req.user.id,'manual_replenish');
+  const leads=q.leadIds.map(idv=>db.customers.find(c=>String(c.id)===String(idv))).filter(Boolean);
+  res.json({ok:true,target:q.target,count:leads.length,leads});
+});
+app.put('/api/sales/queue/settings',auth,ownerOnly,async(req,res)=>{
+  const m=salesQueueStore();const target=Math.max(1,Math.min(250,Number(req.body?.target||50)));
+  m.settings.salesQueueTarget=target;await megaSave(m);
+  const out={};for(const u of (db.users||[]).filter(x=>x.role==='caller'&&x.active!==false))out[u.id]=await replenishSalesQueue(u.id,'owner_target_change');
+  res.json({ok:true,target,queues:out});
+});
+
+
+// SBC_CALL_ROUTING_V1: owner-reviewed language handoff; all endpoints are tenant-scoped.
+// This code never sends an SMS, starts a call, or treats a hang-up as consent.
+app.get('/api/sales/spanish-callbacks',auth,(req,res)=>{
+ const user=req.user||{},owner=['owner','manager'].includes(String(user.role||''));
+ if(!owner&&!SBC_CALL_ROUTING.isSpanishApproved(user))return res.status(403).json({ok:false,error:'SPANISH_REP_APPROVAL_REQUIRED'});
+ const tenant=requireRequestTenant(req);
+ const rows=SBC_CALL_ROUTING.spanishCallbacks(db.customers||[],tenant)
+ .filter(c=>owner||!c.salesCallbackAssignedTo||String(c.salesCallbackAssignedTo)===String(user.id))
+ .map(c=>{const log=SBC_CALL_ROUTING.lastAttempt(c,db.callLogs||[],tenant);
+  return {id:c.id,businessName:c.businessName||'',contactName:c.contactName||'',phone:c.phone||'',
+   industry:c.industry||'',preferredContactLanguage:'es',salesQueueState:c.salesQueueState,
+   assignedTo:c.salesCallbackAssignedTo||'',requestedAt:c.salesCallbackRequestedAt||'',
+   lastCalledAt:log?.endedAt||'',lastOutcome:c.salesDisposition||log?.outcome||'',
+   lastNotes:log?.notes||'',nextAction:log?.nextAction||'',
+   callable:!SBC_CALL_ROUTING.hasDnc(c),dnc:SBC_CALL_ROUTING.hasDnc(c)};
+ });
+ res.setHeader('Cache-Control','no-store');res.json({ok:true,count:rows.length,rows});
+});
+app.get('/api/sales/spanish-callbacks/agents',auth,ownerOnly,(req,res)=>{
+ const tenant=requireRequestTenant(req);
+ const rows=(db.users||[]).filter(u=>Number(u.tenantId)===Number(tenant)&&['account_manager','manager'].includes(String(u.role||''))&&u.active!==false)
+ .map(u=>({id:u.id,name:u.name||u.username||'',role:u.role,approved:SBC_CALL_ROUTING.isSpanishApproved(u)}));
+ res.json({ok:true,rows});
+});
+app.post('/api/sales/spanish-callbacks/agents/:userId/approval',auth,ownerOnly,async(req,res)=>{
+ const tenant=requireRequestTenant(req),u=(db.users||[]).find(x=>String(x.id)===String(req.params.userId)&&Number(x.tenantId)===Number(tenant));
+ if(!u||!['account_manager','manager'].includes(String(u.role)))return res.status(404).json({ok:false,error:'ACCOUNT_MANAGER_NOT_FOUND'});
+ if(typeof req.body?.approved!=='boolean')return res.status(400).json({ok:false,error:'BOOLEAN_APPROVAL_REQUIRED'});
+ const before=u.spanishCallingApprovedByOwner;
+ try{u.spanishCallingApprovedByOwner=req.body.approved;audit(req.user,'spanish_rep_approval','Spanish rep eligibility reviewed',{userId:u.id,approved:u.spanishCallingApprovedByOwner});await saveData();res.json({ok:true,agentId:u.id,approved:u.spanishCallingApprovedByOwner})}
+ catch(e){u.spanishCallingApprovedByOwner=before;res.status(503).json({ok:false,error:'APPROVAL_SAVE_FAILED'})}
+});
+app.post('/api/sales/spanish-callbacks/:id/move',auth,async(req,res)=>{
+ const actor=req.user||{};
+ if(actor.role==='account_manager'){
+  if(req.body?.managerReportedLanguage!==true||req.body?.ownerConfirmedLanguage===true)return res.status(403).json({ok:false,error:'MANAGER_LANGUAGE_REPORT_REQUIRED'});
+  const tenant=requireRequestTenant(req),id=String(req.params.id||''),reason=String(req.body?.reason||'').trim();
+  if(!/^[A-Za-z0-9_.:-]{1,80}$/.test(id)||reason.length<12||reason.length>1000)return res.status(400).json({ok:false,error:'LANGUAGE_HANDOFF_REASON_REQUIRED'});
+  return sbcTaskSerialize(async()=>{
+   if(!sbcTaskWriterReady())return res.status(423).json({ok:false,error:'PUBLISHED_WRITER_REQUIRED'});
+   let c,before,saved=false,writeStarted=false;
+   const auditBefore=(db.auditLog||[]).length,activityBefore=(db.activities||[]).length;
+   try{
+    const worker=(db.users||[]).find(u=>String(u.id)===String(actor.id)&&Number(u.tenantId??u.tenant_id)===Number(tenant)&&u.role==='account_manager'&&u.active!==false);
+    const matches=(db.customers||[]).filter(x=>String(x.id)===id&&Number(x.tenantId??x.tenant_id)===Number(tenant));
+    if(!worker||actor.active===false||matches.length!==1)return res.status(403).json({ok:false,error:'ACCOUNT_NOT_ASSIGNED'});
+    c=matches[0];
+    const [rows]=await mysqlPool.query('SELECT id,assigned_to,status,tenant_id FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 2',[tenant,id]);
+    if(rows?.length!==1||Number(rows[0].tenant_id)!==Number(tenant)||String(rows[0].assigned_to)!==String(worker.id)||String(rows[0].status)!==String(c.status)||SBC_CALL_ROUTING.hasDnc(rows[0]))return res.status(409).json({ok:false,error:'LANGUAGE_HANDOFF_SOURCE_CHANGED'});
+    before=JSON.parse(JSON.stringify(c));
+    const result=SBC_CALL_ROUTING.reportLanguageBarrier(c,worker,Number(tenant),now());
+    if(!result.changed&&!result.alreadyQueued)return res.status(409).json({ok:false,error:result.reason||'LANGUAGE_HANDOFF_NOT_ELIGIBLE'});
+    if(result.changed){
+     audit(actor,'spanish_manager_language_report','Assigned manager reported language barrier; no provider call outcome changed',{customerId:id,reason});
+     addActivity('call','Spanish-language callback requested by assigned manager',{customerId:id,source:'manager_language_report',reason});
+     if(!sbcTaskWriterReady())throw Error('PUBLISHED_WRITER_REQUIRED');
+     writeStarted=true;
+     const persisted=await saveData();if(persisted?.skipped===true||persisted?.ok===false||persisted?.persisted===false)throw Error('SPANISH_HANDOFF_SAVE_UNCONFIRMED');
+     saved=true;
+    }
+    const [proof]=await mysqlPool.query("SELECT JSON_CONTAINS(payload,JSON_OBJECT('id',?,'tenantId',?,'fields',JSON_OBJECT('salesQueueState',?,'preferredContactLanguage','es')),'$.callRoutingStateV1.customers') AS confirmed FROM sbc_workspace WHERE id=1",[id,Number(tenant),String(c.salesQueueState)]);
+    if(Number(proof?.[0]?.confirmed)!==1)throw Error('SPANISH_HANDOFF_READBACK_UNCONFIRMED');
+    return res.json({ok:true,durable:true,alreadyQueued:!!result.alreadyQueued,customerId:id,queueState:c.salesQueueState,preferredContactLanguage:'es',source:'manager_language_report'});
+   }catch(error){
+    if(!writeStarted&&before&&c){SBC_CALL_ROUTING.restoreSnapshot(c,before);db.auditLog=(db.auditLog||[]).slice(0,auditBefore);db.activities=(db.activities||[]).slice(0,activityBefore);}
+    return res.status(503).json({ok:false,error:saved||writeStarted?'SPANISH_HANDOFF_READBACK_UNCONFIRMED':'SPANISH_HANDOFF_SAVE_FAILED'});
+   }
+  });
+ }
+ if(!['owner','manager','caller'].includes(String(actor.role||'')))return res.status(403).json({ok:false,error:'SALES_ROLE_REQUIRED'});
+ const tenant=requireRequestTenant(req);
+ const c=(db.customers||[]).find(x=>String(x.id)===String(req.params.id)&&Number(x.tenantId??x.tenant_id)===Number(tenant));
+ if(!c)return res.status(404).json({ok:false,error:'LEAD_NOT_FOUND'});
+ if(actor.role==='caller'&&String(c.assignedTo||'')!==String(actor.id))return res.status(403).json({ok:false,error:'ASSIGNED_CALLER_REQUIRED'});
+ if(SBC_CALL_ROUTING.hasDnc(c))return res.status(409).json({ok:false,error:'CONTACT_SUPPRESSED'});
+ const reason=String(req.body?.reason||'').trim().slice(0,1200);
+ if(reason.length<12)return res.status(400).json({ok:false,error:'LANGUAGE_HANDOFF_REASON_REQUIRED'});
+ // Owner-confirmed language preference is a CRM routing decision, not a call event.
+ // Preserve all existing call attempts and their actual outcomes.
+ if(req.body?.ownerConfirmedLanguage===true){
+  if(actor.role!=='owner')return res.status(403).json({ok:false,error:'OWNER_LANGUAGE_CONFIRMATION_REQUIRED'});
+  const alreadyQueued=['spanish_callback','callback_assigned'].includes(String(c.salesQueueState||''));
+  if(!alreadyQueued&&!SBC_CALL_ROUTING.eligibleForEnglish(c,db.callLogs||[],tenant,new Date()))return res.status(409).json({ok:false,error:'LEAD_NOT_ELIGIBLE_FOR_MANUAL_LANGUAGE_ROUTING'});
+  const before=JSON.parse(JSON.stringify(c)),auditBefore=(db.auditLog||[]).length,activityBefore=(db.activities||[]).length;
+  let saved=false;
+  try{
+   if(!mysqlPool)throw Error('VOICE_HANDOFF_MYSQL_NOT_AVAILABLE');
+   if(!alreadyQueued){
+    c.preferredContactLanguage='es';c.salesQueueState='spanish_callback';c.salesCallbackAssignedTo='';
+    c.salesCallbackRequestedAt=now();c.salesNextAttemptAt='';c.updatedAt=now();
+    audit(actor,'spanish_owner_language_confirmation','Owner confirmed Spanish language preference without changing call history',{customerId:c.id,reason});
+    addActivity('call','Owner-confirmed Spanish-language routing; no call recorded',{customerId:c.id,source:'owner_language_confirmation'});
+    const persisted=await saveData();
+    if(persisted?.skipped)throw Error('SPANISH_HANDOFF_READ_ONLY');
+    saved=true;
+   }
+   const [rows]=await mysqlPool.query("SELECT JSON_CONTAINS(payload,JSON_OBJECT('id',?,'tenantId',?,'fields',JSON_OBJECT('salesQueueState',?,'preferredContactLanguage','es')),'$.callRoutingStateV1.customers') AS confirmed FROM sbc_workspace WHERE id=1",[String(c.id),Number(tenant),String(c.salesQueueState)]);
+   if(Number(rows?.[0]?.confirmed)!==1)throw Error('SPANISH_HANDOFF_READBACK_UNCONFIRMED');
+   return res.json({ok:true,durable:true,alreadyQueued,customerId:c.id,queueState:c.salesQueueState,source:'owner_language_confirmation'});
+  }catch(e){
+   // Do not roll back in-memory state after a potentially committed write merely
+   // because readback failed. Return unconfirmed, not success, and reconcile.
+   if(!saved&&!alreadyQueued){
+    SBC_CALL_ROUTING.restoreSnapshot(c,before);
+    db.auditLog=(db.auditLog||[]).slice(0,auditBefore);db.activities=(db.activities||[]).slice(0,activityBefore);
+   }
+   return res.status(503).json({ok:false,error:saved||alreadyQueued?'SPANISH_HANDOFF_READBACK_UNCONFIRMED':'SPANISH_HANDOFF_SAVE_FAILED'});
+  }
+ }
+ const log=SBC_CALL_ROUTING.lastAttempt(c,db.callLogs||[],tenant);
+ if(!log)return res.status(409).json({ok:false,error:'NO_COMPLETED_SBC_CALL_TO_HANDOFF'});
+ if(String(c.salesQueueState)==='spanish_callback'||String(c.salesQueueState)==='callback_assigned')return res.json({ok:true,alreadyQueued:true,customerId:c.id});
+ const before=JSON.parse(JSON.stringify(c)),logBefore={...log};
+ const auditBefore=(db.auditLog||[]).length,activityBefore=(db.activities||[]).length;
+ try{
+  log.previousOutcome=log.previousOutcome||log.outcome||'Pending';
+  log.outcome='Spanish callback needed';log.outcomeCorrectionReason=reason;
+  log.outcomeCorrectedBy=String(actor.id);log.outcomeCorrectedAt=now();
+  SBC_CALL_ROUTING.routingUpdate(c,log,now());
+  c.salesCallbackAssignedTo='';
+  audit(actor,'spanish_handoff','Spanish-language callback handoff requested',{customerId:c.id,callLogId:log.id,reason});
+  addActivity('call','Spanish-language callback needs bilingual review',{customerId:c.id,callLogId:log.id});
+  await saveData();
+  if(!mysqlPool)throw Error('VOICE_HANDOFF_MYSQL_NOT_AVAILABLE');
+  const [rows]=await mysqlPool.query("SELECT JSON_CONTAINS(payload,JSON_OBJECT('id',?,'tenantId',?,'outcome',?),'$.callLogs') AS confirmed FROM sbc_workspace WHERE id=1",[log.id,Number(tenant),log.outcome]);
+  if(Number(rows?.[0]?.confirmed)!==1)throw Error('VOICE_HANDOFF_NOT_DURABLE');
+  res.json({ok:true,durable:true,customerId:c.id,queueState:c.salesQueueState});
+ }catch(e){
+  SBC_CALL_ROUTING.restoreSnapshot(c,before);Object.assign(log,logBefore);
+  db.auditLog=(db.auditLog||[]).slice(0,auditBefore);db.activities=(db.activities||[]).slice(0,activityBefore);
+  res.status(503).json({ok:false,error:'SPANISH_HANDOFF_SAVE_FAILED'});
+ }
+});
+app.post('/api/sales/spanish-callbacks/:id/assign',auth,ownerOnly,async(req,res)=>{
+ const tenant=requireRequestTenant(req),c=(db.customers||[]).find(x=>String(x.id)===String(req.params.id)&&Number(x.tenantId??x.tenant_id)===Number(tenant));
+ if(!c||!['spanish_callback','callback_assigned'].includes(String(c.salesQueueState||'')))return res.status(404).json({ok:false,error:'SPANISH_CALLBACK_NOT_FOUND'});
+ if(SBC_CALL_ROUTING.hasDnc(c))return res.status(409).json({ok:false,error:'SUPPRESSED_CONTACT_NOT_ASSIGNABLE'});
+ const rep=(db.users||[]).find(x=>String(x.id)===String(req.body?.agentId)&&Number(x.tenantId)===Number(tenant));
+ if(!SBC_CALL_ROUTING.isSpanishApproved(rep))return res.status(403).json({ok:false,error:'OWNER_APPROVED_BILINGUAL_REP_REQUIRED'});
+ const before=JSON.parse(JSON.stringify(c));try{
+  c.salesCallbackPreviousAssignedTo=c.assignedTo||'';
+  c.salesCallbackAssignedTo=rep.id;c.assignedTo=rep.id;c.salesQueueState='callback_assigned';c.updatedAt=now();
+  audit(req.user,'spanish_callback_assigned','Bilingual callback assigned',{customerId:c.id,repId:rep.id});await saveData();
+  res.json({ok:true,durable:true,customerId:c.id,agentId:rep.id});
+ }catch(e){SBC_CALL_ROUTING.restoreSnapshot(c,before);res.status(503).json({ok:false,error:'ASSIGNMENT_SAVE_FAILED'})}
+});
+app.post('/api/sales/spanish-callbacks/:id/claim',auth,async(req,res)=>{
+ const actor=req.user||{};if(!SBC_CALL_ROUTING.isSpanishApproved(actor))return res.status(403).json({ok:false,error:'SPANISH_REP_APPROVAL_REQUIRED'});
+ const tenant=requireRequestTenant(req),c=(db.customers||[]).find(x=>String(x.id)===String(req.params.id)&&Number(x.tenantId??x.tenant_id)===Number(tenant));
+ if(!c||String(c.salesQueueState)!=='spanish_callback')return res.status(409).json({ok:false,error:'SPANISH_CALLBACK_UNAVAILABLE'});
+ if(SBC_CALL_ROUTING.hasDnc(c))return res.status(409).json({ok:false,error:'CONTACT_SUPPRESSED'});
+ const before=JSON.parse(JSON.stringify(c));try{
+  c.salesCallbackPreviousAssignedTo=c.assignedTo||'';c.salesCallbackAssignedTo=actor.id;c.assignedTo=actor.id;
+  c.salesQueueState='callback_assigned';c.updatedAt=now();
+  audit(actor,'spanish_callback_claimed','Approved bilingual rep claimed callback',{customerId:c.id});
+  await saveData();res.json({ok:true,durable:true,customerId:c.id});
+ }catch(e){SBC_CALL_ROUTING.restoreSnapshot(c,before);res.status(503).json({ok:false,error:'CLAIM_SAVE_FAILED'})}
+});
+// SBC Spanish callback manual review outcome: never fabricates a provider call.
+app.post('/api/sales/spanish-callbacks/:id/resolve',auth,async(req,res)=>{
+ const actor=req.user||{},owner=['owner','manager'].includes(String(actor.role||'')),approved=SBC_CALL_ROUTING.isSpanishApproved(actor);
+ if(!owner&&!approved)return res.status(403).json({ok:false,error:'SPANISH_REP_APPROVAL_REQUIRED'});
+ const tenant=requireRequestTenant(req),c=(db.customers||[]).find(x=>String(x.id)===String(req.params.id)&&Number(x.tenantId??x.tenant_id)===Number(tenant));
+ if(!c||!['spanish_callback','callback_assigned'].includes(String(c.salesQueueState||'')))return res.status(404).json({ok:false,error:'SPANISH_CALLBACK_NOT_FOUND'});
+ if(!owner&&String(c.salesCallbackAssignedTo||'')!==String(actor.id))return res.status(403).json({ok:false,error:'SPANISH_CALLBACK_NOT_ASSIGNED'});
+ const outcome=String(req.body?.outcome||'').trim();
+ const allowed=new Set(['Interested','Appointment booked','Not interested','Do Not Call','No answer','Follow-up requested']);
+ if(!allowed.has(outcome))return res.status(400).json({ok:false,error:'INVALID_SPANISH_CALLBACK_DISPOSITION'});
+ if(SBC_CALL_ROUTING.hasDnc(c)&&outcome!=='Do Not Call')return res.status(409).json({ok:false,error:'CONTACT_SUPPRESSED'});
+ const notes=String(req.body?.notes||'').trim().slice(0,1200);if(notes.length<12)return res.status(400).json({ok:false,error:'CALLBACK_REVIEW_NOTES_REQUIRED'});
+ const date=Date.parse(String(req.body?.followUpAt||'')),needsDate=outcome==='Follow-up requested';
+ if(needsDate&&(!Number.isFinite(date)||date<=Date.now()))return res.status(400).json({ok:false,error:'FUTURE_CALLBACK_DATE_REQUIRED'});
+ const before=JSON.parse(JSON.stringify(c)),stamp=now(),priorAudit=(db.auditLog||[]).length,priorActivities=(db.activities||[]).length;
+ try{
+  c.salesDisposition=outcome;c.salesSpanishCallbackNote=notes;c.salesSpanishCallbackReviewedAt=stamp;
+  c.salesSpanishCallbackReviewedBy=String(actor.id);c.updatedAt=stamp;
+  if(outcome==='Do Not Call'){c.doNotContact=true;c.salesSuppressed=true;c.status='Do Not Call';c.salesQueueState='retired';c.salesCallbackAssignedTo='';c.salesNextAttemptAt='';}
+  else if(outcome==='Not interested'){c.salesQueueState='retired';c.salesCallbackAssignedTo='';c.salesNextAttemptAt='';}
+  else if(outcome==='Interested'||outcome==='Appointment booked'){c.salesQueueState='pipeline';c.salesCallbackAssignedTo='';c.salesNextAttemptAt='';if(c.status==='Lead')c.status='Contacted';}
+  else if(outcome==='No answer'){c.salesQueueState='callback_assigned';c.salesNextAttemptAt=new Date(Date.now()+24*3600000).toISOString();}
+  else if(outcome==='Follow-up requested'){c.salesQueueState='callback_assigned';c.salesNextAttemptAt=new Date(date).toISOString();}
+  audit(actor,'spanish_callback_reviewed','Bilingual callback outcome recorded',{customerId:c.id,outcome,notesLength:notes.length});
+  addActivity('call','Bilingual callback reviewed by an SBC representative',{customerId:c.id,outcome,reviewedBy:String(actor.id)});
+  await saveData();if(!mysqlPool)throw Error('CALLBACK_REVIEW_MYSQL_UNAVAILABLE');
+  res.json({ok:true,durable:true,customerId:c.id,queueState:c.salesQueueState,outcome,providerVerified:false});
+ }catch(e){SBC_CALL_ROUTING.restoreSnapshot(c,before);db.auditLog=(db.auditLog||[]).slice(0,priorAudit);db.activities=(db.activities||[]).slice(0,priorActivities);
+  res.status(503).json({ok:false,error:'SPANISH_CALLBACK_REVIEW_NOT_DURABLE'})}
+});
+
+app.get('/api/sales/call-history',auth,async(req,res)=>{
+ res.setHeader('Cache-Control','no-store');
+ const role=String(req.user?.role||'');if(!['owner','manager','caller'].includes(role))return res.status(403).json({ok:false,error:'SALES_ROLE_REQUIRED'});
+ try{
+  const tenant=requireRequestTenant(req);
+  if(req.query.source==='archive'){
+   try{
+    const result=await require('./enterprise/sbc-call-archive-v1.cjs').readHistory(mysqlPool,{tenantId:tenant,actorId:req.user.id,role},{number:req.query.number,from:req.query.from,to:req.query.to,outcome:req.query.outcome,status:req.query.status,customerId:req.query.customerId,callerId:req.query.callerId,business:req.query.business,limit:req.query.limit,offset:req.query.offset});
+    const recentIds=new Set((db.callLogs||[]).filter(log=>Number(log.tenantId??log.tenant_id)===Number(tenant)).map(log=>String(log.id)));
+    for(const row of result.rows)if(recentIds.has(row.id)||!sbcTaskWriterReady())delete row.notesRevision;
+    return res.json(result);
+   }catch(e){
+    const code=String(e?.code||'');
+    if(['CALL_ARCHIVE_DATE_INVALID','CALL_ARCHIVE_NUMBER_INVALID','CALL_ARCHIVE_PAGE_INVALID','CALL_ARCHIVE_FIELD_INVALID'].includes(code))return res.status(400).json({ok:false,error:'CALL_HISTORY_QUERY_INVALID'});
+    return res.status(503).json({ok:false,error:code==='CALL_ARCHIVE_READ_DISABLED'?code:'CALL_ARCHIVE_READ_UNAVAILABLE'});
+   }
+  }
+  const result=SBC_VOICE_LEDGER.list(db.callLogs||[],db.customers||[],{tenantId:tenant,actorId:req.user.id,
+   isOwner:['owner','manager'].includes(role),number:req.query.number,from:req.query.from,to:req.query.to,
+   outcome:req.query.outcome,status:req.query.status,customerId:req.query.customerId,limit:req.query.limit,offset:req.query.offset});
+  res.setHeader('Cache-Control','no-store');res.json({...result,retentionNote:'Shows records retained in SBC callLogs; historical archives are not included.'});
+ }catch(e){res.status(400).json({ok:false,error:'CALL_HISTORY_QUERY_INVALID'})}
+});
+
+app.post('/api/sales/call-history/:id/notes',auth,ownerOnly,async(req,res)=>{
+ res.setHeader('Cache-Control','no-store');
+ const statusByCode={CALL_ARCHIVE_FIELD_INVALID:400,CALL_ARCHIVE_SCOPE_REQUIRED:403,CALL_ARCHIVE_NOT_FOUND:404,
+  CALL_ARCHIVE_STILL_RECENT:409,CALL_ARCHIVE_STALE_REVISION:409,CALL_ARCHIVE_WRITE_CONFLICT:409,CALL_ARCHIVE_WRITER_UNAVAILABLE:423};
+ try{
+  const tenantId=requireRequestTenant(req);
+  const verifyWriter=async conn=>{
+   if(!sbcTaskWriterReady()||!Number.isSafeInteger(sbcWriterLeaseConnectionId))throw Object.assign(Error('Writer unavailable'),{code:'CALL_ARCHIVE_WRITER_UNAVAILABLE'});
+   const [[lease]]=await conn.query('SELECT IS_USED_LOCK(?) AS owner',[SBC_RUNTIME_WRITER_LOCK_NAME]);
+   if(Number(lease?.owner)!==sbcWriterLeaseConnectionId)throw Object.assign(Error('Writer lease changed'),{code:'CALL_ARCHIVE_WRITER_UNAVAILABLE'});
+  };
+  const {revision,notes,reason}=req.body||{};
+  const result=await SBC_CALL_ARCHIVE.correctArchivedNotes(mysqlPool,{tenantId,role:req.user.role,actorId:req.user.id},
+   {id:req.params.id,revision,notes,reason},verifyWriter);
+  return res.json(result);
+ }catch(e){
+  const code=String(e?.code||'');
+  return res.status(statusByCode[code]||503).json({ok:false,durable:false,error:(statusByCode[code]||code==='CALL_ARCHIVE_READ_DISABLED')?code:'CALL_ARCHIVE_NOTE_SAVE_UNCONFIRMED'});
+ }
+});
+
+app.post('/api/call-reports',auth,async(req,res)=>{const b=req.body||{},c=db.customers.find(x=>x.id===String(b.customerId));if(!c)return res.status(404).json({error:'Lead not found.'});const autoApproveCaller=req.user.role==='caller';const r={id:id('call'),customerId:c.id,callerId:req.user.id,callerName:req.user.name,createdAt:now(),status:autoApproveCaller?'Approved':'Pending',autoApproved:autoApproveCaller,contactName:String(b.contactName||''),outcome:String(b.outcome||''),services:Array.isArray(b.services)?b.services.map(String):[],packageInterest:String(b.packageInterest||''),decisionMaker:String(b.decisionMaker||''),need:String(b.need||''),pain:String(b.pain||''),requirements:String(b.requirements||''),quantity:String(b.quantity||''),budget:String(b.budget||''),timeline:String(b.timeline||''),callbackAt:String(b.callbackAt||''),appointmentRequested:Boolean(b.appointmentRequested),orderReady:Boolean(b.orderReady),paymentGuideRequested:Boolean(b.paymentGuideRequested),notes:String(b.notes||'').slice(0,3000)};db.callReports.unshift(r);audit(req.user,'call_report','Submitted call report',{callReportId:r.id,customerId:c.id});addActivity('call',`${req.user.name} submitted call report for ${c.businessName||c.contactName}`,{customerId:c.id,callReportId:r.id,callerId:req.user.id});await saveData();let queue=null;try{queue=await processSalesDisposition(r,c)}catch(e){console.warn('Sales queue automation:',e.message)}if(autoApproveCaller){r.reviewedAt=now();r.reviewedBy='system_auto_approval';audit(req.user,'call_report_auto_approved','Caller call report auto-approved for speed',{callReportId:r.id,customerId:c.id})}res.status(201).json({...r,queue})});
+app.post('/api/call-reports/:id/approve',auth,ownerOnly,async(req,res)=>{const r=(db.callReports||[]).find(x=>x.id===req.params.id);if(!r)return res.status(404).json({error:'Call report not found.'});const c=db.customers.find(x=>x.id===r.customerId);if(!c)return res.status(404).json({error:'Lead not found.'});if(r.contactName)c.contactName=r.contactName;if(r.outcome==='Interested'||r.outcome==='Appointment Requested'||r.orderReady)c.status=r.appointmentRequested?'Qualified':'Contacted';if(r.callbackAt)c.followUp=r.callbackAt.slice(0,10);if(r.need||r.pain||r.requirements||r.notes)c.notes=[r.need&&`Need: ${r.need}`,r.pain&&`Pain: ${r.pain}`,r.requirements&&`Requirements: ${r.requirements}`,r.notes&&r.notes].filter(Boolean).join('\n');r.status='Approved';r.reviewedAt=now();r.reviewedBy=req.user.id;audit(req.user,'call_report_approved','Approved call report',{callReportId:r.id,customerId:c.id});await saveData();res.json({ok:true,customer:c,report:r})});
+app.get('/api/call-reports/pending',auth,ownerOnly,(req,res)=>res.json((db.callReports||[]).filter(x=>x.status==='Pending')));
+app.get('/api/users',auth,ownerOnly,(req,res)=>res.json((db.users||[]).map(u=>({id:u.id,username:u.username,name:u.name,role:u.role,active:u.active!==false,expiresAt:u.expiresAt||'',createdAt:u.createdAt}))));
+app.post('/api/users',auth,ownerOnly,async(req,res)=>{if(!sbcTaskWriterReady())return res.status(423).json({error:'PUBLISHED_WRITER_REQUIRED'});const b=req.body||{};if(b.expiresAt&&(!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z)?$/.test(String(b.expiresAt))||!Number.isFinite(new Date(b.expiresAt).valueOf())||new Date(b.expiresAt).getTime()<=Date.now()))return res.status(400).json({error:'INVALID_FUTURE_ACCOUNT_EXPIRY'});const username=String(b.username||'').trim().toLowerCase(),name=String(b.name||'').trim(),password=String(b.password||'');if(!/^[a-z0-9._-]{3,40}$/.test(username)||!name||password.length<10)return res.status(400).json({error:'Username must be 3–40 characters and password must be at least 10 characters.'});if((db.users||[]).some(u=>u.username===username))return res.status(409).json({error:'That username already exists.'});const role=String(b.role||'');if(!['account_manager','lead_researcher','fulfillment','hr_manager'].includes(role))return res.status(400).json({error:'WORKFORCE_ROLE_REQUIRED'});const u={id:id('user'),tenantId:requireRequestTenant(req),username,name,role,active:true,expiresAt:String(b.expiresAt||''),passwordHash:hashPassword(password),createdAt:now()};db.users.unshift(u);audit(req.user,'user_created',`Created ${workforceRoleLabel(role)} ${name}`,{userId:u.id,role});await saveData();res.status(201).json({id:u.id,username:u.username,name:u.name,role:u.role,active:true,expiresAt:u.expiresAt,createdAt:u.createdAt})});
+app.put('/api/users/:id',auth,ownerOnly,async(req,res)=>sbcTaskSerialize(async()=>{if(!sbcTaskWriterReady())return res.status(423).json({error:'PUBLISHED_WRITER_REQUIRED'});const tenant=requireRequestTenant(req),b=req.body||{};const u=(db.users||[]).find(x=>x.id===req.params.id&&Number(x.tenantId??x.tenant_id)===Number(tenant));if(!u)return res.status(404).json({error:'User not found.'});const current=String(u.username||'').trim().toLowerCase(),protectedLogin=u.role==='owner'||['usr_owner','user_owner'].includes(u.id)||['owner','demo','lorna'].includes(current);const isOwner=u.role==='owner'||['usr_owner','user_owner'].includes(u.id)||current==='owner';const updated={...u};if(b.username!==undefined){const username=typeof b.username==='string'?b.username.trim().toLowerCase():'';if(!/^[a-z0-9._-]{3,40}$/.test(username))return res.status(400).json({error:'Username must be 3–40 characters using letters, numbers, dots, underscores or hyphens.'});if(username!==current){if(protectedLogin||['owner','demo','lorna'].includes(username))return res.status(400).json({error:'System-managed usernames cannot be changed or assigned.'});if((db.users||[]).some(x=>x.id!==u.id&&String(x.username||'').trim().toLowerCase()===username))return res.status(409).json({error:'That username already exists.'});updated.username=username;}}if(isOwner&&b.role&&b.role!=='owner')return res.status(400).json({error:'The owner account cannot be downgraded.'});if(b.name!==undefined)updated.name=String(b.name);if(b.role!==undefined&&!isOwner){const nr=String(b.role);if(!['account_manager','lead_researcher','fulfillment','hr_manager'].includes(nr))return res.status(400).json({error:'Invalid workforce role.'});updated.role=nr;}if(b.active!==undefined)updated.active=Boolean(b.active);if(b.expiresAt!==undefined)updated.expiresAt=String(b.expiresAt||'');if(b.password){if(String(b.password).length<10)return res.status(400).json({error:'Password must be at least 10 characters.'});updated.passwordHash=hashPassword(String(b.password));}const prior={...u};updated.updatedAt=now();Object.assign(u,updated);const renameKey=Symbol.for('sbc.workforce.username.rename');if(prior.username!==updated.username)Object.defineProperty(u,renameKey,{value:Object.freeze({from:prior.username,to:updated.username}),configurable:true});try{await saveData();}catch(e){for(const key of Object.keys(updated))if(!Object.hasOwn(prior,key))delete u[key];Object.assign(u,prior);return res.status(e?.cause?.code==='ER_DUP_ENTRY'||e?.code==='ER_DUP_ENTRY'?409:503).json({error:e?.cause?.code==='ER_DUP_ENTRY'||e?.code==='ER_DUP_ENTRY'?'That username already exists.':'User update could not be saved. Please retry.'});}finally{delete u[renameKey];}audit(req.user,'user_updated',`Updated user ${u.name}`,{userId:u.id,...(prior.username!==u.username?{previousUsername:prior.username,newUsername:u.username}:{})});res.json({id:u.id,username:u.username,name:u.name,role:u.role,active:u.active,expiresAt:u.expiresAt});}));
+app.get('/api/ops/lead-count-audit',auth,ownerOnly,(req,res)=>{const customers=db.customers||[],excluded=new Set(['Customer','Lost','Do Not Call','Closed','Duplicate','Not Qualified']);const active=customers.filter(c=>!excluded.has(String(c.status||'')));const research=customers.filter(c=>String(c.status||'')==='Lead');const byStatus={};const bySource={};const seen={email:new Map(),phone:new Map(),business:new Map()};const duplicates=[];for(const c of customers){const status=String(c.status||'Lead');byStatus[status]=(byStatus[status]||0)+1;const source=String(c.source||'Other');bySource[source]=(bySource[source]||0)+1;for(const [kind,val] of [['email',String(c.email||'').trim().toLowerCase()],['phone',String(c.phone||'').replace(/\D/g,'')],['business',String(c.businessName||'').trim().toLowerCase()]]){if(!val)continue;const m=seen[kind];const prior=m.get(val);if(prior)duplicates.push({kind,key:val,firstId:prior,duplicateId:c.id});else m.set(val,c.id)}}res.json({ok:true,version:BUILD_VERSION,totalCrmRecords:customers.length,activeSalesLeads:active.length,researchQueueLeads:research.length,byStatus,bySource,duplicateSignals:duplicates.length,duplicates:duplicates.slice(0,250),note:'Read-only audit. No lead records were deleted, merged, restored, or rewritten.'});});
+
+app.get('/api/crm/analytics',auth,ownerOnly,(req,res)=>{const c=db.customers,q=db.quotes,a=db.appointments;const statuses=['Lead','Contacted','Qualified','Proposal','Customer','Lost'];const pipeline=Object.fromEntries(statuses.map(s=>[s,{count:c.filter(x=>x.status===s).length,value:q.filter(x=>{const cc=c.find(z=>z.id===x.customerId);return cc?.status===s}).reduce((v,x)=>v+Number(x.total||0),0)}]));const won=q.filter(x=>['Won','Paid'].includes(x.status));const sources={};c.forEach(x=>sources[x.source||'Other']=(sources[x.source||'Other']||0)+1);res.json({totalLeads:c.length,activeLeads:c.filter(x=>!['Customer','Lost'].includes(x.status)).length,customers:c.filter(x=>x.status==='Customer').length,pipelineValue:q.filter(x=>!['Won','Paid','Lost'].includes(x.status)).reduce((v,x)=>v+Number(x.total||0),0),wonRevenue:won.reduce((v,x)=>v+Number(x.total||0),0),conversion:q.length?Math.round(won.length/q.length*100):0,appointments:a.filter(x=>x.status!=='Cancelled'&&new Date(x.startAt)>=new Date()).length,pipeline,sources});});
+/* SBC_V66126_CRM_AUDIT_NO_SILENT_DELETE */
+const SBC_V66126_AUDIT=require('./enterprise/v66126-crm-audit-preview.cjs');
+// SBC_V6630_DISABLE_SHADOWED_LEGACY_CSV_IMPORT: Removed legacy duplicate POST /api/crm/leads/import that wrote records on preview and returned only {added,skipped}.
+
+app.post('/api/crm/leads/audit',auth,async(req,res)=>{
+  if(!['owner','manager','lead_researcher'].includes(req.user.role))return res.status(403).json({error:'Lead research access required.'});
+  // The old API silently deleted/merged starter leads. All legacy callers now
+  // receive a scoped, read-only audit regardless of dedupe/rate body flags.
+  res.setHeader('Cache-Control','no-store');
+  try{
+   const result=SBC_V66126_AUDIT.preview(db.customers,requireRequestTenant(req),{includeIds:req.user.role==='owner'});
+   return res.json(result);
+  }catch(e){return res.status(403).json({ok:false,error:'CRM_AUDIT_TENANT_REQUIRED',readOnly:true});}
+});
+app.post('/api/crm/inbound/:key',async(req,res)=>{const SBC_CRM_TEXT=require('./enterprise/crm-text-integrity-v66140.cjs');if(!db.settings.crmApiKey||req.params.key!==db.settings.crmApiKey)return res.status(401).json({error:'Invalid CRM API key.'});let tenantId;try{tenantId=requireMappedRequestTenant(req)}catch(e){return res.status(403).json({ok:false,error:e.code||'TENANT_CONTEXT_REQUIRED',message:e.message})}const r=req.body||{},c={id:id('cust'),tenantId,businessName:String(r.businessName||r.company||''),contactName:String(r.contactName||r.name||''),phone:String(r.phone||''),email:String(r.email||''),status:'Lead',source:String(r.source||'API'),followUp:'',notes:String(r.notes||''),website:String(r.website||''),address:String(r.address||''),industry:String(r.industry||''),dealValue:Number(r.dealValue||0),createdAt:now(),updatedAt:now()};const badText=SBC_CRM_TEXT.invalidFields(c);if(badText.length)return res.status(400).json({ok:false,code:'CORRUPT_CRM_TEXT_REJECTED',fields:badText,error:'Invalid lead text; no record saved.'});if(!c.businessName&&!c.contactName)return res.status(400).json({error:'businessName or contactName required.'});db.customers.unshift(c);addActivity('api',`Received API lead ${c.businessName||c.contactName}`,{customerId:c.id});try{SUPERNOVA_V2.appendWrite('lead.inbound',{event:'lead.created',businessName:c.businessName,contactName:c.contactName,phone:c.phone,email:c.email,source:c.source,customerId:c.id},tenantId)}catch{}await saveData();res.status(201).json({ok:true,id:c.id});});
+
+app.get('/api/communications/status',auth,ownerOnly,async(req,res)=>{
+  const twilioSid=secretValue('SBC_TWILIO_ACCOUNT_SID','TWILIO_ACCOUNT_SID');
+  const twilioFrom=secretValue('SBC_TWILIO_FROM','TWILIO_PHONE_NUMBER');
+  const twilioAuth=secretValue('SBC_TWILIO_AUTH_TOKEN','TWILIO_AUTH_TOKEN');
+  const twilioKeySid=secretValue('TWILIO_API_KEY_SID','TWILIO_API_KEY_SID');
+  const twilioKeySecret=secretValue('TWILIO_API_KEY_SECRET','TWILIO_API_KEY_SECRET');
+  const smsConfigured=Boolean(twilioSid&&twilioFrom&&(twilioAuth||(twilioKeySid&&twilioKeySecret)));
+  const smtpConfigured=Boolean(process.env.SBC_SMTP_HOST&&process.env.SBC_SMTP_USER&&process.env.SBC_SMTP_PASS);
+  let smtp={configured:smtpConfigured,verified:false,kind:'',port:null,error:''};
+  if(smtpConfigured){const v=await smtpVerifyWithFallback();smtp={configured:true,verified:Boolean(v.ok),kind:v.kind||'',port:v.port||null,error:v.ok?'':String(v.attempts?.at(-1)?.error||v.error?.message||'SMTP verification failed').slice(0,300)};}
+  ensureRevenueEmailTemplates(db);
+  const revenueTemplates=(db.emailTemplates||[]).filter(t=>String(t?.purpose||'').startsWith('revenue_'));
+  res.json({email:{configured:smtpConfigured,verified:smtp.verified,verifyKind:smtp.kind,verifyPort:smtp.port,verifyError:smtp.error,provider:process.env.SBC_MAIL_PROVIDER||'SMTP',from:process.env.SBC_MAIL_FROM||process.env.SBC_SMTP_USER||''},sms:{configured:smsConfigured,provider:'Twilio',deliveryVerified:false,a2pRegistration:'NOT_VERIFIED_BY_SBC',missing:[!twilioSid?'Account SID':null,!twilioFrom?'Twilio phone number':null,!twilioAuth&&!twilioKeySid?'Auth Token or API Key SID':null,!twilioAuth&&!twilioKeySecret?'Auth Token or API Key Secret':null].filter(Boolean)},automation:{enabled:db.settings.automationEnabled!==false},templates:{total:(db.emailTemplates||[]).length,revenue:revenueTemplates.length,activeRevenue:revenueTemplates.filter(t=>t.active!==false).length}});
+});
+app.post('/api/communications/email',auth,ownerOnly,async(req,res)=>{try{if(!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||SBC_RUNTIME_READ_ONLY)return res.status(423).json({error:'SBC_RECOVERY_OR_READ_ONLY_BLOCK',message:'Outbound communications are disabled until recovery is evaluated and the Published writer is active.'});const c=db.customers.find(x=>x.id===req.body?.customerId);if(!c)return res.status(404).json({error:'Lead not found.'});const result=await sendEmail(c,req.body.subject||'',req.body.body||'');await saveData();res.json({ok:true,...result});}catch(e){res.status(400).json({error:e.message})}});
+app.post('/api/communications/email/verify',auth,ownerOnly,async(req,res)=>{try{const v=await smtpVerifyWithFallback();res.json({ok:Boolean(v.ok),configured:Boolean(v.configured),kind:v.kind||'',port:v.port||null,host:v.host||'',error:v.ok?'':String(v.attempts?.at(-1)?.error||v.error?.message||'SMTP verification failed').slice(0,500)});}catch(e){res.status(400).json({ok:false,error:e.message||'SMTP verification failed.'});}});
+app.get('/api/communications/employees',auth,(req,res)=>{if(!['owner','manager'].includes(req.user?.role))return res.status(403).json({error:'Owner or manager access required.'});const employees=(db.users||[]).filter(u=>u.active!==false&&u.role!=='owner').map(u=>({id:u.id,name:u.name,role:u.role,email:u.email||u.profile?.email||''}));res.json({employees});});
+app.post('/api/communications/employee-email',auth,async(req,res)=>{try{if(!['owner','manager'].includes(req.user?.role))return res.status(403).json({error:'Owner or manager access required.'});const u=(db.users||[]).find(x=>x.id===String(req.body?.employeeId)&&x.active!==false&&x.role!=='owner');if(!u)return res.status(404).json({error:'Employee not found.'});const email=String(u.email||u.profile?.email||'').trim();if(!email)return res.status(400).json({error:'Employee does not have an email address.'});if(!smtpConfig())throw new Error('Email is not configured. Add SBC_SMTP_HOST, SBC_SMTP_USER and SBC_SMTP_PASS in GoDaddy Secrets.');const subject=String(req.body?.subject||'').trim();const body=String(req.body?.body||'').trim();if(!subject||!body)return res.status(400).json({error:'Subject and message are required.'});const from=process.env.SBC_MAIL_FROM||String(db.settings?.email||'j@sbcmia.com').trim()||process.env.SBC_SMTP_USER;const sent=await smtpSendWithFallback({from,to:email,subject,text:body});addActivity('internal_email',`Internal email sent to ${u.name}`,{employeeId:u.id,to:email,subject,sentBy:req.user.id,smtpPort:sent.port});await saveData();res.json({ok:true,messageId:sent.info.messageId,to:email,smtpPort:sent.port,employee:{id:u.id,name:u.name}});}catch(e){res.status(400).json({error:e.message})}});
+app.post('/api/communications/sms',auth,ownerOnly,async(req,res)=>{try{if(!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||SBC_RUNTIME_READ_ONLY)return res.status(423).json({error:'SBC_RECOVERY_OR_READ_ONLY_BLOCK',message:'Outbound communications are disabled until recovery is evaluated and the Published writer is active.'});const c=db.customers.find(x=>x.id===req.body?.customerId);if(!c)return res.status(404).json({error:'Lead not found.'});const result=await sendSms(c,req.body.body||'');await saveData();res.json({ok:true,...result});}catch(e){res.status(400).json({error:e.message})}});
+app.get('/api/appointments/:id/ics',auth,ownerOnly,(req,res)=>{const a=db.appointments.find(x=>x.id===req.params.id);if(!a)return res.status(404).send('Appointment not found.');res.setHeader('Content-Type','text/calendar; charset=utf-8');res.setHeader('Content-Disposition',`attachment; filename="sbc-${a.id}.ics"`);res.send(calendarIcs(a));});
+app.get('/api/communications/config-help',auth,ownerOnly,(req,res)=>res.json({email:['SBC_MAIL_PROVIDER=gmail|outlook|custom','SBC_SMTP_HOST','SBC_SMTP_PORT=587','SBC_SMTP_SECURE=false','SBC_SMTP_USER','SBC_SMTP_PASS','SBC_MAIL_FROM'],sms:['SBC_TWILIO_ACCOUNT_SID or TWILIO_ACCOUNT_SID','SBC_TWILIO_AUTH_TOKEN or TWILIO_API_KEY_SID + TWILIO_API_KEY_SECRET','SBC_TWILIO_FROM or TWILIO_PHONE_NUMBER']}));
+
+
+app.get('/api/system/resilience-status',auth,ownerOnly,async(req,res)=>{
+  let dbOk=false, vaultOk=false, schemaOk=false;
+  try{if(mysqlPool){await mysqlPool.query('SELECT 1');dbOk=true;const [v]=await mysqlPool.query("SELECT COUNT(*) c FROM sbc_secret_vault WHERE tenant_id=?",[req.tenantId]);vaultOk=Number(v[0]?.c||0)>=0;const [s]=await mysqlPool.query("SELECT COUNT(*) c FROM sbc_workspace WHERE id=1");schemaOk=Number(s[0]?.c||0)>=1;}}catch(e){}
+  const snapshot=Boolean(dbOk&&schemaOk);
+  res.json({ok:true,backupVerification:{status:'EVIDENCE_REQUIRED',recorded:Boolean(db.settings?.backupVerification?.verifiedAt),lastVerifiedAt:db.settings?.backupVerification?.verifiedAt||null},drTest:{status:'EVIDENCE_REQUIRED',recorded:Boolean(db.settings?.drTest?.verifiedAt),lastTestAt:db.settings?.drTest?.verifiedAt||null},database:{connected:dbOk,workspacePresent:schemaOk},vault:{configured:Boolean(process.env.SBC_VAULT_KEY),encryptedVaultRows: vaultOk},safeReadiness:snapshot});
+});
+app.post('/api/maintenance/quarantine-system-tests',auth,ownerOnly,async(req,res)=>{
+  const before=db.orders||[];
+  const matches=before.filter(o=>String(o.customerName||'').trim()==='SBC SYSTEM TEST — DO NOT SERVICE' || String(o.product||'').toUpperCase().includes('SYSTEM TEST'));
+  if(!matches.length)return res.json({ok:true,quarantined:0,message:'No system-test orders matched.'});
+  db.settings={...(db.settings||{}),systemTestArchive:[...(db.settings?.systemTestArchive||[]),...matches.map(o=>({...o,quarantinedAt:now(),quarantinedBy:req.user?.id||'owner'}))]};
+  db.orders=before.filter(o=>!matches.includes(o));
+  if(Array.isArray(db.auditLog))audit(req.user,'system_test_quarantine',`Quarantined ${matches.length} system-test order(s) from normal operations.`,{orderIds:matches.map(x=>x.id)});
+  await saveData();res.json({ok:true,quarantined:matches.length,orderIds:matches.map(x=>x.id)});
+});
+app.post('/api/system/resilience-evidence',auth,ownerOnly,async(req,res)=>{
+  const kind=String(req.body?.kind||'').toLowerCase();
+  if(!['backup','dr'].includes(kind))return res.status(400).json({error:'kind must be backup or dr.'});
+  const key=kind==='backup'?'backupVerification':'drTest';
+  db.settings={...(db.settings||{}),[key]:{verifiedAt:now(),verifiedBy:req.user?.id||'owner',evidence:String(req.body?.evidence||'').slice(0,1000)}};
+  audit(req.user,kind==='backup'?'backup_verification_recorded':'dr_test_recorded',`Owner recorded ${kind.toUpperCase()} verification evidence.`,{evidenceProvided:Boolean(req.body?.evidence)});
+  await saveData();res.json({ok:true,kind,recordedAt:db.settings[key].verifiedAt});
+});
+app.get('/api/catalog',auth,(req,res)=>res.json(CATALOG));
+// SUPER SBC: owner-only draft preview; no order, payment, or production write.
+app.post('/api/owner/super-sbc/cart/preview',auth,ownerOnly,require('./routes/super-sbc-cart-preview.cjs').createPreviewHandler({catalog:()=>CATALOG,enabled:()=>process.env.SBC_SUPER_CART_PREVIEW_ENABLED==='true',requireTenant:requireRequestTenant}));
+
+
+// ===================== SBC V9 WORKFORCE / TRAINING / DEMO SYSTEM =====================
+const V9_TRAINING = [
+  {id:'welcome',title:'Welcome to SBC + The Job',minutes:30,description:'SBC mission, role expectations, customer-first standards, privacy, DNC handling and what a successful caller looks like.',lessons:['Who SBC is','What we sell','What callers do','What callers never do','Professional work-from-home standards']},
+  {id:'products',title:'Products & Customer Needs',minutes:60,description:'Learn the SBC service stack and how to connect customer needs to the right solution without overselling.',lessons:['Websites & hosting','Domains & SSL','Business email / Microsoft 365','Google visibility','Printing & marketing','Packages: $99 / $199 / $349 / $699','When to recommend a handoff']},
+  {id:'call-system',title:'The SBC Call System',minutes:90,description:'A repeatable discovery and sales conversation built around permission, diagnosis, listening and a specific next step.',lessons:['Opening','Permission','Discovery','SPIN-style implication questions','Need-payoff','Recommendation','Close','Talk/listen discipline','Call notes']},
+  {id:'objections',title:'Objections + Customer Situations',minutes:60,description:'Handle busy owners, price objections, existing websites, skepticism and irritated prospects without arguing.',lessons:['Not interested','Send information','Already have a website','Too expensive','I am busy','Bad experience','Stop calling / DNC','When to end the call']},
+  {id:'command-center',title:'Command Center + Timekeeping',minutes:60,description:'Use the SBC Workforce Portal, assigned leads, call results, website demos, time clock and support process.',lessons:['Clock in/out','Training vs calling time','Open a lead','Call from CRM','Capture order requirements','Submit Call Report','Website Demo workflow','Breaks and idle time','Escalation to owner']},
+  {id:'roleplay-cert',title:'Role Play + Final Certification',minutes:120,description:'Practice realistic calls, complete the 20-question final test and submit certification for owner review.',lessons:['Easy prospect','Busy owner','Price objection','Existing website','Irritated owner','Ready buyer','Final 20-question test','Certification review']}
+];
+const V9_QUIZ = [
+  ['What is the caller’s primary job?',['Make every lead buy','Diagnose the need, recommend a fit and secure the next step','Change prices','Collect payment information'],1],
+  ['What should you do after a clear DNC request?',['Keep pitching','Call again tomorrow','Stop and record the request','Offer a discount'],2],
+  ['Can a Lead Caller change SBC pricing?',['Yes','Only if the customer asks','No','Only on weekends'],2],
+  ['What should you do before a discovery conversation?',['Ask permission','Send an invoice','Promise results','Change the lead stage'],0],
+  ['If a prospect says they already have a website, what is best?',['Argue with them','Ask what they would improve about it','Tell them it is bad','End every conversation immediately'],1],
+  ['Should callers take payment information over the phone?',['Yes','Only card numbers','No','Only for packages'],2],
+  ['What makes a call report useful?',['Vague notes','Requirements, need, outcome and next step','Only the phone number','Only the customer name'],1],
+  ['Who approves a caller for live calling?',['The caller','The owner','ClientFindr','Nobody'],1],
+  ['What should a caller do with an angry prospect?',['Argue','Lower pressure and give control back','Talk louder','Offer an unapproved discount'],1],
+  ['What is the website demo?',['A fake final site','A quick preview used to show what SBC can build','A payment receipt','A CRM export'],1],
+  ['Can callers create quotes?',['Yes','No','Only under $100','Only after 5 calls'],1],
+  ['What is the correct approach to pricing objections?',['Immediately discount','Diagnose whether price or value is the issue','Promise a refund','Ignore the objection'],1],
+  ['What should a caller do when they are unsure about scope?',['Invent an answer','Promise it anyway','Escalate to the owner','Delete the lead'],2],
+  ['Where should work time be recorded?',['Personal notes','SBC Workforce Portal time clock','Only a text message','Nowhere'],1],
+  ['What should callers avoid?',['Listening','Permission','False guarantees and misrepresentation','Specific next steps'],2],
+  ['When should a website demo be used?',['For every lead automatically','When the prospect has no/outdated site or wants to see the value','For DNC requests','For angry prospects who said stop'],1],
+  ['Who can manage caller accounts?',['Any caller','Owner','Customers','ClientFindr'],1],
+  ['What should happen after a ready buyer agrees to next steps?',['Document requirements clearly and submit the report','Take payment info','Change prices','Promise delivery dates without confirmation'],0],
+  ['What is the recommended training length?',['1 hour','6–8 hours total','40 hours','No training'],1],
+  ['What unlocks live calling?',['Buying a headset','Owner approval after training/certification','Completing one lead','Changing the CRM stage'],1]
+];
+function v9data(){const s=db.settings.v9||{};return {trainingProgress:s.trainingProgress||{},timeEntries:Array.isArray(s.timeEntries)?s.timeEntries:[],websiteDemos:s.websiteDemos||{},certifications:s.certifications||{},workforceNotes:s.workforceNotes||{},compensation:s.compensation||{},onboarding:s.onboarding||{},payrollRuns:Array.isArray(s.payrollRuns)?s.payrollRuns:[]}}
+
+const REMOVED_EMPLOYEE_ID_HASH='f8cca34a903b6cd2bbc00f8064713ff9e4652a090278da706319d5d01a8b0ada';
+const cryptoForRemoval = require('crypto');
+const REMOVED_EMPLOYEE_IDENTIFIERS={usernames:new Set(),names:new Set()};
+function removedEmployeeMatch(v){const raw=String(v??'');const x=raw.trim().toLowerCase();const digest=cryptoForRemoval.createHash('sha256').update(raw).digest('hex');return digest===REMOVED_EMPLOYEE_ID_HASH || REMOVED_EMPLOYEE_IDENTIFIERS.usernames.has(x) || REMOVED_EMPLOYEE_IDENTIFIERS.names.has(x);}
+function purgeRemovedEmployeeData(){
+  const users=db.users||[];
+  const removed=users.filter(u=>removedEmployeeMatch(u.id)||removedEmployeeMatch(u.username)||removedEmployeeMatch(u.name));
+  const ids=new Set(removed.map(u=>String(u.id)));
+  const names=new Set(removed.map(u=>String(u.name||'').trim().toLowerCase()).filter(Boolean));
+  const ref=(v)=>ids.has(String(v??''))||names.has(String(v??'').trim().toLowerCase())||removedEmployeeMatch(v);
+  db.users=users.filter(u=>!ref(u.id)&&!ref(u.username)&&!ref(u.name));
+  const v=db.settings.v9||{};
+  for(const k of ['trainingProgress','certifications','workforceNotes','compensation','onboarding','aiMemory']) if(v[k]&&typeof v[k]==='object') for(const key of Object.keys(v[k])) if(ids.has(String(key))||names.has(String(key).toLowerCase())) delete v[k][key];
+  for(const k of ['timeEntries','payrollRuns']) if(Array.isArray(v[k])) v[k]=v[k].filter(x=>!(ref(x.userId)||ref(x.employeeId)||ref(x.username)||ref(x.employeeName)||ref(x.userName)));
+  db.settings.v9=v;
+  const by=(x,...keys)=>keys.some(k=>ref(x?.[k]));
+  for(const k of ['callReports','callLogs','tasks','customerMessages','customerAccounts']) if(Array.isArray(db[k])) db[k]=db[k].filter(x=>!by(x,'userId','employeeId','callerId','createdBy','assignedTo','username','userName','employeeName'));
+  if(Array.isArray(db.auditLog)) db.auditLog=db.auditLog.filter(x=>!by(x,'userId','employeeId','actorId','createdBy','username','userName','employeeName'));
+  if(Array.isArray(db.activities)) db.activities=db.activities.filter(x=>!by(x,'userId','employeeId','actorId','createdBy','assignedTo','username','userName','employeeName'));
+  for(const k of ['customers']) if(Array.isArray(db[k])) for(const x of db[k]){if(ref(x.assignedTo)){x.assignedTo='';x.assignedToName='';}if(ref(x.researcherId)){x.researcherId='';x.researcherName='';}}
+  for(const k of ['orders','quotes','renewals']) if(Array.isArray(db[k])) for(const x of db[k]){for(const f of ['salesRepId','fulfillmentOwner','assignedTo','createdBy','employeeId','callerId']) if(ref(x[f])) x[f]='';for(const f of ['salesRepName','fulfillmentOwnerName','assignedToName','employeeName']) if(ref(x[f])) x[f]='';}
+  if(db.megaOpsStore&&typeof db.megaOpsStore==='object'){
+    for(const k of ['approvals','commissionLedger','commissions','employeeRecords','employeeProfiles']) if(Array.isArray(db.megaOpsStore[k])) db.megaOpsStore[k]=db.megaOpsStore[k].filter(x=>!by(x,'userId','employeeId','employeeName','userName','assignedTo','createdBy'));
+  }
+  const removedIds=[...ids].filter(Boolean);
+  return {removedUsers:removed.length,removedIds,removedNames:[]};
+}
+async function purgeRemovedEmployeeMysql(){
+  if(!mysqlPool)return {mysql:false};
+  const idList=(db.users||[]).filter(u=>removedEmployeeMatch(u.id)||removedEmployeeMatch(u.username)||removedEmployeeMatch(u.name)).map(u=>String(u.id));
+  if(!idList.length)return {mysql:true,removed:0};
+  const exec=async(sql,args=[])=>{try{const [r]=await mysqlPool.query(sql,args);return Number(r?.affectedRows||0)}catch(e){return 0}};
+  let removed=0;
+  removed+=await exec('DELETE FROM sbc_sessions WHERE user_id IN (?)',[idList]);
+  removed+=await exec('DELETE FROM sbc_workforce_privileges WHERE user_id IN (?)',[idList]);
+  removed+=await exec('DELETE FROM sbc_lead_submissions WHERE submitted_by IN (?)',[idList]);
+  removed+=await exec('DELETE FROM sbc_collaboration_ops WHERE actor_id IN (?)',[idList]);
+  removed+=await exec('DELETE FROM sbc_audit_log WHERE user_id IN (?)',[idList]);
+  for(const [table,col] of [['sbc_notary_requests','created_by'],['sbc_notary_appointments','created_by'],['sbc_notary_journal','completed_by'],['sbc_kim_growth_missions','created_by'],['sbc_kim_enterprise_missions','created_by'],['sbc_kim_commercial_readiness_missions','created_by']]) removed+=await exec(`DELETE FROM ${table} WHERE ${col} IN (?)`,[idList]);
+  removed+=await exec("UPDATE sbc_customers SET assigned_to='' WHERE assigned_to IN (?)",[idList]);
+    return {mysql:true,removed};
+}
+function v9save(v){ /* SBC_V66157_HR_LEDGER_RETENTION */ const prior=db.settings.v9||{};db.settings.v9={...prior,...v};try{return Promise.resolve(saveData()).catch(e=>{db.settings.v9=prior;throw e})}catch(e){db.settings.v9=prior;throw e}}
+function megaDefault(){return {nextActions:[],approvals:[],projects:[],tickets:[],automationEvents:[],automationFailures:[],fulfillmentJobs:[],websiteDemos:[],presentationPortals:[],leadIntelligence:[],settings:{staleLeadDays:2,followupGraceHours:24,appointmentReminderHours:24,renewalReminderDays:[60,30,14,7],reviewDelayDays:1,autoAssignSales:true,autoVendorSubmit:false,demoAutoDeploy:false},updatedAt:now()}}
+function megaData(){const x=db.megaOpsStore||db.settings.megaOps||{};return {...megaDefault(),...x,nextActions:Array.isArray(x.nextActions)?x.nextActions:[],approvals:Array.isArray(x.approvals)?x.approvals:[],projects:Array.isArray(x.projects)?x.projects:[],tickets:Array.isArray(x.tickets)?x.tickets:[],automationEvents:Array.isArray(x.automationEvents)?x.automationEvents:[],automationFailures:Array.isArray(x.automationFailures)?x.automationFailures:[],fulfillmentJobs:Array.isArray(x.fulfillmentJobs)?x.fulfillmentJobs:[],websiteDemos:Array.isArray(x.websiteDemos)?x.websiteDemos:[],presentationPortals:Array.isArray(x.presentationPortals)?x.presentationPortals:[],leadIntelligence:Array.isArray(x.leadIntelligence)?x.leadIntelligence:[],settings:{...megaDefault().settings,...(x.settings||{})}}}
+
+// V47 REPORTING RECONCILIATION: overdueActions must be backed by the authoritative task ledger.
+// Legacy/orphaned mega nextActions are intentionally excluded from the overdue counter until
+// they can be reconciled to a live task record. This prevents stale aggregate counts (e.g. 418)
+// from presenting as actionable work when the live task ledger is empty. No records are modified.
+function reconciledOverdueActions(){
+  const m=megaData();
+  const tasks=Array.isArray(db.tasks)?db.tasks:[];
+  const openTasks=tasks.filter(t=>String(t.status||'')!=='Completed');
+  if(!openTasks.length)return 0;
+  const taskIds=new Set(openTasks.map(t=>String(t.id||'')));
+  return (m.nextActions||[]).filter(x=>{
+    if(String(x.status||'')==='Completed'||!x.dueAt||new Date(x.dueAt)>=new Date())return false;
+    const linked=String(x.taskId||x.linkedTaskId||x.actionTaskId||'');
+    return linked && taskIds.has(linked);
+  }).length;
+}
+function megaSave(m){m.updatedAt=now();db.megaOpsStore=m;if(db.settings)delete db.settings.megaOps;return saveData()}
+function ensureProjectForCustomer(c,packageId='',packageName=''){const m=megaData();let p=m.projects.find(x=>x.customerId===c.id&&!['Completed','Cancelled'].includes(x.status));if(p)return p;const pkg=CATALOG.packages.find(x=>x.id===packageId)||CATALOG.packages.find(x=>x.name===packageName);const is99=Number(pkg?.price)===99;const steps=is99?['Payment confirmed','Welcome / onboarding','Google Business Profile','Business information','100 business cards','Visibility launch','Review request']:Number(pkg?.price)===199?['Payment confirmed','Welcome / onboarding','Business information','Domain','Website setup','100 business cards','Website QA','Launch','Review request']:Number(pkg?.price)===349?['Payment confirmed','Welcome / onboarding','Business information','Domain + hosting','Website build','250 business cards','QA','Customer approval','Launch','Review request']:['Payment confirmed','Welcome / onboarding','Business information','Domain + protection','Managed WordPress hosting','Microsoft 365 email','Website build','500 business cards','QA','Customer approval','Launch','Review request','Renewal setup'];p={id:id('proj'),customerId:c.id,customerName:c.businessName||c.contactName||'Customer',packageId:pkg?.id||packageId,packageName:pkg?.name||packageName||'',status:'New',currentStep:0,steps:steps.map((name,i)=>({id:`step_${i+1}`,name,status:i===0?'Ready':'Blocked',owner:'',dueAt:'',notes:''})),waitingOn:'',blocker:'',assignedTo:'',createdAt:now(),updatedAt:now()};m.projects.unshift(p);m.nextActions.unshift({id:id('next'),customerId:c.id,customerName:p.customerName,title:'Complete customer onboarding',type:'Onboarding',priority:'High',status:'Open',dueAt:new Date(Date.now()+24*3600000).toISOString(),ownerId:'',createdAt:now(),updatedAt:now()});m.automationEvents.unshift({id:id('evt'),type:'project_created',customerId:c.id,message:`Created onboarding project for ${p.customerName}`,createdAt:now()});megaSave(m);return p}
+function createMegaEvent(type,message,meta={}){const m=megaData();m.automationEvents.unshift({id:id('evt'),type,message,meta,createdAt:now()});m.automationEvents=m.automationEvents.slice(0,500);megaSave(m)}
+
+// SBC_V65117_WORK_ORDER_PIPELINE_HARDENED
+// ===== Unified Fulfillment Adapter Pipeline =====
+class FulfillmentAdapter{
+  constructor(name){this.name=name;}
+  validateOrder(job){if(!job?.id||!job?.orderId)throw new Error(`${this.name}: fulfillment job/order id is required.`);return true;}
+  async submitOrder(job){throw new Error(`${this.name}: submitOrder is not implemented.`);}
+  async getTrackingStatus(job){return {status:job?.vendorStatus||'unknown',trackingNumber:job?.trackingNumber||''};}
+}
+class InternalFulfillmentAdapter extends FulfillmentAdapter{constructor(){super('internal')}async submitOrder(job){this.validateOrder(job);if(job?.testMode===true)return {status:'completed',vendorOrderNumber:`SBC-TEST-${String(job.orderId).slice(-10)}`,trackingNumber:'TEST-NO-SHIP',message:'Controlled internal test fulfillment completed.'};return {status:'manual',message:'Internal SBC work item — no external vendor submission required.'}}}
+class GoDaddyFulfillmentAdapter extends FulfillmentAdapter{constructor(){super('godaddy')}async submitOrder(job){this.validateOrder(job);if(!secretValue('GODADDY_PAT','GODADDY_PAT'))return {status:'waiting_vendor_credentials',message:'GoDaddy PAT is not configured.'};return {status:'ready_for_owner',message:'GoDaddy integration is configured. Domain/paid account actions remain owner-controlled until explicitly enabled.'}}}
+class FourOverFourFulfillmentAdapter extends FulfillmentAdapter{constructor(){super('fourOverFour')}async submitOrder(job){this.validateOrder(job);const plan=WHOLESALE_FULFILLMENT_GATEWAY.buildDispatchPlan(job,'4over4');if(!plan.ok)return {status:plan.status==='WAITING_VENDOR_CONTRACT'?'waiting_vendor_credentials':'ready_for_owner',message:plan.status==='WAITING_VENDOR_CONTRACT'?'4OVER4 account-specific API contract is not configured.': '4OVER4 is configured but automatic submission is not activated.',readiness:plan.readiness||{}};const out=await WHOLESALE_FULFILLMENT_GATEWAY.dispatchToVendor(job,'4over4');return {status:'submitted',vendorOrderNumber:out.vendorOrderNumber||'',trackingNumber:out.trackingNumber||''};}}
+class VistaPrintFulfillmentAdapter extends FulfillmentAdapter{constructor(){super('vistaPrint')}async submitOrder(job){this.validateOrder(job);return {status:'manual_required',message:'VistaPrint order integration is manual-assisted. The provider has confirmed Print API access is not offered; SBC prepares and tracks the order but does not pretend to submit it automatically.'};}}
+const FULFILLMENT_ADAPTERS={internal:new InternalFulfillmentAdapter(),godaddy:new GoDaddyFulfillmentAdapter(),fourOverFour:new FourOverFourFulfillmentAdapter(),vistaPrint:new VistaPrintFulfillmentAdapter()};
+function fulfillmentAdapterFor(vendor){return FULFILLMENT_ADAPTERS[String(vendor)]||FULFILLMENT_ADAPTERS.internal;}
+function vendorCapabilities(){return {
+  godaddy:{configured:Boolean(secretValue('GODADDY_PAT','GODADDY_PAT')),mode:'owner_controlled',provider:'GoDaddy',orderUrl:'https://www.godaddy.com/',api:'GoDaddy Domains API',autoExecution:Boolean(process.env.SBC_GODADDY_AUTO_EXECUTE==='true')},
+  fourOverFour:{configured:Boolean(process.env.FOUROVER4_ORDER_ENDPOINT&&process.env.FOUROVER4_API_KEY),mode:(process.env.FOUROVER4_ORDER_ENDPOINT&&process.env.FOUROVER4_API_KEY)?'api_or_manual':'manual_assisted',provider:'4OVER4',orderUrl:'https://www.4over4.com/',api:'Case-by-case API/FTP for eligible high-volume reseller accounts',autoExecution:Boolean(process.env.SBC_FOUROVER4_AUTO_EXECUTE==='true')},
+  vistaPrint:{configured:true,mode:'manual_assisted',provider:'VistaPrint / ProShop',orderUrl:'https://www.vistaprint.com/',api:'Print API unavailable per provider confirmation; SBC uses manual-assisted ordering and tracking',autoExecution:false},
+  internal:{configured:true,mode:'internal',provider:'SBC Internal Fulfillment',orderUrl:'',api:'Internal production workflow',autoExecution:true},
+  demoDeploy:{configured:Boolean(process.env.SBC_DEMO_SFTP_HOST&&process.env.SBC_DEMO_SFTP_USER&&((process.env.SBC_DEMO_SFTP_PASSWORD)||process.env.SBC_DEMO_SFTP_PRIVATE_KEY)),autoExecution:Boolean(process.env.SBC_DEMO_AUTO_DEPLOY==='true')}
+}}
+function fulfillmentProviderCenter(){const caps=vendorCapabilities();return [
+  {id:'godaddy',name:'GoDaddy',mode:caps.godaddy.mode,status:caps.godaddy.configured?'CONFIGURED':'MANUAL / OWNER',auto:caps.godaddy.autoExecution,orderUrl:caps.godaddy.orderUrl,notes:'Domains, hosting, Microsoft 365 and related provisioning remain owner-controlled.'},
+  {id:'fourOverFour',name:'4OVER4',mode:caps.fourOverFour.mode,status:caps.fourOverFour.configured?'API CONFIGURED':'MANUAL-ASSISTED',auto:caps.fourOverFour.autoExecution,orderUrl:caps.fourOverFour.orderUrl,notes:'4OVER4 states API/FTP integration is evaluated case-by-case for high-volume accounts. SBC stays fail-closed until your account is actually authorized.'},
+  {id:'vistaPrint',name:'VistaPrint / ProShop',mode:caps.vistaPrint.mode,status:'MANUAL-ASSISTED',auto:false,orderUrl:caps.vistaPrint.orderUrl,notes:'VistaPrint Corporate Solutions confirmed Print API access is no longer offered for order integrations.'},
+  {id:'internal',name:'SBC Internal',mode:'internal',status:'READY',auto:true,orderUrl:'',notes:'Internal fulfillment, setup, QA and customer handoff.'}
+];}
+function fulfillmentVendorForItem(item){const n=String(item?.name||'').toLowerCase(),c=String(item?.category||'').toLowerCase();
+  if(/domain|hosting|wordpress|microsoft 365|email/.test(n))return 'godaddy';
+  if(/business card|flyer|brochure|door hanger|postcard|print/.test(n)||c==='print')return /business card/.test(n)?'fourOverFour':'vistaPrint';
+  return 'internal';
+}
+function fulfillmentJobFor(order,item,vendor){const m=megaData();return {id:id('fulfill'),tenantId:Number(order.tenantId||TENANT_DEFAULT_ID),orderId:order.id,customerId:order.customerId||'',customerName:order.customerName||'',itemId:String(item?.id||''),product:String(item?.name||order.product||'SBC Service'),quantity:Number(item?.qty||order.quantity||1),vendor,status:'ready',vendorStatus:'not_submitted',vendorOrderNumber:'',trackingNumber:'',cost:0,value:Number(order.price||0),requiresOwnerClearance:Number(order.price||0)>=10000,financialLockId:'',ownerClearanceAt:'',ownerClearanceBy:'',requirements:orderParsed(order).customerIntake||{},source:'square-paid-order',testMode:Boolean(orderParsed(order).sbcTest===true),attempts:0,lastError:'',idempotencyKey:`sbc:${order.id}:${String(item?.id||item?.name||'order')}:${vendor}`,claimedAt:'',processingStartedAt:'',leaseUntil:'',nextAttemptAt:'',createdAt:now(),updatedAt:now()};}
+async function runOwnerFullTestOrder(req){
+  if(req.user?.role!=='owner')throw new Error('Only Romeo / owner can run the full system test order.');
+  const stamp=new Date().toISOString();
+  const testEmail='sbc-system-test@example.invalid';
+  const testPhone='3055550199';
+  const c={id:id('cust'),tenantId:TENANT_DEFAULT_ID,businessName:'SBC SYSTEM TEST — DO NOT SERVICE',contactName:'SBC Full-Cycle Test',phone:testPhone,email:testEmail,status:'Lead',source:'SBC V47 Full-Cycle Test',notes:`TEST ONLY. No customer service, vendor submission or real payment. Created ${stamp}.`,createdAt:stamp,updatedAt:stamp,assignedTo:req.user.id};
+  db.customers.unshift(c);
+  const o={id:id('ord'),tenantId:TENANT_DEFAULT_ID,customerId:c.id,customerName:c.businessName,product:'SBC FULL-CYCLE SYSTEM TEST',quantity:1,status:'New',cost:0,price:1,salesRepId:req.user.id,salesRepName:req.user.name,paymentUrl:'',paymentStatus:'Pending',fulfillmentStatus:'NOT STARTED — TEST',notes:JSON.stringify({sbcTest:true,testType:'full-cycle',noRealCharge:true,items:[{id:'sbc-v47-test',name:'SBC Internal Test Fulfillment',qty:1,unitPrice:1,category:'internal'}],subtotal:1,discount:0,taxRate:0,tax:0,total:1,createdAt:stamp}),createdAt:stamp,updatedAt:stamp};
+  db.orders.unshift(o);
+  addActivity('system_test',`Created V47 full-cycle test order ${o.id}`,{orderId:o.id,customerId:c.id,ownerId:req.user.id,test:true});
+  audit(req.user,'v47_test_order_created','Created controlled V47 full-cycle test order',{orderId:o.id,customerId:c.id,test:true,noRealCharge:true});
+  await saveData();
+
+  // Controlled test payment: synthetic state transition only. Square is never charged.
+  o.paymentStatus='Paid'; o.status='Paid'; o.fulfillmentStatus='PAID — TEST PAYMENT';
+  o.testPayment={status:'SIMULATED_PAID',amount:1,processor:'SBC TEST HARNESS',realCharge:false,createdAt:now()};
+  o.updatedAt=now();
+  audit(req.user,'v47_test_payment_simulated','Simulated payment for V47 test order; no real processor charge was created',{orderId:o.id,amount:1,realCharge:false});
+  await saveData();
+
+  // Exercise the real GodKim orchestration path. The test order is explicitly marked
+  // sbcTest=true, so its internal fulfillment adapter completes without contacting a vendor.
+  const result=await GOD_KIM.orchestrate({
+    order:o,
+    requestUser:req.user,
+    createFulfillmentJobsForOrder,
+    processReadyFulfillmentJobs,
+    vendorCapabilities,
+    addActivity,
+    audit,
+    saveData,
+    db,
+    catalog:CATALOG,
+    sendCustomerStatus:async()=>({sent:false,reason:'Controlled test customer uses example.invalid.'}),
+    testMode:false
+  });
+  if(!result?.ok)throw new Error(result?.exception?.reason||'GodKim orchestration did not complete.');
+  const liveJobs=(megaData().fulfillmentJobs||[]).filter(j=>j.orderId===o.id);
+  const failed=liveJobs.filter(j=>j.status==='failed');
+  if(failed.length)throw new Error(`Test fulfillment worker failed: ${failed.map(j=>j.lastError||j.id).join('; ')}`);
+  const processed=liveJobs.filter(j=>Number(j.attempts||0)>0).length;
+  if(!processed)throw new Error('The test fulfillment job was created but the worker did not process it.');
+  if(result.stage!=='COMPLETED')throw new Error(`GodKim test orchestration stopped at ${result.stage}.`);
+
+  o.status='Delivered';
+  o.fulfillmentStatus='COMPLETE — TEST';
+  o.testCompletedAt=now();
+  o.updatedAt=now();
+  c.status='Customer';
+  c.updatedAt=now();
+  addActivity('system_test',`Completed V47 full-cycle test order ${o.id}`,{orderId:o.id,customerId:c.id,test:true,realCharge:false,fulfillmentJobs:liveJobs.map(j=>j.id)});
+  audit(req.user,'v47_test_order_completed','Completed controlled V47 full-cycle test order through GodKim orchestration',{orderId:o.id,customerId:c.id,jobIds:liveJobs.map(j=>j.id),traceId:result.traceId,receiptId:result.receipt?.receiptId,realCharge:false});
+  await saveData();
+  return {ok:true,test:true,realCharge:false,order:{id:o.id,status:o.status,paymentStatus:o.paymentStatus,fulfillmentStatus:o.fulfillmentStatus,customerId:o.customerId},customer:{id:c.id,status:c.status},godKim:{traceId:result.traceId,stage:result.stage,provider:result.provider,receipt:result.receipt,steps:result.steps,elapsedMs:result.elapsedMs},jobs:liveJobs.map(j=>({id:j.id,product:j.product,vendor:j.vendor,status:j.status,vendorStatus:j.vendorStatus,vendorOrderNumber:j.vendorOrderNumber||'',trackingNumber:j.trackingNumber||'',attempts:j.attempts||0})),verification:{orderPersisted:Boolean((db.orders||[]).find(x=>x.id===o.id)),customerPersisted:Boolean((db.customers||[]).find(x=>x.id===c.id)),jobCount:liveJobs.length,processedJobs:processed,failedJobs:failed.length},message:'V47 full-cycle test completed through the real GodKim orchestration path. No real payment or external vendor submission was used.'};
+}
+
+// SBC_V6651_FULFILLMENT_EVIDENCE_CONSISTENCY: evidence and tenant identity precede fulfillment.
+function SBC_V6651_REQUIRE_PAID(order,expectedTenantId){
+ const tenantId=Number(order?.tenantId);
+ const expected=expectedTenantId===undefined?tenantId:Number(expectedTenantId);
+ if(!Number.isSafeInteger(tenantId)||tenantId<=0||!Number.isSafeInteger(expected)||expected<=0||tenantId!==expected)throw Object.assign(new Error('TENANT_CONTEXT_REQUIRED'),{code:'TENANT_CONTEXT_REQUIRED'});
+ const E=require('./enterprise/v6640-payment-evidence.cjs');
+ // SBC_V6658_PROVENANCE_REVENUE_FULFILLMENT: no vendor work from status-only claims or incomplete receipts.
+ if(!E.providerCapturedSquare(order))throw Object.assign(new Error('PAYMENT_EVIDENCE_REQUIRED'),{code:'PAYMENT_EVIDENCE_REQUIRED'});
+ return order;
+}
+function fulfillmentItemsForOrder(order){
+  const parsed=orderParsed(order);
+  const direct=Array.isArray(parsed.items)&&parsed.items.length?parsed.items:[];
+  const pkg=CATALOG.packages.find(x=>String(x.id)===String(parsed.bundleId||''));
+  if(!pkg) return direct.length?direct:[{id:'order',name:order.product||'SBC Service',qty:order.quantity||1,unitPrice:Number(order.price||0),category:''}];
+  const features=pkg.features||[]; const out=[];
+  const add=(id,name,qty,category)=>out.push({id,name,qty,unitPrice:0,category});
+  if(features.some(f=>/domain/i.test(f))) add(`${pkg.id}-domain`,'Domain Registration / Setup',1,'Digital');
+  if(features.some(f=>/hosting|wordpress/i.test(f))) add(`${pkg.id}-hosting`,'Web Hosting / Managed Hosting',1,'Digital');
+  if(features.some(f=>/microsoft 365|business email|email/i.test(f))) add(`${pkg.id}-email`,'Business Email / Microsoft 365 Setup',1,'Email');
+  const card=features.find(f=>/(\d[\d,]*)\s+business cards?/i.test(f)); if(card){const m=card.match(/(\d[\d,]*)\s+business cards?/i);add(`${pkg.id}-cards`,`${m[1]} Business Cards`,Number(String(m[1]).replace(/,/g,'')),'print');}
+  if(features.some(f=>/flyer|marketing piece|marketing pieces/i.test(f))) add(`${pkg.id}-print-marketing`,'Marketing Print Piece',1,'print');
+  if(!out.length) return direct.length?direct:[{id:'order',name:order.product||'SBC Service',qty:order.quantity||1,unitPrice:Number(order.price||0),category:''}];
+  return out;
+}
+async function createFulfillmentJobsForOrder(order){
+  SBC_V6651_REQUIRE_PAID(order);
+  require('./enterprise/sbc-connected-journey.cjs').requireRelease(order);
+  const m=megaData(), items=fulfillmentItemsForOrder(order);
+  const existing=new Set(m.fulfillmentJobs.filter(j=>j.orderId===order.id).map(j=>`${j.itemId}:${j.vendor}`)); let created=[];
+  for(const item of items){const vendor=fulfillmentVendorForItem(item),key=`${String(item.id||item.name)}:${vendor}`;if(existing.has(key))continue;const job=fulfillmentJobFor(order,item,vendor);if(job.requiresOwnerClearance){const lock=V569_PRODUCTION_EXPANSION.financialLock({action:'vendor_fulfillment',amount:job.value,tenantId:job.tenantId,resourceId:job.id,metadata:{orderId:job.orderId,provider:job.vendor,product:job.product}});job.financialLockId=lock.id;job.ownerClearanceAt='';job.ownerClearanceBy='';if(mysqlPool){try{await V569_PRODUCTION_EXPANSION.persistFinancialLock(mysqlPool,lock);}catch(e){console.warn('[SBC VAULT] lock persistence failed:',e.message);throw e;}}global.__SBC_RECENT_RUNTIME_EVENTS=Array.isArray(global.__SBC_RECENT_RUNTIME_EVENTS)?global.__SBC_RECENT_RUNTIME_EVENTS:[];global.__SBC_RECENT_RUNTIME_EVENTS.push({id:`vault-${Date.now()}`,timestamp:Date.now(),event:'vault_breakpoint_triggered',level:'WARN',version:BUILD_VERSION,component:'FULFILLMENT_VAULT',context:{lockId:lock.id,transactionId:job.id,amount:job.value,tenantId:job.tenantId,status:lock.status}});global.__SBC_RECENT_RUNTIME_EVENTS=global.__SBC_RECENT_RUNTIME_EVENTS.slice(-500);}m.fulfillmentJobs.unshift(job);created.push(job);}
+  if(created.length){
+    try{await enqueueArchitectureEvent('fulfillment.jobs.created',{orderId:order.id,jobIds:created.map(x=>x.id)},order.tenantId||TENANT_DEFAULT_ID)}catch(e){console.warn('[SBC OUTBOX] fulfillment enqueue:',e.message)}
+    if(mysqlPool){
+      for(const job of created.filter(x=>['fourOverFour','4over4','vistaPrint','vistaprint'].includes(String(x.vendor)))){
+        try{
+          const idem=job.idempotencyKey;
+          await mysqlPool.query('INSERT INTO sbc_vendor_outbox(id,tenant_id,provider,job_id,attempts,status,idempotency_key,request_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE updated_at=VALUES(updated_at)',[
+            id('vout'), order.tenantId||TENANT_DEFAULT_ID, String(job.vendor), job.id, 0,
+            job.requiresOwnerClearance?'OWNER_CLEARANCE_REQUIRED':'STAGED', idem,
+            JSON.stringify({schemaVersion:'1.0',provider:job.vendor,jobId:job.id,orderId:job.orderId,customerId:job.customerId,product:job.product,quantity:job.quantity,requirements:job.requirements,idempotencyKey:idem}), sqlDateTime(job.createdAt), sqlDateTime(now())
+          ]);
+        }catch(e){console.warn('[SBC OUTBOX] vendor staging:',e.message)}
+      }
+    }
+    m.automationEvents.unshift({id:id('evt'),type:'fulfillment_jobs_created',message:`Created ${created.length} automated fulfillment job(s) for ${order.customerName||order.id}`,meta:{orderId:order.id,jobIds:created.map(x=>x.id)},createdAt:now()});m.automationEvents=m.automationEvents.slice(0,500);await megaSave(m);
+  }
+  return created;
+}
+async function submitVendorJob(job){
+  const sourceOrder=(db.orders||[]).find(o=>String(o.id)===String(job?.orderId));
+  SBC_V6651_REQUIRE_PAID(sourceOrder,job?.tenantId);
+  require('./enterprise/sbc-connected-journey.cjs').requireRelease(sourceOrder);
+  // SBC_V6682_ORDER_AMOUNT_INTEGRITY: a paid $25k order cannot run as a $9k job.
+  const amount=V569_PRODUCTION_EXPANSION.financialAmountCents(job?.value)/100;
+  const orderAmount=V569_PRODUCTION_EXPANSION.financialAmountCents(sourceOrder?.price)/100;
+  if(amount!==orderAmount)throw new Error('FULFILLMENT_ORDER_AMOUNT_MISMATCH');
+  if(amount>=V569_PRODUCTION_EXPANSION.OWNER_THRESHOLD){
+    await V569_PRODUCTION_EXPANSION.financialExecutionGate({pool:mysqlPool,amount,tenantId:job?.tenantId||TENANT_DEFAULT_ID,resourceId:job?.id,lockId:job?.financialLockId,action:'vendor_fulfillment'});
+  }
+  const tenantHealth=V569_PRODUCTION_EXPANSION.tenantHealth(Number(job?.tenantId||TENANT_DEFAULT_ID));
+  if(tenantHealth.quarantined)throw new Error('TENANT_WORKER_QUARANTINED');
+  const adapter=fulfillmentAdapterFor(job.vendor);adapter.validateOrder(job);return adapter.submitOrder(job);}
+async function recoverStaleFulfillmentJobs(){
+  // A crashed worker may have submitted a vendor order before dying. A stale
+  // processing lease is therefore ambiguous, not proof that no submission happened.
+  const m=megaData(); const cutoff=Date.now()-15*60*1000; let recovered=0;
+  for(const job of m.fulfillmentJobs){
+    const lease=job.leaseUntil?new Date(job.leaseUntil).getTime():0;
+    const started=job.processingStartedAt?new Date(job.processingStartedAt).getTime():0;
+    if(job.status==='processing' && ((lease && lease<Date.now()) || (started && started<cutoff))){
+      job.status='needs_reconciliation';job.vendorStatus='submission_outcome_unknown';job.lastError='Worker lease expired after submission may have started. Reconcile provider state before retrying to prevent duplicate external orders.';job.claimedAt='';job.processingStartedAt='';job.leaseUntil='';job.nextAttemptAt='';job.updatedAt=now();recovered++;
+    }
+  }
+  if(recovered){await megaSave(m);console.warn('[SBC FULFILLMENT] '+recovered+' stale in-flight job(s) held for reconciliation; automatic re-dispatch is blocked.');}
+  return recovered;
+}
+async function claimFulfillmentJob(job){
+  if(!job||!job.id)return false;
+  const m=megaData();const live=m.fulfillmentJobs.find(x=>String(x.id)===String(job.id));if(!live||live.status!=='ready')return false;
+  if(mysqlPool){const [r]=await mysqlPool.query(`UPDATE sbc_fulfillment_jobs SET status='processing',vendor_status='processing',claimed_at=UTC_TIMESTAMP(),processing_started_at=UTC_TIMESTAMP(),lease_until=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 15 MINUTE),updated_at=UTC_TIMESTAMP() WHERE id=? AND status='ready'`,[live.id]);if(!r.affectedRows)return false;}
+  const t=Date.now();live.status='processing';live.vendorStatus='processing';live.claimedAt=now();live.processingStartedAt=now();live.leaseUntil=new Date(t+15*60*1000).toISOString();live.updatedAt=now();await megaSave(m);return true;
+}
+async function requeueDueFailedFulfillmentJobs(){
+ const m=megaData(),t=Date.now(),maxAttempts=Math.max(1,Math.min(12,Number(process.env.SBC_FULFILLMENT_MAX_ATTEMPTS||6)));let count=0;
+ for(const j of m.fulfillmentJobs){if(String(j.status||'').toLowerCase()!=='failed'||Number(j.attempts||0)>=maxAttempts||!j.nextAttemptAt||new Date(j.nextAttemptAt).getTime()>t)continue;
+  if(mysqlPool){const [r]=await mysqlPool.query(`UPDATE sbc_fulfillment_jobs SET status='ready',vendor_status='retry_scheduled',claimed_at=NULL,processing_started_at=NULL,lease_until=NULL,next_attempt_at=NULL,updated_at=UTC_TIMESTAMP() WHERE id=? AND status='failed' AND attempts<? AND next_attempt_at IS NOT NULL AND next_attempt_at<=UTC_TIMESTAMP()`,[j.id,maxAttempts]);if(!r.affectedRows)continue;}
+  j.status='ready';j.vendorStatus='retry_scheduled';j.claimedAt='';j.processingStartedAt='';j.leaseUntil='';j.nextAttemptAt='';j.updatedAt=now();count++;
+ }
+ if(count)await megaSave(m);return count;
+}
+async function loadNewDurableFulfillmentJobs(){
+ if(!mysqlPool)return 0;const [rows]=await mysqlPool.query(`SELECT * FROM sbc_fulfillment_jobs WHERE status IN ('ready','failed','owner_clearance_required','processing','submitted','needs_reconciliation') ORDER BY created_at DESC LIMIT 5000`);
+ const m=megaData(),known=new Set(m.fulfillmentJobs.map(j=>String(j.id)));let added=0;
+ for(const r of rows||[]){if(known.has(String(r.id)))continue;let req={};try{req=JSON.parse(r.requirements_json||'{}')}catch{}
+  m.fulfillmentJobs.push({id:r.id,tenantId:Number(__sbcRequireTenantId(r.tenant_id)),orderId:r.order_id||'',customerId:r.customer_id||'',customerName:r.customer_name||'',itemId:r.item_id||'',product:r.product||'',quantity:Number(r.quantity||1),vendor:r.vendor||'internal',status:r.status||'ready',vendorStatus:r.vendor_status||'',vendorOrderNumber:r.vendor_order_number||'',trackingNumber:r.tracking_number||'',cost:Number(r.cost||0),value:Number(r.value||0),requirements:req,attempts:Number(r.attempts||0),lastError:r.last_error||'',idempotencyKey:r.idempotency_key||'',claimedAt:r.claimed_at?fromSqlDateTime(r.claimed_at):'',processingStartedAt:r.processing_started_at?fromSqlDateTime(r.processing_started_at):'',leaseUntil:r.lease_until?fromSqlDateTime(r.lease_until):'',nextAttemptAt:r.next_attempt_at?fromSqlDateTime(r.next_attempt_at):'',createdAt:fromSqlDateTime(r.created_at),updatedAt:fromSqlDateTime(r.updated_at)});known.add(String(r.id));added++;}
+ if(added){db.megaOpsStore=m;console.log('[SBC V65.1.17] hydrated '+added+' durable fulfillment jobs from MySQL.');}return added;
+}
+async function processReadyFulfillmentJobs(){
+  if(db.settings?.automationEnabled===false)return {processed:0,recovered:0,requeued:0,paused:'AUTOMATION_DISABLED'};
+  if(typeof MYSQL_RECOVERY_REQUIRED!=='undefined'&&MYSQL_RECOVERY_REQUIRED)return {processed:0,recovered:0,requeued:0,paused:'MYSQL_RECOVERY_REQUIRED'};
+  if(typeof MYSQL_RECOVERY_EVALUATED!=='undefined'&&!MYSQL_RECOVERY_EVALUATED)return {processed:0,recovered:0,requeued:0,paused:'MYSQL_RECOVERY_NOT_EVALUATED'};
+  if(typeof RUNTIME_GATE!=='undefined'&&RUNTIME_GATE.blocked('FULFILLMENT_AUTOMATION'))return {processed:0,recovered:0,requeued:0,paused:'RUNTIME_GATE_BLOCKED'};
+  await loadNewDurableFulfillmentJobs();const requeued=await requeueDueFailedFulfillmentJobs();
+  const recovered=await recoverStaleFulfillmentJobs();
+  let processed=0,blocked=0;
+  const candidates=megaData().fulfillmentJobs.filter(x=>x.status==='ready'&&(!x.nextAttemptAt||new Date(x.nextAttemptAt).getTime()<=Date.now())).slice(0,20);
+  for(const candidate of candidates){
+    const value=Number(candidate.value||0);
+    if(value>=10000 && !candidate.ownerClearanceAt){
+      const m=megaData();const live=m.fulfillmentJobs.find(x=>x.id===candidate.id);if(live){live.status='owner_clearance_required';live.vendorStatus='owner_clearance_required';live.requiresOwnerClearance=true;live.lastError='Order value is at or above the $10,000 automation threshold. Owner clearance required.';live.updatedAt=now();m.automationEvents.unshift({id:id('evt'),type:'owner_clearance_required',message:`Fulfillment ${live.id} paused for owner clearance.`,meta:{jobId:live.id,orderId:live.orderId,value},createdAt:now()});m.automationEvents=m.automationEvents.slice(0,500);await megaSave(m);blocked++;}continue;
+    }
+    if(!(await claimFulfillmentJob(candidate)))continue;const live=megaData().fulfillmentJobs.find(x=>x.id===candidate.id);try{const result=await submitVendorJob(live);const m=megaData(),job=m.fulfillmentJobs.find(x=>x.id===live.id);job.status=result.status;job.vendorStatus=result.status;job.vendorOrderNumber=result.vendorOrderNumber||job.vendorOrderNumber;job.trackingNumber=result.trackingNumber||job.trackingNumber;job.lastError='';job.attempts=Number(job.attempts||0)+1;job.claimedAt='';job.processingStartedAt='';job.leaseUntil='';job.nextAttemptAt='';job.updatedAt=now();syncOrderFulfillmentLifecycle(job.orderId);m.automationEvents.unshift({id:id('evt'),type:'fulfillment_worker',message:`Fulfillment worker completed ${job.id} (${job.vendor}/${job.product}).`,createdAt:now()});m.automationEvents=m.automationEvents.slice(0,500);await megaSave(m);processed++;}catch(e){V569_PRODUCTION_EXPANSION.recordTenantFailure(Number(candidate.tenantId||TENANT_DEFAULT_ID),'fulfillment_vendor',e.message);const m=megaData(),job=m.fulfillmentJobs.find(x=>x.id===live.id);job.attempts=Number(job.attempts||0)+1;const errCode=String(e?.code||e?.cause?.code||'').toUpperCase(),errText=String(e.message||e||'').toLowerCase();const paymentHold=errCode==='PAYMENT_EVIDENCE_REQUIRED'||errCode==='TENANT_CONTEXT_REQUIRED'||errCode==='CUSTOMER_APPROVAL_AND_OWNER_RELEASE_REQUIRED';const ambiguous=['ETIMEDOUT','ESOCKETTIMEDOUT','ECONNRESET','ECONNABORTED','EPIPE','UND_ERR_CONNECT_TIMEOUT','UND_ERR_HEADERS_TIMEOUT','ERR_SOCKET_CLOSED'].includes(errCode)||/timed? out|socket hang up|connection reset|connection closed|upstream timeout|gateway timeout|bad gateway|\b502\b|\b503\b|\b504\b|response lost after submit/.test(errText);job.status=(ambiguous||paymentHold)?'needs_reconciliation':'failed';job.vendorStatus=paymentHold?'payment_evidence_required':ambiguous?'submission_outcome_unknown':'failed';job.lastError=(paymentHold?'Payment evidence or tenant scope is missing; vendor was not contacted. ':ambiguous?'Vendor submission outcome is ambiguous; automatic retry is paused to prevent a duplicate external order. ':'')+String(e.message||e);job.claimedAt='';job.processingStartedAt='';job.leaseUntil='';job.nextAttemptAt=(ambiguous||paymentHold)?'':new Date(Date.now()+Math.min(60*60*1000,Math.pow(2,Math.min(job.attempts,6))*60*1000)).toISOString();job.updatedAt=now();syncOrderFulfillmentLifecycle(job.orderId);m.automationFailures.unshift({id:id('fail'),status:'Open',type:'fulfillment_vendor',message:`${job.vendor} fulfillment failed for ${job.product}: ${job.lastError}`,meta:{jobId:job.id,orderId:job.orderId,attempts:job.attempts},createdAt:now()});m.automationFailures=m.automationFailures.slice(0,100);await megaSave(m);}}return {processed,recovered,requeued,blocked};}
+
+function syncOrderFulfillmentLifecycle(orderId){
+ const order=(db.orders||[]).find(o=>String(o.id)===String(orderId));if(!order)return null;
+ const jobs=(megaData().fulfillmentJobs||[]).filter(j=>String(j.orderId)===String(orderId));if(!jobs.length)return null;
+ const low=v=>String(v||'').toLowerCase(),done=new Set(['completed','complete','fulfilled','delivered']),blocked=new Set(['failed','manual','manual_required','waiting_vendor_credentials','ready_for_owner','owner_clearance_required','provider_mapping_required','blocked']);
+ let state='Ready for Fulfillment';
+ if(jobs.every(j=>done.has(low(j.status))&&(!j.vendorStatus||done.has(low(j.vendorStatus)))))state='Completed';
+ else if(jobs.some(j=>['processing','submitted','dispatched','claimed'].includes(low(j.status))))state='In Progress';
+ else if(jobs.some(j=>['failed','needs_reconciliation','submission_outcome_unknown'].includes(low(j.status))||['failed','submission_outcome_unknown'].includes(low(j.vendorStatus))))state='Needs Attention';
+ else if(jobs.some(j=>blocked.has(low(j.status))||blocked.has(low(j.vendorStatus))))state='Ready for Fulfillment';
+ order.fulfillmentStatus=state;order.fulfillmentUpdatedAt=now();order.godKimStage=state==='Completed'?'COMPLETED':state==='In Progress'?'FULFILLING':state==='Needs Attention'?'NEEDS_ATTENTION':'FULFILLMENT_READY';order.godKimUpdatedAt=now();return {orderId:String(orderId),status:state,jobCount:jobs.length,completedJobs:jobs.filter(j=>done.has(low(j.status))).length};
+}
+
+function demoSlug(name){return String(name||'business').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,50)||'business';}
+function compileDemoSandbox(html,slug){
+  const mode=String(process.env.SBC_DEMO_SANDBOX_MODE||'process').toLowerCase();
+  if(mode==='inline')return String(html||'');
+  const sandboxRoot=path.join(DATA_DIR,'demo-sandbox');fs.mkdirSync(sandboxRoot,{recursive:true});
+  const safeSlug=String(slug||'demo').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,80)||'demo';
+  const workerToken=crypto.randomBytes(32).toString('hex');
+  const childEnv={NODE_ENV:'production',PATH:process.env.PATH||'',SBC_DEMO_SANDBOX_ROOT:sandboxRoot,SBC_DEMO_WORKER_TOKEN:workerToken};
+  if(mode==='container'){
+    // Container execution is activated only when an external runtime is deliberately supplied.
+    throw new Error('Container demo sandbox is not available in this hosting runtime; use process sandbox or configure the approved container worker.');
+  }
+  const r=spawnSync(process.execPath,[path.join(__dirname,'workers','demo-builder.js')],{input:JSON.stringify({slug:safeSlug,html:String(html||''),workerToken}),encoding:'utf8',timeout:Number(process.env.SBC_DEMO_SANDBOX_TIMEOUT_MS||4500),maxBuffer:1024*1024,env:childEnv});
+  if(r.status!==0)throw new Error(String(r.stderr||'Demo sandbox failed.').slice(0,500));
+  const out=path.join(sandboxRoot,safeSlug+'.html');
+  if(!fs.existsSync(out))throw new Error('Demo sandbox did not produce a file.');
+  const compiled=fs.readFileSync(out,'utf8');try{fs.rmSync(out,{force:true})}catch{}
+  return compiled;
+}
+const SBC_WORKSTATION_RENDERERS=require('./routes/sbc-workstation-renderers-v1.cjs').createWorkstationRenderers(()=>({SBC_PROSPECT_SITE,BUILD_VERSION}));
+function buildDemoHtml(demo){return SBC_WORKSTATION_RENDERERS.buildDemoHtml(demo);}
+
+async function createWebsiteDemo(customerId,overrides={}){
+  const c=(db.customers||[]).find(x=>x.id===String(customerId)&&SBC_PREVIEW_SALES.canOperate(x,overrides.actor,overrides.tenantId));
+  if(!c)throw new Error('DEMO_CUSTOMER_NOT_AUTHORIZED');
+  const m=megaData(),base=demoSlug(c.businessName||c.contactName),existing=m.websiteDemos.find(x=>x.customerId===c.id&&!x.archived&&SBC_PREVIEW_SALES.sameTenant(x,overrides.tenantId));
+  // An owner-approved full website is immutable via generic Build Website.
+  // Returning the existing asset prevents accidentally revoking a live sales URL.
+  if(existing?.status==='Approved')return existing;
+  const slug=(existing?.status==='Draft'&&/-[a-f0-9]{32}$/.test(String(existing.slug||'')))?existing.slug:SBC_PREVIEW_SALES.newSlug(base);
+  const sourceUrl=String(overrides.sourceUrl||c.website||c.websiteUrl||existing?.sourceUrl||'').trim();
+  let liveAudit=existing?.leadIntelligence?.websiteAudit||null;
+  if(sourceUrl && overrides.fast!==true){ try{ liveAudit=await LEAD_INTELLIGENCE.auditWebsite(sourceUrl,{timeoutMs:3500}); }catch(e){ liveAudit={url:sourceUrl,reachable:false,gaps:['website_audit_failed'],error:String(e.message||e).slice(0,220),checkedAt:new Date().toISOString()}; } }
+  const intelligence=LEAD_INTELLIGENCE.buildBrief({businessName:c.businessName||c.contactName||'Business',industry:c.industry||'',city:c.city||c.address||'',services:overrides.services||existing?.services||[]},liveAudit||{});
+  m.leadIntelligence=[{id:id('li'),customerId:c.id,createdAt:now(),...intelligence},...(m.leadIntelligence||[]).filter(x=>String(x.customerId)!==String(c.id))].slice(0,1000);
+  const seed={customer:{id:c.id,businessName:c.businessName||c.contactName||'Business',contactName:c.contactName||'',phone:c.phone||'',email:c.email||'',city:c.city||c.address||''},industry:c.industry||'',services:overrides.services||existing?.services||[],headline:overrides.headline||existing?.headline||'',subheadline:overrides.subheadline||existing?.subheadline||'',about:overrides.about||existing?.about||'',primaryColor:overrides.primaryColor||existing?.primaryColor||liveAudit?.themeColor||'',accentColor:overrides.accentColor||existing?.accentColor||'',leadIntelligence:intelligence};
+  const directed=await directDemoWithKim(seed);
+  const plan=directed.plan||{};
+  const style=String(overrides.designStyle||overrides.layout||plan.layout||plan.style||existing?.templateMetadata?.designStyle||'generative');
+  const demo={...(existing||{}),id:existing?.id||id('demo'),tenantId:overrides.tenantId,customerId:c.id,customer:seed.customer,industry:plan.industry||seed.industry,slug,
+    aiPlan:plan,leadIntelligence:intelligence,sourceUrl,visualSystem:String(plan.visualSystem||'premium-hybrid'),designStyle:style,media:plan.media||seed.media||{},aiDirector:{provider:directed.aiUsed?'openai':'industry-playbook',style:directed.playbook?.style||plan.style||style,generatedAt:now()},
+    primaryColor:String(plan.primaryColor||seed.primaryColor||'#0b5cff'),accentColor:String(plan.accentColor||seed.accentColor||'#f28a19'),headline:String(plan.headline||seed.headline||''),subheadline:String(plan.subheadline||seed.subheadline||''),about:String(plan.about||seed.about||''),services:Array.isArray(plan.services)?plan.services:seed.services,
+    status:'Draft',approvedAt:null,approvedBy:null,checkoutEnabled:false,offerTier:['starter','essentials'].includes(String(overrides.offerTier))?String(overrides.offerTier):(existing?.offerTier||'essentials'),templateMetadata:{templateId:String(overrides.templateId||existing?.templateMetadata?.templateId||'sbc-ai-directed-v1'),layout:style,designStyle:style,visualSystem:String(plan.visualSystem||'premium-hybrid'),mediaIntent:plan.mediaIntent||{hero:true,gallery:true,motion:true,video:'customer-supplied-or-motion-fallback'},blocks:Array.isArray(plan.sections)&&plan.sections.length?plan.sections:(Array.isArray(overrides.blocks)?overrides.blocks:(existing?.templateMetadata?.blocks||['hero','services','about','contact'])),version:3,engineVersion:'55.4.14',aiDirected:true},createdAt:existing?.createdAt||now(),updatedAt:now(),url:`${String(process.env.SBC_PUBLIC_URL||'').replace(/\/$/,'')}/demo/${slug}`};
+  demo.html=compileDemoSandbox(buildDemoHtml(demo),slug);
+  m.websiteDemos=[demo,...m.websiteDemos.filter(x=>x.id!==demo.id)].slice(0,500);
+  m.automationEvents.unshift({id:id('evt'),type:'website_demo_created',message:`Generated AI-directed website demo for ${demo.customer.businessName}`,meta:{demoId:demo.id,customerId:c.id,url:demo.url,aiDirected:true,aiProvider:demo.aiDirector.provider,industry:demo.industry},createdAt:now()});
+  m.automationEvents=m.automationEvents.slice(0,500);
+  await megaSave(m);
+  try{await OFFICE_BOX_BRIDGE.dispatch({schema:'sbc.autonomy.v1',correlationId:demo.id,eventType:'demo.created',tenantId:overrides.tenantId,orderId:null,action:'demo_draft',risk:'normal',requiresHuman:true,payload:{customerId:c.id,businessName:demo.customer.businessName,industry:demo.industry,visualSystem:demo.visualSystem,mediaIntent:demo.templateMetadata.mediaIntent,demoUrl:demo.url},source:'command-center'});}catch(e){m.automationEvents.unshift({id:id('evt'),type:'office_box_demo_bridge_error',message:`Office Box demo bridge unavailable: ${e.message}`,meta:{demoId:demo.id},createdAt:now()});m.automationEvents=m.automationEvents.slice(0,500);}
+  if(mysqlPool){try{await mysqlPool.query(`INSERT INTO sbc_demo_templates(id,tenant_id,slug,template_id,layout_code,metadata_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE template_id=VALUES(template_id),layout_code=VALUES(layout_code),metadata_json=VALUES(metadata_json),updated_at=VALUES(updated_at)`,[demo.id,TENANT_DEFAULT_ID,demo.slug,demo.templateMetadata.templateId,demo.templateMetadata.layout,JSON.stringify(demo.templateMetadata),sqlDateTime(demo.createdAt),sqlDateTime(demo.updatedAt)])}catch(e){console.warn('[SBC DEMO TEMPLATE] metadata persistence:',e.message)}}
+  if(process.env.SBC_DEMO_AUTO_DEPLOY==='true'&&demo.status==='Approved')await deployDemoSftp(demo);
+  return demo;
+}
+async function deployDemoSftp(demo){if(!SftpClient)throw new Error('SFTP adapter is not installed. Run npm install before enabling auto deployment.');if(!(process.env.SBC_DEMO_SFTP_HOST&&process.env.SBC_DEMO_SFTP_USER&&(process.env.SBC_DEMO_SFTP_PASSWORD||process.env.SBC_DEMO_SFTP_PRIVATE_KEY)))throw new Error('Demo SFTP credentials are not configured.');const sftp=new SftpClient();const root=String(process.env.SBC_DEMO_SFTP_ROOT||'public_html/demos');const remote=`${root.replace(/\/$/,'')}/${demo.slug}.html`;try{await sftp.connect({host:process.env.SBC_DEMO_SFTP_HOST,port:Number(process.env.SBC_DEMO_SFTP_PORT||22),username:process.env.SBC_DEMO_SFTP_USER,password:process.env.SBC_DEMO_SFTP_PASSWORD,privateKey:process.env.SBC_DEMO_SFTP_PRIVATE_KEY});await sftp.mkdir(root,true).catch(()=>{});await sftp.put(Buffer.from(demo.html,'utf8'),remote);demo.deployStatus='deployed';demo.updatedAt=now();demo.url=String(process.env.SBC_DEMO_PUBLIC_BASE_URL||demo.url);return demo;}finally{await sftp.end().catch(()=>{});}}
+
+function v9User(u){return {id:u.id,username:u.username,name:u.name,role:u.role,title:u.profile?.title||'',email:u.profile?.email||'',location:u.profile?.location||'',experience:u.profile?.experience||'',active:u.active!==false,expiresAt:u.expiresAt||'',createdAt:u.createdAt,certified:Boolean(v9data().certifications[u.id]?.status==='Certified')}}
+function workforceRoleLabel(role){return ({owner:'Owner / Admin',caller:'Lead Sales Manager',account_manager:'Account Manager',lead_researcher:'Lead Researcher',fulfillment:'Fulfillment Specialist',sales_manager:'Lead Sales Manager',hr_manager:'HR Department Manager'})[role]||role}
+function isWorkforceRole(role){return ['caller','account_manager','lead_researcher','fulfillment'].includes(role)}
+function onboardingComplete(uid){const o=v9data().onboarding?.[uid]||{};return Boolean(o.status==='Approved'&&o.contractorAgreementAccepted&&o.confidentialityAccepted&&o.codeOfConductAccepted&&o.remoteLocationConfirmed&&o.ownerVerified)}
+function v9CanLiveCall(u){return u?.role==='owner'||(onboardingComplete(u.id)&&v9data().certifications[u.id]?.status==='Certified')}
+function v11CanTrain(u){
+  // Training is intentionally available before contractor onboarding approval. This lets a new hire learn the SBC system first. Live calling
+  // and time tracking remain separately gated by onboarding/certification controls.
+  return u?.role==='owner'||!isWorkforceRole(u.role)||Boolean(u?.active!==false);
+}
+function v9CanTrain(u){
+  // V45.3.6: Training access is never gated by contractor onboarding approval.
+  // Completion/certification may remain gated for live production actions, but
+  // employees must be able to open and use training immediately after login.
+  return u?.role==='owner'||Boolean(u?.active!==false);
+}
+function v9CustomerFor(u,idv){const c=db.customers.find(x=>String(x.id)===String(idv));if(!c)return null;if(u.role==='caller')return String(c.assignedTo||'')===String(u.id)&&Number(c.tenantId??c.tenant_id)===Number(u.tenantId??u.tenant_id)?c:null;if(u.role==='owner'||!c.assignedTo||c.assignedTo===u.id)return c;return null}
+function leadQuality(c){
+  const business=String(c?.businessName||'').trim(), phone=String(c?.phone||'').trim(), contact=String(c?.contactName||'').trim();
+  if(business&&phone&&contact)return 'Hot';
+  if(business&&phone)return 'Warm';
+  return 'Cold';
+}
+function leadVerificationState(c){
+  const q=leadQuality(c);
+  if(c?.verificationStatus==='Owner Review')return 'Owner Review';
+  if(c?.verificationStatus==='Sales Ready' && q.temperature==='Hot')return 'Sales Ready';
+  if(c?.verificationStatus==='Verified' && q.temperature!=='Cold')return q.temperature==='Hot'?'Sales Ready':'Verified';
+  return c?.verificationStatus||'Needs Verification';
+}
+function normalizeLeadQuality(c){if(!c)return c;const q=leadQuality(c);c.leadScore=q.score;c.leadTemperature=q.temperature;c.verificationStatus=leadVerificationState(c);c.missingContactFields=['contactName','phone','email','website','industry','city','zip'].filter(k=>!String(c[k]||'').trim()).join(',');return c;}
+
+
+function compDefaults(){return {payRate:6,currency:'USD',bonusPerQualifiedAppointment:0,bonusPerSale:0,payPeriod:'Monthly',commissionRates:{visibility:0.05,starter:0.06,essentials:0.08,professional:0.10,growth:0.10},highValueBonus699:0,monthlyBonuses:{3000:50,5000:100,7500:175},commissionPayCycleDays:30,returnWindowDays:14,effectiveFrom:now().slice(0,10)}}
+function compFor(uid){return {...compDefaults(),...(v9data().compensation?.[uid]||{})}}
+function commissionRateForSale(price,packageId,comp){const rates=comp?.commissionRates||compDefaults().commissionRates;const idv=String(packageId||'').toLowerCase();if(idv==='quickstart'||Number(price)===99)return Number(rates.visibility??0.05);if(idv==='starter'||Number(price)===199)return Number(rates.starter??0.06);if(idv==='essentials'||Number(price)===349)return Number(rates.essentials??0.08);if(idv==='professional'||Number(price)===699)return Number(rates.professional??0.10);if(idv==='growth'||Number(price)===999)return Number(rates.growth??0.10);if(Number(price)>=999)return Number(rates.growth??0.10);if(Number(price)>=699)return Number(rates.professional??0.10);if(Number(price)>=349)return Number(rates.essentials??0.08);if(Number(price)>=199)return Number(rates.starter??0.06);if(Number(price)>=99)return Number(rates.visibility??0.05);return 0}
+function commissionEligibleAt(baseDate,comp){const days=Math.max(0,Number(comp?.returnWindowDays??14));return new Date(new Date(baseDate).getTime()+days*864e5).toISOString()}
+function approvedReportsFor(uid){return (db.callReports||[]).filter(r=>r.callerId===uid&&r.status==='Approved')}
+function periodStart(period){const d=new Date(); if(period==='Monthly') return new Date(d.getFullYear(),d.getMonth(),1); const day=d.getDay(); const diff=(day+6)%7; return new Date(d.getFullYear(),d.getMonth(),d.getDate()-diff)}
+function payrollFor(uid){const u=(db.users||[]).find(x=>x.id===uid), c=compFor(uid), entries=(require('./enterprise/sbc-shift-time.cjs').scope(v9data().timeEntries,db.users,u,u?.tenantId??u?.tenant_id)||[]), start=periodStart(c.payPeriod), startIso=start.toISOString(); const mins=entries.reduce((sum,e)=>{const end=e.clockOut||new Date().toISOString(); let m=Math.max(0,Math.round((new Date(end)-new Date(e.clockIn))/60000)); for(const b of (e.breaks||[])) if(b.start&&b.end&&!(b.kind==='paid_lunch'&&b.paid===true))m-=Math.round((new Date(b.end)-new Date(b.start))/60000); return sum+Math.max(0,m)},0); const periodMins=entries.filter(e=>new Date(e.clockIn)>=start).reduce((sum,e)=>{const end=e.clockOut||new Date().toISOString();let m=Math.max(0,Math.round((new Date(end)-new Date(e.clockIn))/60000));for(const b of (e.breaks||[]))if(b.start&&b.end&&!(b.kind==='paid_lunch'&&b.paid===true))m-=Math.round((new Date(b.end)-new Date(b.start))/60000);return sum+Math.max(0,m)},0); const reports=approvedReportsFor(uid).filter(r=>new Date(r.createdAt)>=start); const appts=reports.filter(r=>r.appointmentRequested||r.outcome==='Appointment Requested').length; const sales=reports.filter(r=>['Closed Sale','Sale','Won'].includes(r.outcome)).length; const hours=periodMins/60, base=hours*Number(c.payRate||0), bonuses=appts*Number(c.bonusPerQualifiedAppointment||0)+sales*Number(c.bonusPerSale||0); return {userId:uid,userName:u?.name||'',period:c.payPeriod,periodStart:start.toISOString().slice(0,10),hours,trainingHours:entries.filter(e=>new Date(e.clockIn)>=start&&e.mode==='training').reduce((a,e)=>a+Math.max(0,(new Date(e.clockOut||new Date())-new Date(e.clockIn))/3600000),0),callingHours:entries.filter(e=>new Date(e.clockIn)>=start&&e.mode==='calling').reduce((a,e)=>a+Math.max(0,(new Date(e.clockOut||new Date())-new Date(e.clockIn))/3600000),0),qualifiedAppointments:appts,sales,basePay:base,bonuses,estimatedGrossPay:base+bonuses,currency:c.currency}}
+
+/* SBC_V66150_HR_DELEGATED_ADMIN */
+function sbcHrWorkspaceGate(req,res,next){
+ if(!req.user||!['owner','hr_manager'].includes(String(req.user.role||''))||req.user.active===false)
+  return res.status(403).json({ok:false,error:'HR_WORKSTATION_ACCESS_DENIED'});
+ next();
+}
+function sbcHrTeamMember(tid,uid){
+ return SBC_V66149_HR_POLICY.staff(db.users||[],tid).find(u=>String(u.id)===String(uid));
+}
+function sbcHrLedger(){
+ const v=db.settings?.v9&&typeof db.settings.v9==='object'?db.settings.v9:{},ops=v.hrOps||{};
+ return {v,ops:{drafts:Array.isArray(ops.drafts)?ops.drafts:[],
+  preferences:ops.preferences&&typeof ops.preferences==='object'?ops.preferences:{},
+  reviewLog:Array.isArray(ops.reviewLog)?ops.reviewLog:[]}};
+}
+let sbcHrMutationTail=Promise.resolve();
+function sbcHrSerialize(fn){const result=sbcHrMutationTail.then(fn);sbcHrMutationTail=result.catch(()=>{});return result;}
+async function sbcHrSave(v,ops){
+ if(!sbcTaskWriterReady())
+  throw Object.assign(Error('HR_PUBLISHED_WRITER_REQUIRED'),{status:423});
+ const prev=db.settings.v9;
+ try{
+  const committed=await v9save({...v,hrOps:{drafts:[...ops.drafts],
+   preferences:{...ops.preferences},reviewLog:[...ops.reviewLog]}});
+  if(committed?.skipped)throw Error('HR_NON_DURABLE_COMMIT_REFUSED');
+ }catch(e){db.settings.v9=prev;throw Object.assign(Error('HR_LEDGER_COMMIT_FAILED'),{status:503})}
+}
+app.get('/api/hr/overview',auth,sbcHrWorkspaceGate,(req,res)=>{
+ res.setHeader('Cache-Control','no-store');
+ return res.json(SBC_V66149_HR_POLICY.overview({
+  tenantId:requireRequestTenant(req),users:db.users||[],v9:{...v9data(),hrOps:db.settings?.v9?.hrOps||{}},actor:req.user}));
+});
+
+app.get('/api/hr/employees/:uid',auth,sbcHrWorkspaceGate,(req,res)=>{
+ res.setHeader('Cache-Control','no-store');
+ try{const tid=requireRequestTenant(req),worker=sbcHrTeamMember(tid,req.params.uid);
+  return res.json(SBC_V66149_HR_POLICY.employeeRecord({worker,onboarding:worker?onboardingFor(worker.id):{},actor:req.user,tenantId:tid}));
+ }catch(e){return res.status(e.status||503).json({ok:false,error:e.message});}
+});
+app.put('/api/hr/employees/:uid/profile',auth,sbcHrWorkspaceGate,async(req,res)=>sbcHrSerialize(async()=>{
+ res.setHeader('Cache-Control','no-store');
+ try{const tid=requireRequestTenant(req),worker=sbcHrTeamMember(tid,req.params.uid);
+  if(!worker)return res.status(404).json({ok:false,error:'HR_WORKER_NOT_FOUND'});
+  if(!sbcTaskWriterReady())return res.status(423).json({ok:false,error:'HR_PUBLISHED_WRITER_REQUIRED'});
+  const old=onboardingFor(worker.id),body=req.body||{};
+  if(!Object.prototype.hasOwnProperty.call(body,'expectedUpdatedAt')||(body.expectedUpdatedAt||null)!==(old.updatedAt||null))return res.status(409).json({ok:false,error:'PROFILE_CHANGED_RELOAD_REQUIRED'});
+  const {expectedUpdatedAt,...input}=body,next=SBC_V66149_HR_POLICY.editEmployeeProfile(old,input,req.user.role);
+  next.updatedAt=now();const prev=db.settings.v9;
+  try{const committed=await v9save({...v9data(),onboarding:{...v9data().onboarding,[worker.id]:next}});if(committed?.skipped)throw Error('PROFILE_NON_DURABLE_COMMIT');}catch(e){db.settings.v9=prev;throw Object.assign(Error('PROFILE_COMMIT_FAILED'),{status:503});}
+  audit(req.user,'hr_profile_updated','Updated workforce contact/work profile',{userId:worker.id});
+  return res.json(SBC_V66149_HR_POLICY.employeeRecord({worker,onboarding:onboardingFor(worker.id),actor:req.user,tenantId:tid}));
+ }catch(e){return res.status(e.status||400).json({ok:false,error:e.message});}
+}));
+app.get('/api/hr/drafts',auth,sbcHrWorkspaceGate,(req,res)=>{
+ res.setHeader('Cache-Control','no-store');
+ const tid=requireRequestTenant(req),{ops}=sbcHrLedger();
+ res.json({ok:true,drafts:ops.drafts.filter(d=>Number(d.tenantId)===tid).slice(0,100)});
+});
+app.post('/api/hr/drafts',auth,sbcHrWorkspaceGate,async(req,res)=>sbcHrSerialize(async()=>{
+ try{
+  const tid=requireRequestTenant(req),worker=sbcHrTeamMember(tid,req.body?.workerId),{v,ops}=sbcHrLedger();
+  const draft=SBC_V66149_HR_POLICY.makeDraft({input:req.body||{},worker,
+   actor:{...req.user,tenantId:tid},tenantId:tid});
+  if(SBC_V66149_HR_POLICY.overlapsDraft(ops.drafts,draft))return res.status(409).json({ok:false,error:'HR_OVERLAPPING_PAY_DRAFT'});
+  if(ops.drafts.filter(d=>Number(d.tenantId)===tid&&d.status==='Pending Owner Review').length>=50)
+   return res.status(409).json({ok:false,error:'HR_REVIEW_QUEUE_FULL'});
+  ops.drafts=[draft,...ops.drafts];
+  ops.reviewLog=[{at:now(),by:String(req.user.id),event:'DRAFT_SUBMITTED',draftId:draft.id},...ops.reviewLog];
+  await sbcHrSave(v,ops);
+  res.status(201).json({ok:true,draft,transferInitiated:false});
+ }catch(e){res.status(Number(e.status)||400).json({ok:false,error:String(e.message||'HR_DRAFT_REJECTED')});}
+}));
+app.post('/api/hr/payout-preferences',auth,sbcHrWorkspaceGate,async(req,res)=>sbcHrSerialize(async()=>{
+ try{
+  const tid=requireRequestTenant(req),worker=sbcHrTeamMember(tid,req.body?.workerId);
+  if(!worker)return res.status(404).json({ok:false,error:'HR_WORKER_NOT_FOUND'});
+  const provider=SBC_V66149_HR_POLICY.method(req.body?.provider);
+  if(!provider)return res.status(400).json({ok:false,error:'HR_INVALID_PAYOUT_PROVIDER'});
+  const {v,ops}=sbcHrLedger(),uid=String(worker.id);
+  ops.preferences={...ops.preferences,[uid]:{provider,status:'Awaiting Owner Review',changedBy:String(req.user.id),
+   updatedAt:now(),tenantId:tid,accountInformationCollected:false}};
+  ops.reviewLog=[{at:now(),by:String(req.user.id),event:'PAYOUT_METHOD_PROPOSED',userId:uid},...ops.reviewLog];
+  await sbcHrSave(v,ops);
+  res.json({ok:true,provider,status:'Awaiting Owner Review',transferInitiated:false});
+ }catch(e){res.status(Number(e.status)||400).json({ok:false,error:String(e.message||'HR_PAYOUT_METHOD_FAILED')});}
+}));
+app.post('/api/hr/drafts/:id/decision',auth,ownerOnly,async(req,res)=>sbcHrSerialize(async()=>{
+ try{
+  const tid=requireRequestTenant(req),{v,ops}=sbcHrLedger();
+  const old=ops.drafts.find(d=>String(d.id)===String(req.params.id)&&Number(d.tenantId)===tid);
+  if(!old)return res.status(404).json({ok:false,error:'HR_DRAFT_NOT_FOUND'});
+  if(old.status!=='Pending Owner Review')return res.status(409).json({ok:false,error:'HR_ALREADY_REVIEWED'});
+  if(!['approve','reject'].includes(String(req.body?.decision)))return res.status(400).json({ok:false,error:'HR_INVALID_DECISION'});
+  const draft={...old,status:req.body.decision==='approve'?'Owner Approved - Manual Transfer Required':'Owner Rejected',
+   decidedBy:String(req.user.id),decidedAt:now()};
+  ops.drafts=ops.drafts.map(d=>d===old?draft:d);
+  ops.reviewLog=[{at:now(),by:String(req.user.id),event:'OWNER_DRAFT_DECISION',draftId:draft.id,decision:req.body.decision},...ops.reviewLog];
+  await sbcHrSave(v,ops);
+  res.json({ok:true,draft,transferInitiated:false,providerPaid:false});
+ }catch(e){res.status(Number(e.status)||400).json({ok:false,error:String(e.message||'HR_APPROVAL_FAILED')});}
+}));
+app.post('/api/hr/payout-preferences/:userId/decision',auth,ownerOnly,async(req,res)=>sbcHrSerialize(async()=>{
+ try{
+  const tid=requireRequestTenant(req),worker=sbcHrTeamMember(tid,req.params.userId),{v,ops}=sbcHrLedger();
+  if(!worker)return res.status(404).json({ok:false,error:'HR_WORKER_NOT_FOUND'});
+  const old=ops.preferences[String(worker.id)];
+  if(!old||Number(old.tenantId)!==tid||old.status!=='Awaiting Owner Review')
+   return res.status(409).json({ok:false,error:'HR_METHOD_NOT_PENDING'});
+  if(!['approve','reject'].includes(String(req.body?.decision)))return res.status(400).json({ok:false,error:'HR_INVALID_DECISION'});
+  const status=req.body.decision==='approve'?'Owner Approved':'Owner Rejected';
+  ops.preferences={...ops.preferences,[String(worker.id)]:{...old,status,reviewedBy:String(req.user.id),reviewedAt:now()}};
+  ops.reviewLog=[{at:now(),by:String(req.user.id),event:'OWNER_METHOD_DECISION',userId:String(worker.id),decision:req.body.decision},...ops.reviewLog];
+  await sbcHrSave(v,ops);
+  res.json({ok:true,provider:old.provider,status,transferInitiated:false});
+ }catch(e){res.status(Number(e.status)||400).json({ok:false,error:String(e.message||'HR_METHOD_APPROVAL_FAILED')});}
+}));
+
+const SBC_WORKFORCE_PAYROLL=require('./routes/sbc-workforce-payroll-v1.cjs').createWorkforcePayrollHandlers(()=>({db,isWorkforceRole,v9User,compFor,payrollFor,v9data,v9save,audit,id,now}));
+app.get('/api/v9/compensation',auth,ownerOnly,SBC_WORKFORCE_PAYROLL.listCompensation)
+app.put('/api/v9/compensation/:userId',auth,ownerOnly,SBC_WORKFORCE_PAYROLL.updateCompensation)
+// SBC_V66149_HR_DEPARTMENT_OWNER_ROUTE; workforce-only read model; no provider, money, account or HR writes.
+// SBC_V66160_SALES_COMMAND_OWNER_LEDGER; owner-approved monthly commissions, read-only manager progress.
+require('./routes/sbc-sales-command-v1.cjs').register(app,{
+ auth,
+ getContext:()=>({db,mysqlPool,recoveryRequired:()=>MYSQL_RECOVERY_REQUIRED||!MYSQL_RECOVERY_EVALUATED,canWrite:()=>!SBC_RUNTIME_READ_ONLY&&!sbcShutdownStarted&&!!mysqlPool&&MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&sbcWriterLeaseReady}),
+ tenantForRead:req=>requireRequestTenant(req),
+ writer:()=>SBC_V6649_REQUIRE_WRITER()
+});
+app.get('/api/hr/workspace',auth,ownerOnly,(req,res)=>{
+ res.setHeader('Cache-Control','no-store');
+ try{
+  const tid=requireRequestTenant(req);
+  const model=require('./enterprise/v66149-hr-owner-workstation.cjs');
+  const data=model.visible({tenantId:tid,users:db.users||[],v9:v9data()});
+  res.json(data);
+ }catch(e){res.status(Number(e?.status)||503).json({ok:false,error:String(e?.code||'HR_WORKSPACE_READ_UNAVAILABLE')});}
+});
+app.get('/api/v9/payroll',auth,ownerOnly,SBC_WORKFORCE_PAYROLL.listPayroll)
+app.post('/api/v9/payroll/run',auth,ownerOnly,SBC_WORKFORCE_PAYROLL.createPayrollDraft)
+app.post('/api/v9/payroll/run/:id/status',auth,ownerOnly,SBC_WORKFORCE_PAYROLL.updatePayrollStatus)
+
+
+// V55.7.1: Training V2 remains the active training runtime; revenue sleep loop added. Content is migrated by TRAINING_SYSTEM.
+
+function buildWorkQueues(user){const role=user.role,c=db.customers||[],o=db.orders||[],r=db.callReports||[],q=db.quotes||[];return {
+leadResearch:{visible:['owner','manager','lead_researcher'].includes(role),total:c.filter(x=>!x.businessName||!x.phone||!x.industry||x.status==='Lead').length},
+sales:{visible:['owner','manager','caller'].includes(role),ready:c.filter(x=>(!x.assignedTo||x.assignedTo===user.id)&&!['Customer','Lost'].includes(x.status)).length,callbacks:c.filter(x=>x.followUp&&new Date(x.followUp)>=new Date(new Date().toDateString())).length,pendingReports:r.filter(x=>x.status==='Pending').length},
+fulfillment:{visible:['owner','manager','fulfillment'].includes(role),orders:o.filter(x=>['New','Quoted','In Progress'].includes(x.status)).length,paid:o.filter(x=>['Paid','In Progress','Ready'].includes(x.status)).length,quotesAwaiting:q.filter(x=>['Won','Paid'].includes(x.status)).length},
+owner:{visible:role==='owner',totalLeads:c.length,customers:c.filter(x=>x.status==='Customer').length,revenue:q.filter(x=>['Won','Paid'].includes(x.status)).reduce((a,x)=>a+Number(x.total||0),0)}
+};}
+function onboardingDefault(){return {status:'Not Started',legalName:'',preferredName:'',email:'',phone:'',address:'',city:'',region:'',postalCode:'',country:'Philippines',timezone:'',remoteLocation:'',paymentMethod:'',paymentAccountLast4:'',taxFormStatus:'Pending',governmentIdStatus:'Pending',contractorAgreementAccepted:false,confidentialityAccepted:false,codeOfConductAccepted:false,remoteLocationConfirmed:false,headsetConfirmed:false,ownerVerified:false,notes:'',updatedAt:null,ownerVerifiedAt:null}}
+function onboardingFor(uid){return {...onboardingDefault(),...(v9data().onboarding?.[uid]||{})}}
+function seedLornaOnboardingProfileOnce(){
+  const v=v9data();
+  v.onboarding=v.onboarding||{};
+  v.migrations=v.migrations||{};
+  if(v.migrations.lornaOnboardingProfileV1)return false;
+  const targets=(db.users||[]).filter(u=>isWorkforceRole(u.role)&&(
+    /^lorna\b/i.test(String(u.name||'').trim()) ||
+    String(u.email||u.profile?.email||'').trim().toLowerCase()==='lornaleona33@gmail.com'
+  ));
+  for(const u of targets){
+    const old={...onboardingDefault(),...(v.onboarding[u.id]||{})};
+    v.onboarding[u.id]={
+      ...old,
+      legalName:'Lorna Leona',
+      preferredName:'Lorna',
+      email:'lornaleona33@gmail.com',
+      phone:'+639508966150',
+      address:'Bagtang Road, Sagpon',
+      city:'Daraga',
+      region:'Albay',
+      postalCode:'4501',
+      country:'Philippines',
+      timezone:'Asia/Manila',
+      remoteLocation:'Philippines',
+      paymentMethod:'Wise',
+      paymentAccountLast4:'4204',
+      updatedAt:now()
+    };
+    // Do not fabricate agreements, tax/ID completion, owner approval, or certification.
+    v.onboarding[u.id].status='Incomplete';
+    audit({id:'system',name:'SBC System',role:'owner'},'onboarding_profile_seeded',`Loaded Lorna onboarding profile from approved build data for ${u.name}`,{userId:u.id,preservedAcknowledgments:true,preservedOwnerVerification:true});
+  }
+  v.migrations.lornaOnboardingProfileV1=true;
+  return targets.length>0;
+}
+
+app.get('/api/v9/onboarding',auth,(req,res)=>{res.setHeader('Cache-Control','no-store');if(req.user.role==='owner'){const tid=requireRequestTenant(req);return res.json((db.users||[]).filter(u=>isWorkforceRole(u.role)&&Number(u.tenantId??u.tenant_id)===Number(tid)).map(u=>({user:v9User(u),onboarding:onboardingFor(u.id)})))}res.json(onboardingFor(req.user.id))})
+app.put('/api/v9/onboarding/:userId',auth,async(req,res)=>sbcHrSerialize(async()=>{res.setHeader('Cache-Control','no-store');if(!sbcTaskWriterReady())return res.status(423).json({error:'PUBLISHED_WRITER_REQUIRED'});const uid=String(req.params.userId);if(req.user.role!=='owner'&&req.user.id!==uid)return res.status(403).json({error:'Not authorized.'});const u=(db.users||[]).find(x=>x.id===uid&&isWorkforceRole(x.role)&&Number(x.tenantId??x.tenant_id)===Number(requireRequestTenant(req)));if(!u)return res.status(404).json({error:'Caller not found.'});const v=v9data(),old=onboardingFor(uid),b=req.body||{};const allowed=['legalName','preferredName','email','phone','address','city','region','postalCode','country','timezone','remoteLocation','paymentMethod','paymentAccountLast4','taxFormStatus','governmentIdStatus','contractorAgreementAccepted','confidentialityAccepted','codeOfConductAccepted','remoteLocationConfirmed','headsetConfirmed','notes','companyOrientationAck','roleWorkflowAck','toolsOrientationAck','trainingPlanAck','onboardingIntroCompleted'];const next={...old};for(const k of allowed)if(b[k]!==undefined)next[k]=typeof b[k]==='boolean'?b[k]:String(b[k]||'');next.updatedAt=now();if(req.user.role==='owner'&&b.ownerVerified!==undefined){next.ownerVerified=Boolean(b.ownerVerified);next.ownerVerifiedAt=next.ownerVerified?now():null}const required=next.legalName&&next.email&&next.phone&&next.address&&next.country&&next.timezone&&next.remoteLocation&&next.paymentMethod&&next.contractorAgreementAccepted&&next.confidentialityAccepted&&next.codeOfConductAccepted&&next.remoteLocationConfirmed&&(!u||u.role!=='caller'||next.headsetConfirmed);next.status=next.ownerVerified&&required?'Approved':(required?'Pending Owner Verification':'Incomplete');v.onboarding={...(v.onboarding||{}),[uid]:next};const previous=db.settings.v9;try{const committed=await v9save(v);if(committed?.skipped)throw Error('PROFILE_NON_DURABLE_COMMIT');}catch(e){db.settings.v9=previous;return res.status(503).json({error:'PROFILE_SAVE_NOT_CONFIRMED'});}audit(req.user,'onboarding_updated',`Updated contractor onboarding for ${u.name}`,{userId:uid,status:next.status});res.json(onboardingFor(uid))}))
+app.post('/api/v9/onboarding/:userId/verify',auth,ownerOnly,async(req,res)=>{const uid=String(req.params.userId),u=(db.users||[]).find(x=>x.id===uid&&isWorkforceRole(x.role));if(!u)return res.status(404).json({error:'Caller not found.'});const v=v9data(),o=onboardingFor(uid);if(!o.legalName||!o.email||!o.phone||!o.address||!o.country||!o.timezone||!o.remoteLocation||!o.paymentMethod||!o.contractorAgreementAccepted||!o.confidentialityAccepted||!o.codeOfConductAccepted||!o.remoteLocationConfirmed||(u.role==='caller'&&!o.headsetConfirmed))return res.status(400).json({error:'Complete the contractor onboarding requirements before approval, including a working headset for sales callers.'});o.ownerVerified=Boolean(req.body?.approved);o.ownerVerifiedAt=o.ownerVerified?now():null;o.status=o.ownerVerified?'Approved':'Pending Owner Verification';v.onboarding=v.onboarding||{};v.onboarding[uid]=o;await v9save(v);audit(req.user,o.ownerVerified?'onboarding_approved':'onboarding_returned',`${o.ownerVerified?'Approved':'Returned'} onboarding for ${u.name}`,{userId:uid});res.json(o)})
+app.post('/api/v9/onboarding/:userId/reset',auth,ownerOnly,async(req,res)=>{const uid=String(req.params.userId),u=(db.users||[]).find(x=>x.id===uid&&isWorkforceRole(x.role));if(!u)return res.status(404).json({error:'Workforce member not found.'});const v=v9data();const old=v.onboarding?.[uid]||{};v.onboarding=v.onboarding||{};v.onboarding[uid]={...onboardingDefault(),email:old.email||u.email||u.profile?.email||'',phone:old.phone||u.profile?.phone||'',updatedAt:now()};await v9save(v);audit(req.user,'onboarding_reset',`Reset onboarding for ${u.name} to starting status`,{userId:uid,preservedAssignments:true});res.json(v.onboarding[uid])});
+
+app.get('/api/v11/metrics',auth,(req,res)=>{
+  if(!['owner','manager'].includes(req.user.role)) return res.status(403).json({error:'Owner or manager access required.'});
+  const users=(db.users||[]).filter(u=>u.role!=='owner');
+  const nowMs=Date.now(), dayMs=86400000;
+  const parseT=x=>{const t=Date.parse(x||'');return Number.isFinite(t)?t:0};
+  const minsFor=e=>{if(!e?.clockIn)return 0;let end=e.clockOut?parseT(e.clockOut):nowMs;let start=parseT(e.clockIn);if(!start)return 0;let m=Math.max(0,Math.round((end-start)/60000));for(const b of (e.breaks||[])){if(b.start&&b.end)m-=Math.max(0,Math.round((parseT(b.end)-parseT(b.start))/60000));}if(e.activeBreak?.start)m-=Math.max(0,Math.round((nowMs-parseT(e.activeBreak.start))/60000));return Math.max(0,m)};
+  const calc=(uid,fromMs)=>{
+    const entries=(v9data().timeEntries||[]).filter(e=>e.userId===uid&&parseT(e.clockIn)>=fromMs);
+    const hours=entries.reduce((a,e)=>a+minsFor(e),0)/60;
+    const leads=(db.customers||[]).filter(c=>c.researcherId===uid&&parseT(c.createdAt)>=fromMs);
+    const qualified=leads.filter(c=>['Qualified','Proposal','Customer','Won','Closed Sale'].includes(String(c.status||''))).length;
+    const rejected=leads.filter(c=>['Rejected','Lost','Disqualified','DNC'].includes(String(c.status||''))).length;
+    const calls=(db.callReports||[]).filter(r=>r.callerId===uid&&parseT(r.createdAt)>=fromMs);
+    const approvedCalls=calls.filter(r=>r.status==='Approved');
+    const contacts=approvedCalls.filter(r=>['Connected','Interested','Appointment Requested','Closed Sale','Sale','Won'].includes(String(r.outcome||''))).length;
+    const appointments=approvedCalls.filter(r=>r.appointmentRequested||r.outcome==='Appointment Requested').length;
+    const sales=approvedCalls.filter(r=>['Closed Sale','Sale','Won'].includes(String(r.outcome||''))).length;
+    const orders=(db.orders||[]).filter(o=>o.fulfillmentOwner===uid&&parseT(o.createdAt)>=fromMs);
+    const completed=orders.filter(o=>['Ready','Delivered','Completed'].includes(String(o.status||''))).length;
+    return {hours,leads:leads.length,qualified,rejected,qualificationRate:leads.length?qualified/leads.length*100:0,leadsPerHour:hours?leads.length/hours:0,calls:approvedCalls.length,contacts,appointments,sales,closeRate:approvedCalls.length?sales/approvedCalls.length*100:0,orders:orders.length,completedOrders:completed,completionRate:orders.length?completed/orders.length*100:0};
+  };
+  const from7=nowMs-7*dayMs,from30=nowMs-30*dayMs,from60=nowMs-60*dayMs;
+  res.json({generatedAt:new Date().toISOString(),periods:{week:'Last 7 days',month:'Last 30 days',review:'Last 60 days'},employees:users.map(u=>({id:u.id,name:u.name,role:u.role,active:u.active!==false,week:calc(u.id,from7),month:calc(u.id,from30),review:calc(u.id,from60)}))});
+});
+
+// SBC_V6697_CALLER_WORKSPACE: owner preview is read-only; no session impersonation.
+const SBC_SALES_PROJECTION_V6697=require('./enterprise/sales-caller-workspace-v6697.cjs');
+app.get('/api/sales-caller/workspace',auth,(req,res)=>{
+ res.setHeader('Cache-Control','private, no-store');
+ try{
+  const tenantId=requireRequestTenant(req);
+  const previewUserId=req.user.role==='owner'?String(req.query?.previewUserId||'').slice(0,120):'';
+  const data=SBC_SALES_PROJECTION_V6697.workspace({
+   users:db.users||[],actor:req.user,previewUserId,tenantId,customers:db.customers||[],
+   reports:db.callReports||[],timeEntries:v9data().timeEntries||[],
+   certifications:v9data().certifications||{},onboarding:v9data().onboarding||{},
+   canLiveCall:v9CanLiveCall
+  });
+  return res.json(data);
+ }catch(e){return res.status(Number(e.status)||403).json({ok:false,error:String(e.message||'WORKSPACE_UNAVAILABLE')});}
 });
 
 app.get('/api/v9/bootstrap',auth,async(req,res)=>{
