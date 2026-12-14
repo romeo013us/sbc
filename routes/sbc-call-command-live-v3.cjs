@@ -823,8 +823,12 @@ function register(app,{auth,getContext}){
      const db=x.ctx.db;
      try{current.followups=require('../enterprise/sbc-am-followup-v1.cjs').build({rows,customers:db.customers,users:db.users,tenantId:x.tenant,now}).managers;}catch{}
      if(Array.isArray(db.callLogs)&&Array.isArray(db.customers)&&report.managers.length<=50){
-      const plans=require('./account-portfolios-v1.cjs').replenishmentPlan;
-      try{current.inventory=report.managers.map(m=>{const p=plans({rows,customers:db.customers,users:db.users,callLogs:db.callLogs,tenantId:x.tenant,managerId:m.id,now});return {managerId:m.id,usable:p.usable,lowWater:p.lowWater,shortfall:p.shortfall};});}catch{}
+      try{
+       const supply=require('./account-portfolios-v1.cjs').portfolioSupply({rows,customers:db.customers,users:db.users,callLogs:db.callLogs,tenantId:x.tenant,now});
+       const ids=new Set(report.managers.map(m=>m.id));
+       if(supply.plans.length!==ids.size||supply.plans.some(p=>!ids.has(p.managerId)))throw Error('EMPLOYEE_CRM_COVERAGE_UNVERIFIED');
+       current.inventory=supply.plans.map(p=>({managerId:p.managerId,usable:p.usable,lowWater:p.lowWater,shortfall:p.shortfall}));
+      }catch{}
      }
     }catch{}
    }
