@@ -140,6 +140,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   assert.equal((await request('POST',url+'/call-verification',delegated)).status,403);
   ctx.academyCleared=()=>true;
   assert.equal((await request('POST',url+'/call-verification',{...delegated,dncChecked:false})).status,400);
+  assert.equal((await request('POST',url+'/call-verification',{...delegated,expectedPhone:'+13035550147'})).status,409);
   registryBlocked=true;
   assert.notEqual((await request('POST',url+'/call-verification',delegated)).status,200);
   registryBlocked=false;
