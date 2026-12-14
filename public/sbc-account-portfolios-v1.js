@@ -377,7 +377,7 @@ function open(accountId){
    retentionResults.innerHTML='<p><strong>'+esc(r.overdue)+' overdue renewals · '+esc(r.dueWithin7)+' due within 7 days · '+esc(r.dueWithin30)+' due within 30 days</strong></p>'+
     '<p>Scheduled overdue amount: '+esc(money(r.overdueCents))+' · Scheduled next 30 days: '+esc(money(r.dueWithin30Cents))+' · '+esc(r.held)+' held for review. These are not collected sales.</p>'+
     '<p>Office Box: '+esc(b.checkoutPending)+' recorded pending checkouts · '+esc(b.review)+' require billing review. Verified MRR, ARR, active and past-due subscriptions: unavailable without provider-period evidence.</p>'+
-    '<div class="table-wrap"><table class="table"><thead><tr><th>Service</th><th>Due (Miami)</th><th>Scheduled amount</th><th>Review</th></tr></thead><tbody>'+r.items.map(i=>'<tr><td>'+esc(i.service)+'</td><td>'+esc(i.dueDate)+'</td><td>'+esc(money(i.amountCents))+'</td><td>'+esc(i.status)+'</td></tr>').join('')+'</tbody></table></div>'+
+    '<div class="table-wrap"><table class="table"><thead><tr><th>Account</th><th>Service</th><th>Due (Miami)</th><th>Scheduled amount</th><th>Review</th></tr></thead><tbody>'+r.items.map(i=>'<tr><td>'+esc(i.customerName)+'</td><td>'+esc(i.service)+'</td><td>'+esc(i.dueDate)+'</td><td>'+esc(money(i.amountCents))+'</td><td>'+esc(i.status)+'</td></tr>').join('')+'</tbody></table></div>'+
     (r.itemsTruncated?'<p>Showing the first 100 due or overdue records.</p>':'')+'<p>No payments, entitlements, tasks or customer messages have been created.</p>';
   }catch(e){if(current())retentionResults.textContent='Retention review unavailable. Missing evidence is not zero recurring revenue.';}
   finally{if(current())retentionButton.disabled=false;}
