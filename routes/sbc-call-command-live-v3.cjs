@@ -131,6 +131,13 @@ const MANUAL_TYPE='sbc_manual_number_permission_v1';
 // An AM can dial a new business number directly. Existing revocations still
 // apply. The owner and other voice surfaces retain their existing policy.
 const manualEnabled=()=>{const flag=String(process.env.SBC_CALL_COMMAND_MANUAL_ENABLED??'').trim();return flag===''||flag==='1';};
+// SBC's owner-designated internal audio test line is scoped to one tenant.
+ // It does not grant access to, or attach the call to, a CRM customer.
+const internalTestPhone=(tenant,phone)=>{
+ const configuredTenant=Number(process.env.SBC_CALL_COMMAND_INTERNAL_TEST_TENANT_ID??'1');
+ const configuredPhone=V3.phone(process.env.SBC_CALL_COMMAND_INTERNAL_TEST_PHONE??'+13054961065');
+ return Number.isSafeInteger(configuredTenant)&&configuredTenant>0&&tenant===configuredTenant&&!!configuredPhone&&phone===configuredPhone;
+};
 const manualId=(tenant,phone)=>'manual_'+createHash('sha256').update(String(tenant)+':'+phone).digest('hex').slice(0,40);
 async function manualRecord(conn,tenant,phone,lock=false){
  const id=manualId(tenant,phone);
@@ -143,6 +150,7 @@ async function manualRecord(conn,tenant,phone,lock=false){
 }
 async function manualAuthorize(ctx,conn,user,tenant,phone,cfg,dialing=false){
  const am=user?.role==='account_manager';
+ const internalTest=am&&internalTestPhone(tenant,phone);
  const m=await manualRecord(conn,tenant,phone,dialing);
  const row={tenant_id:tenant,assigned_to:String(user?.id||''),phone,status:'Lead'};
  const cert=m?.revoked===false?m.cert:null;
@@ -153,7 +161,7 @@ async function manualAuthorize(ctx,conn,user,tenant,phone,cfg,dialing=false){
  if(m?.revoked===true)return {allowed:false,reasons:['OWNER_REVOCATION_ACTIVE']};
  // A keypad match may be outside the loaded page. Route it through the same
  // account policy without creating a contact or relying on the browser's list.
- if(am){
+ if(am&&!internalTest){
   try{
    const matches=await policy.matchingAccounts(conn,tenant,phone,phoneContext(ctx,dialing));
    if(matches.length){
@@ -178,7 +186,7 @@ async function manualAuthorize(ctx,conn,user,tenant,phone,cfg,dialing=false){
   if(!cleared)reasons.push('ACADEMY_CERTIFICATION_REQUIRED');
  }
  if(!reasons.length){
-  try{await policy.check(conn,tenant,phone,{...phoneContext(ctx,dialing),interactive:am,independent:true});}
+  try{await policy.check(conn,tenant,phone,{...phoneContext(ctx,dialing),interactive:am,independent:!internalTest});}
   catch(e){reasons.push(policyReason(e));}
  }
  // A stable, scoped binding is not evidence of consent or phone verification.
