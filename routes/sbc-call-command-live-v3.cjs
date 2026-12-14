@@ -829,7 +829,15 @@ function register(app,{auth,getContext}){
     }catch{}
    }
    const exceptions=require('../enterprise/sbc-am-employee-exceptions-v1.cjs').review({report,current,now});
-   return res.json({...report,exceptions});
+   let research=null;
+   try{
+    const [events]=await conn.query("SELECT id,tenant_id,user_id,meta_json,DATE_FORMAT(created_at,'%Y-%m-%d %H:%i:%s') AS created_at FROM sbc_audit_log WHERE tenant_id=? AND event_type='workforce_lead_created' ORDER BY created_at,id LIMIT 10001",[x.tenant]);
+    const [customers]=await conn.query("SELECT id,tenant_id,status FROM sbc_customers WHERE tenant_id=? ORDER BY id LIMIT 5001",[x.tenant]);
+    research={events,customers};
+   }catch{}
+   const workforce=require('../enterprise/sbc-am-workforce-intelligence-v1.cjs').review({report,tenantId:x.tenant,users:x.ctx.db.users,research,now});
+   if(x.ctx.recoveryRequired())return fail(res,503,'REPORT_SOURCE_UNAVAILABLE');
+   return res.json({...report,exceptions,workforce});
   }catch{return fail(res,503,'DAILY_REPORT_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
  });
  app.get(ROOT+'/:id/call-history',auth,async(req,res)=>{
