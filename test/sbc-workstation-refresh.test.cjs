@@ -25,7 +25,14 @@ test('Customer Design Requests report schema readiness and do not auto-create DB
  const route=fs.readFileSync(path.join(root,'routes/sbc-customer-design-briefs.cjs'),'utf8');
  const ui=read('public','sbc-customer-design-requests-v1.js');
  assert.match(route,/DESIGN_REQUEST_SCHEMA_NOT_READY/);
- assert.doesNotMatch(route,/CREATE TABLE|ALTER TABLE/);
+ const ordinary=route.slice(route.indexOf(" const rate=new Map();"));
+ assert.doesNotMatch(ordinary,/CREATE TABLE|ALTER TABLE|migrateSchema\(/);
+ assert.match(route,/if\(req\.body\?\.confirmation!==.*backupConfirmed!==true/);
+ assert.match(route,/await writer\(\);await conn\.query\(sql\);await writer\(\)/);
+ assert.match(route,/DESIGN_MIGRATION_CHECKSUM_MISMATCH/);
+ assert.match(route,/DESIGN_SCHEMA_MISMATCH/);
+ assert.equal((route.match(/await migrateSchema\(ctx\)/g)||[]).length,1,'only explicit owner recovery can migrate');
+ assert.doesNotMatch(route,/ALTER TABLE|DROP TABLE/);
  assert.match(ui,/Design Requests need database activation/);
  assert.match(ui,/setAccountCreateState\(id,false\)/);
 });
@@ -34,4 +41,15 @@ test('demo role offers three clearly synthetic examples with no outreach destina
  const examples=demoBootstrapData().customers;
  assert.equal(examples.length,3);
  for(const x of examples){assert.equal(x.demoOnly,true);assert.equal(x.tenantId,0);assert.equal(x.phone,'');assert.equal(x.email,'');assert.match(x.businessName,/DEMO/)}
+});
+
+test('owner account panel provides explicit design storage recovery without automatic DDL',()=>{
+ const ui=read('public','sbc-customer-design-requests-v1.js');
+ assert.match(ui,/function recoverDesignStorage\(/);
+ assert.match(ui,/data-sbc-design-recover/);
+ assert.match(ui,/role\(\)!=='owner'/);
+ assert.match(ui,/X-SBC-Design-Migration/);
+ assert.match(ui,/backupConfirmed:true/);
+ assert.match(ui,/schemaVerified!==true/);
+ assert.match(ui,/await fetchList\(id\)/);
 });

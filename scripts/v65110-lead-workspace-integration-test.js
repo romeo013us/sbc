@@ -14,6 +14,8 @@ const expected = [
   'GET /api/owner/renewals/overview',
   'POST /api/owner/renewals/enroll',
   'POST /api/owner/renewals/contact',
+  'GET /api/owner/design-briefs/migrate',
+  'POST /api/owner/design-briefs/migrate',
   'POST /api/sbc/design-briefs',
   'GET /api/sbc/design-briefs/customer/:customerId',
   'POST /api/sbc/design-briefs/:id/revoke',
