@@ -138,6 +138,42 @@ function bindDailyCoaching(people){
   finally{if(current())btn.disabled=false;}
  });
 }
+function bindRecordingQa(people){
+ const host=document.getElementById('sbcQaReviewHost'),btn=document.getElementById('sbcQaReviewRefresh');if(!host||!btn)return;
+ const fields=[['rapport','Rapport'],['discovery','Discovery'],['listening','Listening'],['solution','Solution fit'],['pricing','Pricing accuracy'],['nextStep','Next step']];
+ let seq=0,busy=false;
+ const name=id=>people.find(p=>String(p.id)===id)?.name||id;
+ async function refresh(){
+  if(!owner()||busy)return;const actor=window.state.me,n=++seq,current=()=>host.isConnected&&window.state?.me===actor&&owner()&&n===seq;
+  busy=true;btn.disabled=true;host.textContent='Loading consent attestations and debrief reviews…';
+  try{
+   const res=await fetch('/api/v6606/crm/call-command/owner/qa',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
+   const d=await res.json().catch(()=>({}));if(!current())return;
+   if(!res.ok||d.ok!==true||d.recordingEnabled!==false||d.audioAvailable!==false||!Array.isArray(d.items))throw Error(d.code||'QA_EVIDENCE_UNAVAILABLE');
+   host.innerHTML='<p>Recording is disabled. Consent is manager-reported, not independently verified. Reviews are based only on human debriefs, not audio.</p>'+
+    (d.truncated?'<p>Showing the latest 200 attempt records only.</p>':'')+
+    (d.items.length?d.items.map(m=>'<article style="border:1px solid currentColor;padding:12px;margin:8px 0;border-radius:8px"><strong>'+esc(name(m.actorId))+'</strong> · '+esc(m.createdAt)+' · '+esc(m.status)+'<p>Consent: '+esc(m.consent?.state||'NOT DOCUMENTED')+' · Audio unavailable</p>'+
+    (m.review?'<p>Human debrief score: '+esc(m.review.score)+'/100 · '+esc(m.review.note)+'</p>':m.status==='COMPLETED'?'<details><summary>Review conversation debrief</summary><form data-qa-attempt="'+esc(m.attemptId)+'">'+fields.map(([k,label])=>'<label>'+esc(label)+'<select name="'+k+'" required><option value="">Select</option><option value="0">Needs work</option><option value="1">Developing</option><option value="2">Meets standard</option></select></label>').join('')+'<label>Coaching notes<textarea name="note" required maxlength="1000" placeholder="Document a human conversation debrief. Do not include sensitive customer details."></textarea></label><button class="btn" type="submit">Save debrief review</button><p role="status" data-qa-result></p></form></details>':'')+'</article>').join(''):'<p>No qualifying QA records returned.</p>');
+  }catch(e){if(current())host.textContent='QA unavailable: '+String(e.message||e);}
+  finally{busy=false;if(current())btn.disabled=false;}
+ }
+ host.addEventListener('submit',async e=>{
+  const form=e.target.closest('form[data-qa-attempt]');if(!form)return;e.preventDefault();if(!owner()||busy)return;
+  const actor=window.state.me,target=form.querySelector('[data-qa-result]'),button=form.querySelector('button[type=submit]'),f=new FormData(form);
+  const raw=fields.map(([k])=>[k,String(f.get(k)||'')]);if(raw.some(([,v])=>!['0','1','2'].includes(v)))return;
+  const body={basis:'DEBRIEF',scores:Object.fromEntries(raw.map(([k,v])=>[k,Number(v)])),note:String(f.get('note')||'').trim()};
+  if(!body.note)return;busy=true;button.disabled=true;btn.disabled=true;
+  try{
+   const id=String(form.dataset.qaAttempt);if(!/^ccv3_[a-f0-9]{32}$/.test(id))throw Error('INVALID_ATTEMPT');
+   const res=await fetch('/api/v6606/crm/call-command/qa/'+encodeURIComponent(id)+'/review',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify(body)});
+   const d=await res.json().catch(()=>({}));if(window.state?.me!==actor||!form.isConnected)return;
+   if(!res.ok||d.durable!==true||d.result?.audioReviewed!==false)throw Error(d.code||'QA_SAVE_UNCONFIRMED');
+   target.textContent='Review saved.';busy=false;await refresh();
+  }catch(err){if(form.isConnected&&window.state?.me===actor)target.textContent='Review not confirmed: '+err.message+'. Refresh before retrying.';}
+  finally{busy=false;if(form.isConnected&&window.state?.me===actor){button.disabled=false;btn.disabled=false;}}
+ });
+ btn.addEventListener('click',refresh);
+}
 function open(accountId){
  if(!owner())return;
  const db=window.state?.data||{},people=(db.users||[]).filter(u=>u.active!==false&&u.role==='account_manager');
@@ -148,6 +184,7 @@ function open(accountId){
   '<h2>SBC Account Manager Portfolios</h2>'+
   '<p>Account Manager first: all new assignments go to active Account Managers. Historical caller assignments remain intact until an owner-authorized transfer. No prior CRM history is removed.</p>'+
   '<div id="sbcPortfolioSummary" role="status">Loading authoritative portfolio counts…</div>'+
+  '<section aria-label="Call Recording and Quality Assurance" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Call Recording &amp; Quality Assurance 360</h3><p>Consent evidence and human coaching. Audio recording and playback are disabled.</p><button type="button" class="btn" id="sbcQaReviewRefresh">Load QA records</button><div id="sbcQaReviewHost" role="status">No QA records loaded.</div></section>'+
   '<section aria-label="Daily call performance and coaching" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Call Evidence &amp; Coaching 360</h3><p>Review factual call activity and coach the relationship, not the script. Owner-only, read-only, no paid AI.</p><label>Reporting date (UTC)<input type="date" id="sbcDailyCoachingDate"></label><button id="sbcDailyCoachingRun" type="button" class="btn">Run daily call review</button><div id="sbcDailyCoachingResult" role="status" aria-live="polite">No review loaded. Select a date and run review.</div></section>'+
 
   '<section aria-label="Account Manager launch audit" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0;background:transparent;color:inherit">'+
@@ -184,6 +221,7 @@ function open(accountId){
  if(typeof window.openModal!=='function')return;
  window.openModal('Account Manager Portfolios',html);
  bindDailyCoaching(people);
+ bindRecordingQa(people);
  const allocationButton=document.getElementById('sbcAllocationPreview'),allocationResults=document.getElementById('sbcAllocationResults');
  allocationButton?.addEventListener('click',async()=>{
   if(!owner()||!allocationResults||allocationButton.disabled)return;
