@@ -112,7 +112,7 @@
    '<h4>'+(es?'Consola de llamada':'Call Console')+'</h4>'+
    '<p>'+(es?'Una cuenta, una conversación y un próximo paso claro.':'One conversation, one clear next step.')+'</p></div>'+
    '<span class="sbc-cc-v3-pill" id="sbcCcV3Pill">CHECKING</span></div>'+
-   '<div class="sbc-cc-v3-stage" aria-label="Call workflow"><span class="active">1 · Verify</span><span>2 · Connect</span><span>3 · Listen</span><span>4 · Save outcome</span></div>'+
+   '<div class="sbc-cc-v3-stage" aria-label="Call workflow"><span class="active">1 · Call</span><span>2 · Connect</span><span>3 · Listen</span><span>4 · Save outcome</span></div>'+
    '<div class="sbc-cc-v3-control"><button type="button" id="sbcCcV3Call" disabled class="sbc-cc-v3-start">☎ '+(es?'Llamar ahora':'Call Now')+' <kbd>Alt+C</kbd></button>'+
    '<button type="button" id="sbcCcV3Mute" disabled>Mute microphone <kbd>Alt+M</kbd></button>'+
    '<button type="button" id="sbcCcV3End" disabled class="sbc-cc-v3-end">■ '+(es?'Finalizar':'End Call')+' <kbd>Alt+E</kbd></button>'+
@@ -125,17 +125,6 @@
    '<p class="sbc-cc-v3-disclaimer">No automated dialing or recording. Twilio charges apply only if a permitted call is placed. Follow applicable calling, DNC and recording rules.</p>'+
    '<div id="sbcCcV3Active" hidden><span class="sbc-cc-v3-live-dot"></span><div><strong>Live call in progress</strong><p>Stay on this account. Listen first, take factual notes, then save one clear outcome below.</p></div></div>'+
    (role==='owner'?'<details class="sbc-cc-v3-owner" id="sbcCcV3ProviderPanel" hidden><summary>Owner: phone service setup</summary><p>Configure the dedicated Call Command V3 TwiML application using the existing Twilio credentials. The identifier is stored in the encrypted vault; no extra GoDaddy secret or test call is required.</p><p>Configured webhook: <code id="sbcCcV3ProviderWebhook">Checking…</code></p><button type="button" id="sbcCcV3ProviderSetup">Configure phone service</button><p id="sbcCcV3ProviderResult" role="status" aria-live="polite"></p></details>':'')+
-   ((role==='owner'||(role==='account_manager'&&!manual))?'<details class="sbc-cc-v3-owner"'+(role==='account_manager'?' open':'')+'><summary>'+(role==='owner'?'Owner: verify or revoke calling permission':'Verify this assigned contact — no owner approval required')+'</summary>'+
-    '<p>Only record verification after independently checking the phone, applicable Do Not Call rules and lawful outreach basis. This is a seven-day, phone-specific documented attestation—not automated legal verification.</p>'+
-    '<form id="sbcCcV3OwnerForm"><label>Prospect time zone<input name="prospectTimeZone" placeholder="e.g. America/New_York" required></label>'+
-    '<label>Verification evidence and source<textarea name="evidence" minlength="24" maxlength="1200" required placeholder="Document when and where DNC screening, phone verification and lawful basis were checked."></textarea></label>'+
-    '<label class="sbc-cc-v3-checkbox"><input type="checkbox" name="phoneVerified" required> I verified this phone number.</label>'+
-    '<label class="sbc-cc-v3-checkbox"><input type="checkbox" name="dncChecked" required> I checked the applicable Do Not Call restrictions.</label>'+
-    '<label class="sbc-cc-v3-checkbox"><input type="checkbox" name="callingAuthorized" required> This contact is authorized for the intended manual call.</label>'+
-    '<label class="sbc-cc-v3-checkbox"><input type="checkbox" name="basis" required> The lawful outreach basis is documented.</label>'+
-    '<label class="sbc-cc-v3-checkbox"><input type="checkbox" name="policyReviewed" required> I reviewed applicable calling requirements.</label>'+
-    '<div class="sbc-cc-v3-control"><button type="submit" id="sbcCcV3Verify">Save verification</button>'+
-    (role==='owner'?'<button type="button" id="sbcCcV3Revoke" class="sbc-cc-v3-end">Revoke permission</button>':'')+'</div></form></details>':'')+
    '<details class="sbc-cc-v3-history"><summary>Provider-verified call history</summary>'+
     '<button type="button" id="sbcCcV3History">Refresh call history</button><div id="sbcCcV3HistoryRows">No provider history loaded.</div></details>'+
    '</section>';
@@ -225,29 +214,6 @@
  }
  function end(){if(!busy)return;note('Ending the call…');readiness=null;cleanupCall();requestId='';refresh().catch(()=>{});history().catch(()=>{})}
  function mute(){if(!call)return;muted=!muted;try{call.mute(muted);controls();note(muted?'Microphone muted.':'Microphone active.')}catch{muted=!muted;note('Mute not available.',true)}}
- async function saveVerification(event){
-  event.preventDefault();
-  if(!current||busy||!(current.role==='owner'||(current.role==='account_manager'&&!current.manual)))return;
-  const f=event.currentTarget;
-  if(!f.reportValidity())return;
-  const id=String(current.account.id),button=$('sbcCcV3Verify');
-  button.disabled=true;note('Saving contact verification in MySQL…');
-  try{
-   const receipt=await callApi('authorization',{expectedPhone:String(current.account.phone||''),prospectTimeZone:String(f.elements.prospectTimeZone.value),evidence:String(f.elements.evidence.value).trim(),phoneVerified:true,dncChecked:true,callingAuthorized:true,consentOrLegalBasisVerified:true,policyReviewed:true});
-   if(receipt.durable!==true)throw Error('CALL_AUTHORIZATION_NOT_DURABLE');
-   if(!current||String(current.account.id)!==id||!f.isConnected)return;
-   f.reset();note('Contact verification saved. Refreshing server-side calling eligibility…');
-   await refresh();
-  }catch(e){note('Authorization was not saved: '+e.message,true)}
-  finally{button.disabled=false}
- }
- async function revoke(){
-  if(!current||current.role!=='owner'||busy)return;
-  if(!W.confirm('Revoke account calling authorization immediately?'))return;
-  const id=String(current.account.id);
-  try{await callApi('revoke');readiness=null;note('Permission revoked and recorded.');await refresh()}
-  catch(e){note('Revocation not confirmed: '+e.message,true);readiness=null;controls()}
- }
  async function setupProvider(){
   if(!current||current.role!=='owner'||busy||providerSetupBusy)return;
   const webhookUrl=String(readiness?.webhookUrl||'');
@@ -272,7 +238,6 @@
   if(el.id==='sbcCcV3End')return void end();
   if(el.id==='sbcCcV3Mute')return void mute();
   if(el.id==='sbcCcV3History')return void history();
-  if(el.id==='sbcCcV3Revoke')return void revoke();
   const digit=el.dataset.sbcV3Digit;
   if(digit&&call){try{call.sendDigits(digit);note('Keypad tone sent.')}catch{note('Keypad tone unavailable.',true)}}
  }
@@ -295,7 +260,6 @@
    W.document.addEventListener('keydown',onShortcut);
   }
   host.innerHTML=render(current);
-  host.querySelector('#sbcCcV3OwnerForm')?.addEventListener('submit',saveVerification);
   controls();refresh().catch(()=>{});
  }
  function close(){++readinessEpoch;if(busy){readiness=null;cleanupCall();}W?.document?.removeEventListener('keydown',onShortcut);current=null;readiness=null;requestId='';if(host)host.remove();host=null}

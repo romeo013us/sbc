@@ -56,10 +56,17 @@ async function checkCurrentPhoneSuppression(conn,ctx,row,tenant,phone){
 }
 async function authorize(ctx,row,user,tenant,cfg,queryable=ctx.mysqlPool,dialing=false){
  const cache=cachedAccount(ctx,row),ev=currentEvidence(ctx,row);
- const scoped=V3.evaluate({account:row,user,tenantId:tenant,cert:ev.cert,
+ const area=V3.phone(row.phone).match(/^\+1(305|786|645|954|754)\d{7}$/);
+ const prospectTimeZone=cache?.prospectTimeZone||
+  (/(?:\bMiami\b|\bFlorida\b|\bFL\b)/i.test(String(cache?.address||cache?.city||''))||area?'America/New_York':undefined);
+ const latest=ev.notes?.filter(n=>n&&(n.kind===V3.authKind||n.kind===V3.revokedKind))
+  .sort((a,b)=>Date.parse(b.authorizedAt||0)-Date.parse(a.authorizedAt||0))[0];
+ const scoped=V3.evaluate({account:row,user,tenantId:tenant,
   providerReady:cfg.configured,loggingReady:typeof ctx.recoveryRequired==='function'&&ctx.recoveryRequired()===false,
-  enabled:cfg.enabled,now:new Date(),suppressed:V3.isSuppressed(row,cache)});
+  enabled:cfg.enabled,now:new Date(),suppressed:V3.isSuppressed(row,cache),
+  revoked:latest?.kind===V3.revokedKind,prospectTimeZone});
  const reasons=[...(scoped.reasons||[])];
+ if(!ev.notes)reasons.push('ACCOUNT_NOTES_UNREADABLE');
  // Recheck the current authoritative tenant CRM even after owner attestation.
  if(scoped.allowed){try{await checkCurrentPhoneSuppression(queryable,ctx,row,tenant,V3.phone(row.phone));}catch(e){reasons.push(e?.message==='DNC_PHONE_SUPPRESSED'?'DNC_PHONE_SUPPRESSED':'DNC_PHONE_CHECK_INCOMPLETE');}}
 
@@ -89,7 +96,7 @@ async function authorize(ctx,row,user,tenant,cfg,queryable=ctx.mysqlPool,dialing
   catch(e){reasons.push(['PHONE_24H_LIMIT','OUTBOUND_PAUSED','DNC_PHONE_SUPPRESSED'].includes(e.message)?e.message:'DNC_PHONE_CHECK_INCOMPLETE');}
  }
  const result=Object.freeze({...scoped,allowed:reasons.length===0,reasons});
- return {result,cert:ev.cert,notes:ev.notes};
+ return {result,cert:{id:V3.callBinding(row)},notes:ev.notes};
 }
 function selectedContext(req,res,getContext,write=false){
  if(!req.user||!['owner','account_manager'].includes(req.user.role)||req.user.active===false){
@@ -147,7 +154,7 @@ async function manualAuthorize(ctx,conn,user,tenant,phone,cfg,dialing=false){
  const m=await manualRecord(conn,tenant,phone,true);
  const row={tenant_id:tenant,assigned_to:String(user?.id||''),phone,status:'Lead'};
  const cert=m?.revoked===false?m.cert:null;
- const scoped=V3.evaluate({account:row,user,tenantId:tenant,cert,providerReady:cfg.configured,loggingReady:typeof ctx.recoveryRequired==='function'&&ctx.recoveryRequired()===false,enabled:cfg.enabled&&manualEnabled(),now:new Date()});
+ const scoped=V3.evaluate({account:row,user,tenantId:tenant,cert,requiresPermission:true,providerReady:cfg.configured,loggingReady:typeof ctx.recoveryRequired==='function'&&ctx.recoveryRequired()===false,enabled:cfg.enabled&&manualEnabled(),now:new Date()});
  const reasons=[...scoped.reasons];
  const expiry=user?.expiresAt;
  if(expiry&&(!Number.isFinite(Date.parse(expiry))||Date.parse(expiry)<=Date.now()))reasons.push('CALLER_NOT_AUTHORIZED');

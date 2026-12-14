@@ -22,20 +22,41 @@ function authorizationRecord(notes,account,now=new Date()){
  return r;
 }
 function evaluate({account,user,tenantId,cert,providerReady=false,loggingReady=false,
- enabled=false,now=new Date(),suppressed=false}={}){
- const evidence=cert&&authorizationRecord([cert],account,now);
- const flags={
-  phoneVerified:Boolean(evidence?.phoneVerified),dncChecked:Boolean(evidence?.dncChecked),
-  callingAuthorized:Boolean(evidence?.callingAuthorized),
-  consentOrLegalBasisVerified:Boolean(evidence?.consentOrLegalBasisVerified),
-  prospectTimeZone:evidence?.prospectTimeZone,providerReady:Boolean(providerReady),
-  durableLoggingReady:Boolean(loggingReady),
-  doNotContact:Boolean(suppressed)
- };
- const result=v2.preflight({account,user,tenantId,flags,now});
- const reasons=[...result.reasons];
+ enabled=false,now=new Date(),suppressed=false,revoked=false,prospectTimeZone,requiresPermission=false}={}){
+ if(requiresPermission){
+  const evidence=cert&&authorizationRecord([cert],account,now);
+  const flags={phoneVerified:Boolean(evidence?.phoneVerified),dncChecked:Boolean(evidence?.dncChecked),
+   callingAuthorized:Boolean(evidence?.callingAuthorized),consentOrLegalBasisVerified:Boolean(evidence?.consentOrLegalBasisVerified),
+   prospectTimeZone:evidence?.prospectTimeZone,providerReady:Boolean(providerReady),durableLoggingReady:Boolean(loggingReady),doNotContact:Boolean(suppressed)};
+  const result=v2.preflight({account,user,tenantId,flags,now}),reasons=[...result.reasons];
+  if(!enabled)reasons.push('CALL_COMMAND_NOT_ENABLED');
+  return Object.freeze({allowed:reasons.length===0,reasons,readOnly:true});
+ }
+ // Assigned CRM calls are manual business outreach. A phone in CRM does not
+ // assert consent or DNC clearance; the durable suppression registry is checked
+ // separately at readiness, preparation, and the signed provider callback.
+ // When no researched time zone exists, use the narrow US-wide window.
+ const timezone=typeof prospectTimeZone==='string'&&prospectTimeZone.length<=65?prospectTimeZone:'';
+ let hour=-1;
+ if(timezone)try{hour=Number(new Intl.DateTimeFormat('en-US',{timeZone:timezone,hour:'2-digit',hourCycle:'h23'}).format(now))}catch{}
+ const easternHour=Number(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',hourCycle:'h23'}).format(now));
+ const reasons=[];
+ if(!user||user.active===false||!['owner','account_manager'].includes(user.role)||!String(user.id||''))reasons.push('CALLER_NOT_AUTHORIZED');
+ if(!Number.isSafeInteger(Number(tenantId))||Number(tenantId)<1||Number(account?.tenant_id)!==Number(tenantId))reasons.push('ACCOUNT_TENANT_MISMATCH');
+ if(user?.role==='account_manager'&&String(account?.assigned_to||'')!==String(user.id))reasons.push('ACCOUNT_NOT_ASSIGNED');
+ if(!phone(account?.phone))reasons.push('PHONE_INVALID');
+ if(suppressed||isSuppressed(account))reasons.push('CONTACT_SUPPRESSED');
+ if(hour>=0?(hour<9||hour>=20):(easternHour<14||easternHour>=19))reasons.push('OUTSIDE_CALL_WINDOW');
+ if(revoked)reasons.push('OWNER_REVOCATION_ACTIVE');
+ if(!providerReady)reasons.push('VOICE_PROVIDER_NOT_READY');
+ if(!loggingReady)reasons.push('CALL_LOG_NOT_READY');
  if(!enabled)reasons.push('CALL_COMMAND_NOT_ENABLED');
  return Object.freeze({allowed:reasons.length===0,reasons,readOnly:true});
+}
+function callBinding(account){
+ const p=phone(account?.phone);
+ if(!p)throw Error('PHONE_INVALID');
+ return 'crm_'+createHash('sha256').update(JSON.stringify([account.tenant_id,account.id,account.assigned_to,p])).digest('hex').slice(0,32);
 }
 function identityFor(tenant,actorId){
  if(!Number.isSafeInteger(Number(tenant))||Number(tenant)<1||!String(actorId||''))throw Error('INVALID_IDENTITY');
@@ -176,6 +197,6 @@ function validateActor(user,row,tenant,staff){
   Array.isArray(staff)&&staff.some(s=>String(s.id)===String(user.id)&&
     Number(s.tenantId??s.tenant_id)===Number(tenant)&&s.role==='account_manager'&&s.active!==false);
 }
-module.exports=Object.freeze({authorizationRecord,evaluate,identityFor,dialXml,
+module.exports=Object.freeze({authorizationRecord,evaluate,callBinding,identityFor,dialXml,
  verifyTwilioForm,settings,runtimeSettings,ensureDedicatedApp,systemReadiness,voiceToken,parseNotes,isSuppressed,validateActor,phone,
  authKind,revokedKind});

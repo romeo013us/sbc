@@ -126,7 +126,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   assert.equal((await request('POST',manual+'/readiness',{phone:number})).data.liveCallAvailable,false);
 
   let ready=await request('GET',url+'/call-readiness');
-  assert.equal(ready.status,200);assert.equal(ready.data.liveCallAvailable,false);
+  assert.equal(ready.status,200);assert.equal(ready.data.liveCallAvailable,true,'assigned CRM calls need no contact attestation');
   const invalid=await request('POST',url+'/call-authorization',{evidence:'too short'},'owner');
   assert.equal(invalid.status,400);
   const approval={phoneVerified:true,dncChecked:true,callingAuthorized:true,

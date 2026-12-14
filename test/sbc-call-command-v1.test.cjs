@@ -6,22 +6,22 @@ const path=require('node:path');
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const command=require('../public/sbc-call-command-v1.js');
 const now=new Date('2026-11-19T16:00:00Z');
-test('E164 validation and default-deny preflight',()=>{
+test('E164 validation and server-owned call readiness',()=>{
  assert.equal(command.cleanPhone('(305) 555-0198'),'+13055550198');
  assert.equal(command.cleanPhone('911'),'');
  const lead={phone:'3055550198',status:'Lead'};
- assert.equal(command.callEligibility(lead,now).allowed,false);
- assert.match(command.callEligibility(lead,now).reason,/verif/i);
+ assert.equal(command.callEligibility(lead,now).allowed,true);
+ assert.match(command.callEligibility(lead,now).reason,/Call Console/);
 });
 test('suppressions override all calling flags',()=>{
  const a={id:'x',phone:'3055550198',status:'DNC',phoneVerified:true,dncChecked:true,callingAuthorized:true,prospectTimeZone:'America/New_York'};
  assert.equal(command.callEligibility(a,now).allowed,false);
 });
-test('local calling window, timezone and verified permissions',()=>{
+test('account cockpit delegates time and provider checks to the live server',()=>{
  const a={id:'x',phone:'3055550198',phoneVerified:true,dncChecked:true,callingAuthorized:true,prospectTimeZone:'America/New_York'};
  assert.equal(command.callEligibility(a,now).allowed,true);
- assert.equal(command.callEligibility(a,new Date('2026-11-19T03:00:00Z')).allowed,false);
- assert.equal(command.callEligibility({...a,prospectTimeZone:''},now).allowed,false);
+ assert.equal(command.callEligibility(a,new Date('2026-11-19T03:00:00Z')).allowed,true);
+ assert.equal(command.callEligibility({...a,prospectTimeZone:''},now).allowed,true);
 });
 test('follow-ups first, suppressed and invalid accounts excluded',()=>{
  const a=[{id:'z',phone:'3055550123',businessName:'Zebra'},{id:'d',phone:'3055550144',status:'DNC'},{id:'b',phone:'3055550155',followUp:'2026-11-14'},{id:'f',phone:'bad'},{id:'a',phone:'3055550166',followUp:'2026-11-17'}];
@@ -31,7 +31,7 @@ test('follow-ups first, suppressed and invalid accounts excluded',()=>{
 });
 test('unverified CRM data is escaped in account cockpit',()=>{
  const html=command.render({id:'x',businessName:'<img src=x>',phone:'3055550198'},[{id:'x',phone:'3055550198'}],'en',now);
- assert(!html.includes('<img'));assert(html.includes('&lt;img'));assert(html.includes('Permission not yet verified'));
+ assert(!html.includes('<img'));assert(html.includes('&lt;img'));assert(html.includes('Open Call Console'));
 });
 test('Save & Next only advances once after matching durable confirmation',()=>{
  const coordinator=command.createSaveCoordinator();
