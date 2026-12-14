@@ -51,7 +51,10 @@ function createTransport({credential,allowWrite=async()=>false,fetchImpl=globalT
   if(channel!=='instagram'||!/^\d+$/.test(id)||!/^v[1-9][0-9]*\.0$/.test(version))throw Error('CONTAINER_NOT_ALLOWED');
   const path='/'+version+'/'+id;
   if(!containers.has(path))throw Error('CONTAINER_NOT_CREATED_HERE');
-  const r=await send(channel,{method:'GET',url:origins.instagram+path,query:{fields:'status_code'}});
+  const request={method:'GET',url:origins.instagram+path,query:{fields:'status_code'}};
+  // Container polling is part of a pending write. Recheck the slot, lock and authorisation each time.
+  if(await allowWrite({channel,account:ACCOUNTS[channel],path,request})!==true)throw Error('WRITE_NOT_AUTHORIZED');
+  const r=await send(channel,request);
   if(r.body.status_code==='FINISHED')containers.set(path,'FINISHED');
   return r.body.status_code||'UNKNOWN';
  }};

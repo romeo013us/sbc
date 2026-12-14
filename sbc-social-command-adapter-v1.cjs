@@ -3,7 +3,7 @@ const {ACCOUNTS}=require('./sbc-social-command-ledger-v1.cjs');
 const {providerPlan}=require('./sbc-social-command-provider-contract-v1.cjs');
 const {latestSlot}=require('./sbc-social-command-policy-v1.cjs');
 const idOK=x=>typeof x==='string'&&x.length>0&&x.length<=255;
-function createProviderAdapter({transport,config={},now=Date.now,confirmMissing=async()=>false}={}){
+function createProviderAdapter({transport,config={},now=Date.now,wait=require("node:timers/promises").setTimeout,confirmMissing=async()=>false}={}){
  if(typeof transport?.request!=='function')throw Error('TRANSPORT_REQUIRED');
  function accountCheck(channel,account){if(!Object.hasOwn(ACCOUNTS,channel)||ACCOUNTS[channel]!==account)throw Error('ACCOUNT_MISMATCH');}
  function historyRequest(channel,account){
@@ -65,8 +65,22 @@ function createProviderAdapter({transport,config={},now=Date.now,confirmMissing=
   let receiptId,state='ACCEPTED';
   if(channel==='instagram'){
    const container=r.body?.id;if(!/^\d+$/.test(container||''))throw Error('CONTAINER_ID_REQUIRED');
-   const s=await transport.inspectContainer(channel,container,config.metaVersion);
-   if(s!=='FINISHED'||latestSlot(now())!==slot)throw Error('CONTAINER_NOT_READY');
+   // Poll only the original reservation. Neither creation nor publication is retried.
+   const started=now();
+   const inWindow=()=>{
+    const time=now();
+    return time>=started&&time-started<45000&&latestSlot(time)===slot;
+   };
+   let finished=false;
+   for(const delay of [0,1500,3000,5000,8000,10000]){
+    if(!inWindow()||now()-started+delay>=45000)break;
+    if(delay)await wait(delay);
+    if(!inWindow())break;
+    const status=await transport.inspectContainer(channel,container,config.metaVersion);
+    if(status==='FINISHED'){finished=true;break;}
+    if(status!=='IN_PROGRESS')break;
+   }
+   if(!finished||!inWindow())throw Error('CONTAINER_NOT_READY');
    const published=await transport.request(channel,{method:'POST',url:p.publishEndpoint,body:{creation_id:container}});
    receiptId=published.body?.id;
    if(receiptId===container)throw Error('CONTAINER_IS_NOT_RECEIPT');

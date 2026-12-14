@@ -35,3 +35,42 @@ test('Instagram publishes only after a finished container and returns the media 
  const a=createProviderAdapter({...opts,transport:{request:async()=>({body:{id:++calls===1?'123':'456'}}),inspectContainer:async()=> 'FINISHED'}});
  assert.equal((await a.submit({slot,channel,account,draft:plan.channels[channel]})).receiptId,'456');assert.equal(calls,2);
 });
+
+test('pending Instagram media reuses the container and publishes exactly once after processing',async()=>{
+ const channel='instagram',draft=plan.channels[channel],requests=[],checks=[],delays=[];
+ const transport={
+  request:async(_,r)=>{requests.push(r);return {body:{id:requests.length===1?'123':'456'}};},
+  inspectContainer:async(_,id)=>{checks.push(id);return checks.length===1?'IN_PROGRESS':'FINISHED';}
+ };
+ const adapter=createProviderAdapter({...opts,transport,wait:async ms=>delays.push(ms)});
+ assert.equal((await adapter.submit({slot,channel,account:draft.account,draft})).receiptId,'456');
+ assert.deepEqual(checks,['123','123']);assert.equal(delays.length,1);
+ assert.equal(requests.length,2);assert.deepEqual(requests[1].body,{creation_id:'123'});
+});
+test('terminal, stalled and out-of-slot containers never publish or create a second container',async()=>{
+ const channel='instagram',draft=plan.channels[channel];
+ for(const scenario of ['ERROR','EXPIRED','UNKNOWN','pending','rolled','late','boundary']){
+  let calls=0,checks=0,clock=now;
+  const transport={request:async()=>{calls++;return {body:{id:'123'}};},inspectContainer:async()=>{
+   checks++;
+   if(scenario==='late'){clock+=45000;return 'FINISHED';}
+   if(scenario==='boundary')clock=Date.parse('2026-12-15T02:38:59.900Z');
+   return ['pending','rolled','boundary'].includes(scenario)?'IN_PROGRESS':scenario;
+  }};
+  if(scenario==='boundary')clock=Date.parse('2026-12-15T02:38:59.800Z');
+  const a=createProviderAdapter({...opts,transport,now:()=>clock,wait:async ms=>{clock+=scenario==='rolled'?45001:ms;}});
+  await assert.rejects(a.submit({slot,channel,account:draft.account,draft}),/CONTAINER_NOT_READY/);
+  assert.equal(calls,1);assert.equal(checks,scenario==='pending'?6:1);
+ }
+});
+test('revoked publisher authority stops a pending container before another provider request',async()=>{
+ const {createTransport}=require('../sbc-social-command-transport-v1.cjs');
+ const channel='instagram',draft=plan.channels[channel],account=draft.account;
+ let allowed=true;const methods=[];
+ const transport=createTransport({now:()=>now,allowWrite:async()=>allowed,
+  credential:async()=>({account,authorized:true,incrementalCost:0,token:require('node:crypto').randomUUID(),expiresAt:now+60000}),
+  fetchImpl:async(_,o)=>{methods.push(o.method);return Response.json(o.method==='POST'?{id:'123'}:{status_code:'IN_PROGRESS'});}});
+ const a=createProviderAdapter({...opts,transport,wait:async()=>{allowed=false;}});
+ await assert.rejects(a.submit({slot,channel,account,draft}),/WRITE_NOT_AUTHORIZED/);
+ assert.deepEqual(methods,['POST','GET']);
+});
