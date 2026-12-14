@@ -133,3 +133,45 @@ test('design request does not issue a bearer link for an unconfirmed insert or m
   }finally{await s.close()}
  }
 });
+
+test('design schema recovery is owner-only and requires explicit backup and published writer',async()=>{
+ const s=await server({designSchemaMissing:true});
+ try{
+  const endpoint='/api/owner/design-briefs/migrate';
+  assert.equal((await s.ask('GET',endpoint,null,'manager')).status,403);
+  assert.equal((await s.ask('POST',endpoint,{confirmation:'CREATE DESIGN REQUEST TABLE',backupConfirmed:true},'manager')).status,403);
+  assert.equal((await s.ask('POST',endpoint,{confirmation:'CREATE DESIGN REQUEST TABLE',backupConfirmed:false},'owner')).status,403);
+  assert.equal(s.db.writes,0);
+ }finally{await s.close()}
+});
+test('schema inspection rejects mismatched existing tables and checks exact indexes',async()=>{
+ const {inspectSchema}=require('../routes/sbc-customer-design-briefs.cjs');
+ const missing={query:async()=>[[]]};
+ assert.deepEqual(await inspectSchema(missing),{exists:false,schemaVerified:false});
+ const mismatched={query:async sql=>[sql.includes('TABLES')?[{ENGINE:'InnoDB',TABLE_COLLATION:'utf8mb4_general_ci'}]:[]]};
+ assert.deepEqual(await inspectSchema(mismatched),{exists:true,schemaVerified:false});
+});
+
+test('explicit recovery executes only the pinned additive migration on a verified writer',async()=>{
+ const {migrateSchema}=require('../routes/sbc-customer-design-briefs.cjs');
+ const fields=[['id','varchar(80)','NO'],['tenant_id','bigint','NO'],['customer_id','varchar(120)','NO'],['kind','varchar(32)','NO'],['token_hash','char(64)','NO'],['status','varchar(20)','NO'],['requested_by','varchar(120)','NO'],['answers_json','json','YES'],['created_at','datetime(3)','NO'],['expires_at','datetime(3)','NO'],['submitted_at','datetime(3)','YES'],['reviewed_at','datetime(3)','YES']];
+ const indexes=[['PRIMARY',0,1,'tenant_id'],['PRIMARY',0,2,'id'],['uq_sbc_customer_brief_token',0,1,'token_hash'],['ix_sbc_customer_brief_account',1,1,'tenant_id'],['ix_sbc_customer_brief_account',1,2,'customer_id'],['ix_sbc_customer_brief_account',1,3,'created_at'],['ix_sbc_customer_brief_status',1,1,'tenant_id'],['ix_sbc_customer_brief_status',1,2,'status'],['ix_sbc_customer_brief_status',1,3,'expires_at']];
+ let exists=false,ddl=0,leases=0,releases=0,destroys=0,writer=true,lease=true,wrongSchema=false;
+ const conn={async query(sql,args){
+  if(sql.startsWith('SELECT GET_LOCK'))return [[{acquired:1}]];
+  if(sql.startsWith('SELECT RELEASE_LOCK'))return [[{released:1}]];
+  if(sql.includes('@@session.autocommit'))return [[{enabled:1}]];
+  if(sql.includes('information_schema.TABLES'))return [exists?[{ENGINE:'InnoDB',TABLE_COLLATION:'utf8mb4_general_ci'}]:[]];
+  if(sql.includes('information_schema.COLUMNS'))return [wrongSchema?[]:fields.map(([COLUMN_NAME,COLUMN_TYPE,IS_NULLABLE])=>({COLUMN_NAME,COLUMN_TYPE,IS_NULLABLE}))];
+  if(sql.includes('information_schema.STATISTICS'))return [indexes.map(([INDEX_NAME,NON_UNIQUE,SEQ_IN_INDEX,COLUMN_NAME])=>({INDEX_NAME,NON_UNIQUE,SEQ_IN_INDEX,COLUMN_NAME,SUB_PART:null}))];
+  if(sql.startsWith('CREATE TABLE IF NOT EXISTS sbc_customer_design_briefs_v1 (')){assert.equal(writer,true);assert.equal(lease,true);assert.equal(sql.includes(';'),false);ddl++;exists=true;return [{}];}
+  throw Error('Unexpected SQL '+sql);
+ },release(){releases++},destroy(){destroys++}};
+ const ctx={mysqlPool:{getConnection:async()=>conn},connectWriterReady:()=>writer,connectMigrationWriterReady:async c=>{assert.equal(c,conn);leases++;return lease}};
+ writer=false;await assert.rejects(migrateSchema(ctx),/PUBLISHED_WRITER_REQUIRED/);assert.equal(ddl,0);
+ writer=true;lease=false;await assert.rejects(migrateSchema(ctx),/PUBLISHED_WRITER_REQUIRED/);assert.equal(ddl,0);
+ lease=true;assert.deepEqual(await migrateSchema(ctx),{created:true,schemaVerified:true});assert.equal(ddl,1);assert.ok(leases>=3);
+ assert.deepEqual(await migrateSchema(ctx),{created:false,schemaVerified:true});assert.equal(ddl,1);
+ wrongSchema=true;await assert.rejects(migrateSchema(ctx),/DESIGN_SCHEMA_MISMATCH/);assert.equal(ddl,1);
+ assert.equal(releases,2);assert.equal(destroys,2);
+});

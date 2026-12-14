@@ -42,12 +42,17 @@ function register(app,{auth,getContext,tenantForRead,requireActivation=false}){
   if(req.user?.role!=='owner'||req.user.active===false||id.role!=='owner'||Number(id.tenantId)!==tenant||id.actorId!==String(req.user.id)||!directory(ctx.db?.users,tenant).some(u=>u.id===id.actorId&&u.role==='owner'))throw deny(403,'OWNER_REQUIRED');
   if(!ctx.mysqlPool?.getConnection)throw deny(503,'CONNECT_STORAGE_UNAVAILABLE');return ctx;}
  function handler(fn){return async(req,res)=>{res.setHeader('Cache-Control','private, no-store');try{return res.json({ok:true,...await fn(owner(req),req)});}catch(e){const denied=['TENANT_CONTEXT_MISSING','VALID_TENANT_CONTEXT_REQUIRED','TENANT_CONTEXT_MISMATCH','TENANT_DATABASE_ID_INVALID'].includes(e.code);return res.status(e.status||(denied?403:503)).json({ok:false,error:e.status?e.message:denied?'OWNER_REQUIRED':'CONNECT_MIGRATION_UNCONFIRMED'});}};}
- app.get('/api/owner/connect-v1/migrate',auth,handler(async(ctx,req)=>{const storage=await inspect(ctx.mysqlPool);let enabled=false;try{enabled=requireActivation?await ctx.connectActivation?.read(tenantForRead(req))===true:false;}catch{throw deny(503,'CONNECT_VAULT_READ_UNAVAILABLE');}return {...storage,enabled,writerReady:ctx.connectWriterReady?.()===true&&typeof ctx.connectMigrationWriterReady==='function'&&(!requireActivation||typeof ctx.connectActivation?.activate==='function')};}));
+ app.get('/api/owner/connect-v1/migrate',auth,handler(async(ctx,req)=>{const storage=await inspect(ctx.mysqlPool);let enabled=false,activationReadable=true;
+  if(requireActivation){try{if(typeof ctx.connectActivation?.read!=='function')throw Error('unavailable');enabled=await ctx.connectActivation.read(tenantForRead(req))===true;}catch{activationReadable=false;}}
+  return {...storage,enabled,activationReadable,writerReady:ctx.connectWriterReady?.()===true&&typeof ctx.connectMigrationWriterReady==='function'&&(!requireActivation||typeof ctx.connectActivation?.activate==='function')};}));
  app.post('/api/owner/connect-v1/migrate',auth,handler(async(ctx,req)=>{
   if(req.headers?.['sec-fetch-site']!=='same-origin'||req.headers?.['x-sbc-connect-migration']!=='1'||!/^application\/json(?:;|$)/i.test(req.headers?.['content-type']||''))throw deny(403,'SAME_ORIGIN_REQUIRED');
   if(req.body?.confirmation!=='CREATE CONNECT TABLE'||req.body?.backupConfirmed!==true)throw deny(422,'BACKUP_CONFIRMATION_REQUIRED');
   if(requireActivation&&(typeof ctx.connectActivation?.activate!=='function'||typeof ctx.connectActivation?.read!=='function'))throw deny(503,'CONNECT_ACTIVATION_STORAGE_UNAVAILABLE');
-  const tenant=tenantForRead(req);const result=await migrate(ctx,requireActivation?async conn=>{try{if(await ctx.connectActivation.activate(conn,tenant)!==true)throw Error('activation not confirmed')}catch{throw deny(503,'CONNECT_VAULT_ACTIVATION_UNAVAILABLE');}}:undefined);
+  const tenant=tenantForRead(req);
+  // Do not change the table or overwrite an activation record if its vault is unreadable.
+  if(requireActivation){try{await ctx.connectActivation.read(tenant)}catch{throw deny(503,'CONNECT_VAULT_READ_UNAVAILABLE');}}
+  const result=await migrate(ctx,requireActivation?async conn=>{try{if(await ctx.connectActivation.activate(conn,tenant)!==true)throw Error('activation not confirmed')}catch{throw deny(503,'CONNECT_VAULT_ACTIVATION_UNAVAILABLE');}}:undefined);
   if(requireActivation){try{if(await ctx.connectActivation.read(tenant)!==true)throw Error('activation not confirmed')}catch{throw deny(503,'CONNECT_VAULT_ACTIVATION_UNAVAILABLE');}result.enabled=true;}
   console.info('[SBC CONNECT MIGRATION]',JSON.stringify({actor:String(req.user.id),tenant:tenantForRead(req),created:result.created,schemaVerified:true}));return result;
  }));

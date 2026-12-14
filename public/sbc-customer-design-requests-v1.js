@@ -25,7 +25,7 @@
   tagline:'Tagline',quantity:'Quantity',sides:'Sides',orientation:'Orientation',finish:'Finish',qrUrl:'QR destination',
   referenceUrls:'Examples they like',logoUrl:'Logo reference',imageUrl:'Photo reference',notes:'Extra notes',
   specialInstructions:'Printing instructions',requestedDate:'Preferred deadline'};
- let selectedCall='',currentLink='',currentCustomerId='',currentKind='',pending=false,queued=false;
+ let selectedCall='',currentLink='',currentCustomerId='',currentKind='',pending=false,queued=false,migrationBusy=false;
  const cache=new Map(),inflight=new Map();
  const api=async(path,opts)=>{if(typeof win.api!=='function')throw Error('SBC CRM API unavailable');const value=await win.api(path,opts);
   if(value?.ok===false)throw Error(value.code||value.error||'Operation was not confirmed');return value};
@@ -109,16 +109,41 @@
   if(inflight.has(id))return inflight.get(id);
   const job=(async()=>{
    try{const response=await readList(id);
-    const list=Array.isArray(response.briefs)?response.briefs:[];cache.set(id,list);
+    if(!Array.isArray(response.briefs))throw Error('Design request list was not verified.');
+    const list=response.briefs;cache.set(id,list);
     setAccountCreateState(id,true);
     const slot=document.querySelector('[data-sbc-design-list="'+CSS.escape(id)+'"]');
     if(slot)slot.innerHTML=list.length?list.map(briefCard).join(''):'<p class="mini">No design requests yet. Create a form when the customer is ready.</p>';
    }catch(e){setAccountCreateState(id,false);
     const slot=document.querySelector('[data-sbc-design-list="'+CSS.escape(id)+'"]');
-    if(slot){slot.textContent=String(e.message||'Design Requests are unavailable.');slot.setAttribute('role','alert');}
+    cache.delete(id);
+    if(slot){slot.textContent=String(e.message||'Design Requests are unavailable.');slot.setAttribute('role','alert');
+     if(e.code==='DESIGN_REQUEST_SCHEMA_NOT_READY'&&role()==='owner'){const b=document.createElement('button');b.type='button';b.className='btn';b.dataset.sbcDesignRecover=id;b.textContent='Inspect & recover design request storage';slot.appendChild(b);}
+    }
    }
   })();
   inflight.set(id,job);try{await job}finally{inflight.delete(id)}
+ }
+ async function recoverDesignStorage(id){
+  if(migrationBusy||role()!=='owner'||recovery()||!customer(id))return;
+  const actor=String(win.state.me.id||''),tenant=String(win.state.me.tenantId??win.state.me.tenant_id??'');
+  const current=()=>role()==='owner'&&String(win.state.me.id||'')===actor&&String(win.state.me.tenantId??win.state.me.tenant_id??'')===tenant&&!recovery();
+  const get=async(body)=>{const res=await win.fetch('/api/owner/design-briefs/migrate',{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json',...(body?{'Content-Type':'application/json','X-SBC-Design-Migration':'1'}:{})},...(body?{body:JSON.stringify(body)}:{})});const d=await res.json().catch(()=>({}));if(!res.ok||d.ok!==true)throw Error(d.code||'DESIGN_SCHEMA_RECOVERY_UNAVAILABLE');return d;};
+  migrationBusy=true;
+  try{
+   const info=await get();if(!current())return;
+   if(info.schemaVerified===true){await fetchList(id);win.toast?.('Design request storage already verified.');return;}
+   if(info.exists!==false)throw Error('Existing storage needs manual schema reconciliation; no changes made.');
+   if(info.writerReady!==true)throw Error('Open the published writer to perform recovery.');
+   if(!win.confirm('Confirm that a verified recoverable production MySQL backup exists. Authorize creation of the missing design-request table only? Existing records are not modified.'))return;
+   if(!current())return;
+   const result=await get({confirmation:'CREATE DESIGN REQUEST TABLE',backupConfirmed:true});
+   if(!current())return;
+   if(result.schemaVerified!==true)throw Error('Recovery was not verified.');
+   await fetchList(id);
+   if(current())win.toast?.('Design storage verified. Refresh the account before creating a customer link.');
+  }catch(e){if(current())win.toast?.('Design recovery not confirmed: '+String(e.message||e));}
+  finally{migrationBusy=false;}
  }
  async function create(kind,id){
   if(pending||!permitted()||recovery())return;
@@ -203,8 +228,9 @@
  }
 
  function click(event){
-  const btn=event.target.closest?.('[data-sbc-design-create],[data-sbc-design-refresh],[data-sbc-design-revoke],[data-sbc-design-review],[data-sbc-design-copy]');
+  const btn=event.target.closest?.('[data-sbc-design-create],[data-sbc-design-refresh],[data-sbc-design-revoke],[data-sbc-design-review],[data-sbc-design-copy],[data-sbc-design-recover]');
   if(!btn)return;event.preventDefault();
+  if(btn.dataset.sbcDesignRecover){recoverDesignStorage(btn.dataset.sbcDesignRecover);return;}
   if(btn.dataset.sbcDesignCreate){create(btn.dataset.sbcDesignCreate,btn.dataset.customer);return;}
   if(btn.dataset.sbcDesignRefresh){fetchList(btn.dataset.sbcDesignRefresh);return;}
   if(btn.dataset.sbcDesignCopy){copyProductionBrief(btn.dataset.sbcDesignCopy,btn);return;}

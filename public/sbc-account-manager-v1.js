@@ -45,13 +45,13 @@
   $('sbcQuickStatus').textContent=blocked?
    'Contact suppressed or number invalid. This account is for internal review only.':
    'Ready to record a verified manual outcome. No call or message is initiated.';
-  form.querySelectorAll('input,select,textarea,button').forEach(field=>field.disabled=blocked);
+  form.querySelectorAll('input,select,textarea,button').forEach(field=>field.disabled=blocked&&!['sbcQuickNext','sbcQuickSaveNext'].includes(field.id));
   $('sbcQuickSave').disabled=blocked;
   updateQuickForm();
  }
  function setQuickSaving(form,saving,account){
   form.dataset.saving=saving?'yes':'';
-  form.querySelectorAll('input,select,textarea,button').forEach(x=>x.disabled=saving||blockedAccount(account));
+  form.querySelectorAll('input,select,textarea,button').forEach(x=>x.disabled=saving||(!['sbcQuickNext','sbcQuickSaveNext'].includes(x.id)&&blockedAccount(account)));
  }
  function finishQuickOutcome(account,form,status,receipt){
   const id=String(account.id);
@@ -103,7 +103,7 @@
   const due=String(form.elements.dueDate.value||'');
   if(due&&['CONNECTED','FOLLOW_UP_REQUESTED'].includes(body.outcome))body.dueDate=due;
   if(!['CONNECTED','NO_ANSWER','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(body.outcome)||
-   body.note.length<12||body.note.length>1000||revenuePlays.some(([title])=>body.note===title+':')||(body.outcome==='FOLLOW_UP_REQUESTED'&&!body.dueDate)){
+   !body.note.length||body.note.length>1000||revenuePlays.some(([title])=>body.note===title+':')||(body.outcome==='FOLLOW_UP_REQUESTED'&&!body.dueDate)){
    window.SBCCallCommand?.failed(String(account.id));status.textContent='Choose an outcome, write a clear account note, and supply the required date.';
    return;
   }
@@ -782,7 +782,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   showRevenuePlays(a);
   void loadCloseDesk(a);
   window.SBCCallCommand?.open({account:a,accounts:state.accounts,role:state.role,lang:state.lang,onNext:openAccount});
-  if(window.SBC_MANAGER_DESIGN_BRIEFS?.open)window.SBC_MANAGER_DESIGN_BRIEFS.open(a.id,a.businessName);
+  if(window.SBC_MANAGER_DESIGN_BRIEFS?.open)window.SBC_MANAGER_DESIGN_BRIEFS.open(a.id,a.businessName,state.role);
   $('detailTitle').focus?.({preventScroll:true});window.scrollTo?.(0,0);
   void loadAccountAppointments(id);
   void loadAccountHistoryV5(id);if(state.role==='account_manager'){void loadAccountResearchV4(id);void loadAccountPlanV5(id);}
@@ -1002,7 +1002,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   const language=account.preferredContactLanguage==='es'?'Spanish':account.preferredContactLanguage==='en'?'English':'Unknown';
   const offer=blockedAccount(account)?'Internal review only. Do not contact.':r.websiteAssessment==='research_reported_not_found'?'If reverified and qualified, discuss Starter Website from $199; confirm current scope and price.':'Verify the current website and business needs before recommending a package.';
   const opener=blockedAccount(account)?'No outreach permitted.':language==='Spanish'&&account.spanishCallbackCallable!==true?'Route to the Spanish Call Station; do not redial from the English queue.':'Hi, this is [your name] with Successful By Choice. Am I speaking with the person who handles your business website? Do you have a quick minute?';
-  host.innerHTML='<div class="sbc-am-pro-grid">'+[['Business',business],['Decision maker / contact',p.contactName||'Not verified'],['Phone',p.phone||'Not recorded'],['Industry',p.industry||'Not recorded'],['Website status',assessment],['Language preference',language],['Research source',r.source||'Not recorded'],['Evidence date',r.evidenceDate||'Not recorded'],['Next follow-up',data.followUp||'Not scheduled']].map(([label,value])=>'<div><strong>'+escapeHtml(label)+'</strong><p>'+escapeHtml(value)+'</p></div>').join('')+'</div>'+
+  host.innerHTML='<div class="sbc-am-pro-grid">'+[['Business',business],['Business owner / contact',p.contactName?String(p.contactName)+' · Owner not confirmed':'Owner not confirmed — contact name not recorded'],['Phone',p.phone||'Not recorded'],['Industry',p.industry||'Not recorded'],['Website status',assessment],['Language preference',language],['Research source',r.source||'Not recorded'],['Evidence date',r.evidenceDate||'Not recorded'],['Next follow-up',data.followUp||'Not scheduled']].map(([label,value])=>'<div><strong>'+escapeHtml(label)+'</strong><p>'+escapeHtml(value)+'</p></div>').join('')+'</div>'+
    '<div class="controls">'+external(lookup,'Open recorded Google business link')+external(mapSearch,'Find business on Google Maps (verify match)')+external(website,'Open recorded website')+'</div>'+
    (r.recordedWebsiteStatus?'<p class="muted">Imported CRM status: '+escapeHtml(r.recordedWebsiteStatus)+' · not independent verification.</p>':'')+
    '<div class="sbc-am-pro-grid sbc-lead-research-summary">'+summaryList('What the business has',assets,'No business assets recorded.')+summaryList('What research did not find',gaps,'No documented gaps. Do not assume missing services.')+summaryList('Needs verification',verify,'No additional checks listed.')+'</div>'+
@@ -1228,6 +1228,9 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   }catch(error){message(error.message,true)}
  });
  $('sbcManagerOutcomeForm').addEventListener('submit',submitQuickOutcome);
+ $('sbcQuickSaveNext')?.addEventListener('click',()=>document.querySelector('#sbcCallCommandV1 [data-sbc-cc="save-next"]')?.click());
+ $('sbcQuickNext')?.addEventListener('click',()=>document.querySelector('#sbcCallCommandV1 [data-sbc-cc="next"]')?.click());
+
  $('sbcSpanishHandoffQuick')?.addEventListener('click',()=>reportSpanishBarrier(state.selected));
  document.addEventListener('sbc:spanish-language-report',e=>reportSpanishBarrier(e.detail?.accountId));
 
@@ -1261,19 +1264,31 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
 /* SBC paid lunch controls: authenticated server timestamps are authoritative. */
 ;(()=>{
  const host=document.getElementById('sbcAmTodaySummary');if(!host)return;
- const panel=document.createElement('section');panel.className='panel';panel.hidden=true;panel.setAttribute('aria-label','Paid lunch');
- const heading=document.createElement('h3');heading.textContent='Paid lunch · 1:00–1:30 PM Eastern';
+ const panel=document.createElement('section');panel.className='panel';panel.hidden=true;panel.setAttribute('aria-label','Shift time clock');
+ const heading=document.createElement('h3');heading.textContent='My Time Clock';
  const status=document.createElement('p');status.setAttribute('role','status');status.textContent='Checking time clock…';
  const button=document.createElement('button');button.type='button';button.className='button secondary';button.disabled=true;button.textContent='Start Lunch';
- panel.append(heading,status,button);host.after(panel);
- let open=null,busy=false,ready=false,requestVersion=0;
+ const shiftStatus=document.createElement('p');shiftStatus.setAttribute('role','status');shiftStatus.textContent='Checking shift…';
+ const shiftButton=document.createElement('button');shiftButton.type='button';shiftButton.className='button';shiftButton.disabled=true;shiftButton.textContent='Clock In';
+ const mealHeading=document.createElement('h4');mealHeading.textContent='Paid lunch · 1:00–1:30 PM Eastern';
+ panel.append(heading,shiftStatus,shiftButton,mealHeading,status,button);host.after(panel);
+ let open=null,busy=false,ready=false,verified=false,requestVersion=0,mode='training';
  async function request(url,body){const options={credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}};if(body){options.method='POST';options.headers['Content-Type']='application/json';options.body=JSON.stringify(body);}const r=await fetch(url,options);const d=await r.json().catch(()=>null);if(!r.ok||!d||d.ok===false)throw Error(d?.error||'Time clock unavailable');return d;}
- function paint(){if(!ready||busy){button.disabled=true;return;}const b=open?.activeBreak;const lunch=b?.kind==='paid_lunch'&&b?.paid===true;button.textContent=lunch?'End Lunch':'Start Lunch';const finished=Array.isArray(open?.breaks)&&open.breaks.some(x=>x.kind==='paid_lunch'&&x.paid===true);
+ function paint(){shiftButton.textContent=open?'Clock Out':'Clock In';shiftButton.disabled=!ready||busy||!verified||Boolean(open?.activeBreak);shiftStatus.textContent=!verified?'Shift status not verified. Refresh before taking action.':open?'Clocked in · '+new Date(open.clockIn).toLocaleString('en-US',{timeZone:'America/New_York'})+' ET'+(open.activeBreak?' · End your active break before clocking out.':''):'Not clocked in. Start your shift when ready.';if(!ready||busy||!verified){button.disabled=true;return;}const b=open?.activeBreak;const lunch=b?.kind==='paid_lunch'&&b?.paid===true;button.textContent=lunch?'End Lunch':'Start Lunch';const finished=Array.isArray(open?.breaks)&&open.breaks.some(x=>x.kind==='paid_lunch'&&x.paid===true);
   button.disabled=!open||Boolean(b&&!lunch)||Boolean(!b&&finished);
   if(!b&&finished){button.textContent='Lunch recorded';status.textContent='Your paid lunch is recorded for this shift.';return;}
   if(lunch){const elapsed=Math.max(0,Math.floor((Date.now()-Date.parse(b.start))/1000));const remaining=Math.max(0,1800-elapsed);status.textContent=remaining?'On paid lunch · '+Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0')+' remaining. End lunch when you return.':'Scheduled lunch duration reached. End lunch when you return; actual time is recorded.';}else status.textContent=!open?'Clock in using the authorized workforce clock first.':b?'Another break is active. End it before starting lunch.':new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',hourCycle:'h23'}).format(new Date())==='13'?'Paid lunch is scheduled now. Finish any active call, then start lunch.':'Paid lunch is scheduled for 1:00–1:30 PM Eastern. Keep the shift clock running.';}
- async function refresh(){if(busy||!ready)return;const version=++requestVersion;try{const d=await request('/api/v9/time/status');if(version!==requestVersion||busy)return;open=d.open||null;paint();}catch(e){if(version!==requestVersion)return;open=null;button.disabled=true;status.textContent=e.message;}}
- button.addEventListener('click',async()=>{if(busy||!open)return;busy=true;++requestVersion;button.disabled=true;try{const action=open.activeBreak?.kind==='paid_lunch'?'lunch_end':'lunch_start';open=await request('/api/v9/time/clock',{action,shiftId:open.id});busy=false;paint();}catch(e){busy=false;button.disabled=true;status.textContent=e.message;await refresh();}});
+ async function refresh(){if(busy||!ready)return;const version=++requestVersion;try{const d=await request('/api/v9/time/status');if(version!==requestVersion||busy)return;if(!Object.hasOwn(d,'open'))throw Error('Shift status unverified');open=d.open||null;verified=true;paint();}catch(e){if(version!==requestVersion)return;verified=false;shiftButton.disabled=true;button.disabled=true;shiftStatus.textContent=e.message;status.textContent=e.message;}}
+ button.addEventListener('click',async()=>{if(busy||!open||!verified)return;busy=true;++requestVersion;button.disabled=true;shiftButton.disabled=true;try{const action=open.activeBreak?.kind==='paid_lunch'?'lunch_end':'lunch_start';open=await request('/api/v9/time/clock',{action,shiftId:open.id});busy=false;paint();}catch(e){busy=false;button.disabled=true;status.textContent=e.message;await refresh();}});
+ shiftButton.addEventListener('click',async()=>{
+  if(!verified||busy||open?.activeBreak)return;
+  if(window.SBCCallCommandLiveV3?.isBusy()) {shiftStatus.textContent='End the active call before changing your shift.';return;}
+  const body=open?{action:'out',shiftId:open.id}:{action:'in',mode:document.body.dataset.amPortfolioState==='verified'?'calling':'training'};
+  busy=true;verified=false;++requestVersion;shiftButton.disabled=true;button.disabled=true;
+  try{await request('/api/v9/time/clock',body);shiftStatus.textContent='Checking saved shift…';}
+  catch(e){shiftStatus.textContent=e.message+' Checking current shift before retry.';}
+  finally{busy=false;await refresh();}
+ });
  request('/api/me').then(d=>{if(d.user?.role!=='account_manager'||d.user?.active===false)return;ready=true;panel.hidden=false;refresh();setInterval(()=>{if(open?.activeBreak?.kind==='paid_lunch'&&!busy)paint();},1000);setInterval(refresh,15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});}).catch(()=>{});
 })();
 
@@ -1293,4 +1308,19 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   summary.value=['SBC Call Coaching — Practice coaching only','Score: '+total+'/100',...scores.map(s=>s.label+': '+s.points+'/'+s.weight),'Focus: '+focus,'Next action: repeat a fictional practice call and review the focus skills.','Not an official KPI, certification, or live calling authorization.'].join('\n');
  };
  fields.forEach(f=>f.addEventListener('change',clear));review.addEventListener('click',calculate);reset.addEventListener('click',()=>{fields.forEach(f=>{f.value='';});clear();});clear();
+})();
+
+/* Employee Feedback 360 — no customer records or paid AI. */
+;(()=>{'use strict';
+ const $=id=>document.getElementById(id),form=$('sbcEmployeeFeedbackForm'),host=$('sbcFeedbackItems'),status=$('sbcFeedbackStatus');if(!form||!host||!status)return;
+ let busy=false,pending=null,items=[];
+ const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ async function api(path,body){const res=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});const d=await res.json().catch(()=>({}));if(!res.ok||d.ok!==true)throw Error(d.error||'Feedback not confirmed.');return d;}
+ const labels={SUBMITTED:'Submitted',IN_REVIEW:'In review',AWAITING_VERIFICATION:'Ready for your verification',VERIFIED:'Verified'};
+ async function refresh(){const d=await api('/api/workforce/feedback');if(!Array.isArray(d.items))throw Error('Feedback list unverified.');items=d.items;host.innerHTML=items.length?items.map(t=>'<article class="account-card"><strong>'+esc(t.title)+'</strong> · '+esc(labels[t.status]||t.status)+'<p>'+esc(t.detail)+'</p><p>'+esc(t.category)+' · '+esc(t.updatedAt)+'</p>'+ (t.history||[]).filter(h=>h.note).map(h=>'<p>'+esc(h.action)+': '+esc(h.note)+'</p>').join('')+(t.status==='AWAITING_VERIFICATION'&&!d.readOnly?'<button type="button" class="button" data-feedback-action="verify" data-id="'+esc(t.id)+'">Confirm fixed</button><button type="button" class="button secondary" data-feedback-action="reopen" data-id="'+esc(t.id)+'">Still not fixed</button>':'')+'</article>').join(''):'<p>No feedback submitted yet.</p>';if(d.truncated)host.insertAdjacentHTML('beforeend','<p>Showing 100 most recently updated reports.</p>');}
+ async function run(fn){if(busy)return;busy=true;form.querySelector('button[type=submit]').disabled=true;try{await fn();}catch(e){status.textContent=String(e.message||e);}finally{busy=false;form.querySelector('button[type=submit]').disabled=false;}}
+ form.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{const fields={category:form.elements.category.value,title:form.elements.title.value.trim(),detail:form.elements.detail.value.trim()},sig=JSON.stringify(fields);if(pending&&pending.sig!==sig)throw Error('Previous submission is unconfirmed. Restore the original report before retrying.');if(!pending)pending={sig,id:crypto.randomUUID().replace(/-/g,'')};const d=await api('/api/workforce/feedback',{...fields,requestId:pending.id});if(d.durable!==true)throw Error('Feedback save unconfirmed. Retry the same report.');pending=null;form.reset();status.textContent='Feedback saved for owner review. Thank you for helping improve SBC.';await refresh();});});
+ $('sbcFeedbackRefresh')?.addEventListener('click',()=>void run(refresh));
+ host.addEventListener('click',e=>{const b=e.target.closest('[data-feedback-action]');if(!b)return;const t=items.find(x=>x.id===b.dataset.id),action=b.dataset.feedbackAction;if(!t||t.status!=='AWAITING_VERIFICATION'||!['verify','reopen'].includes(action))return;const note=window.prompt(action==='reopen'?'What still needs fixing?':'What did you verify? (optional)','');if(note===null||(action==='reopen'&&!note.trim()))return;void run(async()=>{const d=await api('/api/workforce/feedback/'+encodeURIComponent(t.id)+'/action',{action,revision:t.revision,note});if(d.durable!==true)throw Error('Action not confirmed. Refresh.');status.textContent=action==='verify'?'Verified by you. Thank you!':'Returned to owner review.';await refresh();});});
+ void run(refresh);
 })();

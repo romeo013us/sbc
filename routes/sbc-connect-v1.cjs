@@ -17,7 +17,11 @@ function register(app,{auth,getContext,tenantForRead,requireActivation=false}){
  }
  function endpoint(method,path,write,fn){app[method](BASE+path,auth,async(req,res)=>{
   res.setHeader('Cache-Control','private, no-store');
-  try{const c=context(req,write);if(requireActivation&&(typeof c.ctx.connectActivation?.read!=='function'||await c.ctx.connectActivation.read(c.tenant)!==true))throw deny(423,'CONNECT_ACTIVATION_REQUIRED');return res.json({ok:true,...await fn(c,req)});}
+  try{const c=context(req,write);if(requireActivation){
+   if(typeof c.ctx.connectActivation?.read!=='function')throw deny(503,'CONNECT_ACTIVATION_STORAGE_UNAVAILABLE');
+   let active;try{active=await c.ctx.connectActivation.read(c.tenant)}catch{throw deny(503,'CONNECT_VAULT_READ_UNAVAILABLE');}
+   if(active!==true)throw deny(423,'CONNECT_ACTIVATION_REQUIRED');
+  }return res.json({ok:true,...await fn(c,req)});}
   catch(e){const tenantDenied=['TENANT_CONTEXT_MISSING','VALID_TENANT_CONTEXT_REQUIRED','TENANT_DATABASE_ID_INVALID','TENANT_CONTEXT_MISMATCH'].includes(e?.code);return res.status(e.status||(tenantDenied?403:503)).json({ok:false,error:e.status?e.message:tenantDenied?'CONNECT_ACCESS_DENIED':'CONNECT_UNAVAILABLE'});}
  });}
  endpoint('get','/inbox',false,async({ctx,tenant,actor,people})=>{
@@ -37,9 +41,9 @@ function register(app,{auth,getContext,tenantForRead,requireActivation=false}){
  endpoint('post','/send',true,async({ctx,tenant,actor,people},req)=>{
   const m=P.validate(req.body,actor,people);
   if(!ctx.connectWriterReady())throw deny(423,'CONNECT_WRITER_REQUIRED');
-  try{await ctx.mysqlPool.query('INSERT INTO '+TABLE+' (tenant_id,id,sender_id,recipient_id,message,priority,created_at) VALUES (?,?,?,?,?,?,UTC_TIMESTAMP(3))',[tenant,m.id,actor.id,m.to,m.message,m.priority]);}
+  try{await messageQuery(ctx.mysqlPool,'INSERT INTO '+TABLE+' (tenant_id,id,sender_id,recipient_id,message,priority,created_at) VALUES (?,?,?,?,?,?,UTC_TIMESTAMP(3))',[tenant,m.id,actor.id,m.to,m.message,m.priority]);}
   catch(e){if(e.code!=='ER_DUP_ENTRY')throw e;}
-  const [rows]=await ctx.mysqlPool.query('SELECT id,recipient_id,message,priority FROM '+TABLE+' WHERE tenant_id=? AND sender_id=? AND id=? LIMIT 1',[tenant,actor.id,m.id]);
+  const [rows]=await messageQuery(ctx.mysqlPool,'SELECT id,recipient_id,message,priority FROM '+TABLE+' WHERE tenant_id=? AND sender_id=? AND id=? LIMIT 1',[tenant,actor.id,m.id]);
   if(rows.length!==1||rows[0].recipient_id!==m.to||rows[0].message!==m.message||rows[0].priority!==m.priority)throw deny(409,'CONNECT_MESSAGE_CONFLICT');
   return {id:m.id,stored:true};
  });
@@ -47,8 +51,8 @@ function register(app,{auth,getContext,tenantForRead,requireActivation=false}){
   const id=String(req.body?.id||''),sender=String(req.body?.sender||'');
   if(!/^[a-f0-9-]{36}$/i.test(id)||!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(sender))throw deny(422,'INVALID_MESSAGE');
   if(!ctx.connectWriterReady())throw deny(423,'CONNECT_WRITER_REQUIRED');
-  await ctx.mysqlPool.query('UPDATE '+TABLE+' SET read_at=COALESCE(read_at,UTC_TIMESTAMP(3)) WHERE tenant_id=? AND recipient_id=? AND sender_id=? AND id=?',[tenant,actor.id,sender,id]);
-  const [rows]=await ctx.mysqlPool.query('SELECT read_at FROM '+TABLE+' WHERE tenant_id=? AND recipient_id=? AND sender_id=? AND id=?',[tenant,actor.id,sender,id]);
+  await messageQuery(ctx.mysqlPool,'UPDATE '+TABLE+' SET read_at=COALESCE(read_at,UTC_TIMESTAMP(3)) WHERE tenant_id=? AND recipient_id=? AND sender_id=? AND id=?',[tenant,actor.id,sender,id]);
+  const [rows]=await messageQuery(ctx.mysqlPool,'SELECT read_at FROM '+TABLE+' WHERE tenant_id=? AND recipient_id=? AND sender_id=? AND id=?',[tenant,actor.id,sender,id]);
   if(rows.length!==1||!rows[0].read_at)throw deny(404,'CONNECT_MESSAGE_NOT_FOUND');
   return {acknowledged:true};
  });
