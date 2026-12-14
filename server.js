@@ -5705,6 +5705,48 @@ function sbcTaskSerialize(fn){const result=sbcTaskMutationTail.then(fn);sbcTaskM
 function sbcTaskError(res,status,error){return res.status(status).json({ok:false,error});}
 function sbcTaskRequestTenant(req){try{return requireRequestTenant(req);}catch{return null;}}
 function sbcTaskText(value,max){return typeof value==='string'&&value.length<=max?value:null;}
+// Account manager requests are internal owner-review tasks, not quotes or payment authorization.
+function sbcAccountHandoffInput(body){
+ if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['kind','customerId','product','note'].includes(k)))throw Error('INVALID_HANDOFF_REQUEST');
+ const {kind,customerId}=body;
+ if(!['quote','support'].includes(kind)||typeof customerId!=='string'||!/^[A-Za-z0-9_.:-]{1,80}$/.test(customerId)||typeof body.note!=='string')throw Error('INVALID_HANDOFF_REQUEST');
+ const note=body.note.trim(),product=typeof body.product==='string'?body.product.trim():'';
+ if(note.length<12||note.length>1000||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(note)||product.length>160||/[\x00-\x1f\x7f]/.test(product)||(kind==='quote'&&!product)||(kind==='support'&&product))throw Error('INVALID_HANDOFF_REQUEST');
+ return {kind,customerId,product,note};
+}
+app.post('/api/workforce/account-handoffs',auth,async(req,res)=>sbcTaskSerialize(async()=>{
+ res.setHeader('Cache-Control','no-store');
+ const tenant=sbcTaskRequestTenant(req),actor=sbcTaskUnique(db.users,req.user.id);
+ if(!tenant||!actor||sbcTaskTenant(actor)!==tenant||actor.active===false||req.user.active===false||actor.role!==req.user.role||!['account_manager','owner'].includes(actor.role)||(actor.expiresAt&&(!Number.isFinite(Date.parse(actor.expiresAt))||Date.parse(actor.expiresAt)<=Date.now())))return sbcTaskError(res,403,'Active account manager or owner required.');
+ if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+ let input;try{input=sbcAccountHandoffInput(req.body);}catch{return sbcTaskError(res,400,'Invalid internal handoff. Select a product for quote review and enter the specific request.');}
+ const c=sbcTaskUnique(db.customers,input.customerId);
+ if(!c||sbcTaskTenant(c)!==tenant||c._recoveryProjection)return sbcTaskError(res,404,'Account not found.');
+ try{
+  const [rows]=await mysqlPool.query('SELECT id,tenant_id,assigned_to,status,business_name FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 2',[tenant,input.customerId]);
+  if(!Array.isArray(rows)||rows.length!==1||Number(rows[0].tenant_id)!==tenant||String(rows[0].assigned_to||'')!==String(c.assignedTo||'')||String(rows[0].status||'')!==String(c.status||''))return sbcTaskError(res,409,'Account changed. Refresh the account.');
+  if(actor.role==='account_manager'&&String(rows[0].assigned_to||'')!==String(actor.id))return sbcTaskError(res,403,'Account not assigned to you.');
+  if(input.kind==='quote'&&(SBC_CALL_ROUTING.hasDnc(c)||['lost','deleted','bad number','wrong number','closed','duplicate','not interested','not qualified'].includes(String(rows[0].status||'').trim().toLowerCase())))return sbcTaskError(res,409,'Contact restricted; quote review unavailable.');
+  const taskId='account_handoff_'+require('node:crypto').createHash('sha256').update(JSON.stringify([tenant,String(actor.id),input])).digest('hex');
+  const read=async()=>{const [ws]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");if(ws?.length!==1)throw Error('HANDOFF_READBACK_UNAVAILABLE');const raw=ws[0].tasks,items=typeof raw==='string'?JSON.parse(raw):raw;if(!Array.isArray(items))throw Error('HANDOFF_READBACK_UNAVAILABLE');const matches=items.filter(t=>String(t.id)===taskId);if(matches.length>1)throw Error('HANDOFF_DUPLICATE');return matches[0]||null;};
+  const matches=(db.tasks||[]).filter(t=>String(t.id)===taskId);if(matches.length>1)throw Error('HANDOFF_DUPLICATE');
+  const local=matches[0]||null,stored=await read();
+  const verified=t=>!!t&&sbcTaskOwnership(t)===tenant&&String(t.customerId)===input.customerId&&String(t.createdBy)===String(actor.id)&&t.accountHandoffV1?.kind===input.kind&&t.accountHandoffV1?.product===input.product&&t.accountHandoffV1?.note===input.note&&t.accountHandoffV1?.contactAuthorized===false;
+  const receipt=t=>({ok:true,durable:true,handoffSaved:true,taskId,status:String(t.status||''),kind:input.kind,quoteCreated:false,paymentCreated:false,contactSent:false});
+  if(local||stored){if(!verified(local)||!verified(stored)||String(local.status)!==String(stored.status))return sbcTaskError(res,409,'Handoff needs reconciliation; do not submit another request.');return res.json({...receipt(stored),duplicate:true});}
+  if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+  // Recheck assignment after the durable task read before creating the task.
+  const [fresh]=await mysqlPool.query('SELECT id,tenant_id,assigned_to,status,business_name FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 2',[tenant,input.customerId]);
+  if(fresh?.length!==1||Number(fresh[0].tenant_id)!==tenant||String(fresh[0].assigned_to||'')!==String(rows[0].assigned_to||'')||String(fresh[0].status||'')!==String(rows[0].status||'')||sbcTaskUnique(db.customers,input.customerId)!==c||String(c.assignedTo||'')!==String(fresh[0].assigned_to||'')||String(c.status||'')!==String(fresh[0].status||'')||(input.kind==='quote'&&SBC_CALL_ROUTING.hasDnc(c)))return sbcTaskError(res,409,'Account changed. Refresh before requesting review.');
+  const at=now(),name=String(fresh[0].business_name||c.businessName||'Business').slice(0,200),kindLabel=input.kind==='quote'?'Quote review':'Internal support';
+  const t={id:taskId,tenantId:tenant,customerId:input.customerId,customerName:name,title:kindLabel+' · '+name,dueAt:new Date(Date.parse(at)+86400000).toISOString(),type:kindLabel,priority:'Normal',status:'Open',notes:(input.product?'Requested product: '+input.product+'\n':'')+input.note+'\nInternal owner review only. Confirm scope, price and next steps. No quote, charge or customer contact authorized.',assignedTo:'',assignedToName:'Owner review',createdBy:String(actor.id),createdAt:at,updatedAt:at,accountHandoffV1:{kind:input.kind,product:input.product,note:input.note,contactAuthorized:false}};
+  if(!sbcTaskWriterReady()||(db.tasks||[]).some(x=>String(x.id)===taskId))return sbcTaskError(res,409,'Handoff changed. Refresh before retrying.');
+  db.tasks.unshift(t);
+  const saved=await saveData();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('HANDOFF_SAVE_UNCONFIRMED');
+  const committed=await read();if(!verified(committed)||committed.status!=='Open')throw Error('HANDOFF_SAVE_UNCONFIRMED');
+  return res.status(201).json({...receipt(committed),duplicate:false});
+ }catch{return sbcTaskError(res,503,'Handoff not confirmed. Retry the identical request or ask the owner to reconcile; do not create a second task.');}
+}));
 // Durable incomplete research is private to the current assignee and is never completion evidence.
 app.post('/api/workforce/assigned-tasks/:id/draft',auth,async(req,res)=>sbcTaskSerialize(async()=>{
  res.setHeader('Cache-Control','no-store');

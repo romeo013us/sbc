@@ -64,3 +64,23 @@ test('Spanish handoffs leave ordinary English review while assigned bilingual ca
  const c={id:'c',phone:'3055550199'};
  assert.deepEqual(command.reviewQueue([a,b,c],now).map(x=>x.id).sort(),['b','c']);
 });
+
+test('saved outcome advances without revalidation; drafts and pending saves cannot be discarded',()=>{
+ const form={elements:{outcome:{value:''},note:{value:''},dueDate:{value:''}},dataset:{}};
+ assert.equal(command.outcomeNavigation(form,true,'save-next'),'advance');
+ assert.equal(command.outcomeNavigation(form,true,'next'),'advance');
+ assert.equal(command.outcomeNavigation(form,false,'save-next'),'validate');
+ form.elements.note.value='new draft';
+ assert.equal(command.outcomeNavigation(form,true,'next'),'draft');
+ assert.equal(command.outcomeNavigation(form,true,'save-next'),'validate');
+ form.dataset.saving='yes';
+ assert.equal(command.outcomeNavigation(form,true,'next'),'saving');
+ assert.equal(command.outcomeNavigation(form,true,'save-next'),'saving');
+});
+test('confirmed normal and Spanish outcome use the same advance receipt and clear draft first',()=>{
+ const js=read('public/sbc-account-manager-v1.js');
+ assert.match(js,/function finishQuickOutcome\(/);
+ assert.match(js,/finishQuickOutcome\(account,form,status/);
+ assert.match(js,/form\.reset\(\);[\s\S]*?SBCCallCommand\?\.saved\(id\)/);
+ assert.match(js,/setQuickSaving\(form,true,account\)/);
+});

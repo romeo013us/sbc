@@ -111,3 +111,21 @@ test('pre-call research brief is prominent and does not infer missing websites',
  assert.equal(j,read('browser_public','sbc-account-manager-v1.js'));
  assert.equal(h,read('browser_public','sbc-account-manager-v1.html'));
 });
+
+test('sales workflow provides direct existing account actions and durable internal handoffs',()=>{
+ const h=read('public','sbc-account-manager-v1.html'),j=read('public','sbc-account-manager-v1.js'),s=read('.','server.js');
+ assert.match(h,/id="sbcAmExecutionDesk"/);
+ assert.match(j,/function renderExecutionDesk\(/);
+ assert.match(j,/api\/workforce\/account-handoffs/);
+ assert.match(j,/handoffSaved!==true/);
+ assert.match(s,/app\.post\('\/api\/workforce\/account-handoffs',auth/);
+ assert.match(s,/accountHandoffV1/);
+ const start=s.indexOf('function sbcAccountHandoffInput('),end=s.indexOf('\napp.post(\'/api/workforce/account-handoffs\'',start);
+ assert.ok(start>=0&&end>start);
+ const build=new Function(s.slice(start,end)+';return sbcAccountHandoffInput')();
+ const data=build({kind:'quote',customerId:'cust-1',product:'Website',note:'Customer requested a website quote.'});
+ assert.equal(data.kind,'quote');assert.equal(data.customerId,'cust-1');
+ assert.throws(()=>build({kind:'quote',customerId:'cust-1',product:'Website',note:'short'}));
+ assert.throws(()=>build({kind:'support',customerId:'cust-1',note:'Customer needs assistance.',assignedTo:'foreign'}));
+ assert.throws(()=>build({kind:'payment',customerId:'cust-1',note:'Customer requested payment.'}));
+});
