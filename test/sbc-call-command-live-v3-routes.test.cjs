@@ -133,6 +133,22 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
    consentOrLegalBasisVerified:true,policyReviewed:true,prospectTimeZone:goodZone(),
    evidence:'Owner reviewed company outreach permission and Do Not Call verification in the offline test fixture.'};
   assert.equal((await request('POST',url+'/call-authorization',approval)).status,403,'manager cannot attest');
+  // Certified staff can verify their own assigned contact, never another worker's.
+  const delegated={...approval,expectedPhone:'+13055550147',evidence:'Account manager verified business number, applicable DNC screening and lawful outreach basis in the offline fixture.'};
+  assert.equal((await request('POST',url+'/call-verification',delegated,'outsider')).status,403);
+  ctx.academyCleared=()=>false;
+  assert.equal((await request('POST',url+'/call-verification',delegated)).status,403);
+  ctx.academyCleared=()=>true;
+  assert.equal((await request('POST',url+'/call-verification',{...delegated,dncChecked:false})).status,400);
+  assert.equal((await request('POST',url+'/call-verification',{...delegated,expectedPhone:'+13035550147'})).status,409);
+  registryBlocked=true;
+  assert.notEqual((await request('POST',url+'/call-verification',delegated)).status,200);
+  registryBlocked=false;
+  const self=await request('POST',url+'/call-verification',delegated);
+  assert.equal(self.status,200);assert.equal(self.data.durable,true);
+  assert.equal((await request('GET',url+'/call-readiness')).data.liveCallAvailable,true);
+  assert.equal((await request('POST',url+'/call-revoke',{},'owner')).status,200);
+  assert.equal((await request('POST',url+'/call-verification',delegated)).status,403,'owner revocation cannot be self-overridden');
   const saved=await request('POST',url+'/call-authorization',approval,'owner');
   assert.equal(saved.status,200);assert.equal(saved.data.durable,true);
   ready=await request('GET',url+'/call-readiness');

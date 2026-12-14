@@ -329,11 +329,11 @@ function register(app,{auth,getContext}){
   }catch{return fail(res,503,'CALL_READINESS_UNAVAILABLE')}
   finally{try{conn?.release()}catch{}}
  });
- // Only the owner can attest actual external DNC screening and legal basis.
- // This is an auditable human attestation, not an automatic DNC database lookup.
- app.post(ROOT+'/:id/call-authorization',auth,async(req,res)=>{
+ // Certified managers may document actual screening for their assigned accounts.
+ // Owner override and revocation remain separate. No automatic legal verification.
+ const saveAccountVerification=delegated=>async(req,res)=>{
   const x=selectedContext(req,res,getContext,true);if(!x)return;
-  if(req.user.role!=='owner')return fail(res,403,'OWNER_REQUIRED');
+  if(req.user.role!==(delegated?'account_manager':'owner'))return fail(res,403,delegated?'ACCOUNT_MANAGER_REQUIRED':'OWNER_REQUIRED');
   const b=req.body||{},evidence=String(b.evidence||'').trim();
   const timezone=String(b.prospectTimeZone||'');
   let tzOk=false;try{new Intl.DateTimeFormat('en-US',{timeZone:timezone}).format();tzOk=timezone.length<=65}catch{}
@@ -347,34 +347,49 @@ function register(app,{auth,getContext}){
     const row=await account(conn,x.tenant,id,true);
     if(!row)throw Error('ACCOUNT_NOT_FOUND');
     if(V3.isSuppressed(row,cachedAccount(x.ctx,row)))throw Error('CONTACT_SUPPRESSED');
+    if(delegated){
+     if(!userAllowed(x.ctx,req,row,x.tenant))throw Error('ACCOUNT_NOT_ASSIGNED');
+     const worker=(x.ctx.db?.users||[]).find(u=>String(u.id)===String(req.user.id)&&Number(u.tenantId??u.tenant_id)===x.tenant&&u.role==='account_manager'&&u.active!==false);
+     if(!worker||typeof x.ctx.academyCleared!=='function'||await x.ctx.academyCleared(worker,conn)!==true)throw Error('ACADEMY_CERTIFICATION_REQUIRED');
+     const cache=cachedAccount(x.ctx,row);
+     if(!cache||String(cache.assignedTo??cache.assigned_to??'')!==String(req.user.id))throw Error('ACCOUNT_ROUTING_CONTEXT_UNAVAILABLE');
+    }
     const phone=V3.phone(row.phone);
     if(!phone)throw Error('PHONE_INVALID');
+    if(delegated&&V3.phone(b.expectedPhone)!==phone)throw Error('PHONE_VERIFICATION_STALE');
     // Cross-account suppression must be checked against durable tenant CRM,
     // not just the current customer or an optionally hydrated memory cache.
     // Normalize common telephone punctuation inside MySQL for matching.
     await checkCurrentPhoneSuppression(conn,x.ctx,row,x.tenant,phone);
     const notes=V3.parseNotes(row);if(!notes)throw Error('ACCOUNT_NOTES_UNREADABLE');
+    if(delegated){
+     const latest=notes.filter(n=>n&&(n.kind===V3.authKind||n.kind===V3.revokedKind)).sort((a,b)=>Date.parse(b.authorizedAt||0)-Date.parse(a.authorizedAt||0))[0];
+     if(latest?.kind===V3.revokedKind)throw Error('OWNER_REVOCATION_ACTIVE');
+     await policy.check(conn,x.tenant,phone,{customerId:id,lock:true});
+    }
     const now=new Date(),approvedAt=now.toISOString();
     const record={id:'cauth_'+randomUUID().replace(/-/g,''),kind:V3.authKind,
      phone,authorizedAt:approvedAt,expiresAt:new Date(now.getTime()+7*86400000).toISOString(),
      verifiedBy:String(req.user.id),phoneVerified:true,dncChecked:true,callingAuthorized:true,
      consentOrLegalBasisVerified:true,prospectTimeZone:timezone,
-     evidence,policyReviewed:true};
+     evidence,policyReviewed:true,...(delegated?{verificationRole:'account_manager',assignedManagerId:String(req.user.id)}:{verificationRole:'owner'})};
     const updated=[record,...notes].slice(0,100);
     const [saved]=await conn.query('UPDATE sbc_customers SET account_notes_json=?,updated_at=? WHERE tenant_id=? AND id=?',
       [JSON.stringify(updated),stamp(),x.tenant,id]);
     if(saved?.affectedRows!==1)throw Error('CALL_AUTHORIZATION_NOT_DURABLE');
     await conn.query(appendActivitySql(),['act_'+randomUUID().replace(/-/g,''),'sbc_call_permission_review',
-     'Owner documented an account calling authorization review',
-     JSON.stringify({customerId:id,actorId:String(req.user.id),recordId:record.id,at:approvedAt}),
+     delegated?'Certified assigned manager documented calling verification':'Owner documented an account calling authorization review',
+     JSON.stringify({customerId:id,actorId:String(req.user.id),actorRole:req.user.role,recordId:record.id,at:approvedAt}),
      stamp(),x.tenant]);
     return record;
    });
    return res.json({ok:true,durable:true,accountId:id,expiresAt:cert.expiresAt,phone:cert.phone,
-    notice:'Owner-attested evidence recorded; legal/DNC screening must remain current.'});
+    notice:'Documented verification recorded; legal/DNC screening must remain current.'});
   }catch(e){const code=String(e.message||'CALL_AUTHORIZATION_SAVE_FAILED');
-   return fail(res,['CONTACT_SUPPRESSED','DNC_PHONE_SUPPRESSED'].includes(code)?409:503,code)}
- });
+   return fail(res,['ACCOUNT_NOT_ASSIGNED','ACADEMY_CERTIFICATION_REQUIRED','OWNER_REVOCATION_ACTIVE','ACCOUNT_ROUTING_CONTEXT_UNAVAILABLE'].includes(code)?403:['CONTACT_SUPPRESSED','DNC_PHONE_SUPPRESSED','OUTBOUND_PAUSED','PHONE_24H_LIMIT','PHONE_VERIFICATION_STALE'].includes(code)?409:503,code)}
+ };
+ app.post(ROOT+'/:id/call-authorization',auth,saveAccountVerification(false));
+ app.post(ROOT+'/:id/call-verification',auth,saveAccountVerification(true));
  app.post(ROOT+'/:id/call-revoke',auth,async(req,res)=>{
   const x=selectedContext(req,res,getContext,true);if(!x)return;
   if(req.user.role!=='owner')return fail(res,403,'OWNER_REQUIRED');

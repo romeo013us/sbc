@@ -182,3 +182,17 @@ test('provider setup classifies transport, credential and response failures with
  ];
  for(const [request,code] of cases)await assert.rejects(v3.ensureDedicatedApp(cfg,{request}),e=>e.message===code);
 });
+
+test('delegated verification remains bound to the current assigned manager',()=>{
+ const delegated={...cert,verificationRole:'account_manager',verifiedBy:actor.id,assignedManagerId:actor.id};
+ assert.equal(v3.authorizationRecord([delegated],account,when)?.verifiedBy,actor.id);
+ assert.equal(v3.authorizationRecord([delegated],{...account,assigned_to:'other-manager'},when),null);
+ assert.equal(v3.authorizationRecord([{...delegated,verifiedBy:'other-manager'}],account,when),null);
+ const ui=require('../public/sbc-call-command-live-v3.js');
+ const gate=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
+ assert.match(ui.render({account,role:'account_manager',lang:'en'}),/no owner approval required/);
+ assert.doesNotMatch(ui.render({account,role:'account_manager',lang:'en',manual:true}),/sbcCcV3OwnerForm/);
+ assert.equal(gate.allowed('POST','/api/v6606/crm/account-portfolios/cust-1/call-verification'),true);
+ assert.equal(gate.allowed('POST','/api/v6606/crm/account-portfolios/cust-1/call-revoke'),false);
+ assert.equal(gate.allowed('POST','/api/v6606/crm/call-command/manual/authorization'),false);
+});
