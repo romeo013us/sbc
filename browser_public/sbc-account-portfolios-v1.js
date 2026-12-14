@@ -189,6 +189,13 @@ function bindDailyManagerReport(){
     '<div class="table-wrap"><table class="table"><thead><tr><th>Account manager</th><th>Call attempts / connected / pending</th><th>Manual outcomes</th><th>Follow-ups</th><th>Bad numbers / DNC</th><th>Paid / work / lunch</th><th>Shift review</th><th>Collected sales</th></tr></thead><tbody>'+
     d.managers.map(m=>'<tr><td>'+esc(m.name)+'</td><td>'+count(m.calls?.attempts)+' / '+count(m.calls?.connected)+' / '+count(m.calls?.pending)+'</td><td>'+count(m.manual?.total)+'</td><td>'+count(m.manual?.followUps)+'</td><td>'+count(m.manual?.badNumbers)+' / '+count(m.manual?.doNotContact)+'</td><td>'+minutes(m.shift?.paidMinutes)+' / '+minutes(m.shift?.workMinutes)+' / '+minutes(m.shift?.mealMinutes)+'</td><td>'+esc(m.shift?.status||'Unknown')+' '+esc((m.shift?.flags||[]).join(', '))+'</td><td>Reconciliation required</td></tr>').join('')+
     '</tbody></table></div><p>Call attempts and manual outcomes overlap and must never be added together as total calls. Provider failures and no answers are not sales rejections.</p><p>Historical or non-active actor evidence outside this roster: '+count(d.historicalCallEvents)+' calls, '+count(d.historicalManualEvents)+' manual entries. No automatic payroll, revenue credit, personnel action, or email delivery.</p>';
+   const ex=d.exceptions;
+   if(ex?.schema==='SBC_AM_EMPLOYEE_EXCEPTIONS_V1'&&ex.date===day&&ex.readOnly===true&&ex.personnelActionAuthorized===false&&Array.isArray(ex.managers)){
+    const names=new Map(d.managers.map(m=>[m.id,m.name]));
+    host.insertAdjacentHTML('beforeend','<h4>Employee Exception Review 360</h4><p>'+count(ex.exceptionCount)+' review items. Missing evidence is not an employee fault. Historical days cannot show historical lead inventory or pipeline without a saved snapshot.</p>'+
+     '<div class="table-wrap"><table class="table"><thead><tr><th>Account manager</th><th>Review items</th><th>Pipeline / inventory evidence</th><th>Sales evidence</th></tr></thead><tbody>'+
+     ex.managers.map(m=>'<tr><td>'+esc(names.get(m.managerId)||m.managerId)+'</td><td>'+((m.exceptions||[]).map(e=>'<p><strong>'+esc(e.category)+'</strong> · '+esc(e.detail)+'</p>').join('')||'No review items from available evidence')+'</td><td>'+esc(m.pipelineStatus)+' / '+esc(m.inventoryStatus)+'</td><td>'+esc(m.salesStatus)+'</td></tr>').join('')+'</tbody></table></div>');
+   }else host.insertAdjacentHTML('beforeend','<p>Employee exception evidence unavailable.</p>');
   }catch(e){if(current())host.textContent='Report unavailable: '+String(e.message||e)+'. Missing evidence is not zero activity.';}finally{if(current())btn.disabled=false;}
  }
  date.addEventListener('change',refresh);btn.addEventListener('click',refresh);void refresh();
