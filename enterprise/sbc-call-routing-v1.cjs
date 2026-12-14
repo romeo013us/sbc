@@ -91,6 +91,22 @@ function routingUpdate(customer,log,stamp=new Date()){
  }
  return {changed:true,queueState:customer.salesQueueState,outcome};
 }
+// Explicit staff report is not a provider call event or permission to contact.
+function reportLanguageBarrier(customer,actor,tenant,stamp=new Date()){
+ const now=+new Date(stamp);
+ if(!customer||!validTenant(tenant)||userTenant(customer)!==Number(tenant)||userTenant(actor)!==Number(tenant)||
+  actor?.role!=='account_manager'||actor.active===false||!String(actor.id||'')||
+  String(customer.assignedTo??customer.assigned_to??'')!==String(actor.id)||
+  (actor.expiresAt&&(!Number.isFinite(Date.parse(actor.expiresAt))||Date.parse(actor.expiresAt)<=now))||
+  !Number.isFinite(now)||hasDnc(customer)||isTerminalAccount(customer)||
+  !['new','lead','prospect','qualified','contacted'].includes(String(customer.status||'').trim().toLowerCase())||
+  ['retired','phone_hold'].includes(String(customer.salesQueueState||'')))return {changed:false,reason:'LANGUAGE_HANDOFF_NOT_ELIGIBLE'};
+ if(['spanish_callback','callback_assigned'].includes(String(customer.salesQueueState||'')))return {changed:false,alreadyQueued:true};
+ customer.preferredContactLanguage='es';customer.salesQueueState='spanish_callback';customer.salesCallbackAssignedTo='';
+ customer.salesCallbackRequestedAt=customer.salesCallbackRequestedAt||new Date(now).toISOString();
+ customer.salesNextAttemptAt='';customer.updatedAt=new Date(now).toISOString();
+ return {changed:true,alreadyQueued:false};
+}
 function restoreSnapshot(target,copy){
  if(!target||!copy)return;
  for(const key of Object.keys(target))if(!Object.prototype.hasOwnProperty.call(copy,key))delete target[key];
@@ -100,4 +116,4 @@ const spanishCallbacks=(customers,tenantId)=>(customers||[])
  .filter(c=>validTenant(tenantId)&&c&&userTenant(c)===Number(tenantId)&&!hasDnc(c)&&!isTerminalAccount(c)&&['spanish_callback','callback_assigned'].includes(String(c.salesQueueState||'')))
  .sort((a,b)=>ts(a.salesCallbackRequestedAt)-ts(b.salesCallbackRequestedAt));
 const isSpanishApproved=user=>!!user&&user.active!==false&&user.spanishCallingApprovedByOwner===true&&['account_manager','manager'].includes(String(user.role||''));
-module.exports=Object.freeze({OUTCOMES,hasDnc,isTerminalLog,lastAttempt,eligibleForEnglish,routingUpdate,restoreSnapshot,spanishCallbacks,isSpanishApproved});
+module.exports=Object.freeze({OUTCOMES,hasDnc,isTerminalLog,lastAttempt,eligibleForEnglish,routingUpdate,reportLanguageBarrier,restoreSnapshot,spanishCallbacks,isSpanishApproved});
