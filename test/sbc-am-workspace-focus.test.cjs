@@ -99,3 +99,15 @@ test('switching call sections never hides a busy phone, and research only refres
  assert.equal(select(root,'queue'),true);assert.equal(renders,1);assert.equal(buttons[0]['aria-pressed'],'true');
  assert.equal(select(root,'invalid'),false);
 });
+
+test('pre-call research brief is prominent and does not infer missing websites',()=>{
+ const h=read('public','sbc-account-manager-v1.html'),j=read('public','sbc-account-manager-v1.js');
+ assert.match(h,/id="sbcAmPreCallBrief"/);
+ assert.match(j,/function renderPreCallBrief\(/);
+ assert.match(j,/research_reported_not_found/);
+ assert.match(j,/Website not yet verified/);
+ assert.match(j,/sourceNotes/);
+ assert.match(j,/sbc:spanish-language-report/);
+ assert.equal(j,read('browser_public','sbc-account-manager-v1.js'));
+ assert.equal(h,read('browser_public','sbc-account-manager-v1.html'));
+});

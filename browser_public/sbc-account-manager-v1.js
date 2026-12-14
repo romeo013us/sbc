@@ -27,6 +27,7 @@
   const status=$('sbcQuickStatus');
   if(status&&status.dataset.saved!=='yes')status.textContent=outcome==='DO_NOT_CONTACT'?
    'This immediately suppresses future outreach when saved.':
+   outcome==='SPANISH_CALLBACK'?'Route this business to the Spanish Call Station without changing CRM ownership.':
    outcome==='BAD_NUMBER'?'This removes the number from normal outreach pending new research.':
    'Save this internal CRM record; no call or message will be sent.';
  }
@@ -48,6 +49,26 @@
   $('sbcQuickSave').disabled=blocked;
   updateQuickForm();
  }
+ let spanishHandoffBusy=false;
+ async function reportSpanishBarrier(accountId){
+  const account=state.accounts.find(x=>String(x.id)===String(accountId));
+  const form=$('sbcManagerOutcomeForm'),status=$('sbcQuickStatus');
+  if(spanishHandoffBusy||state.role!=='account_manager'||state.portfolioStatus!=='verified'||!account||String(state.selected)!==String(accountId)||blockedAccount(account)||window.SBCCallCommandLiveV3?.isBusy())return;
+  const note=String(form.elements.note.value||'').trim();
+  const reason=('Spanish-speaking business — language barrier reported by assigned manager. '+note).slice(0,1000);
+  spanishHandoffBusy=true;status.textContent='Routing to the Spanish Call Station…';
+  try{
+   const res=await fetch('/api/sales/spanish-callbacks/'+encodeURIComponent(account.id)+'/move',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({managerReportedLanguage:true,reason})});
+   const d=await res.json().catch(()=>({}));
+   if(!res.ok||d.ok!==true||d.durable!==true)throw Error(d.error||'LANGUAGE_HANDOFF_UNCONFIRMED');
+   account.preferredContactLanguage='es';account.salesQueueState=d.queueState;
+   form.reset();pendingQuick=null;status.dataset.saved='yes';
+   status.textContent='Saved. Spanish callback queued; CRM ownership and call history preserved.';
+   renderAccountGrid();renderProfessionalWorkspace();document.dispatchEvent(new Event('sbc:crm-committed'));
+   window.SBCSpanishCallbacks?.reload();message('Spanish callback queued. No call or message was sent.');
+  }catch(e){status.textContent='Spanish handoff not confirmed: '+String(e.message||e)+'. Refresh or retry.';message(status.textContent,true);}
+  finally{spanishHandoffBusy=false;}
+ }
  async function submitQuickOutcome(event){
   event.preventDefault();
   const form=event.currentTarget,status=$('sbcQuickStatus');
@@ -58,6 +79,7 @@
   }
   const body={outcome:String(form.elements.outcome.value),
    note:String(form.elements.note.value||'').trim()};
+  if(body.outcome==='SPANISH_CALLBACK'){await reportSpanishBarrier(account.id);return;}
   const due=String(form.elements.dueDate.value||'');
   if(due&&['CONNECTED','FOLLOW_UP_REQUESTED'].includes(body.outcome))body.dueDate=due;
   if(!['CONNECTED','NO_ANSWER','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(body.outcome)||
@@ -627,7 +649,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
     'accountFacts','timeline','detailTitle','sbcAccountRevenuePlays']){
     const node=$(id);if(node)node.replaceChildren();
   }
-  for(const id of ['sbcAccountResearchV4','sbcAccountPlanV5']){
+  for(const id of ['sbcAccountResearchV4','sbcAccountPlanV5','sbcAmPreCallBriefBody','sbcAmPreCallProvider','sbcAmPreCallApprovedResearch']){
     const node=$(id);if(node)node.replaceChildren();
   }
   $('sbcAccountCount').textContent=state.portfolioStatus==='training'?'Training mode · account access unlocks after certification.':'Account list unavailable. Sign in or ask the owner for access.';
@@ -889,16 +911,68 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   return window.SBC_AI_SITE_HANDOFF.open(account,{serviceApi,openModal});
  }
  let apexHistoryEpoch=0;
+ function safePreCallUrl(value){
+  try{const u=new URL(String(value||''));return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password&&u.hostname?u.href:''}catch{return ''}
+ }
+ function renderPreCallBrief(data,account){
+  const host=$('sbcAmPreCallBriefBody');if(!host)return;
+  const p=data.profile||{},r=data.research||{},notes=Array.isArray(data.notes)?data.notes:[];
+  const website=safePreCallUrl(p.website),lookup=safePreCallUrl(r.googleBusinessUrl);
+  const assessment=r.websiteAssessment==='recorded_website'?'Website recorded — verify it is current':
+   r.websiteAssessment==='research_reported_not_found'?'No website found in recorded research — recheck before pitching':'Website not yet verified';
+  const business=String(p.businessName||account.businessName||'').trim(),address=String(p.address||'').trim();
+  const mapSearch=business?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent([business,address].filter(Boolean).join(' ')):'';
+  const external=(url,label)=>url?'<a class="button secondary" href="'+escapeHtml(url)+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(label)+'</a>':'';
+  const assets=[],gaps=[],verify=[];
+  if(r.websiteAssessment==='recorded_website')assets.push('Website recorded — verify current condition');
+  else if(r.websiteAssessment==='research_reported_not_found')gaps.push('Dedicated website — not found in recorded research');
+  else verify.push('Dedicated website — not verified');
+  if(r.googleBusinessPresence==='found')assets.push('Google Business Profile — found in research');
+  else if(r.googleBusinessPresence==='not_found')gaps.push('Google Business Profile — not found in recorded research');
+  else verify.push('Google Business Profile — not verified');
+  if(r.bookingPlatform)assets.push('Booking platform — '+r.bookingPlatform);
+  else verify.push('Online booking — not recorded');
+  if(p.email)assets.push('Business email — recorded');else verify.push('Business email — not recorded');
+  if(p.contactName)assets.push('Contact name — recorded, decision-making role unverified');else verify.push('Decision maker — not recorded');
+  if(p.phone)assets.push('Phone — recorded, check live readiness');else verify.push('Phone — missing from account');
+  const summaryList=(label,rows,empty)=>'<section><h4>'+escapeHtml(label)+'</h4>'+(rows.length?'<ul>'+rows.map(v=>'<li>'+escapeHtml(v)+'</li>').join('')+'</ul>':'<p>'+escapeHtml(empty)+'</p>')+'</section>';
+  const noteBlocks=[['Original research notes',r.notes],['Researcher findings',r.sourceNotes],['Verification tasks',r.verificationNotes]].filter(([,v])=>String(v||'').trim());
+  const language=account.preferredContactLanguage==='es'?'Spanish':account.preferredContactLanguage==='en'?'English':'Unknown';
+  const offer=blockedAccount(account)?'Internal review only. Do not contact.':r.websiteAssessment==='research_reported_not_found'?'If reverified and qualified, discuss Starter Website from $199; confirm current scope and price.':'Verify the current website and business needs before recommending a package.';
+  const opener=blockedAccount(account)?'No outreach permitted.':language==='Spanish'&&account.spanishCallbackCallable!==true?'Route to the Spanish Call Station; do not redial from the English queue.':'Hi, this is [your name] with Successful By Choice. Am I speaking with the person who handles your business website? Do you have a quick minute?';
+  host.innerHTML='<div class="sbc-am-pro-grid">'+[['Business',business],['Decision maker / contact',p.contactName||'Not verified'],['Phone',p.phone||'Not recorded'],['Industry',p.industry||'Not recorded'],['Website status',assessment],['Language preference',language],['Research source',r.source||'Not recorded'],['Evidence date',r.evidenceDate||'Not recorded'],['Next follow-up',data.followUp||'Not scheduled']].map(([label,value])=>'<div><strong>'+escapeHtml(label)+'</strong><p>'+escapeHtml(value)+'</p></div>').join('')+'</div>'+
+   '<div class="controls">'+external(lookup,'Open recorded Google business link')+external(mapSearch,'Find business on Google Maps (verify match)')+external(website,'Open recorded website')+'</div>'+
+   (r.recordedWebsiteStatus?'<p class="muted">Imported CRM status: '+escapeHtml(r.recordedWebsiteStatus)+' · not independent verification.</p>':'')+
+   '<div class="sbc-am-pro-grid sbc-lead-research-summary">'+summaryList('What the business has',assets,'No business assets recorded.')+summaryList('What research did not find',gaps,'No documented gaps. Do not assume missing services.')+summaryList('Needs verification',verify,'No additional checks listed.')+'</div>'+
+   (r.opportunityType&&r.opportunityType!=='Unclassified'?'<p><strong>Recorded opportunity:</strong> '+escapeHtml(r.opportunityType)+' · confirm with the business.</p>':'')+
+   '<h4>Original lead research notes</h4>'+(noteBlocks.length?noteBlocks.map(([label,value])=>'<p><strong>'+escapeHtml(label)+'</strong></p><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHtml(value)+'</p>').join(''):'<p>No original research notes attached to this account.</p>')+
+   '<h4>Last recorded interactions</h4>'+(notes.length?notes.slice(0,5).map(n=>'<div class="timeline-row"><strong>'+escapeHtml(n.outcome||'CRM note')+'</strong><p>'+escapeHtml(n.note)+'</p><small>'+escapeHtml(n.createdAt)+' · '+escapeHtml(n.authorName)+'</small></div>').join(''):'<p>No account interactions recorded yet.</p>')+
+   '<h4>Sales opportunity and opening</h4><p>'+escapeHtml(offer)+'</p><p>'+escapeHtml(opener)+'</p><p class="muted">Recorded details and research do not authorize calling or establish consent. Do not claim a website is missing until verified.</p>';
+ }
+ async function loadPreCallProviderEvidence(id,current){
+  const host=$('sbcAmPreCallProvider');if(!host)return;
+  host.textContent='Checking last provider-confirmed call…';
+  try{
+   const response=await fetch('/api/v6606/crm/account-portfolios/'+encodeURIComponent(id)+'/call-history',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
+   const data=await response.json().catch(()=>({}));
+   if(!current())return;
+   if(!response.ok||data.ok!==true||!Array.isArray(data.history))throw Error('CALL_HISTORY_UNAVAILABLE');
+   const latest=data.history[0];host.textContent=latest?'Last provider call: '+[latest.startedAt,latest.providerStatus||latest.status,Number.isInteger(latest.durationSeconds)?latest.durationSeconds+' seconds':'Duration not verified'].filter(Boolean).join(' · '):'No provider-confirmed call attempts recorded.';
+  }catch{if(current())host.textContent='Provider history unavailable — see Call Console for a retry.';}
+ }
  async function loadAccountHistoryV5(id){
   const epoch=++apexHistoryEpoch,account=state.accounts.find(a=>String(a.id)===String(id));
   const current=()=>epoch===apexHistoryEpoch&&state.portfolioStatus==='verified'&&String(state.selected)===String(id)&&state.accounts.includes(account);
   const initial=$('sbcApexNoteCount');if(initial)initial.textContent='Not loaded';
+  const brief=$('sbcAmPreCallBriefBody');if(brief)brief.textContent='Loading assigned account research and notes…';
+  void loadPreCallProviderEvidence(id,current);
   try{
    const response=await fetch('/api/v6606/crm/account-portfolios/'+encodeURIComponent(id)+'/history',
     {credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
    const data=await response.json().catch(()=>({}));
    if(!current())return;
    if(!response.ok||data.ok!==true||String(data.id)!==String(id)||!Array.isArray(data.notes))throw Error(data.code||'CRM_HISTORY_UNAVAILABLE');
+   renderPreCallBrief(data,account);
    const count=$('sbcApexNoteCount');if(count)count.textContent=String(apexBrief(state.portfolioStatus,account,miamiToday(),data.notes).historyCount)+(data.notes.length===25?' (latest 25)':'');
    const contact=$('sbcAmVerifiedContact');
    if(contact&&data.profile&&String(data.id)===String(id)){
@@ -908,25 +982,27 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
    $('timeline').innerHTML=(data.notes||[]).length?data.notes.map(n=>'<div class="timeline-row"><span class="tag">CRM note</span> '+
     escapeHtml(n.note)+'<div class="muted">'+escapeHtml(n.createdAt)+' · '+escapeHtml(n.authorName)+'</div></div>').join(''):
     '<p class="empty">No CRM account notes yet. All notes are attached to this existing business record.</p>';
-  }catch(error){if(current()){const count=$('sbcApexNoteCount');if(count)count.textContent='Unavailable';$('timeline').textContent='CRM history not confirmed: '+String(error.message||error);const contact=$('sbcAmVerifiedContact');if(contact)contact.textContent='CRM contact details could not be verified. Refresh this account.';}}
+  }catch(error){if(current()){if(brief)brief.textContent='Research and notes could not be verified. Refresh this account.';const count=$('sbcApexNoteCount');if(count)count.textContent='Unavailable';$('timeline').textContent='CRM history not confirmed: '+String(error.message||error);const contact=$('sbcAmVerifiedContact');if(contact)contact.textContent='CRM contact details could not be verified. Refresh this account.';}}
  }
  async function loadAccountResearchV4(id){
   let host=$('sbcAccountResearchV4');
   if(!host){host=document.createElement('section');host.id='sbcAccountResearchV4';host.className='account-card';$('accountDetail').appendChild(host);}
   host.textContent='Loading owner-approved account research…';
+  const summary=$('sbcAmPreCallApprovedResearch');if(summary)summary.textContent='Checking approved research…';
   try{
    const response=await fetch('/api/prospect-intelligence/v4/accounts/'+encodeURIComponent(id)+'/research',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
    const result=await response.json().catch(()=>({}));
-   if(state.selected!==id)return;
+   if(state.selected!==id||state.portfolioStatus!=='verified')return;
    if(!response.ok||result.ok!==true)throw Error(result.code||'RESEARCH_ACCESS_NOT_VERIFIED');
-   const list=result.research||[];
+   const list=Array.isArray(result.research)?result.research:[];
+   if(summary)summary.textContent=list.length?list.slice(0,3).map(x=>String(x.nextAction||'Review approved research')).join(' · '):'No approved V4 findings attached.';
    if(!list.length){host.innerHTML='<h3>Approved Account Research</h3><p>No owner-reviewed V4 findings attached to this account yet.</p>';return}
    host.innerHTML='<h3>Approved Account Research</h3><p class="muted">Evidence-based suggestions; no automatic contact, charge or ranking promise.</p>'+
     list.map(r=>'<article class="timeline-row"><strong>'+escapeHtml(r.business?.businessName||'Business')+'</strong>'+
     '<p>Evidence: '+escapeHtml(r.opportunity?.verification||'unverified')+' · Priority: '+escapeHtml(r.opportunity?.score??'Not verified')+'</p>'+
     '<p>'+escapeHtml(r.nextAction)+'</p><p class="muted">Audit: '+escapeHtml(r.opportunity?.evidenceDate||'Unverified')+
     ' · '+escapeHtml(r.opportunity?.outreach?.action||'VERIFY_PERMISSION')+'</p></article>').join('');
-  }catch(e){if(state.selected===id)host.textContent='Research access not verified. Ask the owner to check assignment. '+String(e.message||e)}
+  }catch(e){if(state.selected===id&&state.portfolioStatus==='verified'){host.textContent='Research access not verified. Ask the owner to check assignment. '+String(e.message||e);if(summary)summary.textContent='Approved research unavailable.';}}
  }
 
  async function loadAccountPlanV5(id){
@@ -1090,6 +1166,9 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   }catch(error){message(error.message,true)}
  });
  $('sbcManagerOutcomeForm').addEventListener('submit',submitQuickOutcome);
+ $('sbcSpanishHandoffQuick')?.addEventListener('click',()=>reportSpanishBarrier(state.selected));
+ document.addEventListener('sbc:spanish-language-report',e=>reportSpanishBarrier(e.detail?.accountId));
+
  $('sbcManagerOutcomeForm').elements.outcome.addEventListener('change',()=>{ $('sbcQuickStatus').dataset.saved='';updateQuickForm();});
  $('socialCustomer').addEventListener('change',()=>{if(state.portfolioStatus==='verified')socialLoad().catch(e=>message(e.message,true));});
  $('socialForm').addEventListener('submit',async e=>{e.preventDefault();if(state.portfolioStatus!=='verified'){message('Exploration only · no social draft was saved.',true);return;}try{const f=e.target;

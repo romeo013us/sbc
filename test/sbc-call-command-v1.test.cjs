@@ -43,7 +43,7 @@ test('mirrors and actual Account Manager integration are installed',()=>{
  for(const name of ['sbc-call-command-v1.js','sbc-call-command-v1.css','sbc-account-manager-v1.js','sbc-account-manager-v1.html'])
   assert.equal(read('public/'+name),read('browser_public/'+name),name+' must be mirrored');
  const html=read('public/sbc-account-manager-v1.html'),js=read('public/sbc-account-manager-v1.js');
- assert(html.includes('/sbc-call-command-v1.js?v=1'));
+ assert.match(html,/src="\/sbc-call-command-v1\.js\?v=[a-zA-Z0-9._-]+"/);
  assert(html.includes('/sbc-call-command-v1.css?v=1'));
  assert(js.includes('SBCCallCommand?.open'));
  assert(js.includes('SBCCallCommand?.saved'));
@@ -56,4 +56,11 @@ test('mirrors and actual Account Manager integration are installed',()=>{
  assert.equal(read('public/sbc-call-command-live-v3.css'),read('browser_public/sbc-call-command-live-v3.css'));
 
  assert(js.includes("['owner','account_manager'].includes(state.role)"));
+});
+
+test('Spanish handoffs leave ordinary English review while assigned bilingual callbacks remain visible',()=>{
+ const a={id:'a',phone:'3055550198',preferredContactLanguage:'es',salesQueueState:'spanish_callback'};
+ const b={...a,id:'b',salesQueueState:'callback_assigned',spanishCallbackCallable:true};
+ const c={id:'c',phone:'3055550199'};
+ assert.deepEqual(command.reviewQueue([a,b,c],now).map(x=>x.id).sort(),['b','c']);
 });

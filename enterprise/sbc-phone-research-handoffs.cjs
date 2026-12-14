@@ -35,9 +35,9 @@ function plan({tenant,rows,customers,users,researcherId,now=Date.now()}){
  const aligned=new Set(assigned.filter(r=>state.get(r.id)==='ALIGNED'&&phone(r.phone)).map(r=>r.assigned_to));
  let systemHeld=0;const candidates=[];
  for(const r of assigned){
-  if(state.get(r.id)!=='RESEARCH_REQUIRED'||!eligibleStatus(r.status))continue;
-  const c=byCustomer.get(r.id);
-  if(!c||isSuppressed(c,c)||c.emailOptOut||c.smsOptOut||c.sbcSmsOptOut||c._recoveryProjection||c.test||c.isTestRecord||String(c.phone??'').trim()||String(r.phone??'').trim())continue;
+  if(!['RESEARCH_REQUIRED','INVALID_SQL_PHONE'].includes(state.get(r.id))||!eligibleStatus(r.status))continue;
+  const c=byCustomer.get(r.id),raw=String(r.phone??'').trim();
+  if(!c||isSuppressed(c,c)||c.emailOptOut||c.smsOptOut||c.sbcSmsOptOut||c._recoveryProjection||c.test||c.isTestRecord||phone(raw)||String(c.phone??'').trim()!==raw)continue;
   if(!aligned.has(r.assigned_to)){systemHeld++;continue;}
   candidates.push({id:r.id,managerId:r.assigned_to,name:String(c.businessName||'').trim().slice(0,180)});
  }
@@ -70,7 +70,7 @@ async function cycle({pool,tenant,getDb,canWrite,serialize,save,researcherId,clo
    if(!p.assignee||!candidate.name){held++;continue;}
    if(created.length>=limit){remaining++;continue;}
    const stamp=new Date(clock()).toISOString();
-   created.push({id,tenantId:tenant,customerId:candidate.id,customerName:candidate.name,title:'Verify business phone · '+candidate.name,dueAt:new Date(clock()+86400000).toISOString(),type:'Research',priority:'High',status:'Open',notes:'Both assigned CRM sources have a blank phone field. Verify the public business phone from the official business website or business listing; record evidence URL and the date checked. If no reliable number exists, report that result. Do not call, message, overwrite CRM, change assignment or infer consent. Submit evidence for owner review.',assignedTo:p.assignee.id,assignedToName:p.assignee.name,createdBy:'sbc-phone-research-automation',createdAt:stamp,updatedAt:stamp,phoneResearchHandoff:true,contactAuthorized:false});
+   created.push({id,tenantId:tenant,customerId:candidate.id,customerName:candidate.name,title:'Verify business phone · '+candidate.name,dueAt:new Date(clock()+86400000).toISOString(),type:'Research',priority:'High',status:'Open',notes:'Both assigned CRM sources agree on a missing or invalid phone field. Verify the public business phone from the official business website or business listing; record evidence URL and the date checked. If no reliable number exists, report that result. Do not call, message, overwrite CRM, change assignment or infer consent. Submit evidence for owner review.',assignedTo:p.assignee.id,assignedToName:p.assignee.name,createdBy:'sbc-phone-research-automation',createdAt:stamp,updatedAt:stamp,phoneResearchHandoff:true,contactAuthorized:false});
   }
   if(created.length){
    gate();if(getDb()!==db)throw Error('AGENT_EVIDENCE_UNVERIFIED');
@@ -106,9 +106,9 @@ function planOwnerBacklog({tenant,rows,customers,tasks,persistedTasks,managerId=
  const recovery=require('./sbc-phone-recovery-v66137.cjs');
  for(const r of rows){
   if(managerId!==null&&String(r.assigned_to||'')!==managerId)continue;
-  if(String(r.phone??'').trim())continue;missing++;
+  const raw=String(r.phone??'').trim();if(phone(raw))continue;missing++;
   const c=byCustomer.get(r.id),name=String(c?.businessName||'').trim(),manager=String(r.assigned_to||'');
-  if(!scope(c,tenant)||!name||name.length>250||name!==String(r.business_name||'').trim()||String(c.phone??'').trim()||String(c.assignedTo||'')!==manager||String(c.status||'')!==String(r.status||'')||!eligibleStatus(r.status)||isSuppressed(r,c)||c.do_not_call||c.emailOptOut||c.smsOptOut||c.sbcSmsOptOut||c._recoveryProjection||c.test||c.isTestRecord||recovery.isHeld(c)){held++;continue;}
+  if(!scope(c,tenant)||!name||name.length>250||name!==String(r.business_name||'').trim()||String(c.phone??'').trim()!==raw||String(c.assignedTo||'')!==manager||String(c.status||'')!==String(r.status||'')||!eligibleStatus(r.status)||isSuppressed(r,c)||c.do_not_call||c.emailOptOut||c.smsOptOut||c.sbcSmsOptOut||c._recoveryProjection||c.test||c.isTestRecord||recovery.isHeld(c)){held++;continue;}
   if(local.has(r.id)||durable.has(r.id)||byTask.has(key(tenant,r.id))||byPersisted.has(key(tenant,r.id))){
    const l=local.get(r.id),d=durable.get(r.id);
    if(l&&d&&String(l.id)===String(d.id)&&byTask.get(String(l.id))===l&&byPersisted.get(String(d.id))===d&&l.status===d.status&&String(l.assignedTo||'')===String(d.assignedTo||''))covered++;else held++;

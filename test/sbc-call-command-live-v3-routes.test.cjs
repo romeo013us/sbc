@@ -219,7 +219,10 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   cached.salesQueueState='callback_assigned';
   cached.salesCallbackAssignedTo='m1';
   rejected=await request('GET',url+'/call-readiness');
-  assert.equal(rejected.data.liveCallAvailable,true,'already assigned callback needs no additional approval');
+  assert.equal(rejected.data.liveCallAvailable,false,'Spanish callback requires an owner-approved bilingual AM, not individual call approval');
+  cached.salesQueueState='spanish_callback';cached.salesCallbackAssignedTo='';
+  assert.equal((await request('GET',url+'/call-readiness')).data.liveCallAvailable,false,'unclaimed Spanish handoff must not remain callable by English AM');
+  cached.salesQueueState='callback_assigned';cached.salesCallbackAssignedTo='m1';
   cached.salesCallbackAssignedTo='another-rep';
   assert.equal((await request('GET',url+'/call-readiness')).data.liveCallAvailable,false);
   cached.salesCallbackAssignedTo='m1';

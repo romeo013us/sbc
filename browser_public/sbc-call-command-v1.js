@@ -34,6 +34,7 @@
   return accounts.filter(a=>{
    const id=String(a?.id||'');
    if(!id||seen.has(id)||isSuppressed(a)||!cleanPhone(a.phone))return false;
+   if((a.preferredContactLanguage==='es'||['spanish_callback','callback_assigned'].includes(a.salesQueueState))&&a.spanishCallbackCallable!==true)return false;
    seen.add(id);return true;
   }).sort((a,b)=>{
    const due=x=>{const s=String(x?.followUp||'').slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(s)?Date.parse(s+'T00:00:00Z'):Infinity};
