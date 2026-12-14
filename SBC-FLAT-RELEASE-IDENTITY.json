@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "version": "66.0.0",
-  "sourceCommit": "35c7c66376052c26a2275af524a12d4a3cbb5c86",
-  "sourceFingerprint": "840fa56585fa0b7ab2f32c5cf0e0970e12fed770b87be1ad031ce7c27c9737e5",
+  "sourceCommit": "edacbcf72bea4f26c3a97588cc73e9b7a8f1cb42",
+  "sourceFingerprint": "b9c287c0e3b42acefc531871519708d25004f952ee70a7d9ccff72a8dec1fe27",
   "serverSha256": "34e2de933016a4029b67cd454d9e8017d36ef00d5e82ea8ac7bdcb0362deeb4d",
   "runtimePatch": "v66.0.24-static-assets-routed",
   "runtimePatchFrom": "a-sbc-master",
-  "stagedInventorySha256": "1f574698adaefac72643c4021b755b170732f7c5fea5be9e5fcdaf8b3b93e74f",
+  "stagedInventorySha256": "97e7e1793d49f68a8036f1d891f286bb3868821e30d6fda09ec85a154dcefadd",
   "candidateOnly": true,
   "baselineSourceCommit": "f5d95fbef4ce2669e0f2e7bd06e9827e652dd604",
   "productionCertified": false,
   "academyRelease": "66.171",
-  "academyMediaManifestSha256": "21f6bb2285de512615558877a0421d3487220b843782bbdc5f9b990877371843"
+  "academyMediaManifestSha256": "5363d243f459dbd579b4a0e716bbdd8f69ad8d4812cfef572c319155a0307bec"
 }
