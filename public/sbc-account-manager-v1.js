@@ -27,6 +27,7 @@
   const status=$('sbcQuickStatus');
   if(status&&status.dataset.saved!=='yes')status.textContent=outcome==='DO_NOT_CONTACT'?
    'This immediately suppresses future outreach when saved.':
+   outcome==='SPANISH_CALLBACK'?'Route this business to the Spanish Call Station without changing CRM ownership.':
    outcome==='BAD_NUMBER'?'This removes the number from normal outreach pending new research.':
    'Save this internal CRM record; no call or message will be sent.';
  }
@@ -48,6 +49,26 @@
   $('sbcQuickSave').disabled=blocked;
   updateQuickForm();
  }
+ let spanishHandoffBusy=false;
+ async function reportSpanishBarrier(accountId){
+  const account=state.accounts.find(x=>String(x.id)===String(accountId));
+  const form=$('sbcManagerOutcomeForm'),status=$('sbcQuickStatus');
+  if(spanishHandoffBusy||state.role!=='account_manager'||state.portfolioStatus!=='verified'||!account||String(state.selected)!==String(accountId)||blockedAccount(account)||window.SBCCallCommandLiveV3?.isBusy())return;
+  const note=String(form.elements.note.value||'').trim();
+  const reason=('Spanish-speaking business — language barrier reported by assigned manager. '+note).slice(0,1000);
+  spanishHandoffBusy=true;status.textContent='Routing to the Spanish Call Station…';
+  try{
+   const res=await fetch('/api/sales/spanish-callbacks/'+encodeURIComponent(account.id)+'/move',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({managerReportedLanguage:true,reason})});
+   const d=await res.json().catch(()=>({}));
+   if(!res.ok||d.ok!==true||d.durable!==true)throw Error(d.error||'LANGUAGE_HANDOFF_UNCONFIRMED');
+   account.preferredContactLanguage='es';account.salesQueueState=d.queueState;
+   form.reset();pendingQuick=null;status.dataset.saved='yes';
+   status.textContent='Saved. Spanish callback queued; CRM ownership and call history preserved.';
+   renderAccountGrid();renderProfessionalWorkspace();document.dispatchEvent(new Event('sbc:crm-committed'));
+   window.SBCSpanishCallbacks?.reload();message('Spanish callback queued. No call or message was sent.');
+  }catch(e){status.textContent='Spanish handoff not confirmed: '+String(e.message||e)+'. Refresh or retry.';message(status.textContent,true);}
+  finally{spanishHandoffBusy=false;}
+ }
  async function submitQuickOutcome(event){
   event.preventDefault();
   const form=event.currentTarget,status=$('sbcQuickStatus');
@@ -58,6 +79,7 @@
   }
   const body={outcome:String(form.elements.outcome.value),
    note:String(form.elements.note.value||'').trim()};
+  if(body.outcome==='SPANISH_CALLBACK'){await reportSpanishBarrier(account.id);return;}
   const due=String(form.elements.dueDate.value||'');
   if(due&&['CONNECTED','FOLLOW_UP_REQUESTED'].includes(body.outcome))body.dueDate=due;
   if(!['CONNECTED','NO_ANSWER','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(body.outcome)||
@@ -1090,6 +1112,9 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   }catch(error){message(error.message,true)}
  });
  $('sbcManagerOutcomeForm').addEventListener('submit',submitQuickOutcome);
+ $('sbcSpanishHandoffQuick')?.addEventListener('click',()=>reportSpanishBarrier(state.selected));
+ document.addEventListener('sbc:spanish-language-report',e=>reportSpanishBarrier(e.detail?.accountId));
+
  $('sbcManagerOutcomeForm').elements.outcome.addEventListener('change',()=>{ $('sbcQuickStatus').dataset.saved='';updateQuickForm();});
  $('socialCustomer').addEventListener('change',()=>{if(state.portfolioStatus==='verified')socialLoad().catch(e=>message(e.message,true));});
  $('socialForm').addEventListener('submit',async e=>{e.preventDefault();if(state.portfolioStatus!=='verified'){message('Exploration only · no social draft was saved.',true);return;}try{const f=e.target;
