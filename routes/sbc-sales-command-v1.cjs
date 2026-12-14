@@ -167,6 +167,32 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    return res.json({ok:true,readOnly:true,result,recoveryRequired:typeof ctx.recoveryRequired==='function'?ctx.recoveryRequired():null,writerReady:typeof ctx.canWrite==='function'?ctx.canWrite():null});
   }catch(e){return error(res,e)}
  });
+ // Phase 12B: read-only provider comparison for one recorded commercial payment.
+ app.get('/api/owner/sales-command/payment-readback/:orderId',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+   const {ctx,t}=gate(req);
+   if(Number(req.user?.tenantId??req.user?.tenant_id)!==t)throw Object.assign(Error('SALES_COMMAND_TENANT_MISMATCH'),{status:403});
+   const orderId=CALC.id(req.params.orderId);
+   const orders=ctx.db?.orders,customers=ctx.db?.customers;
+   if(!Array.isArray(orders)||!Array.isArray(customers)||orders.length>50000||customers.length>50000)throw Error('ORDER_SNAPSHOT_UNVERIFIED');
+   const belongs=x=>Number(x?.tenantId??x?.tenant_id)===t&&(x.tenantId==null||x.tenant_id==null||Number(x.tenantId)===Number(x.tenant_id));
+   const scoped=orders.filter(belongs),found=scoped.filter(o=>String(o.id)===orderId);
+   if(found.length!==1)throw Error('ORDER_IDENTITY_UNVERIFIED');
+   const o=found[0],proof=MONEY.proofFields(o),customerId=String(o.customerId??o.customer_id??'');
+   const matched=customers.filter(c=>belongs(c)&&String(c.id)===customerId);
+   if(!customerId||matched.length!==1||TRUTH.isQaOrder(o,matched[0])||[o,matched[0],o.parsed,o.metadata,TRUTH.parseNotes(o)].some(x=>x&&(x.isTest===true||x.testMode===true||x.sandbox===true||x.isDemo===true||x.demo===true||x.sbcTest===true||[x.environment,x.squareEnvironment,x.squarePaymentEnvironment].some(v=>/^(sandbox|test|demo|development)$/i.test(String(v||''))))))throw Error('REAL_ORDER_REQUIRED');
+   if(!proof.id||!proof.order||scoped.filter(x=>MONEY.proofFields(x).id===proof.id).length!==1||scoped.filter(x=>MONEY.proofFields(x).order===proof.order).length!==1)throw Error('PAYMENT_IDENTITY_UNVERIFIED');
+   const amount=Number(o.price??o.total),expectedCents=Math.round(amount*100);
+   if(!Number.isSafeInteger(expectedCents)||expectedCents<=0||Math.abs(amount*100-expectedCents)>0.0001)throw Error('ORDER_AMOUNT_INVALID');
+   const [rows]=await ctx.mysqlPool.query('SELECT gross_cents,refund_cents,square_payment_hash FROM sbc_sales_credit_v1 WHERE tenant_id=? AND order_id=? LIMIT 2',[t,orderId]);
+   if(!Array.isArray(rows)||rows.length>1)throw Error('CREDIT_IDENTITY_UNVERIFIED');
+   const row=rows[0],credit=row?{grossCents:row.gross_cents==null?null:Number(row.gross_cents),refundCents:row.refund_cents==null?null:Number(row.refund_cents),paymentHash:row.square_payment_hash}:null;
+   const result=await require('../enterprise/sbc-am-square-readback-v1.cjs').audit({tenantId:t,orderId,providerOrderId:proof.order,paymentId:proof.id,expectedCents,credit},{
+    enabled:process.env.SBC_SQUARE_READBACK_ENABLED==='YES',tenantId:Number(process.env.SBC_SQUARE_READBACK_TENANT_ID),locationId:process.env.SBC_SQUARE_READBACK_LOCATION_ID,token:process.env.SBC_SQUARE_READBACK_TOKEN,apiVersion:process.env.SQUARE_API_VERSION||'2026-09-16'});
+   return res.json({ok:true,readOnly:true,result});
+  }catch(e){return error(res,e)}
+ });
  // Read-only policy reference, not an activation or compensation mutation.
  app.get('/api/sbc/workforce/policy-guide',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
