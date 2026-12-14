@@ -142,8 +142,9 @@
   const assigned=new Set(accounts.filter(a=>a&&a.id!=null).map(a=>String(a.id)));
   return rows.find(row=>row&&row.customerId!=null&&assigned.has(String(row.customerId)))||null;
  }
- function apexPage(rows,index){
-  const size=40,total=Math.max(1,Math.ceil(rows.length/size));
+ function apexPage(rows,index,size=40){
+  size=Number.isSafeInteger(size)&&size>0&&size<=40?size:40;
+  const total=Math.max(1,Math.ceil(rows.length/size));
   index=Math.min(total-1,Math.max(0,Number.isSafeInteger(index)?index:0));
   return {rows:rows.slice(index*size,(index+1)*size),index,total};
  }
@@ -502,7 +503,7 @@
   const source=queueView==='calls'?(window.SBCCallCommand?.reviewQueue(state.accounts)||[]):state.accounts;
   const matches=source.filter(a=>!term||
    [a.businessName,a.contactName,a.phone,a.id,a.city].some(v=>String(v??'').toLowerCase().includes(term)));
-  const page=apexPage(matches,apexIndex),shown=page.rows,count=matches.length,spanish=state.lang==='es';apexIndex=page.index;
+  const page=apexPage(matches,apexIndex,10),shown=page.rows,count=matches.length,spanish=state.lang==='es';apexIndex=page.index;
   if(pager&&state.portfolioStatus==='verified'&&page.total>1){pager.hidden=false;$('sbcApexPrev').disabled=page.index===0;$('sbcApexNext').disabled=page.index>=page.total-1;$('sbcApexPageStatus').textContent=(spanish?'Página ':'Page ')+(page.index+1)+' / '+page.total+' · '+count+' loaded matches';}
   if(state.accounts.length===0){
    $('sbcAccountCount').textContent=spanish?'No hay cuentas asignadas.':'No assigned accounts.';
@@ -521,11 +522,10 @@
    return;
   }
   $('accountGrid').innerHTML=shown.map(a=>
-   '<article class="account-card"><span class="status">'+escapeHtml(a.status||'Account')+'</span>'+
-   '<h3>'+escapeHtml(a.businessName||'Business name not recorded')+'</h3>'+
-   
-   '<div class="meta">'+escapeHtml(a.phoneStatus==='invalid'?'Invalid phone · needs research':a.phone||'Phone not recorded')+'</div>'+productionReview(a)+
-   '<button class="button secondary" data-action="open-account" data-id="'+escapeHtml(a.id)+'">'+(queueView==='calls'?'Open call console':'Open account')+'</button></article>'
+   '<article class="account-card sbc-am-account-row"><div class="sbc-am-row-business"><h3>'+escapeHtml(a.businessName||'Business name not recorded')+'</h3>'+productionReview(a)+'</div>'+
+   '<div class="meta sbc-am-row-phone">'+escapeHtml(a.phoneStatus==='invalid'?'Invalid phone · needs research':a.phone||'Phone not recorded')+'</div>'+
+   '<span class="status">'+escapeHtml(a.status||'Account')+'</span>'+
+   '<button class="button secondary" data-action="open-account" data-id="'+escapeHtml(a.id)+'" aria-label="'+escapeHtml((queueView==='calls'?'Open call console for ':'Open account for ')+(a.businessName||'business'))+'">'+(queueView==='calls'?'Open call console':'Open account')+'</button></article>'
   ).join('');
  }
  async function signOut(){
@@ -1050,6 +1050,21 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
    if(event.key==='Enter'){event.preventDefault();$('sbcAmManualReview').click();}
   });
  }
+ // Section switches change presentation only; no dial, account write or policy change.
+ function selectAmPane(root,choice){
+  if(!root||!['view-calls','view-accounts'].includes(root.id))return false;
+  const allowed=root.id==='view-calls'?['queue','dialer','review']:['queue','review'];
+  if(!allowed.includes(choice))return false;
+  if(root.dataset.amPane!==choice&&window.SBCCallCommandLiveV3?.isBusy()){
+   message('End the active call before changing Call Center sections.',true);return false;
+  }
+  root.dataset.amPane=choice;
+  root.querySelectorAll('[data-am-pane-choice]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.amPaneChoice===choice)));
+  if(choice==='queue')renderAccountGrid();
+  if(choice==='review')window.SBC_FREE_ACTIONS_V1?.refresh?.();
+  return true;
+ }
+ for(const root of [$('view-calls'),$('view-accounts')])root?.querySelectorAll('[data-am-pane-choice]').forEach(b=>b.addEventListener('click',()=>selectAmPane(root,b.dataset.amPaneChoice)));
  $('sbcAmWorkspaceSearch').addEventListener('input',renderWorkspaceFinder);
  document.querySelectorAll('.tab[data-view]').forEach(b=>b.addEventListener('click',()=>page(b.dataset.view)));
  $('guidedMyLesson').onclick=()=>{page('academy');$('sbcAmMyProgress').open=false;};
