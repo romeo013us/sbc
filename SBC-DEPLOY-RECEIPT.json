@@ -1,6 +1,6 @@
 {
-  "sourceCommit": "f85600c3672e0af06f576435524aaf3a008a713b",
-  "sourceFingerprint": "a214e7f929b796d8bae73bafb442121ebcb8c493a699bfbb3d90b7c882cd036c",
+  "sourceCommit": "a6be9c40b8d9ceb1920672da930293b5d4641d99",
+  "sourceFingerprint": "42aaf3df4b9cb3e9fcdf92027c818d7ba714405d92bf3c56a96468b9c4aa5f48",
   "artifactType": "server.js",
   "artifactSha256": "215911f7d7e08f09df3f55b14b9fe37f42da108ba64bc45febc25aa862791afd",
   "buildBranch": "a-sbc-master",
