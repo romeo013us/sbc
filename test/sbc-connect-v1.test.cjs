@@ -332,3 +332,24 @@ test('Connect schema inspection distinguishes compatible signed BIGINT display w
  cols[0][1]='bigint(20) unsigned';assert.deepEqual(await inspect(conn),{exists:true,schemaVerified:false});
  await assert.rejects(inspect({query:async()=>{throw Error('private database connection details')}}),/CONNECT_SCHEMA_INSPECTION_UNAVAILABLE/);
 });
+
+test('Connect exposes safe activation diagnostics without bypassing activation or writer protection',async()=>{
+ const {runWithTenantContext}=require('../enterprise/tenant-context.cjs'),routes=new Map(),owner={id:'owner',tenantId:1,role:'owner'};
+ const ctx={db:{users:[owner]},mysqlPool:{query:async()=>{throw Error('unexpected message query')},getConnection:async()=>{throw Error('private details')}},connectWriterReady:()=>true,connectActivation:{read:async()=>{throw Error('private vault details')}}};
+ const app={get:(p,...h)=>routes.set('GET '+p,h.at(-1)),post:(p,...h)=>routes.set('POST '+p,h.at(-1))};
+ require('../routes/sbc-connect-v1.cjs').register(app,{auth:()=>{},getContext:()=>ctx,tenantForRead:()=>1,requireActivation:true});
+ const response=()=>({code:200,status(n){this.code=n;return this},json(x){this.body=x;return this},setHeader(){}});
+ const r=response();await runWithTenantContext({tenantId:1,actorId:'owner',role:'owner'},()=>routes.get('GET /api/sbc/connect/v1/inbox')({user:owner},r));
+ assert.equal(r.code,503);assert.equal(r.body.error,'CONNECT_VAULT_READ_UNAVAILABLE');assert.doesNotMatch(JSON.stringify(r.body),/private/);
+});
+test('messaging draft retry guard preserves request identity until confirmed',()=>{
+ const s=fs.readFileSync('public/sbc-connect-v1.js','utf8');
+ assert.match(s,/function pendingMessageRequest\(/);
+ const a=s.indexOf('function pendingMessageRequest('),b=s.indexOf('\nfunction unavailable(',a);
+ assert(a>=0&&b>a);
+ const f=new Function(s.slice(a,b)+';return pendingMessageRequest')();
+ const id=()=> 'a1234567-1234-4234-8234-123456789abc';
+ const p=f(null,{to:'owner',priority:'normal',message:'Help'},id);
+ assert.equal(f(p,{to:'owner',priority:'normal',message:'Help'},id).id,p.id);
+ assert.throws(()=>f(p,{to:'owner',priority:'normal',message:'Changed'},id),/unconfirmed/i);
+});
