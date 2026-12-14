@@ -152,3 +152,21 @@ test('provider application setup is bound to the exact dedicated webhook and acc
  assert.equal(new URLSearchParams(createCalls[1].body).get('VoiceUrl'),dedicated.voice_url);
  await assert.rejects(v3.ensureDedicatedApp(cfg,{legacySid:dedicated.sid,request}),/PROVIDER_APP_CONFLICT/);
 });
+
+test('local microphone check releases every audio track without placing or recording a call',async()=>{
+ const ui=require('../public/sbc-call-command-live-v3.js');
+ let stopped=0,requests=0;
+ const mic={getUserMedia:async options=>{requests++;assert.deepEqual(options,{audio:true,video:false});return {getAudioTracks:()=>[{readyState:'live',enabled:true}],getTracks:()=>[{stop:()=>stopped++},{stop:()=>stopped++}]}}};
+ assert.equal(await ui.checkMicrophone(mic),true);
+ assert.equal(requests,1);assert.equal(stopped,2);
+ await assert.rejects(ui.checkMicrophone({getUserMedia:async()=>{throw Object.assign(Error('denied'),{name:'NotAllowedError'})}}),/Microphone permission denied/);
+ await assert.rejects(ui.checkMicrophone(null),/Microphone access unavailable/);
+ let ended=0;
+ await assert.rejects(ui.checkMicrophone({getUserMedia:async()=>({getAudioTracks:()=>[],getTracks:()=>[{stop:()=>ended++}]})}),/No active microphone/);
+ assert.equal(ended,1);
+ for(const role of ['owner','account_manager']){
+  const html=ui.render({account:{id:'x',phone:'+13055550147'},role,lang:'en'});
+  assert.match(html,/sbcCcV3AudioCheck/);
+  assert.match(html,/No call is placed/);
+ }
+});

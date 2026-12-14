@@ -32,32 +32,47 @@ test('refresh is blocked during calls and concurrent refreshes share one workspa
 test('published workstation source mirror is identical',()=>assert.equal(source,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-manager-v1.js'),'utf8')));
 
 const phoneSource=fs.readFileSync(path.join(__dirname,'../public/sbc-call-command-live-v3.js'),'utf8');
-function phoneFixture(){
+function phoneFixture({getUserMedia=async()=>({getAudioTracks:()=>[{readyState:'live',enabled:true}],getTracks:()=>[{stop(){}}]})}={}){
  const nodes=new Map(),pending=[],devices=[];
  function node(){return {dataset:{},hidden:false,disabled:false,textContent:'',innerHTML:'',appendChild(){},replaceChildren(){},remove(){},querySelector(){return null},addEventListener(){},querySelectorAll(){return []}};}
  const host=node(),root=node();nodes.set('sbcCallCommandLiveV3',host);nodes.set('sbcCallCommandV1',root);
  for(const id of ['sbcCcV3Status','sbcCcV3Call','sbcCcV3End','sbcCcV3Mute','sbcCcV3Timer','sbcCcV3Pill','sbcCcV3HistoryRows'])nodes.set(id,node());
- const W={isSecureContext:true,crypto:{randomUUID:()=> '00000000-0000-4000-8000-000000000001'},document:{getElementById:id=>nodes.get(id)||null,removeEventListener(){}},
+ const W={isSecureContext:true,navigator:{mediaDevices:{getUserMedia}},crypto:{randomUUID:()=> '00000000-0000-4000-8000-000000000001'},document:{getElementById:id=>nodes.get(id)||null,removeEventListener(){}},
  fetch:async(url)=>{if(url.endsWith('/call-start'))return new Promise(resolve=>pending.push(data=>resolve({ok:true,json:async()=>data})));return {ok:true,json:async()=>({ok:true,liveCallAvailable:true,history:[]})}},
  Twilio:{Device:class {constructor(token){this.token=token;devices.push(this)}async connect(){this.connected=true;return {disconnect(){},on(){}}}destroy(){this.destroyed=true}}}};
  const mod={exports:{}};
- const exportContract='return Object.freeze({open,openManual,close,isBusy,render,statusText,readableReason});';
+ const exportContract='return Object.freeze({open,openManual,close,isBusy,render,statusText,readableReason,checkMicrophone});';
  assert(phoneSource.includes(exportContract),'phone fixture must instrument the actual exported console contract');
- const instrumented=phoneSource.replace(exportContract,'return Object.freeze({open,openManual,close,isBusy,render,statusText,readableReason,start,end,refresh});');
+ const instrumented=phoneSource.replace(exportContract,'return Object.freeze({open,openManual,close,isBusy,render,statusText,readableReason,checkMicrophone,start,end,refresh});');
  new Function('window','module','setInterval','clearInterval',instrumented)(W,mod,()=>1,()=>{});
  const dialer=mod.exports;dialer.open({account:{id:'a'},role:'account_manager'});
  return {dialer,pending,devices,nodes};
 }
+async function flushMicrotasks(){for(let i=0;i<8;i++)await Promise.resolve();}
 test('cancel while server authorization is pending does not instantiate a Twilio device',async()=>{
- const f=phoneFixture();await f.dialer.refresh();const attempt=f.dialer.start();
+ const f=phoneFixture();await f.dialer.refresh();const attempt=f.dialer.start();await flushMicrotasks();
  assert.equal(f.pending.length,1);f.dialer.end();f.pending[0]({ok:true,token:'old-token',attemptId:'old'});
  await attempt;assert.equal(f.devices.length,0);assert.equal(f.dialer.isBusy(),false);
 });
 test('old authorization response cannot interrupt a subsequent call',async()=>{
- const f=phoneFixture();await f.dialer.refresh();const old=f.dialer.start();f.dialer.end();await f.dialer.refresh();
- const fresh=f.dialer.start();assert.equal(f.pending.length,2);
+ const f=phoneFixture();await f.dialer.refresh();const old=f.dialer.start();await flushMicrotasks();f.dialer.end();await f.dialer.refresh();
+ const fresh=f.dialer.start();await flushMicrotasks();assert.equal(f.pending.length,2);
  f.pending[1]({ok:true,token:'new-token',attemptId:'new'});await fresh;assert.equal(f.dialer.isBusy(),true);
  f.pending[0]({ok:true,token:'old-token',attemptId:'old'});await old;
  assert.equal(f.devices.length,1);assert.equal(f.devices[0].token,'new-token');assert.equal(f.devices[0].destroyed,undefined);assert.equal(f.dialer.isBusy(),true);f.dialer.end();
+});
+test('cancel during microphone permission never requests authorization and releases late tracks',async()=>{
+ let allow,stopped=0;
+ const f=phoneFixture({getUserMedia:()=>new Promise(resolve=>{allow=resolve})});
+ await f.dialer.refresh();const attempt=f.dialer.start();
+ assert.equal(f.pending.length,0);assert.equal(f.dialer.isBusy(),true);
+ f.dialer.end();allow({getAudioTracks:()=>[{readyState:'live',enabled:true}],getTracks:()=>[{stop(){stopped++}}]});
+ await attempt;assert.equal(stopped,1);assert.equal(f.pending.length,0);assert.equal(f.devices.length,0);assert.equal(f.dialer.isBusy(),false);
+});
+test('denied microphone never requests authorization or starts Twilio',async()=>{
+ const f=phoneFixture({getUserMedia:async()=>{throw Object.assign(Error('denied'),{name:'NotAllowedError'})}});
+ await f.dialer.refresh();await f.dialer.start();
+ assert.equal(f.pending.length,0);assert.equal(f.devices.length,0);assert.equal(f.dialer.isBusy(),false);
+ assert.match(f.nodes.get('sbcCcV3Status').textContent,/Microphone permission denied/);
 });
 test('phone console mirrors match',()=>assert.equal(phoneSource,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-call-command-live-v3.js'),'utf8')));
