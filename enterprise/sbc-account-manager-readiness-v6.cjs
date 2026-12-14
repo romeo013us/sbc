@@ -17,11 +17,14 @@ function assertRows(rows,tenantId,kind){
   seen.add(id);
  }
 }
-function analyze({crmRows,socialRows,users,tenantId,observedAt=Date.now()}={}){
+const SOCIAL_FAILURES=new Set(['SOCIAL_SCHEMA_MISSING','SOCIAL_SCHEMA_MISMATCH','SOCIAL_READ_DENIED','SOCIAL_READ_UNAVAILABLE']);
+function analyze({crmRows,socialRows,users,tenantId,observedAt=Date.now(),socialFailure}={}){
  const tid=Number(tenantId);
  if(!Number.isSafeInteger(tid)||tid<1||!Number.isFinite(Number(observedAt))||!Array.isArray(users))
   throw Error('READINESS_CONTEXT_INVALID');
- assertRows(crmRows,tid,'CRM');assertRows(socialRows,tid,'SOCIAL');
+ assertRows(crmRows,tid,'CRM');
+ const partial=SOCIAL_FAILURES.has(socialFailure)&&socialRows===null;
+ if(!partial)assertRows(socialRows,tid,'SOCIAL');
  const activeManagers=new Map(),callers=new Set();
  for(const user of users){
   if(!user||Number(user.tenantId??user.tenant_id)!==tid||!VALID_ID.test(String(user.id||'')))continue;
@@ -34,7 +37,7 @@ function analyze({crmRows,socialRows,users,tenantId,observedAt=Date.now()}={}){
   schema:'SBC_ACCOUNT_MANAGER_LAUNCH_READINESS_V6',status:'UNVERIFIED',
   observedAt:new Date(Number(observedAt)).toISOString(),
   crm:{total:crmRows.length,unassigned:0,activeAccountManagerAssigned:0,legacyCallerAssigned:0,invalidAssignee:0},
-  social:{total:socialRows.length,aligned:0,ownerMismatch:0,unlinkedAccount:0,danglingAccount:0,missingForManager:0,invalidSocialManager:0},
+  social:{total:partial?null:socialRows.length,aligned:partial?null:0,ownerMismatch:partial?null:0,unlinkedAccount:partial?null:0,danglingAccount:partial?null:0,missingForManager:partial?null:0,invalidSocialManager:partial?null:0,verified:!partial,...(partial?{code:socialFailure}:{})},
   workforce:{activeAccountManagers:activeManagers.size},
   issues:[],autoCorrections:0,socialAccessGranted:false,productionReady:false,
   caveat:'Read-only snapshot. Account/Social permissions are independent. A matching assignment is not proof of authorized social access or production readiness.'
@@ -52,7 +55,7 @@ function analyze({crmRows,socialRows,users,tenantId,observedAt=Date.now()}={}){
   else{result.crm.invalidAssignee++;invalid.push(id)}
  }
  const mismatch=[],unlinked=[],dangling=[],invalidSocial=[],missing=[];
- for(const row of socialRows){
+ if(!partial)for(const row of socialRows){
   const cid=String(row.customer_id),mid=String(row.manager_id??'').trim();
   social.set(cid,mid);
   if(!mid||!activeManagers.has(mid)){
@@ -64,7 +67,7 @@ function analyze({crmRows,socialRows,users,tenantId,observedAt=Date.now()}={}){
   if(customer.manager!==mid){result.social.ownerMismatch++;mismatch.push(cid)}
   else result.social.aligned++;
  }
- for(const [id,customer] of crm){
+ if(!partial)for(const [id,customer] of crm){
   if(activeManagers.has(customer.manager)&&!social.has(id)){
    result.social.missingForManager++;missing.push(id);
   }
@@ -76,6 +79,12 @@ function analyze({crmRows,socialRows,users,tenantId,observedAt=Date.now()}={}){
  push('SOCIAL_DANGLING_ACCOUNT',result.social.danglingAccount,'Social ownership points to an account absent from this tenant CRM snapshot.',dangling);
  push('SOCIAL_MISSING_FOR_ASSIGNED_MANAGER',result.social.missingForManager,'A CRM assigned account has no Account/Social ownership. Do not infer social permission.',missing);
  push('SOCIAL_OWNER_NOT_ACTIVE_MANAGER',result.social.invalidSocialManager,'The social owner is not an active account_manager in this tenant.',invalidSocial);
+ if(partial){
+  result.status='PARTIAL';
+  result.issues.push({code:socialFailure,count:null,description:'Account/Social ownership could not be read; its counts and alignment are unknown. CRM findings remain read-only.',sampleAccountIds:[]});
+  result.recommendation='Review verified CRM assignment findings separately. Restore Account/Social storage and rerun the full audit before granting any social access.';
+  return result;
+ }
  result.status=result.issues.length?'ACTION_REQUIRED':
   result.crm.total===0&&result.social.total===0?'UNVERIFIED':'ALIGNED';
  result.recommendation=result.status==='ACTION_REQUIRED'?
