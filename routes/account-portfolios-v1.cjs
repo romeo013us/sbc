@@ -218,7 +218,7 @@ function register(app,{auth,getContext}){
   try{
    conn=await x.ctx.mysqlPool.getConnection();
    const [records]=await conn.query(
-    "SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=?"+(ownerView?"":" AND assigned_to=?")+" AND COALESCE(status,'') <> 'Deleted' ORDER BY created_at DESC,id ASC LIMIT 500",
+    "SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=?"+(ownerView?"":" AND assigned_to=?")+" AND COALESCE(status,'') <> 'Deleted' ORDER BY created_at DESC,id ASC LIMIT 500",
     ownerView?[x.tenant]:[x.tenant,uid]);
    if(!Array.isArray(records)||records.some(row=>Number(row.tenant_id)!==x.tenant||
     (!ownerView&&String(row.assigned_to||'')!==uid)))throw Error('CRM_ACCOUNT_ASSIGNMENT_MISMATCH');
