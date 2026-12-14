@@ -17,3 +17,25 @@ test('call center reuses assigned portfolio and existing guarded console; does n
 test('changed AM assets remain mirrored',()=>{
  for(const file of ['sbc-account-manager-v1.html','sbc-account-manager-v1.js','sbc-account-manager-v1.css','sbc-call-command-live-v3.js'])assert.equal(read('public',file),read('browser_public',file),file);
 });
+
+test('account detail is an independent workspace page, not appended after the portfolio queue',()=>{
+ const html=read('public','sbc-account-manager-v1.html');
+ const list=html.slice(html.indexOf('<section id="view-accounts"'),html.indexOf('<section id="view-account"'));
+ const detail=html.slice(html.indexOf('<section id="view-account"'),html.indexOf('<section id="view-calls"'));
+ assert.match(list,/id="accountGrid"/);
+ assert.doesNotMatch(list,/id="accountDetail"/);
+ assert.match(detail,/^<section id="view-account"[^>]*hidden/);
+ assert.match(detail,/id="accountDetail"/);
+ assert.match(detail,/id="closeDetail"/);
+ assert.doesNotMatch(detail,/id="accountGrid"|id="sbcApexAccountPager"|id="sbcAmManualNumber"/);
+});
+test('dedicated account navigation preserves the originating queue and blocks leaving during calls',()=>{
+ const js=read('public','sbc-account-manager-v1.js');
+ assert.match(js,/function returnToAccountQueue\(/);
+ assert.match(js,/function openAccount\(id\)[\s\S]*?page\('account'\)/);
+ assert.match(js,/if\(view==='account'&&!state\.selected\)return/);
+ assert.match(js,/if\(view!==state\.view&&window\.SBCCallCommandLiveV3\?\.isBusy\(\)\)/);
+ assert.match(js,/if\(view==='accounts'\|\|view==='calls'\)/);
+ assert.match(js,/accountOrigin/);
+ assert.match(js,/onNext:openAccount/);
+});
