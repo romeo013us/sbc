@@ -197,3 +197,6 @@ test('delegated verification remains bound to the current assigned manager',()=>
  assert.equal(gate.allowed('POST','/api/v6606/crm/account-portfolios/cust-1/call-revoke'),false);
  assert.equal(gate.allowed('POST','/api/v6606/crm/call-command/manual/authorization'),false);
 });
+
+// Run database compatibility and fail-closed policy cases in the existing V3 CI gate.
+require('./sbc-voice-dial-policy-compat.test.cjs');
