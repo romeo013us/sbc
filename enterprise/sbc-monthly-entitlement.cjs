@@ -2,6 +2,7 @@
 const {createHash,createHmac}=require('node:crypto');
 const {baseUrl,parseNotes}=require('./v66112-officebox-postcommit.cjs');
 const DAY=86400000;
+const {receiptEvidence}=require('./sbc-officebox-revenue360.cjs');
 const requireProof=(value,code)=>{if(!value)throw Object.assign(Error(code),{code});};
 const identifier=value=>typeof value==='string'&&/^[A-Za-z0-9._:-]{6,120}$/.test(value);
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -103,13 +104,16 @@ async function syncOrder(row,dep){
  if(!proof)return 'pending';
  const payload={schema:'sbc.office-box.entitlement.v1',tenantId:data.tenantId,customerId:row.customer_id,...proof};
  const snapshot=digest(payload);
- if(notes.monthlyEntitlement?.snapshot===snapshot)return 'unchanged';
+ const unchanged=notes.monthlyEntitlement?.snapshot===snapshot;
+ const checkedAt=dep.service.now(),evidence=receiptEvidence(proof,intent,checkedAt);
+ if(unchanged&&(!evidence||Date.parse(checkedAt)-Date.parse(notes.monthlyEntitlement?.revenueEvidence?.checkedAt)<60*60000))return 'unchanged';
  const update=async fn=>dep.service.transaction(()=>{
   const order=dep.service.db.orders.find(o=>o.id===row.id&&o.customerId===row.customer_id&&Number(o.tenantId)===Number(row.tenant_id));
   requireProof(order,'LOCAL_ORDER_MISSING');const local=parseNotes(order.notes);
   requireProof(local.monthlyCheckout?.requestKey===intent.requestKey,'LOCAL_ORDER_CHANGED');
   const result=fn(local);order.notes=JSON.stringify(local);order.updatedAt=dep.service.now();return result;
  },['orders']);
+ if(unchanged){await update(local=>{requireProof(local.monthlyEntitlement?.snapshot===snapshot&&!local.monthlyEntitlementPending,'ENTITLEMENT_RECEIPT_SUPERSEDED');local.monthlyEntitlement.revenueEvidence=evidence;});return 'unchanged';}
  const event=await update(local=>{
   if(local.monthlyEntitlementPending?.snapshot===snapshot)return local.monthlyEntitlementPending.event;
   const verifiedAt=dep.service.now();
@@ -120,7 +124,7 @@ async function syncOrder(row,dep){
  requireProof(ack.ok&&ack.accepted&&ack.eventId===event.eventId&&ack.status===event.status&&ack.plan===event.plan,'ENTITLEMENT_RECEIPT_MISMATCH');
  await update(local=>{
   requireProof(local.monthlyEntitlementPending?.event.eventId===event.eventId,'ENTITLEMENT_RECEIPT_SUPERSEDED');
-  local.monthlyEntitlement={snapshot,subscriptionId:event.subscriptionId,status:event.status,verifiedAt:event.verifiedAt,eventId:event.eventId};
+  local.monthlyEntitlement={snapshot,subscriptionId:event.subscriptionId,status:event.status,verifiedAt:event.verifiedAt,eventId:event.eventId,revenueEvidence:evidence};
   delete local.monthlyEntitlementPending;
  });
  return 'acknowledged';
