@@ -110,7 +110,7 @@ async function ensureDedicatedApp(cfg,{request=fetch,legacySid='',beforeCreate=(
  const valid=a=>a&&/^AP[0-9a-f]{32}$/i.test(a.sid)&&a.account_sid===cfg.accountSid&&
   a.friendly_name===friendly&&a.voice_url===voiceUrl&&a.voice_method==='POST'&&
   a.voice_caller_id_lookup===false&&a.public_application_connect_enabled===false&&!a.voice_fallback_url&&
-  String(a.sid).toLowerCase()!==String(legacySid).toLowerCase();
+  ![].concat(legacySid).some(s=>s&&String(a.sid).toLowerCase()===String(s).toLowerCase());
  const json=async(url,method,body)=>{
   const response=await request(url,{method,redirect:'error',signal:AbortSignal.timeout(8000),
    headers:{Authorization:'Basic '+Buffer.from(cfg.accountSid+':'+cfg.authToken).toString('base64'),Accept:'application/json',
