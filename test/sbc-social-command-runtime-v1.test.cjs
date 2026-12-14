@@ -1,0 +1,25 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {runSlot,summarizeDay}=require('../sbc-social-command-runtime-v1.cjs');
+const slot='2026-12-14/17:39', account='1473280249199334';
+const now=()=>Date.parse('2026-12-14T23:12:00Z');
+function fixture(){
+ const rows=new Map();let sends=0;
+ const ledger={read:async(s,c)=>rows.get(c)||null,claim:async(s,c)=>{if(rows.has(c))return {claimed:false};rows.set(c,{state:'SUBMITTING'});return {claimed:true,id:'claim'};},settle:async(s,c,a,id,state,receipt)=>{rows.set(c,{state,receipt_id:receipt});return {updated:true};},verifyLive:async(s,c)=>{rows.get(c).state='LIVE';return {updated:true};}};
+ const control={withExclusivePublisher:async(fn)=>fn(),read:async()=>({owner:'native',legacyStopped:true,zeroCostVerified:true,incrementalCost:0,receiptsMigrated:true,writerReady:true,activationApproved:true,authorizedAccounts:{facebook:account}})};
+ const draft={account,ready:true,format:'text',url:'https://sbcmia.com/office-box.php?utm_campaign=officebox_founding20&utm_source=facebook',caption:'Synthetic test'};
+ const adapter={history:async()=>({slot,accountId:account,complete:true,fresh:true,authenticated:true,confirmedMissing:true,observedAt:now()}),submit:async()=>{sends++;return {state:'ACCEPTED',receiptId:'receipt'};},readback:async()=>({independent:true,state:'LIVE',receiptId:'receipt',accountId:account})};
+ return {rows,ledger,control,adapter,now,plan:{slot,channels:{facebook:draft}},getSends:()=>sends};
+}
+test('default dry run does not claim or submit',async()=>{const f=fixture();const r=await runSlot(f);assert.equal(r.status,'DRY_RUN');assert.equal(f.rows.size,0);assert.equal(f.getSends(),0);});
+test('approved isolated synthetic run settles receipt and verifies independently',async()=>{const f=fixture();const r=await runSlot({...f,execute:true});assert.equal(r.channels.facebook.status,'LIVE');assert.equal(f.getSends(),1);await runSlot({...f,execute:true});assert.equal(f.getSends(),1);});
+test('missing cutover evidence blocks any claim',async()=>{const f=fixture();f.control.read=async()=>({owner:'native'});const r=await runSlot({...f,execute:true});assert.equal(r.status,'BLOCKED');assert.equal(f.rows.size,0);});
+test('timeout after submission freezes the slot',async()=>{const f=fixture();f.adapter.submit=async()=>{throw Error('timeout')};const r=await runSlot({...f,execute:true});assert.equal(r.channels.facebook.status,'UNKNOWN');assert.equal(f.rows.get('facebook').state,'UNKNOWN');});
+test('incomplete history does not authorize a claim',async()=>{const f=fixture();f.adapter.history=async()=>({complete:false});const r=await runSlot({...f,execute:true});assert.equal(r.channels.facebook.status,'BLOCKED');assert.equal(f.rows.size,0);});
+test('dashboard does not zero-fill inaccessible metrics or mark processing live',()=>{const x=summarizeDay('2026-12-14',[{slot_key:slot,channel:'facebook',account_id:account,state:'PROCESSING',receipt_id:'r'}]);assert.equal(x.expected,24);assert.equal(x.accepted,1);assert.equal(x.live,0);assert.equal(x.unobserved,23);assert.equal(x.metrics.paidSubscriptions,null);assert.equal(x.metrics.revenueCents,null);});
+test('a stale slot and mismatched account are blocked',async()=>{const f=fixture();f.plan.slot='2026-12-14/13:39';assert.equal((await runSlot({...f,execute:true})).status,'BLOCKED');f.plan.slot=slot;f.plan.channels.facebook.account='wrong';assert.equal((await runSlot({...f,execute:true})).channels.facebook.status,'BLOCKED');assert.equal(f.getSends(),0);});
+test('existing processing receipt is read back, never submitted again',async()=>{const f=fixture();f.rows.set('facebook',{state:'PROCESSING',receipt_id:'receipt'});const r=await runSlot({...f,execute:true});assert.equal(r.channels.facebook.status,'LIVE');assert.equal(f.getSends(),0);});
+test('slot changes during history block submission',async()=>{const f=fixture();let current=now();f.now=()=>current;f.adapter.history=async()=>{current=Date.parse('2026-12-15T02:39:00Z');return {slot,accountId:account,complete:true,fresh:true,authenticated:true,confirmedMissing:true,observedAt:current};};const r=await runSlot({...f,execute:true});assert.equal(r.channels.facebook.status,'BLOCKED');assert.equal(f.getSends(),0);});
+test('receipt survives settlement exception in execution output',async()=>{const f=fixture();f.ledger.settle=async()=>{throw Error('database offline')};const r=await runSlot({...f,execute:true});assert.equal(r.channels.facebook.status,'UNKNOWN');assert.equal(r.channels.facebook.receiptId,'receipt');assert.equal(f.rows.get('facebook').state,'SUBMITTING');});
+test('existing receipt is never read through an unauthorized connection',async()=>{const f=fixture();const c=await f.control.read();f.control.read=async()=>({...c,authorizedAccounts:{}});f.rows.set('facebook',{state:'PROCESSING',receipt_id:'receipt'});f.adapter.readback=async()=>{assert.fail('must not read')};const r=await runSlot({...f,execute:true});assert.equal(r.channels.facebook.status,'BLOCKED');});

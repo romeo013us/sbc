@@ -1,0 +1,13 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {campaignReport,releaseReadiness}=require('../sbc-social-command-reporting-v1.cjs');
+const period={from:'2026-12-01',to:'2026-12-14'};
+const now=Date.parse('2026-12-14T23:30:00Z');
+const evidence=(source,values)=>({source,campaign:'officebox_founding20',...period,authenticated:true,complete:true,observedAt:now,values});
+test('missing evidence remains unknown',()=>{const r=campaignReport({period,now});assert.equal(r.sessions,null);assert.equal(r.paidBusinesses,null);assert.equal(r.collectedRevenueCents,null);assert.equal(r.foundingProgress,null);});
+test('verified zero remains zero and sources cannot substitute for each other',()=>{const r=campaignReport({period,now,traffic:evidence('ga4',{sessions:0,engagedSessions:0,paidBusinesses:20})});assert.equal(r.sessions,0);assert.equal(r.paidBusinesses,null);});
+test('verified commercial aggregates preserve separate denominators',()=>{const r=campaignReport({period,now,commercial:evidence('billing_reconciled',{paidBusinesses:3,paidSubscriptions:4,activatedAccounts:2,collectedRevenueCents:14700,currency:'USD'})});assert.equal(r.paidBusinesses,3);assert.equal(r.paidSubscriptions,4);assert.deepEqual(r.foundingProgress,{actual:3,target:20});assert.equal(r.collectedRevenueCents,14700);});
+test('stale, wrong campaign, wrong period and unauthenticated evidence are rejected',()=>{for(const patch of [{observedAt:now-86400001},{campaign:'other'},{to:'2026-12-13'},{authenticated:false},{complete:false},{observedAt:now+1}]){const r=campaignReport({period,now,traffic:{...evidence('ga4',{sessions:3}),...patch}});assert.equal(r.sessions,null);}});
+test('invalid counts and non-USD amounts remain unknown',()=>{const r=campaignReport({period,now,traffic:evidence('ga4',{sessions:-1,engagedSessions:1.5}),commercial:evidence('billing_reconciled',{paidBusinesses:2,collectedRevenueCents:400,currency:'EUR'})});assert.equal(r.sessions,null);assert.equal(r.engagedSessions,null);assert.equal(r.collectedRevenueCents,null);});
+test('cutover readiness fails closed on every prerequisite and explicit cost',()=>{const keys=['providerAuthorization','providerReadback','receiptMigration','databaseConcurrency','exclusivePublisherLock','legacyShutdown','destinationVerified','assetApproval','releaseIntegrity','fullRegression','ownerApproval'];const e=Object.fromEntries(keys.map(k=>[k,true]));assert.equal(releaseReadiness({evidence:e,incrementalCost:0}).ready,true);for(const k of keys)assert.equal(releaseReadiness({evidence:{...e,[k]:false},incrementalCost:0}).ready,false);assert.equal(releaseReadiness({evidence:e}).ready,false);assert.equal(releaseReadiness({evidence:e,incrementalCost:1}).ready,false);});
