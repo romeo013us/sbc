@@ -26,16 +26,11 @@ function visible(opts={}){
  const now=Date.now();
  const work=roster.map(u=>{
   const id=String(u.id),c=compensation[id]||{},o=onboarding[id]||{};
-  const logged=timeEntries.filter(e=>String(e.userId)===id);
-  const closed=logged.filter(e=>e.clockIn&&e.clockOut);
-  const minutes=closed.reduce((acc,e)=>{
-   const duration=(Date.parse(e.clockOut)-Date.parse(e.clockIn))/60000;
-   const breaks=(Array.isArray(e.breaks)?e.breaks:[]).reduce((sum,b)=>{
-    const m=b.start&&b.end?(Date.parse(b.end)-Date.parse(b.start))/60000:0;
-    return sum+(Number.isFinite(m)&&m>=0?m:0);
-   },0);
-   return acc+(Number.isFinite(duration)&&duration>=0?Math.max(0,duration-breaks):0);
-  },0);
+  const time=require('./sbc-shift-time.cjs');
+  const logged=time.scope(timeEntries,users,u,tid);
+  const closed=(logged||[]).filter(e=>e.clockIn&&e.clockOut).map(e=>time.summarize(e,now,u.role==='account_manager'));
+  const complete=logged&&closed.every(e=>e.paidMinutes!==null);
+  const hours=key=>complete?Math.round(closed.reduce((sum,e)=>sum+e[key],0)/60*100)/100:null;
   const exp=str(u.expiresAt,35);
   const expiration=exp&&Number.isFinite(Date.parse(exp))?Date.parse(exp)<=now:false;
   return {id,strName:str(u.name,90),username:str(u.username,60),role:String(u.role),
@@ -47,8 +42,8 @@ function visible(opts={}){
     ownerVerified:o.ownerVerified===true,
     payCurrency:str(c.currency,12)||'USD',
     rate:amount(c.payRate),payPeriod:str(c.payPeriod,30)||'Unspecified',
-    closedHours:Math.round(minutes/60*100)/100,
-    openClockEntries:logged.filter(e=>e.clockIn&&!e.clockOut).length};
+    closedHours:hours('paidMinutes'),closedWorkHours:hours('workMinutes'),
+    openClockEntries:logged?logged.filter(e=>e.clockIn&&!e.clockOut).length:null};
  });
  const owned=runs.filter(r=>ids.has(String(r.userId))).
   sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))).slice(0,100).

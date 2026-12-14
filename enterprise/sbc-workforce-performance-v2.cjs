@@ -191,14 +191,16 @@ function sellingDayReview({clearanceDate,throughDate,days=[],credits=[],evidence
   if(row.date<clearanceDate||row.date>throughDate)continue;
   if(row.verified!==true)unverified.push(row.date);else if(row.kind==='FULL_SELLING')eligible.push(row.date);
  }
- eligible.sort();const window=eligible.slice(0,10),day10=window[9]||null,day5=window[4]||null,first=window[0]||null;
+ eligible.sort();const window=eligible.slice(0,10),day10=window[9]||null,day5=window[4]||null;
  let collectedCents=0,firstFiveCents=0;const orders=new Set();
  for(const c of credits){if(!c||typeof c.orderId!=='string'||!c.orderId||typeof c.customerId!=='string'||!c.customerId||!['NEW_CUSTOMER','ACTIVE_UPSELL','MANUALLY_SOLD_RENEWAL'].includes(c.source))throw Error('INVALID_CREDIT');
   if(orders.has(c.orderId))throw Error('DUPLICATE_ORDER');orders.add(c.orderId);const d=miamiDay(c.capturedAt),gross=money(c.grossCents),refund=money(c.refundCents??0);if(refund>gross)throw Error('INVALID_CREDIT_AMOUNT');
-  if(!first||d<first||d>(day10||throughDate))continue;const net=gross-refund;collectedCents+=net;if(d<=(day5||throughDate))firstFiveCents+=net;
+  if(!window.includes(d))continue;const net=gross-refund;collectedCents+=net;if(d<=(day5||throughDate))firstFiveCents+=net;
  }
  if(!Number.isSafeInteger(collectedCents))throw Error('INVALID_REVENUE_TOTAL');
  const complete=evidenceComplete===true&&unverified.length===0;
- return {policy:SELLING_DAY_POLICY.version,fullSellingDays:eligible.length,day5,day10,firstFiveCents,secondFiveCents:collectedCents-firstFiveCents,collectedCents,targetCents:100000,remainingCents:Math.max(0,100000-collectedCents),evidenceComplete:complete,unverifiedDates:unverified,status:!complete?'EVIDENCE_REQUIRED':!day10?'PENDING':collectedCents>=100000?'MEETS_MINIMUM':'BELOW_MINIMUM',ownerReviewRequired:true,automaticPersonnelAction:false,earnedPayUnaffected:true,limitations:'Requires authorized verified selling-day evidence and reconciled receipts. No inference from calendar weekdays; no employment or payroll action.'};
+ return {policy:SELLING_DAY_POLICY.version,fullSellingDays:eligible.length,day5,day10,
+  firstFiveCents:complete?firstFiveCents:null,secondFiveCents:complete?collectedCents-firstFiveCents:null,
+  collectedCents:complete?collectedCents:null,targetCents:100000,remainingCents:complete?Math.max(0,100000-collectedCents):null,evidenceComplete:complete,unverifiedDates:unverified,status:!complete?'EVIDENCE_REQUIRED':!day10?'PENDING':collectedCents>=100000?'MEETS_MINIMUM':'BELOW_MINIMUM',ownerReviewRequired:true,automaticPersonnelAction:false,earnedPayUnaffected:true,limitations:'Requires authorized verified selling-day evidence and reconciled receipts. No inference from calendar weekdays; no employment or payroll action.'};
 }
 module.exports={POLICY,STANDARD_RAMP,review,miamiDay,trialPlan,enrollmentPlan,paySchedule,recognition,seniorReview,trialPayroll,coaching,SELLING_DAY_POLICY,sellingDayReview,unverifiedSellingDayAssessment,performanceBand};

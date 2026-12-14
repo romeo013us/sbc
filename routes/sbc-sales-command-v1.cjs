@@ -246,6 +246,7 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
     return {...c,customerId:CALC.id(row.customer_id)};
    });
    return res.json({ok:true,readOnly:true,managerId:m,review:WORKFORCE.review({tier,startDate,throughDate,credits}),
+    sellingDayAssessment:await sellingEvidence(ctx,t,m,tier,startDate,throughDate),
     dataScope:'OWNER_RECONCILED_PAID_ORDERS_ONLY',reviewInputs:'OWNER_SELECTED_TIER_AND_TRIAL_DATES_NOT_SIGNED_TERMS',
     ledgerCompletenessVerified:false,automaticTransfers:false,automaticPersonnelAction:false});
   }catch(e){return error(res,e)}
@@ -405,6 +406,19 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    return res.status(201).json({ok:true,cohortId,startDate:plan.startDate,endDate:plan.endDate,memberCount:members.length,automaticPersonnelAction:false,payrollInitiated:false});
   }catch(e){if(e?.code==='ER_DUP_ENTRY')return fail(res,409,'TRIAL_ALREADY_ENROLLED');return error(res,e)}
  });
+ async function sellingEvidence(ctx,t,m,tier,startDate,throughDate){
+  const assessment=WORKFORCE.unverifiedSellingDayAssessment(tier,startDate);
+  if(!assessment||throughDate<startDate)return assessment;
+  const time=require('../enterprise/sbc-shift-time.cjs'),db=ctx.db,worker=staff(ctx,t,m);
+  const shifts=time.scope(db.settings?.v9?.timeEntries,db.users,worker,t);
+  if(!shifts)return assessment;
+  const state=db.settings?.trainingCenterV2;
+  if(!state)return assessment;
+  const academy=await academySnapshot(ctx,t,m);
+  const cert=(state.certifications||[]).findLast(x=>String(x.userId)===m&&x.courseId===ACADEMY_GATES.COURSE_ID);
+  const cleared=academy.certified?cert?.certifiedAt:academy.productionClearance?.active?academy.productionClearance.grantedAt:null;
+  return {...assessment,shiftEvidence:time.reviewShifts(shifts,startDate,throughDate,cleared)};
+ }
  async function enrolledTrial(ctx,t,m){
   const [rows]=await ctx.mysqlPool.query('SELECT m.tier,c.start_day,c.end_day FROM sbc_am_trial_member_v2 m JOIN sbc_am_trial_cohort_v2 c ON c.tenant_id=m.tenant_id AND c.cohort_id=m.cohort_id WHERE m.tenant_id=? AND m.manager_id=? LIMIT 1',[t,m]);
   if(!rows.length)return null;
@@ -421,7 +435,7 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    const r=WORKFORCE.review({tier:row.tier,startDate:plan.startDate,throughDate,credits:validated});
    review={...r,grade:null,gradeWithheldReason:'LEDGER_COMPLETENESS_NOT_VERIFIED'};
   }
-  return {tier:row.tier,startDate:plan.startDate,endDate:plan.endDate,checkpoints:plan.checkpoints,review,sellingDayAssessment:WORKFORCE.unverifiedSellingDayAssessment(row.tier,plan.startDate),stage:today<plan.startDate?'UPCOMING':today>plan.endDate?'OWNER_REVIEW_DUE':'IN_PROGRESS'};
+  return {tier:row.tier,startDate:plan.startDate,endDate:plan.endDate,checkpoints:plan.checkpoints,review,sellingDayAssessment:await sellingEvidence(ctx,t,m,row.tier,plan.startDate,yesterday),stage:today<plan.startDate?'UPCOMING':today>plan.endDate?'OWNER_REVIEW_DUE':'IN_PROGRESS'};
  }
  app.get('/api/sbc/sales/workforce/trial/me',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');

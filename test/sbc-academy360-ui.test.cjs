@@ -157,7 +157,8 @@ test('learner interface completes all twelve Spanish labs and owner interface re
    }
    submit(dom,'labForm');await wait(()=>d.getElementById('labFeedback').textContent.startsWith('APROBADO'),'sample '+id);await wait(()=>!d.getElementById('submitPractice').disabled,'sample saved');assert.equal(d.getElementById('proofSample').hidden,false);assert.equal(d.getElementById('proofRoleplay').hidden,true);click(d,'labContinue');assert.equal(d.getElementById('proofRoleplay').hidden,false);
    d.getElementById('practiceResponse').value=note;click(d,'submitPractice');await wait(()=>d.getElementById('practiceStatus').textContent.includes('guardada'),'practice '+id);await wait(()=>!d.getElementById('quizSubmit').disabled,'practice saved');assert.equal(d.getElementById('proofRoleplay').hidden,false);click(d,'practiceContinue');assert.equal(d.getElementById('proofQuiz').hidden,false);
-   click(d,'tabKnowledge');answers.forEach((n,i)=>check(d,'quiz-'+id+'-q'+(i+1),n));submit(dom,'quiz');await wait(()=>d.getElementById('quizFeedback').textContent.startsWith('APROBADO'),'knowledge '+id);await wait(()=>!d.getElementById('quizSubmit').disabled,'lesson persisted');
+   click(d,'tabKnowledge');answers.forEach((n,i)=>check(d,'quiz-'+id+'-q'+(i+1),n));submit(dom,'quiz');await wait(()=>d.getElementById('quizFeedback').textContent.startsWith('APROBADO'),'knowledge '+id);await wait(()=>!d.getElementById('nextLesson').disabled&&!d.getElementById('nextLesson').hidden&&d.getElementById('quizSubmit').hidden,'lesson persisted');
+   assert.equal(d.getElementById('quizSubmit').disabled,true);assert.equal(d.getElementById('quizQuestions').hidden,true);
    click(d,'nextLesson');
    const boundary={'am-05':['day1-match'],'am-06':['day2-quotes'],'am-09':['day3-barber','day3-auto','day3-restaurant'],'am-12':['day4-exam']}[id]||[];
    for(const key of boundary){

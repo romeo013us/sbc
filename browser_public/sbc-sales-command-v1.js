@@ -404,7 +404,10 @@
   try{
    const params=new URLSearchParams({managerId:$('workforceManager').value,tier:$('workforceTier').value,startDate:$('workforceStart').value,throughDate:$('workforceThrough').value});
    const data=await api('/api/owner/sales-command/workforce/review?'+params),r=data.review;
-   if(r.ramp){result.textContent='Recorded receipts '+money(r.revenueCents)+'. Standard AM: 10 full selling days after training and clearance; $500 in first 5 and $500 in next 5; $1,000 total minimum; third selling week $750. Legacy calendar review is not a verified selling-day assessment. Obtain actual selling-day evidence and review with owner; no automatic retention or payroll decision.';return;}
+   if(r.ramp){result.textContent='Recorded receipts '+money(r.revenueCents)+'. Standard AM: 10 full selling days after training and clearance; $500 in first 5 and $500 in next 5; $1,000 total minimum; third selling week $750. Legacy calendar review is not a verified selling-day assessment. Obtain actual selling-day evidence and review with owner; no automatic retention or payroll decision.';
+    const clocks=data.sellingDayAssessment?.shiftEvidence;
+    result.textContent+=clocks?' Clock dates recorded · '+clocks.recordedDates+'. Full calling shifts for review · '+(clocks.reviewDates.join(', ')||'none')+'. Confirm access, training, outages, leave and reconciled receipts.':' Clock or clearance evidence unavailable.';
+    return;}
    result.textContent='Collected '+money(r.revenueCents)+' / '+money(r.targetCents)+' · Grade '+(r.grade??'not graded')+' · '+r.newPayingCustomers+' new paying customers · Day 10 milestone: '+r.twoCustomerMilestone+'. Ledger completeness not verified; review lead quality and signed terms. No payroll or personnel action.';
    const d=r.day10Review;
    if(d&&d.band!=='LEGACY_REVIEW'&&!r.ramp){

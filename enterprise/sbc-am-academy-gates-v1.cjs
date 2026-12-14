@@ -25,8 +25,16 @@ function stageIndex(moduleId){return STAGES.findIndex(s=>s.includes(String(modul
 function completed(s,userId,id){
  return Boolean((s?.progress||[]).some(p=>String(p.userId)===String(userId)&&p.courseId===COURSE_ID&&p.moduleId===id&&['completed','passed'].includes(String(p.status))));
 }
+// Bind new attempts to the exact bank, grading rule and product revision.
+// A legacy pass keeps its original evaluation, without a fabricated version.
+function assessmentId(id){
+ const A=require('./sbc-am-academy-v1.cjs'),P=require('./sbc-am-product-mastery-v1.cjs');
+ const identity=[A.COURSE_ID,id,A.VERSION,A.KNOWLEDGE_PASS_SCORE,id==='am-06'?P.VERSION:null,A.QUESTIONS[id]];
+ return require('node:crypto').createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+}
 function objectivePassed(s,userId,id){
  const a=latestAttempt(s,userId,id,'sbc_am_objective');
+ if(a?.assessmentId!=null&&a.assessmentId!==assessmentId(id))return false;
  if(a?.passed===true&&Number(a.score)>=85)return true; // Preserve existing verified passes.
  if(id!=='am-06'||a?.passed!==false||a.productMasteryTotal!==27)return false;
  const A=require('./sbc-am-academy-v1.cjs'),P=require('./sbc-am-product-mastery-v1.cjs');
@@ -136,4 +144,4 @@ function isTrainingSafeRoute(method,url){
  /^\/api\/sbc\/academy-am\/v1\/(?:quiz|roleplay|lab)\/am-[0-9]{2}$/.test(path);
  return false;
 }
-module.exports=Object.freeze({COURSE_ID,STAGES,MODULES,stageIndex,completed,objectivePassed,practiced,labPassed,latestAttempt,canEnter,profileBinding,sameBinding,readiness,hasClearance,loadProfile,hasCurrentClearance,productionClearance,PRODUCTION_CLEARANCE_MS,isTrainingSafeRoute,beginPendingWrite,endPendingWrite});
+module.exports=Object.freeze({assessmentId,COURSE_ID,STAGES,MODULES,stageIndex,completed,objectivePassed,practiced,labPassed,latestAttempt,canEnter,profileBinding,sameBinding,readiness,hasClearance,loadProfile,hasCurrentClearance,productionClearance,PRODUCTION_CLEARANCE_MS,isTrainingSafeRoute,beginPendingWrite,endPendingWrite});

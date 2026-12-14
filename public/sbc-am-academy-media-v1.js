@@ -8,10 +8,39 @@
  const video=$('academyRecording'),audio=$('academyAudioRecording');
  const checkpoints=[["The SBC Standard","A prospect asks for a guaranteed number of new customers. What do you say?","Explain the service and its limits; never guarantee sales.","Promise the number to get a commitment.","El estándar SBC","Un cliente pide un número garantizado de clientes. ¿Qué haces?","Explico el servicio y sus límites sin garantizar ventas.","Prometo ventas para cerrar."],["Fantastic 4","Which is the internal tool for account records, permissions and handoffs?","Command Center; verify offers on the appropriate public site.","Use the reseller checkout as the internal CRM.","Fantastic 4","¿Dónde gestionas cuentas, permisos y entregas internas?","Command Center; verifico las ofertas en el sitio adecuado.","Uso la tienda como CRM."],["Account 360","A customer asks you to follow up next Tuesday. What do you do?","Record the agreed next action and follow-up date in their account.","Rely on memory and call whenever convenient.","Account 360","El cliente pide seguimiento el martes. ¿Qué haces?","Registro la fecha y el próximo paso acordado.","Confío en mi memoria."],["Research and permission","A prospect asks not to receive calls. What is the next step?","Respect the request and record the opt-out.","Try again using another number.","Investigación y permiso","El prospecto pide no recibir llamadas. ¿Qué haces?","Respeto su solicitud y registro la exclusión.","Llamo desde otro número."],["Discovery","What should happen before a recommendation?","Ask relevant questions about needs, current setup and goals.","Pitch the highest-priced package immediately.","Descubrimiento","¿Qué haces antes de recomendar?","Pregunto sobre necesidades, situación y objetivos.","Ofrezco de inmediato el paquete más caro."],["Product and pricing","A customer asks if SSL is included. What is the right response?","Check the exact package, current price, terms and exclusions.","Assume it is included in every package.","Producto y precio","¿SSL está incluido? ¿Qué haces?","Verifico paquete, precio, condiciones y exclusiones.","Supongo que siempre está incluido."],["Website demonstrations","How should you present a concept website?","Identify it as a concept, explain scope and verify approval.","Tell the prospect it is already their completed website.","Demostraciones","¿Cómo presentas un sitio conceptual?","Aclaro que es un concepto y verifico alcance y aprobación.","Digo que es su sitio terminado."],["Objections","The prospect says the price is too high. What is your response?","Ask what matters most and clarify value without pressure.","Invent a discount or pressure them to buy.","Objeciones","El precio parece alto. ¿Qué haces?","Aclaro necesidades y valor sin presión.","Invento un descuento."],["Follow-up","The prospect is interested but not ready. What next?","Agree on a suitable follow-up, record it and respect preferences.","Call every day until they buy.","Seguimiento","Hay interés, pero no está listo. ¿Qué haces?","Acuerdo seguimiento, lo registro y respeto preferencias.","Llamo cada día hasta vender."],["Payments and fulfillment","The customer says payment was sent. How do you proceed?","Verify authorized payment evidence before a fulfillment commitment.","Mark it paid based only on their statement.","Pagos y entrega","El cliente dice que pagó. ¿Qué haces?","Verifico evidencia autorizada antes de comprometer entrega.","Marco pagado solo por su palabra."],["Customer retention","A renewal is approaching. What is your role?","Review the account, confirm terms and support the customer.","Assume they will renew without reviewing their needs.","Retención","Se acerca una renovación. ¿Qué haces?","Reviso la cuenta, confirmo condiciones y apoyo al cliente.","Supongo que renovará."],["Capstone","What authorizes independent customer-facing work?","Complete official assessments and obtain owner certification.","Finish the practice video and start calling automatically.","Evaluación final","¿Qué autoriza trabajar con clientes?","Completo las evaluaciones y obtengo certificación del dueño.","Termino el video y comienzo a llamar."]];
  let checkpointShown=false,checkpointDone=false,checkpointLesson=null;
- const coachCompleted=new Set();
+ // Learner-local playback preferences contain no answers or official progress.
+ let bookmark=null,coachKey=null;
+ const coachCompleted=new Set(),restoring=new Set();
+ function read(key){try{return key?window.localStorage.getItem(key):null;}catch(_){return null;}}
+ function write(key,value){
+  if(!key)return;
+  try{if(value===null)window.localStorage.removeItem(key);else window.localStorage.setItem(key,String(value));}catch(_){}
+ }
+ function positionKey(node){return bookmark&&bookmark+':'+(node===video?'video':'audio');}
+ function remember(node){
+  if(!bookmark||node.hidden||restoring.has(node)||!node.getAttribute('src')||!Number.isFinite(node.duration)||node.duration<=0)return;
+  if(node.ended)write(positionKey(node),null);
+  else if(Number.isFinite(node.currentTime)&&node.currentTime>=0&&node.currentTime<node.duration)
+   write(positionKey(node),JSON.stringify({duration:node.duration,time:node.currentTime}));
+ }
+ function restore(node){
+  if(!restoring.has(node)||node.hidden||!node.getAttribute('src')||!Number.isFinite(node.duration)||node.duration<=0)return;
+  restoring.delete(node);
+  try{
+   const saved=JSON.parse(read(positionKey(node)));
+   if(saved?.duration===node.duration&&Number.isFinite(saved.time)&&saved.time>0&&saved.time<node.duration)node.currentTime=saved.time;
+  }catch(_){}
+ }
+ function finishCoach(){
+  checkpointDone=true;coachCompleted.add(coachKey);
+  if(bookmark)write(bookmark+':coach','done');
+  const node=mediaNow();if(node)remember(node);
+ }
+ window.addEventListener('pagehide',()=>{for(const node of [video,audio])remember(node);});
  function coachReset(id,es){
   const panel=$('academyTrainerCheckpoint');if(!panel)return;
-  panel.replaceChildren();checkpointShown=false;checkpointLesson=id;checkpointDone=coachCompleted.has(id);
+  const current=generation;
+  panel.replaceChildren();checkpointShown=false;checkpointLesson=id;checkpointDone=coachCompleted.has(coachKey)||(bookmark&&read(bookmark+':coach')==='done');
   const q=checkpoints[Number(id.slice(3))-1];panel.hidden=true;if(!q||checkpointDone)return;
   const make=(tag,str)=>{const node=document.createElement(tag);node.textContent=str;return node;};
   const offset=es?4:0;
@@ -21,20 +50,21 @@
   const first=make('button',q[offset+2]),second=make('button',q[offset+3]);first.type=second.type='button';first.dataset.coachChoice='0';second.dataset.coachChoice='1';
   const resume=make('button',es?'Continuar lección':'Resume lesson');resume.type='button';
   async function resumePlayback(){
-   if(checkpointLesson!==id)return;
+   if(current!==generation||checkpointLesson!==id)return;
    const node=mediaNow();if(!node||node.hidden)return;
-   try{await node.play();if(checkpointLesson===id)panel.hidden=true;}
-   catch(_){if(checkpointLesson===id){panel.hidden=false;status.textContent=es?'No se pudo reanudar automáticamente. Pulsa Continuar lección.':'Automatic playback could not resume. Select Resume lesson to retry.';}}
+   try{await node.play();if(current===generation&&checkpointLesson===id&&node===mediaNow())panel.hidden=true;}
+   catch(_){if(current===generation&&checkpointLesson===id&&node===mediaNow()){panel.hidden=false;status.textContent=es?'No se pudo reanudar automáticamente. Pulsa Continuar lección.':'Automatic playback could not resume. Select Resume lesson to retry.';}}
   }
-  first.onclick=()=>{if(checkpointLesson!==id)return;checkpointDone=true;coachCompleted.add(id);status.textContent=es?'Correcto. Continuando la lección.':'Correct. Resuming the lesson.';return resumePlayback();};
-  second.onclick=()=>{if(checkpointLesson!==id||checkpointDone)return;status.textContent=es?'Intenta otra vez. Revisa la lección: '+q[offset+2]:'Try again. Review the lesson: '+q[offset+2];};
-  resume.onclick=()=>{if(checkpointLesson!==id)return;checkpointDone=true;coachCompleted.add(id);return resumePlayback();};
+  first.onclick=()=>{if(current!==generation||checkpointLesson!==id)return;finishCoach();status.textContent=es?'Correcto. Continuando la lección.':'Correct. Resuming the lesson.';return resumePlayback();};
+  second.onclick=()=>{if(current!==generation||checkpointLesson!==id||checkpointDone)return;status.textContent=es?'Intenta otra vez. Revisa la lección: '+q[offset+2]:'Try again. Review the lesson: '+q[offset+2];};
+  resume.onclick=()=>{if(current!==generation||checkpointLesson!==id)return;finishCoach();return resumePlayback();};
   panel.append(first,second,status,resume);
  }
  function pauseForCoach(node){
   if(!checkpointLesson||checkpointShown||checkpointDone||node!==mediaNow()||node.hidden||node.paused||!Number.isFinite(node.duration)||node.duration<10||node.currentTime<node.duration/2)return;
   checkpointShown=true;try{node.pause();}catch(_){}
-  const panel=$('academyTrainerCheckpoint');if(panel)panel.hidden=false;
+  const panel=$('academyTrainerCheckpoint');
+  if(panel){panel.hidden=false;panel.querySelector('button')?.focus({preventScroll:true});}
  }
 
  function clearMedia(node){
@@ -100,8 +130,12 @@
   });
   return figure;
  }
- async function render(id,language){
+ async function render(id,language,learnerScope=null){
+  for(const node of [video,audio])remember(node);
+  restoring.clear();
   const ticket=++generation,es=language==='es',lang=es?'es':'en';
+  bookmark=allowed.has(id)&&learnerScope?learnerScope+':media:'+id+':'+lang:null;
+  coachKey=bookmark||'session:'+id+':'+lang;
   spanish=es;coachReset(allowed.has(id)?id:'am-00',es);
   clearMedia(video);clearMedia(audio);available={video:false,audio:false,photos:0};refreshControls();
   $('academyPhotoGallery').replaceChildren();
@@ -113,7 +147,7 @@
   const videos=await findRecording(id,lang,'video',['webm','mp4'],['video/webm','video/mp4']);
   if(ticket!==generation)return;
   if(videos){
-   video.src=videos;video.hidden=false;available.video=true;
+   if(bookmark)restoring.add(video);video.src=videos;video.hidden=false;available.video=true;
    // Caption files are optional. Do not claim captions exist without checking their MIME.
    const vtt=root+id+'-'+lang+'.vtt';
    let captions=false;try{captions=await exists(vtt,['text/vtt']);}catch(_){}
@@ -127,7 +161,7 @@
   const sound=await findRecording(id,lang,'audio',['webm','mp3','m4a'],['audio/webm','audio/mpeg','audio/mp4']);
   if(ticket!==generation)return;
   if(sound){
-   audio.src=sound;audio.hidden=false;available.audio=true;
+   if(bookmark)restoring.add(audio);audio.src=sound;audio.hidden=false;available.audio=true;
    $('academyAudioStatus').textContent=tr(es,'Automatically generated lesson narration ready. Listen, pause and change the speed.','Narración generada automáticamente. Escuche, pause y cambie la velocidad.');
   }else $('academyAudioStatus').textContent=tr(es,'Recorded audio not published yet. Use ▶ Narrate below for spoken instruction in your language.','El audio grabado aún no está publicado. Use ▶ Narrar abajo para escuchar la guía en su idioma.');
   const gallery=$('academyPhotoGallery');
@@ -154,7 +188,14 @@
  }
  $('academyMediaPlay').addEventListener('click',()=>{
   const node=mediaNow();if(!node||node.hidden)return;
-  if(node.paused)Promise.resolve(node.play()).catch(()=>{});else node.pause();
+  if(node.paused){
+   const ticket=generation;
+   Promise.resolve(node.play()).catch(()=>{
+    if(ticket!==generation||node!==mediaNow())return;
+    $('academyVideoNotes').textContent=tr(spanish,'Playback interrupted. Press Play to retry or use the written lesson.','Reproducción interrumpida. Pulse Reproducir o use la lección escrita.');
+    refreshControls();
+   });
+  }else node.pause();
   refreshControls();
  });
  for(const [id,seconds] of [['academyMediaRewind',-10],['academyMediaForward',10]]){
@@ -182,9 +223,12 @@
  });
  for(const node of [video,audio]){
   node.addEventListener('play',()=>{pauseInactive();refreshControls();});
-  node.addEventListener('timeupdate',()=>pauseForCoach(node));
+  node.addEventListener('loadedmetadata',()=>restore(node));
+  node.addEventListener('durationchange',()=>restore(node));
+  node.addEventListener('timeupdate',()=>{remember(node);pauseForCoach(node);});
+  node.addEventListener('pause',()=>remember(node));
   node.addEventListener('pause',refreshControls);
-  node.addEventListener('ended',refreshControls);
+  node.addEventListener('ended',()=>{if(node.ended&&!node.hidden)write(positionKey(node),null);refreshControls();});
   node.addEventListener('error',()=>{
    const selected=node===video?'video':'audio';
    if(!available[selected]||!node.getAttribute('src'))return;
