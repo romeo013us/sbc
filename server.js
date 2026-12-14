@@ -5869,6 +5869,39 @@ app.post('/api/owner/phone-research-backlog/assign',auth,ownerOnly,async(req,res
  }catch{return sbcTaskError(res,503,'Assignment save not confirmed. Refresh and reconcile before retrying; do not create a second assignment.');}
 }));
 
+// SBC_OWNER_LANGUAGE_EVIDENCE_V1: only explicit, per-account owner evidence.
+// No phone permissions, call logs, assignments or suppression flags are changed.
+app.post('/api/owner/language-review/confirm',auth,ownerOnly,async(req,res)=>sbcTaskSerialize(async()=>{
+ res.setHeader('Cache-Control','no-store');const tenant=sbcPhoneReviewOwner(req),b=req.body||{};
+ if(!tenant)return sbcTaskError(res,403,'Owner access required.');
+ if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+ if(b.approved!==true||!Array.isArray(b.items)||b.items.length<1||b.items.length>25||Object.keys(b).some(k=>!['approved','items'].includes(k)))return sbcTaskError(res,400,'Approve 1–25 reviewed records.');
+ const items=b.items;
+ function valid(i){
+  if(!i||typeof i!=='object'||Object.keys(i).some(k=>!['id','revision','kind','note','url'].includes(k))||typeof i.id!=='string'||!/^[A-Za-z0-9_.:-]{1,80}$/.test(i.id)||typeof i.revision!=='string'||!/^[a-f0-9]{64}$/.test(i.revision)||!['DIRECT_CONFIRMATION','EXPLICIT_BUSINESS_STATEMENT'].includes(i.kind)||typeof i.note!=='string'||i.note.trim().length<20||i.note.length>500||typeof i.url!=='string'||i.url.length>500)return false;
+  if(i.kind==='DIRECT_CONFIRMATION')return i.url==='';
+  try{const u=new URL(i.url);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password&&!!u.hostname;}catch{return false;}
+ }
+ if(!items.every(valid)||new Set(items.map(i=>i.id)).size!==items.length)return sbcTaskError(res,400,'Explicit evidence per unique account required. Never infer language from a name or address.');
+ try{
+  const [rows]=await mysqlPool.query('SELECT id,assigned_to,status,phone,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=? AND id IN ('+items.map(()=>'?').join(',')+') ORDER BY id',[tenant,...items.map(i=>i.id)]);
+  if(rows.length!==items.length)return sbcTaskError(res,409,'Review records changed.');
+  const plan=require('./routes/account-portfolios-v1.cjs').planAllocation({rows,customers:db.customers||[],users:[],callLogs:db.callLogs||[],tenantId:tenant,limit:25});
+  const index=new Map(plan.languageReview.items.map(i=>[i.id,i]));
+  if(items.some(i=>index.get(i.id)?.revision!==i.revision))return sbcTaskError(res,409,'Evidence or account state changed; reload the review.');
+  const changes=items.map(i=>({i,c:sbcTaskUnique(db.customers,i.id)}));
+  if(changes.some(x=>!x.c||sbcTaskTenant(x.c)!==tenant)||!sbcTaskWriterReady())return sbcTaskError(res,409,'Account state changed.');
+  const stamp=now(),actor=String(req.user.id);
+  for(const {i,c} of changes){c.preferredContactLanguage='en';c.salesLanguageEvidenceKind=i.kind;c.salesLanguageEvidenceNote=i.note.trim();c.salesLanguageEvidenceUrl=i.url;c.salesLanguageConfirmedBy=actor;c.salesLanguageConfirmedAt=stamp;}
+  const saved=await saveData();
+  if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('LANGUAGE_SAVE_UNCONFIRMED');
+  const [workspace]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.callRoutingStateV1.customers') AS routing FROM sbc_workspace WHERE id=1 LIMIT 2");
+  const raw=workspace?.length===1?workspace[0].routing:null,stored=typeof raw==='string'?JSON.parse(raw):raw;
+  if(!Array.isArray(stored)||changes.some(({i})=>{const m=stored.filter(x=>Number(x.tenantId)===tenant&&String(x.id)===i.id),f=m[0]?.fields;return m.length!==1||f?.preferredContactLanguage!=='en'||f.salesLanguageEvidenceKind!==i.kind||f.salesLanguageEvidenceNote!==i.note.trim()||f.salesLanguageEvidenceUrl!==i.url||f.salesLanguageConfirmedBy!==actor||f.salesLanguageConfirmedAt!==stamp;}))throw Error('LANGUAGE_READBACK_UNCONFIRMED');
+  return res.json({ok:true,durable:true,confirmed:items.length,callingAuthorized:false,assignmentsChanged:false});
+ }catch{return sbcTaskError(res,503,'Language save not confirmed. Reconcile the stored state before retrying; no calling authorization granted.');}
+}));
+
 // National research approvals reuse the existing durable team-task store.
 const SBC_NATIONAL_ASSIGN_STATES=new Set('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY'.split(' '));
 const SBC_NATIONAL_ASSIGN_INDUSTRIES=Object.freeze({auto:'Auto repair, collision repair, tire and wheel shops, and window tinting',beauty:'Barbershops, beauty salons and hair salons',food:'Independent restaurants and food service',retail:'Independent local retail stores',services:'Independent home and professional service businesses'});
