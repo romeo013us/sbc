@@ -48,6 +48,7 @@ const expected = [
   'POST /api/v6606/crm/call-command/manual/readiness',
   'POST /api/v6606/crm/call-command/manual/revoke',
   'POST /api/v6606/crm/call-command/manual/start',
+  'POST /api/v6606/crm/call-command/provider-setup',
   'POST /api/v6606/crm/call-command/twiml',
   'POST /api/v6606/crm/call-command/status',
   'GET /api/v6606/crm/account-portfolios/:id/call-history',
@@ -90,6 +91,22 @@ async function main() {
   await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>allocationRoute({user:{role:'account_manager',tenantId:1},query:{}},staffDenied));
   assert.equal(staffDenied.statusCode,403,'allocation preview is owner only');
   assert.equal(recoveryConnections,0,'unauthorized preview must never connect to SQL');
+
+  // Dedicated provider setup is an explicit owner-only write, not a public
+  // webhook or staff operation. Keep the exact route inventory strict.
+  const setupRoute = bootApp.routes.find(r => r.method === 'POST' && r.path === '/api/v6606/crm/call-command/provider-setup');
+  assert.equal(setupRoute.handlers.length, 2, 'setup must mount authentication and handler');
+  const setup = setupRoute.handlers.at(-1);
+  const deniedSetup = mockResponse();
+  await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>setup({user:{role:'account_manager',active:true,tenantId:1},body:{confirm:true}},deniedSetup));
+  assert.equal(deniedSetup.statusCode,403,'provider setup is owner only');
+  const unscopedSetup = mockResponse();
+  await setup({user:{role:'owner',active:true,tenantId:1},body:{confirm:true}},unscopedSetup);
+  assert.equal(unscopedSetup.statusCode,403,'provider setup requires authenticated tenant context');
+  const lockedSetup = mockResponse();
+  await runWithTenantContext({tenantId:1,actorId:'owner',role:'owner'},()=>setup({user:{role:'owner',active:true,tenantId:1},body:{confirm:true}},lockedSetup));
+  assert.equal(lockedSetup.statusCode,423,'provider setup must reject recovery-locked writes');
+  assert.equal(recoveryConnections,0,'denied provider setup must never reach SQL');
 
   // The new supervisor mount is read-only and rejects staff before SQL.
   const supervisorRoute=findHandler(bootApp,'GET','/api/v6606/crm/call-command/supervisor');
