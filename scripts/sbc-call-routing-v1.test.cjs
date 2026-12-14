@@ -138,3 +138,19 @@ test('snake-case tenant identity remains compatible',()=>{
  assert.equal(flow.routingUpdate(c,l,identityAt).changed,true);
 });
 }
+
+test('assigned AM language handoff preserves CRM ownership and prior call history',()=>{
+ const c={...customer(),assignedTo:'jm',salesLastRoutedCallLogId:'original',salesLastRoutedOutcome:'No answer'};
+ const actor={id:'jm',role:'account_manager',tenantId:1,active:true};
+ assert.equal(flow.reportLanguageBarrier(c,actor,1,at).changed,true);
+ assert.equal(c.salesQueueState,'spanish_callback');assert.equal(c.preferredContactLanguage,'es');
+ assert.equal(c.assignedTo,'jm');assert.equal(c.salesLastRoutedCallLogId,'original');assert.equal(c.salesLastRoutedOutcome,'No answer');
+ assert.equal(flow.eligibleForEnglish(c,[],1,new Date(at)),false);
+ assert.equal(flow.reportLanguageBarrier(c,actor,1,at).alreadyQueued,true);
+});
+test('manual Spanish routing rejects unassigned, foreign, suppressed and inactive AMs',()=>{
+ const actor={id:'jm',role:'account_manager',tenantId:1,active:true};
+ for(const [c,a,t] of [[{...customer(),assignedTo:'other'},actor,1],[{...customer(),assignedTo:'jm'},actor,2],[{...customer(),assignedTo:'jm',doNotCall:true},actor,1],[{...customer(),assignedTo:'jm'},{...actor,active:false},1]]){
+  const before=structuredClone(c);assert.equal(flow.reportLanguageBarrier(c,a,t,at).changed,false);assert.deepEqual(c,before);
+ }
+});
