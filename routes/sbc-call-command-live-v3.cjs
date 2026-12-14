@@ -813,7 +813,23 @@ function register(app,{auth,getContext}){
    const manualRows=decode(manual);
    const shifts=x.ctx.db?.settings?.v9?.timeEntries;
    if(!Array.isArray(shifts)||!Array.isArray(x.ctx.db?.users))return fail(res,503,'REPORT_SHIFT_SOURCE_UNAVAILABLE');
-   return res.json(Report.build({date,tenantId:x.tenant,users:x.ctx.db.users,calls:callRows,outcomes:manualRows,shifts,now}));
+   const report=Report.build({date,tenantId:x.tenant,users:x.ctx.db.users,calls:callRows,outcomes:manualRows,shifts,now});
+   let current=null;
+   if(date===Report.day(now)){
+    current={date,followups:null,inventory:null};
+    try{
+     const [rows]=await conn.query('SELECT id,business_name,assigned_to,status,phone,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=? ORDER BY id ASC LIMIT 5001',[x.tenant]);
+     if(!Array.isArray(rows)||rows.length>5000)throw Error('EMPLOYEE_CRM_COVERAGE_UNVERIFIED');
+     const db=x.ctx.db;
+     try{current.followups=require('../enterprise/sbc-am-followup-v1.cjs').build({rows,customers:db.customers,users:db.users,tenantId:x.tenant,now}).managers;}catch{}
+     if(Array.isArray(db.callLogs)&&Array.isArray(db.customers)&&report.managers.length<=50){
+      const plans=require('./account-portfolios-v1.cjs').replenishmentPlan;
+      try{current.inventory=report.managers.map(m=>{const p=plans({rows,customers:db.customers,users:db.users,callLogs:db.callLogs,tenantId:x.tenant,managerId:m.id,now});return {managerId:m.id,usable:p.usable,lowWater:p.lowWater,shortfall:p.shortfall};});}catch{}
+     }
+    }catch{}
+   }
+   const exceptions=require('../enterprise/sbc-am-employee-exceptions-v1.cjs').review({report,current,now});
+   return res.json({...report,exceptions});
   }catch{return fail(res,503,'DAILY_REPORT_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
  });
  app.get(ROOT+'/:id/call-history',auth,async(req,res)=>{
