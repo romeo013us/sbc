@@ -5832,6 +5832,41 @@ app.post('/api/workforce/assigned-tasks/:id/status',auth,async(req,res)=>sbcTask
  try{const saved=await saveData();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('SAVE_UNCONFIRMED');saveReturned=true;if(evidence)await persisted();return res.json({ok:true,replayed:false,task:receipt()});}
  catch{if(evidence&&saveReturned)return sbcTaskError(res,503,'Research evidence save could not be confirmed. Ask the owner to reconcile before retrying.');for(const k of Object.keys(t))if(!Object.hasOwn(previous,k))delete t[k];Object.assign(t,previous);return sbcTaskError(res,503,'Assignment status save could not be confirmed.');}
 }));
+// SBC_OWNER_SMART_RESEARCH_ASSIGNMENT_V1
+async function sbcOwnerPhoneBacklog(tenant){
+ const [rows]=await mysqlPool.query("SELECT id,tenant_id,business_name,assigned_to,status,phone FROM sbc_customers WHERE tenant_id=? ORDER BY id LIMIT 5001",[tenant]);
+ const [workspace]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");
+ if(workspace?.length!==1)throw Error('RESEARCH_BACKLOG_UNVERIFIED');
+ const raw=workspace[0].tasks,persistedTasks=typeof raw==='string'?JSON.parse(raw):raw;
+ const plan=require('./enterprise/sbc-phone-research-handoffs.cjs').planOwnerBacklog({tenant,rows,customers:db.customers,tasks:db.tasks,persistedTasks});
+ const staff=(db.users||[]).filter(u=>sbcTaskTenant(u)===tenant&&u.active!==false&&sbcResearchRole(u)&&sbcTaskUnique(db.users,u.id)===u&&(!u.expiresAt||Date.parse(u.expiresAt)>Date.parse(now()))).map(u=>({id:String(u.id),name:String(u.name||u.username||'Researcher')}));
+ return {plan,staff,persistedTasks};
+}
+app.get('/api/owner/phone-research-backlog',auth,ownerOnly,async(req,res)=>{
+ res.setHeader('Cache-Control','no-store');const tenant=sbcPhoneReviewOwner(req);
+ if(!tenant)return sbcTaskError(res,403,'Owner access required.');
+ if(!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!mysqlPool)return sbcTaskError(res,503,'Research backlog unavailable.');
+ try{const {plan,staff}=await sbcOwnerPhoneBacklog(tenant);return res.json({ok:true,readOnly:!sbcTaskWriterReady(),missing:plan.missing,covered:plan.covered,held:plan.held,eligible:plan.candidates.length,candidates:plan.candidates.slice(0,25),assignees:staff});}catch{return sbcTaskError(res,503,'Research backlog could not be reconciled.');}
+});
+app.post('/api/owner/phone-research-backlog/assign',auth,ownerOnly,async(req,res)=>sbcTaskSerialize(async()=>{
+ res.setHeader('Cache-Control','no-store');const tenant=sbcPhoneReviewOwner(req),b=req.body||{};
+ if(!tenant)return sbcTaskError(res,403,'Owner access required.');
+ if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+ if(Object.keys(b).some(k=>!['approved','assigneeId','customerIds'].includes(k))||b.approved!==true||typeof b.assigneeId!=='string'||!Array.isArray(b.customerIds)||b.customerIds.length<1||b.customerIds.length>25||b.customerIds.some(id=>typeof id!=='string'||!/^[A-Za-z0-9_.:-]{1,80}$/.test(id))||new Set(b.customerIds).size!==b.customerIds.length)return sbcTaskError(res,400,'Approve an explicit batch of 1–25 unique CRM records.');
+ try{
+  const {plan,staff}=await sbcOwnerPhoneBacklog(tenant),assignee=staff.find(u=>u.id===b.assigneeId),index=new Map(plan.candidates.map(c=>[c.id,c]));
+  if(!assignee||b.customerIds.some(id=>!index.has(id)))return sbcTaskError(res,409,'Assignee or research backlog changed. Refresh and review the batch.');
+  const stamp=now(),created=b.customerIds.map(cid=>{const c=index.get(cid),tid='phone_research_'+require('node:crypto').createHash('sha256').update(JSON.stringify([tenant,cid])).digest('hex');return {id:tid,tenantId:tenant,customerId:cid,customerName:c.name,title:'Verify business phone · '+c.name,dueAt:new Date(Date.parse(stamp)+86400000).toISOString(),type:'Research',priority:c.priority,status:'Open',notes:'Owner-approved missing-phone research. Match exact business and location; record public source, checked date and notes. If unresolved, report that outcome. No calls, texts, emails, CRM edits or inferred consent.',assignedTo:assignee.id,assignedToName:assignee.name,createdBy:'sbc-phone-research-automation',ownerApprovedBy:String(req.user.id),createdAt:stamp,updatedAt:stamp,phoneResearchHandoff:true,contactAuthorized:false};});
+  if(!sbcTaskWriterReady()||created.some(t=>(db.tasks||[]).some(x=>String(x.id)===t.id)))return sbcTaskError(res,409,'Assignment changed. Refresh before retrying.');
+  db.tasks.unshift(...created);
+  const saved=await saveData();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('RESEARCH_ASSIGNMENT_UNCONFIRMED');
+  const [workspace]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");
+  const raw=workspace?.length===1?workspace[0].tasks:null,stored=typeof raw==='string'?JSON.parse(raw):raw;
+  if(!Array.isArray(stored)||created.some(t=>{const matches=stored.filter(x=>String(x.id)===t.id);return matches.length!==1||sbcTaskOwnership(matches[0])!==tenant||matches[0].customerId!==t.customerId||matches[0].assignedTo!==t.assignedTo||matches[0].status!=='Open'||matches[0].phoneResearchHandoff!==true||matches[0].contactAuthorized!==false;}))throw Error('RESEARCH_ASSIGNMENT_UNCONFIRMED');
+  return res.status(201).json({ok:true,created:created.length,ids:created.map(t=>t.id),persistence:{verified:true},contactAuthorized:false});
+ }catch{return sbcTaskError(res,503,'Assignment save not confirmed. Refresh and reconcile before retrying; do not create a second assignment.');}
+}));
+
 // National research approvals reuse the existing durable team-task store.
 const SBC_NATIONAL_ASSIGN_STATES=new Set('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY'.split(' '));
 const SBC_NATIONAL_ASSIGN_INDUSTRIES=Object.freeze({auto:'Auto repair, collision repair, tire and wheel shops, and window tinting',beauty:'Barbershops, beauty salons and hair salons',food:'Independent restaurants and food service',retail:'Independent local retail stores',services:'Independent home and professional service businesses'});
