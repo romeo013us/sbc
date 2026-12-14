@@ -5833,12 +5833,12 @@ app.post('/api/workforce/assigned-tasks/:id/status',auth,async(req,res)=>sbcTask
  catch{if(evidence&&saveReturned)return sbcTaskError(res,503,'Research evidence save could not be confirmed. Ask the owner to reconcile before retrying.');for(const k of Object.keys(t))if(!Object.hasOwn(previous,k))delete t[k];Object.assign(t,previous);return sbcTaskError(res,503,'Assignment status save could not be confirmed.');}
 }));
 // SBC_OWNER_SMART_RESEARCH_ASSIGNMENT_V1
-async function sbcOwnerPhoneBacklog(tenant){
+async function sbcOwnerPhoneBacklog(tenant,managerId=null){
  const [rows]=await mysqlPool.query("SELECT id,tenant_id,business_name,assigned_to,status,phone FROM sbc_customers WHERE tenant_id=? ORDER BY id LIMIT 5001",[tenant]);
  const [workspace]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");
  if(workspace?.length!==1)throw Error('RESEARCH_BACKLOG_UNVERIFIED');
  const raw=workspace[0].tasks,persistedTasks=typeof raw==='string'?JSON.parse(raw):raw;
- const plan=require('./enterprise/sbc-phone-research-handoffs.cjs').planOwnerBacklog({tenant,rows,customers:db.customers,tasks:db.tasks,persistedTasks});
+ const plan=require('./enterprise/sbc-phone-research-handoffs.cjs').planOwnerBacklog({tenant,rows,customers:db.customers,tasks:db.tasks,persistedTasks,managerId});
  const staff=(db.users||[]).filter(u=>sbcTaskTenant(u)===tenant&&u.active!==false&&sbcResearchRole(u)&&sbcTaskUnique(db.users,u.id)===u&&(!u.expiresAt||Date.parse(u.expiresAt)>Date.parse(now()))).map(u=>({id:String(u.id),name:String(u.name||u.username||'Researcher')}));
  return {plan,staff,persistedTasks};
 }
@@ -5846,7 +5846,9 @@ app.get('/api/owner/phone-research-backlog',auth,ownerOnly,async(req,res)=>{
  res.setHeader('Cache-Control','no-store');const tenant=sbcPhoneReviewOwner(req);
  if(!tenant)return sbcTaskError(res,403,'Owner access required.');
  if(!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!mysqlPool)return sbcTaskError(res,503,'Research backlog unavailable.');
- try{const {plan,staff}=await sbcOwnerPhoneBacklog(tenant);return res.json({ok:true,readOnly:!sbcTaskWriterReady(),missing:plan.missing,covered:plan.covered,held:plan.held,eligible:plan.candidates.length,candidates:plan.candidates.slice(0,25),assignees:staff});}catch{return sbcTaskError(res,503,'Research backlog could not be reconciled.');}
+ const managerId=req.query?.managerId??null;
+ if(managerId!==null&&(typeof managerId!=='string'||!/^[A-Za-z0-9_.:-]{1,80}$/.test(managerId)||!(db.users||[]).some(u=>String(u.id)===managerId&&sbcTaskTenant(u)===tenant&&u.role==='account_manager'&&u.active!==false)))return sbcTaskError(res,403,'Active account manager required.');
+ try{const {plan,staff}=await sbcOwnerPhoneBacklog(tenant,managerId);return res.json({ok:true,managerId,readOnly:!sbcTaskWriterReady(),missing:plan.missing,covered:plan.covered,held:plan.held,eligible:plan.candidates.length,candidates:plan.candidates.slice(0,25),assignees:staff});}catch{return sbcTaskError(res,503,'Research backlog could not be reconciled.');}
 });
 app.post('/api/owner/phone-research-backlog/assign',auth,ownerOnly,async(req,res)=>sbcTaskSerialize(async()=>{
  res.setHeader('Cache-Control','no-store');const tenant=sbcPhoneReviewOwner(req),b=req.body||{};
