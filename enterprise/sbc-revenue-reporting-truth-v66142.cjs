@@ -121,7 +121,7 @@ function ownerReconciliation(db,tenantId,asOf=Date.now()){
   if(id)byId.set(id,byId.has(id)?null:c);
  }
  const synthetic=o=>o?.isTest===true||o?.sbcTest===true||o?.testMode===true||o?.isDemo===true||o?.demo===true||o?.sandbox===true||
-  /^(sandbox|test|demo|development)$/i.test(text(o?.environment||o?.squareEnvironment));
+  [o?.environment,o?.squareEnvironment,o?.squarePaymentEnvironment].some(value=>/^(sandbox|test|demo|development)$/i.test(text(value)));
  for(const o of orders){
   const id=PAYMENT.proofFields(o).order;
   if(id)byProviderOrder.set(id,(byProviderOrder.get(id)||0)+1);
@@ -131,7 +131,7 @@ function ownerReconciliation(db,tenantId,asOf=Date.now()){
  let capturedCents=0,todayCents=0;
  for(const o of orders){
   const proof=PAYMENT.proofFields(o),customer=byId.get(text(o.customerId??o.customer_id)),at=Date.parse(proof.completedAt);
-  if(isQaOrder(o,customer)||synthetic(o)||synthetic(customer)||synthetic(parseNotes(o))){counts.qaOrDemo++;continue;}
+  if(isQaOrder(o,customer)||synthetic(o)||synthetic(customer)||synthetic(o.parsed)||synthetic(o.metadata)||synthetic(parseNotes(o))){counts.qaOrDemo++;continue;}
   if([o.paymentStatus,proof.state,o.status].some(s=>/refund|charge.?back|void|revers|disput/i.test(text(s)))){counts.reversed++;continue;}
   if(o.legacy===true||o.isLegacy===true||/^legacy\b/i.test(text(o.source))){counts.legacy++;continue;}
   if(!text(o.id)||!customer||!PAYMENT.providerCapturedSquare(o)){counts.unverified++;continue;}

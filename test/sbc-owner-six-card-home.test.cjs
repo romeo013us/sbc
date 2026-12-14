@@ -70,6 +70,12 @@ test('owner order breakdown separates record counts, real capture evidence and u
  assert.equal(r.providerVerified,false);assert.equal(r.settlementCents,null);assert.equal(r.netProfitCents,null);assert.equal(r.executionAllowed,false);
  assert.deepEqual(db,before);
  assert.equal(truth.ownerReconciliation(db,null),null);
+ for(const field of ['notes','parsed','metadata']){
+  const details={squarePaymentEnvironment:'sandbox',environment:'production'};
+  const sample=order('lab',{[field]:field==='notes'?JSON.stringify(details):details});
+  const result=truth.ownerReconciliation({customers,orders:[sample]},5,now.getTime());
+  assert.equal(result.counts.qaOrDemo,1);assert.equal(result.todayCents,0);
+ }
  assert.equal(truth.ownerReconciliation({customers,orders:[]},5).todayCents,null);
  assert.equal(truth.ownerReconciliation({customers,orders:[order('x',{squarePaymentId:''})]},5).recordedCaptureCents,null);
  const w=load(),session={me:{role:'owner'},view:'dashboard',data:{...fixture,orders:[],orderReconciliation:r}};
@@ -84,5 +90,8 @@ test('won quotes sum in cents and missing amounts cannot masquerade as zero cash
  assert.equal(ctx.sbcQuoteValue([{total:'199.00'},{total:499},{total:999,isTest:true}]),698);
  for(const value of [null,undefined,'','$12','NaN',1.234])assert.equal(ctx.sbcQuoteValue([{total:value}]),'Unavailable');
  assert.equal(ctx.sbcQuoteValue(undefined),'Unavailable');
+ assert.equal(ctx.sbcQuoteValue([{total:19.99*7}]),139.93);
+ assert.equal(ctx.sbcQuoteValue([{total:String(19.99*7)},{total:0.07}]),140);
+ assert.equal(ctx.sbcQuoteValue([{total:0.001}]),'Unavailable');
  assert(!app.slice(b,app.indexOf('\n',b)).includes('Recorded revenue'));
 });

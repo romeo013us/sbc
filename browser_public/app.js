@@ -865,8 +865,11 @@ function sbcQuoteValue(rows){
  let cents=0;
  for(const x of rows){
   if(x?.sbcTest||x?.testMode||x?.isTest||x?.isDemo)continue;
-  if(!/^\d+(?:\.\d{1,2})?$/.test(String(x?.total??'')))return 'Unavailable';
-  cents+=Math.round(Number(x.total)*100);
+  const value=x?.total;
+  if(typeof value!=='number'&&(typeof value!=='string'||!/^\d+(?:\.\d+)?$/.test(value)))return 'Unavailable';
+  const scaled=Number(value)*100,rounded=Math.round(scaled);
+  if(!Number.isSafeInteger(rounded)||scaled<0||Math.abs(scaled-rounded)>0.0001)return 'Unavailable';
+  cents+=rounded;
   if(!Number.isSafeInteger(cents))return 'Unavailable';
  }
  return money(cents/100);
