@@ -1,0 +1,21 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
+test('owner portfolio shortcut is present in the persistent header and lazy loads only for the current owner',async()=>{
+ const html=read('public/index.html');assert.equal(html,read('browser_public/index.html'));
+ const header=html.slice(html.indexOf('<header class="topbar">'),html.indexOf('</header>'));
+ assert.match(header,/id="sbc-owner-portfolios-topbar"[^>]*hidden/);
+ const start=html.indexOf('<script id="sbc-lazy-account-portfolios">'),end=html.indexOf('</script>',start);
+ const listeners={},events={},button={hidden:true,addEventListener(type,fn){listeners[type]=fn;}};
+ const w={state:{me:null},document:{getElementById:id=>id==='sbc-owner-portfolios-topbar'?button:null},addEventListener(type,fn){events[type]=fn;}};
+ let loads=0,opens=0;w.sbcLoadWorkstation=async name=>{assert.equal(name,'account-portfolios');loads++;w.SBC_ACCOUNT_PORTFOLIOS={open(){opens++;}};};
+ vm.runInNewContext(html.slice(html.indexOf('>',start)+1,end),{window:w,console});
+ assert.equal(button.hidden,true);w.state.me={role:'account_manager'};events['sbc:authenticated']();assert.equal(button.hidden,true);await listeners.click();assert.equal(loads,0);
+ w.state.me={role:'owner'};events['sbc:authenticated']();assert.equal(button.hidden,false);await listeners.click();assert.equal(loads,1);assert.equal(opens,1);
+ w.state.me=null;events['sbc:view-rendered']();assert.equal(button.hidden,true);await listeners.click();assert.equal(opens,1);
+});
+test('portfolio assignment is above coaching and audit, defaults to 50, requires a manager, and displays a nearby receipt',()=>{
+ const js=read('public/sbc-account-portfolios-v1.js');assert.equal(js,read('browser_public/sbc-account-portfolios-v1.js'));
+ const start=js.indexOf('<form id="sbcPortfolioBatch"'),end=js.indexOf('</form>',start);assert.ok(start>=0&&start<js.indexOf('Daily call performance and coaching'));
+ const form=js.slice(start,end);assert.match(form,/value="50" required/);assert.match(form,/Select account manager/);assert.match(form,/id="sbcPortfolioBatchStatus"/);assert.match(js,/request\('\/assign-batch'/);
+});
