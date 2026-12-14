@@ -93,4 +93,29 @@ async function cycle({pool,tenant,getDb,canWrite,serialize,save,researcherId,clo
   return {created:created.length,eligible:p.candidates.length,held,remaining,existing,systemHeld:p.systemHeld,externalCalls:0};
  });
 }
-module.exports={plan,cycle};
+
+// Owner-approved backlog planning is separate from the autonomous AM parity lane.
+// Every row must match the cached record; any prior handoff (including completed)
+// is retained rather than silently creating another assignment.
+function planOwnerBacklog({tenant,rows,customers,tasks,persistedTasks}){
+ if(!Number.isSafeInteger(tenant)||tenant<1||![rows,customers,tasks,persistedTasks].every(Array.isArray)||rows.length>5000||rows.some(r=>Number(r.tenant_id)!==tenant||!validId(r.id))||new Set(rows.map(r=>r.id)).size!==rows.length)throw Error('RESEARCH_BACKLOG_UNVERIFIED');
+ const byCustomer=uniqueById(customers),byTask=uniqueById(tasks),byPersisted=uniqueById(persistedTasks);
+ const prior=items=>{const index=new Map();for(const t of items){if(!t?.phoneResearchHandoff||!t.customerId)continue;const id=String(t.customerId);if(scope(t,tenant)||!scope(t,Number(t.tenantId??t.tenant_id)))index.set(id,index.has(id)?null:t);}return index;};
+ const local=prior(tasks),durable=prior(persistedTasks),candidates=[];let missing=0,covered=0,held=0;
+ const recovery=require('./sbc-phone-recovery-v66137.cjs');
+ for(const r of rows){
+  if(String(r.phone??'').trim())continue;missing++;
+  const c=byCustomer.get(r.id),name=String(c?.businessName||'').trim(),manager=String(r.assigned_to||'');
+  if(!scope(c,tenant)||!name||name.length>250||name!==String(r.business_name||'').trim()||String(c.phone??'').trim()||String(c.assignedTo||'')!==manager||String(c.status||'')!==String(r.status||'')||!eligibleStatus(r.status)||isSuppressed(r,c)||c.do_not_call||c.emailOptOut||c.smsOptOut||c.sbcSmsOptOut||c._recoveryProjection||c.test||c.isTestRecord||recovery.isHeld(c)){held++;continue;}
+  if(local.has(r.id)||durable.has(r.id)||byTask.has(key(tenant,r.id))||byPersisted.has(key(tenant,r.id))){
+   const l=local.get(r.id),d=durable.get(r.id);
+   if(l&&d&&String(l.id)===String(d.id)&&byTask.get(String(l.id))===l&&byPersisted.get(String(d.id))===d&&l.status===d.status&&String(l.assignedTo||'')===String(d.assignedTo||''))covered++;else held++;
+   continue;
+  }
+  candidates.push({id:r.id,name,managerId:manager,priority:manager?'High':'Normal'});
+ }
+ candidates.sort((a,b)=>Number(Boolean(b.managerId))-Number(Boolean(a.managerId))||a.id.localeCompare(b.id));
+ return {missing,covered,held,candidates};
+}
+
+module.exports={plan,cycle,planOwnerBacklog};

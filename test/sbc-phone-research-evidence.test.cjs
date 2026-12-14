@@ -14,7 +14,11 @@ test('invalid phone, missing source, future date and unsafe source are rejected'
 });
 test('only evidence-required phone assignments are affected',()=>{assert.equal(H.required(task),true);assert.equal(H.required({type:'Research',title:'Other task'}),false);});
 const server=fs.readFileSync(require('node:path').join(__dirname,'../server.js'),'utf8');
-const src=server.slice(server.indexOf("app.post('/api/workforce/assigned-tasks/:id/status'"),server.indexOf('// National research approvals reuse'));
+const routeStart=server.indexOf("app.post('/api/workforce/assigned-tasks/:id/status'");
+const routeEnd=server.indexOf('\n}));',routeStart);
+assert.ok(routeStart>=0&&routeEnd>routeStart,'researcher status route boundaries');
+const src=server.slice(routeStart,routeEnd+5);
+assert.doesNotMatch(src,/ownerOnly|phone-research-backlog/,'researcher fixture must not register owner routes');
 function fixture({stored=true}={}){
  let handler, saved=0;const t={...task},actor={id:'lorna',tenantId:1,role:'lead_researcher',active:true};let persisted=null;
  const db={tasks:[t],users:[actor]};
