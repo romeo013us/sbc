@@ -284,7 +284,32 @@
   page('accounts');if(state.view==='accounts')openAccount(String(id));
  }
  const amQualificationStages=['Lead','Prospect','Contacted','Qualified','Interested','Follow Up'];
+ function renderExecutionDesk(account){
+  const host=$('sbcAmExecutionDesk');if(!host)return;
+  if(state.portfolioStatus!=='verified'||!account||String(state.selected)!==String(account.id)){host.replaceChildren();return;}
+  const id=escapeHtml(account.id),restricted=blockedAccount(account);
+  const btn=(label,action)=>'<button type="button" class="button secondary" data-am-execution="'+action+'" data-id="'+id+'">'+label+'</button>';
+  host.innerHTML='<h3>Account workflow · next action</h3><p class="muted">Choose the next step based on the actual conversation. No scripted pitch, automatic contact or payment promise.</p>'+
+   '<div class="controls">'+btn('Review lead research','research')+(restricted?'':btn('Call console','call')+btn('Record outcome','outcome')+btn('Schedule follow-up','followup')+btn('Book appointment','appointment')+btn('Prepare website preview','preview')+btn('Request quote','quote')+btn('Quotes & checkout','checkout'))+btn('Internal support','support')+btn('Delivery & renewals','delivery')+'</div>'+
+   (restricted?'<p>Contact restricted: internal review only.</p>':'')+'<p id="sbcAmExecutionStatus" role="status" aria-live="polite"></p>';
+ }
+ function runExecutionAction(kind,id){
+  const account=state.accounts.find(a=>String(a.id)===String(id));
+  if(state.portfolioStatus!=='verified'||!account||String(state.selected)!==String(id))return;
+  if(window.SBCCallCommandLiveV3?.isBusy())return message('End the active call before changing workflow.',true);
+  if(blockedAccount(account)&&!['research','support','delivery'].includes(kind))return message('Contact restricted. Internal review only.',true);
+  const openPanel=target=>{const node=$(target);if(!node)return message('This panel is not available yet. Refresh the account.',true);for(let p=node;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;node.scrollIntoView?.({block:'start'});};
+  if(kind==='research')return openPanel('sbcAmPreCallBrief');
+  if(kind==='call')return openPanel('sbcCallCommandV1');
+  if(kind==='outcome'){openPanel('sbcManagerQuickActions');$('sbcManagerOutcomeForm')?.elements.outcome.focus();return;}
+  if(kind==='checkout')return openPanel('sbcAMCloseDeskDisclosure');
+  if(kind==='delivery'){window.location.assign('/sbc-customer-journey.html?account='+encodeURIComponent(id));return;}
+  if(kind==='appointment')return action('book-zoom',id);
+  if(kind==='preview')return action('generate-website',id);
+  if(['quote','followup','support'].includes(kind))return openAmAccountEditor(kind,id);
+ }
  function renderAccountActions(account){
+  renderExecutionDesk(account);
   const host=$('sbcAmAccountActions');if(!host)return;
   const id=escapeHtml(account.id),blocked=blockedAccount(account);
   const brief=apexBrief(state.portfolioStatus,account,miamiToday());
@@ -309,7 +334,7 @@
    (kind==='stage'?'<label>New stage<select name="stage" required><option value="">Select…</option>'+amQualificationStages.filter(s=>s!==expectedStatus).map(s=>'<option>'+escapeHtml(s)+'</option>').join('')+'</select></label>':'')+
    (kind==='quote'?'<label>Product<select name="product">'+amProducts.map(p=>'<option>'+escapeHtml(p[0])+'</option>').join('')+'</select></label>':'')+
    '<label>'+ (kind==='followup'?'Purpose':kind==='quote'?'Requested scope, assets and confirmed customer need':kind==='support'?'Issue, customer impact and requested next action':kind==='stage'?'Actual evidence for this stage change':'Internal note')+'<textarea name="note" rows="5" required minlength="12" maxlength="'+(kind==='followup'?500:1000)+'"></textarea></label>'+
-   '<p class="muted">'+(handoff?'Prepare text for Messaging 360. You must choose the recipient and send it yourself. No quote, payment, refund or support ticket is created automatically.':'Saves to the existing authorized CRM record. No customer message or call will be sent.')+'</p><p role="alert" id="sbcAmProfessionalError"></p><button type="button" class="button secondary" id="sbcAmProfessionalCancel">Cancel</button> <button class="button" type="submit">'+(handoff?'Prepare message':'Save to CRM')+'</button></form>';
+   '<p class="muted">'+(handoff?'Save an account-linked internal owner-review task. No quote, payment, refund or customer message is created automatically.':'Saves to the existing authorized CRM record. No customer message or call will be sent.')+'</p><p role="alert" id="sbcAmProfessionalError"></p><button type="button" class="button secondary" id="sbcAmProfessionalCancel">Cancel</button> <button class="button" type="submit">'+(handoff?'Submit internal request':'Save to CRM')+'</button></form>';
   dialog.showModal();$('sbcAmProfessionalCancel').onclick=()=>dialog.close();
   const form=dialog.querySelector('form');form.onsubmit=async e=>{
    e.preventDefault();const submit=form.querySelector('[type=submit]'),err=$('sbcAmProfessionalError');
@@ -319,12 +344,13 @@
    submit.disabled=true;
    try{
     if(handoff){
-     const text=(kind==='quote'?'QUOTE REVIEW REQUEST':'INTERNAL SUPPORT REQUEST')+'\nAccount: '+String(account.businessName||'')+' ('+String(id)+')\n'+(kind==='quote'?'Product: '+form.elements.product.value+'\n':'')+note+'\nPlease review and confirm next steps. No customer commitment made.';
-     const area=document.createElement('textarea');area.value=text;area.rows=7;area.readOnly=true;area.setAttribute('aria-label','Prepared internal message');form.replaceChildren(area);
-     const copy=document.createElement('button');copy.type='button';copy.className='button';copy.textContent='Copy message & open Messaging 360';form.append(copy);
-     const close=document.createElement('button');close.type='button';close.className='button secondary';close.textContent='Close';close.onclick=()=>dialog.close();form.append(close);
-     const status=document.createElement('p');status.setAttribute('role','status');form.append(status);copy.onclick=async()=>{try{await navigator.clipboard.writeText(text);dialog.close();window.SBCConnect360?.open();message('Draft copied. Choose the owner or appropriate team member and send it manually.');}catch{area.focus();area.select();status.textContent='Clipboard unavailable. Copy the selected text manually.';}};
-     return;
+     const payload={kind,customerId:String(id),note,...(kind==='quote'?{product:form.elements.product.value}:{})};
+     const result=await salesJson('/api/workforce/account-handoffs',{method:'POST',body:payload});
+     if(result.durable!==true||result.handoffSaved!==true||result.quoteCreated!==false||result.paymentCreated!==false||result.contactSent!==false)throw Error('HANDOFF_NOT_CONFIRMED');
+     if(state.portfolioStatus!=='verified'||String(state.selected)!==String(id))return dialog.close();
+     dialog.close();const status=$('sbcAmExecutionStatus');
+     const receipt=(result.duplicate?'Existing request confirmed: ':'Internal request saved: ')+String(result.status||'Open')+' · owner review. No quote or payment created.';
+     if(status)status.textContent=receipt;message(receipt);return;
     }
     const due=kind==='followup'?form.elements.dueDate.value:null;
     if(kind==='followup'&&(!due||due<miamiToday()))throw Error('Choose a valid follow-up date.');
@@ -649,7 +675,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
     'accountFacts','timeline','detailTitle','sbcAccountRevenuePlays']){
     const node=$(id);if(node)node.replaceChildren();
   }
-  for(const id of ['sbcAccountResearchV4','sbcAccountPlanV5','sbcAmPreCallBriefBody','sbcAmPreCallProvider','sbcAmPreCallApprovedResearch']){
+  for(const id of ['sbcAccountResearchV4','sbcAccountPlanV5','sbcAmPreCallBriefBody','sbcAmPreCallProvider','sbcAmPreCallApprovedResearch','sbcAmExecutionDesk']){
     const node=$(id);if(node)node.replaceChildren();
   }
   $('sbcAccountCount').textContent=state.portfolioStatus==='training'?'Training mode · account access unlocks after certification.':'Account list unavailable. Sign in or ask the owner for access.';
@@ -1190,6 +1216,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
  $('sbcAmFollowupFilter').addEventListener('change',renderProfessionalWorkspace);
  $('sbcAmProductSearch').addEventListener('input',renderProductPlaybook);
  $('sbcAmTeamHelp').addEventListener('click',()=>{if(window.SBCConnect360?.open)window.SBCConnect360.open();else message('Use the Messaging 360 sidebar entry to contact the team.');});
+ document.addEventListener('click',e=>{const b=e.target.closest('[data-am-execution]');if(b&&!state.busy)runExecutionAction(b.dataset.amExecution,b.dataset.id);});
  document.addEventListener('click',e=>{const go=e.target.closest('[data-am-go]'),open=e.target.closest('[data-am-open]'),act=e.target.closest('[data-am-account-action]');if(go)page(go.dataset.amGo);else if(open)openWorkspaceAccount(open.dataset.amOpen);else if(act)openAmAccountEditor(act.dataset.amAccountAction,act.dataset.amId);});
  renderProductPlaybook();page('today');load();
 })();
