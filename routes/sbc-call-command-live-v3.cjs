@@ -48,7 +48,7 @@ async function checkCurrentPhoneSuppression(conn,ctx,row,tenant,phone){
  const candidates=[digits,digits.slice(-10)];
  const sql='SELECT id,phone,status,assigned_to,account_notes_json,tenant_id FROM sbc_customers '+
      'WHERE tenant_id=? AND id<>? AND '+canonical+' IN (?,?) LIMIT 501';
- const [matches]=await conn.query(sql,[tenant,row.id,...candidates]);
+ const [matches]=await policy.queryStage(conn,'CRM_DUPLICATE_SUPPRESSION',sql,[tenant,row.id,...candidates]);
     if(!Array.isArray(matches)||matches.length>500)throw Error('DNC_PHONE_CHECK_INCOMPLETE');
     if(matches.some(other=>V3.phone(other.phone)===phone&&V3.isSuppressed(other,cachedAccount(ctx,other))))
       throw Error('DNC_PHONE_SUPPRESSED');
@@ -144,7 +144,7 @@ async function manualRecord(conn,tenant,phone,lock=false){
 async function checkManualNumber(conn,ctx,tenant,phone){
  const canonical="REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone,' ',''),'-',''),'(',''),')',''),'+',''),'.','')";
  const digits=phone.replace(/\D/g,'');
- const [rows]=await conn.query('SELECT id,phone,status,assigned_to,account_notes_json,tenant_id FROM sbc_customers WHERE tenant_id=? AND id<>? AND '+canonical+' IN (?,?) LIMIT 501',[tenant,'',digits,digits.slice(-10)]);
+ const [rows]=await policy.queryStage(conn,'MANUAL_DUPLICATE_SUPPRESSION','SELECT id,phone,status,assigned_to,account_notes_json,tenant_id FROM sbc_customers WHERE tenant_id=? AND id<>? AND '+canonical+' IN (?,?) LIMIT 501',[tenant,'',digits,digits.slice(-10)]);
  if(!Array.isArray(rows)||rows.length>500)throw Error('DNC_PHONE_CHECK_INCOMPLETE');
  const matches=rows.filter(r=>V3.phone(r.phone)===phone);
  if(matches.some(r=>V3.isSuppressed(r,cachedAccount(ctx,r))))throw Error('DNC_PHONE_SUPPRESSED');

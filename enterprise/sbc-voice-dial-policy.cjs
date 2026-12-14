@@ -3,6 +3,61 @@ const {createHash}=require('node:crypto');
 const voice=require('./sbc-call-command-live-v3.cjs');
 const digest=x=>createHash('sha256').update(x).digest('hex');
 const normalized="REGEXP_REPLACE(phone,'[^0-9]','')";
+// Only fall back for a missing SQL function, not for storage, permission,
+// connection, or other query failures. Every fallback remains tenant-scoped
+// and fails closed if the result cannot be checked in full.
+const FALLBACK_MAX=10000;
+const warningTimes=new Map();
+function diagnostic(stage,error){
+ const raw=String(error?.code||'');
+ const code=/^ER_[A-Z0-9_]{1,64}$/.test(raw)?raw:
+  Number.isSafeInteger(error?.errno)?'MYSQL_'+error.errno:'QUERY_FAILED';
+ const key=stage+':'+code,now=Date.now();
+ if(now-(warningTimes.get(key)||0)>60000){
+  if(warningTimes.size>=128)warningTimes.clear();
+  warningTimes.set(key,now);
+  console.warn('[SBC VOICE POLICY] stage='+stage+' code='+code);
+ }
+}
+async function queryStage(conn,stage,sql,params){
+ try{return await conn.query(sql,params);}
+ catch(error){diagnostic(stage,error);throw error;}
+}
+function missingFunction(error){
+ return error?.code==='ER_SP_DOES_NOT_EXIST'||error?.errno===1305;
+}
+function completeRows(rows){
+ if(!Array.isArray(rows)||rows.length>FALLBACK_MAX)throw Error('DNC_PHONE_CHECK_INCOMPLETE');
+ return rows;
+}
+const onlyDigits=value=>String(value??'').replace(/[^0-9]/g,'');
+async function phoneAccounts(conn,tenant,digits,local,suffix){
+ const select='SELECT id,phone,status,assigned_to,tenant_id FROM sbc_customers';
+ try{
+  const [rows]=await queryStage(conn,'CRM_PHONE_MATCH',select+
+   ' WHERE tenant_id=? AND '+normalized+' IN (?,?) LIMIT 501'+suffix,[tenant,digits,local]);
+  return rows;
+ }catch(error){
+  if(!missingFunction(error))throw error;
+  const [rows]=await queryStage(conn,'CRM_PHONE_FALLBACK',select+
+   ' WHERE tenant_id=? LIMIT '+(FALLBACK_MAX+1)+suffix,[tenant]);
+  return completeRows(rows).filter(a=>[digits,local].includes(onlyDigits(a.phone)));
+ }
+}
+async function consentOptouts(conn,tenant,refs,digits,local,suffix){
+ try{
+  const [rows]=await queryStage(conn,'CONSENT_REGISTRY','SELECT id FROM sbc_lead_consent_registry WHERE tenant_id=? AND suppressed<>0'+
+   ' AND (contact_id IN (?) OR '+normalized+' IN (?,?)) LIMIT 1'+suffix,[tenant,refs,digits,local]);
+  return rows;
+ }catch(error){
+  if(!missingFunction(error))throw error;
+  const [ids]=await queryStage(conn,'CONSENT_CONTACT_FALLBACK','SELECT id FROM sbc_lead_consent_registry WHERE tenant_id=? AND suppressed<>0 AND contact_id IN (?) LIMIT 1'+suffix,[tenant,refs]);
+  if(!Array.isArray(ids))throw Error('DNC_PHONE_CHECK_INCOMPLETE');
+  if(ids.length)return ids;
+  const [rows]=await queryStage(conn,'CONSENT_PHONE_FALLBACK','SELECT id,phone FROM sbc_lead_consent_registry WHERE tenant_id=? AND suppressed<>0 LIMIT '+(FALLBACK_MAX+1)+suffix,[tenant]);
+  return completeRows(rows).filter(a=>[digits,local].includes(onlyDigits(a.phone)));
+ }
+}
 function lockName(tenant,phone){
  if(!Number.isSafeInteger(tenant)||tenant<1||!phone||phone!==voice.phone(phone))throw Error('INVALID_VOICE_SCOPE');
  return 'sbc-dial-'+digest(tenant+':'+phone).slice(0,48);
@@ -42,10 +97,9 @@ async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null
  lockName(tenant,phone);
  const digits=phone.slice(1),local=/^1\d{10}$/.test(digits)?digits.slice(1):digits;
  const suffix=lock?' FOR UPDATE':'';
- const [controls]=await conn.query('SELECT global_kill,outbound_kill,sales_kill FROM sbc_revenue_control WHERE tenant_id=? LIMIT 1'+suffix,[tenant]);
+ const [controls]=await queryStage(conn,'OUTBOUND_CONTROL','SELECT global_kill,outbound_kill,sales_kill FROM sbc_revenue_control WHERE tenant_id=? LIMIT 1'+suffix,[tenant]);
  if(!Array.isArray(controls)||controls.length>1||controls.some(c=>[c.global_kill,c.outbound_kill,c.sales_kill].some(v=>v!==0)))throw Error('OUTBOUND_PAUSED');
- const [accounts]=await conn.query(`SELECT id,phone,status,assigned_to,tenant_id FROM sbc_customers
-  WHERE tenant_id=? AND ${normalized} IN (?,?) LIMIT 501`+suffix,[tenant,digits,local]);
+ const accounts=await phoneAccounts(conn,tenant,digits,local,suffix);
  if(!Array.isArray(accounts)||accounts.length>500)throw Error('DNC_PHONE_CHECK_INCOMPLETE');
  if(accounts.some(a=>Number(a.tenant_id)!==tenant||!a.id||voice.isSuppressed(a)))throw Error('DNC_PHONE_SUPPRESSED');
  if(customerId&&!accounts.some(a=>String(a.id)===String(customerId)&&voice.phone(a.phone)===phone))
@@ -53,14 +107,13 @@ async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null
  if(callerId&&!accounts.some(a=>String(a.assigned_to)===String(callerId)&&voice.phone(a.phone)===phone))
   throw Error('ACCOUNT_NOT_ASSIGNED');
  const refs=accounts.map(a=>String(a.id)).concat([phone,digits,local]);
- const [optouts]=await conn.query(`SELECT id FROM sbc_lead_consent_registry WHERE tenant_id=? AND suppressed<>0
-  AND (contact_id IN (?) OR ${normalized} IN (?,?)) LIMIT 1`+suffix,[tenant,refs,digits,local]);
- const [blocked]=await conn.query(`SELECT id FROM sbc_revenue_touch_suppression WHERE tenant_id=? AND contact_id IN (?)
+ const optouts=await consentOptouts(conn,tenant,refs,digits,local,suffix);
+ const [blocked]=await queryStage(conn,'CHANNEL_SUPPRESSION',`SELECT id FROM sbc_revenue_touch_suppression WHERE tenant_id=? AND contact_id IN (?)
   AND suppressed<>0 AND LOWER(channel) IN ('voice','phone','call','calls','all','*') LIMIT 1`+suffix,[tenant,refs]);
  if(!Array.isArray(blocked)||!Array.isArray(optouts))throw Error('DNC_PHONE_CHECK_INCOMPLETE');
  if(blocked.length||optouts.length)throw Error('DNC_PHONE_SUPPRESSED');
  // Only the server's spent permits count. Abandoned token preparations do not.
- const [recent]=await conn.query(`SELECT id AS dial_id FROM sbc_activities
+ const [recent]=await queryStage(conn,'CALL_HISTORY',`SELECT id AS dial_id FROM sbc_activities
   WHERE tenant_id=? AND activity_type IN ('sbc_call_command_v3','sbc_legacy_voice_permit')
    AND created_at>=DATE_SUB(UTC_TIMESTAMP(), INTERVAL 25 HOUR)
    AND (NOT JSON_VALID(COALESCE(meta_json,'')) OR (
@@ -85,4 +138,4 @@ async function reserveLegacy({pool,writerReady,verdict,callSid}){
   if(saved.affectedRows!==1||writerReady()!==true)throw Error('VOICE_WRITE_UNCONFIRMED');
  },lockName(tenantId,to));
 }
-module.exports={check,lockName,withLock,reserveLegacy};
+module.exports={check,lockName,withLock,reserveLegacy,queryStage};
