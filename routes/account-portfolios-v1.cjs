@@ -449,7 +449,7 @@ function register(app,{auth,getContext}){
   let conn;
   try{
    conn=await x.ctx.mysqlPool.getConnection();
-   const [rows]=await conn.query('SELECT id,assigned_to,status,follow_up,account_notes_json,tenant_id,business_name,contact_name,email,phone,website,industry,address FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1',[x.tenant,id]);
+   const [rows]=await conn.query('SELECT id,assigned_to,status,follow_up,account_notes_json,tenant_id,business_name,contact_name,email,phone,website,industry,address,notes,source,website_status,lead_intelligence_json FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1',[x.tenant,id]);
    if(!Array.isArray(rows)||rows.length!==1)return fail(res,404,'ACCOUNT_NOT_FOUND');
    const c=rows[0];
    if(req.user.role!=='owner'&&String(c.assigned_to||'')!==String(req.user.id||''))return fail(res,403,'ACCOUNT_NOT_ASSIGNED');
@@ -457,13 +457,25 @@ function register(app,{auth,getContext}){
    try{notes=c.account_notes_json?JSON.parse(c.account_notes_json):[]}
    catch(_){return fail(res,503,'ACCOUNT_NOTES_UNREADABLE')}
    if(!Array.isArray(notes))return fail(res,503,'ACCOUNT_NOTES_UNREADABLE');
+   let research={};
+   if(['owner','account_manager'].includes(req.user.role)){
+    let intelligence={};try{const raw=typeof c.lead_intelligence_json==='string'?JSON.parse(c.lead_intelligence_json):c.lead_intelligence_json;if(raw&&typeof raw==='object'&&!Array.isArray(raw))intelligence=raw;}catch{}
+    const brief=intelligence.researchBrief&&typeof intelligence.researchBrief==='object'?intelligence.researchBrief:{};
+    const website=String(c.website||'').trim(),status=String(c.website_status||'').trim();
+    const websiteAssessment=website?'recorded_website':brief.websitePresence==='not_found'?'research_reported_not_found':'unverified';
+    let googleBusinessUrl='';try{const u=new URL(String(brief.googleBusinessUrl||''));if(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&((['www.google.com','google.com'].includes(u.hostname)&&u.pathname.startsWith('/maps'))||u.hostname==='maps.google.com'||u.hostname==='maps.app.goo.gl'))googleBusinessUrl=u.href.slice(0,1000);}catch{}
+    research={research:{source:String(c.source||'').slice(0,160),notes:String(c.notes||'').slice(0,5000),
+     sourceNotes:String(intelligence.sourceResearchNotes||'').slice(0,2000),verificationNotes:String(intelligence.verificationNotes||'').slice(0,2000),
+     websiteAssessment,recordedWebsiteStatus:status.slice(0,120),googleBusinessUrl,
+     evidenceDate:String(brief.checkedAt||brief.evidenceDate||'').slice(0,50)}};
+   }
    res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,id,assignedTo:String(c.assigned_to||''),status:String(c.status||''),
-    followUp:c.follow_up||null,
+    followUp:c.follow_up||null,...research,
     ...(['owner','account_manager'].includes(req.user.role)?{profile:{businessName:String(c.business_name||'').slice(0,220),contactName:String(c.contact_name||'').slice(0,200),email:String(c.email||'').slice(0,320),phone:String(c.phone||'').slice(0,80),website:String(c.website||'').slice(0,500),industry:String(c.industry||'').slice(0,160),address:String(c.address||'').slice(0,500)}}:{}),
     notes:notes.filter(n=>n&&typeof n==='object').slice(0,25).map(n=>({
       id:String(n.id||''),authorName:String(n.authorName||'SBC team').slice(0,160),
-      createdAt:String(n.createdAt||'').slice(0,45),note:String(n.note||'').slice(0,3000)
+      createdAt:String(n.createdAt||'').slice(0,45),note:String(n.note||'').slice(0,3000),outcome:String(n.outcome||'').slice(0,60)
     }))});
   }catch(_){return fail(res,503,'ACCOUNT_HISTORY_UNAVAILABLE')}
   finally{try{conn?.release()}catch(_){}}
