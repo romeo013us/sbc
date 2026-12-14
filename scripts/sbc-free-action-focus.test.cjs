@@ -81,9 +81,9 @@ assert(helper.indexOf("status.dataset.saved='yes'")>=0&&helper.indexOf(event)>he
 assert(helper.indexOf(event)<helper.indexOf('void loadAccountHistoryV5(id)')&&helper.indexOf(event)>=0,'update next actions immediately after durable CRM commit');
 assert.equal(managerJs.split(event).length,2,'one shared CRM commit event emitter');
 const trace=[],form={dataset:{saving:'yes'},reset(){trace.push('reset')}},status={dataset:{}},state={selected:'a'};
-const finish=new Function('state','setQuickSaving','updateQuickForm','renderAccountGrid','renderProfessionalWorkspace','document','window','loadAccountHistoryV5','Event',"let pendingQuick={};"+helper+';return finishQuickOutcome;')(state,(f)=>{f.dataset.saving='';},()=>{},()=>{},()=>{},{dispatchEvent(){trace.push('commit')}},{SBCCallCommand:{saved(id){assert.equal(form.dataset.saving,'');assert.equal(status.dataset.saved,'yes');trace.push('saved:'+id);}}},()=>trace.push('history'),class{});
+const finish=new Function('state','setQuickSaving','updateQuickForm','renderAccountGrid','renderProfessionalWorkspace','document','window','loadAccountHistoryV5','Event','replenishQualifiedQueue',"let pendingQuick={};"+helper+';return finishQuickOutcome;')(state,(f)=>{f.dataset.saving='';},()=>{},()=>{},()=>{},{dispatchEvent(){trace.push('commit')}},{SBCCallCommand:{saved(id){assert.equal(form.dataset.saving,'');assert.equal(status.dataset.saved,'yes');trace.push('saved:'+id);}}},()=>trace.push('history'),class{},()=>trace.push('replenish'));
 finish({id:'foreign'},form,status,'Saved');assert.deepEqual(trace,[]);
-finish({id:'a'},form,status,'Saved');assert.deepEqual(trace,['reset','commit','saved:a','history']);
+finish({id:'a'},form,status,'Saved');assert.deepEqual(trace,['reset','commit','saved:a','replenish','history']);
 const boardScript=file('public/sbc-free-actions-v1.js');
 assert(boardScript.includes("document.addEventListener('sbc:crm-committed'"),'read-only action panel must listen for committed CRM changes');
 assert(boardScript.includes("document.addEventListener('visibilitychange'"),'returning to a workspace must refresh stale priorities');
