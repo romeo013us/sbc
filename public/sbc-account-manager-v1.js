@@ -3,6 +3,7 @@
  */
 (()=>{'use strict';
  const $=id=>document.getElementById(id),state={view:'today',portfolioStatus:'pending',accounts:[],handoffs:[],handoffStatus:'pending',channels:[],posts:[],accountAppointments:[],selected:new URLSearchParams(location.search).get('account')||null,lang:'en',role:'',busy:false};
+ let accountOrigin=new URLSearchParams(location.search).get('accountView')==='calls'?'calls':'accounts',accountQueueScroll=0;
  const dict={es:{growQuestion:"Pregunte: ¿A dónde dirige a clientes interesados y cómo sabe qué acciones generan consultas?",growExample:"Ejemplo: Un salón puede enlazar un QR de folleto o publicación a una página de servicio y sus opciones de contacto o reserva autorizadas.",growText:"Una web puede ser el destino de tarjetas, folletos, recomendaciones, Google Business Profile, publicaciones y anuncios. Con medición autorizada y privacidad adecuada, se puede conocer qué páginas o campañas generan interés. Las llamadas a la acción ayudan a recibir consultas, sin garantizar ventas.",growTitle:"6 · Impulsar el marketing y el crecimiento",controlQuestion:"Pregunte: Si mañana su Facebook no estuviera disponible, ¿dónde encontrarían sus clientes información actualizada?",controlExample:"Ejemplo: Un restaurante puede mantener su menú y horarios en su web y enlazarlos desde redes sociales, códigos QR e impresos.",controlText:"Una web en un dominio controlado por la empresa ofrece un hogar coherente para su marca, servicios y contacto. Complementa Facebook, Instagram y directorios. Las plataformas pueden cambiar reglas, alcance o acceso; una web añade un canal propio sujeto a alojamiento y renovación del dominio.",controlTitle:"5 · Controlar su marca digital",showcaseQuestion:"Pregunte: ¿Sus clientes conocen toda su oferta o suele explicar cada servicio por separado?",showcaseExample:"Ejemplo: Un negocio de detallado de autos puede explicar paquetes, mostrar fotos reales y describir qué incluye cada servicio.",showcaseText:"Una web permite explicar toda la oferta: categorías, fotos, menús, precios autorizados y preguntas frecuentes. Ayuda a comparar opciones y entender su valor antes de hablar con el dueño. Los ejemplos claros reducen explicaciones repetidas.",showcaseTitle:"4 · Mostrar productos y servicios",contactQuestion:"Pregunte: ¿Cómo solicitan citas o presupuestos cuando está ocupado o cerrado?",contactExample:"Ejemplo: Una barbería puede publicar horarios y su enlace de reservas existente para evitar preguntas repetidas.",trustQuestion:"Pregunte: ¿Qué encontraría en línea un cliente nuevo para confiar en su trabajo?",trustExample:"Ejemplo: Un contratista puede mostrar fotos reales y credenciales comprobadas antes de recibir una solicitud de cotización.",findQuestion:"Pregunte: Cuando alguien busca su servicio, ¿dónde puede conocer su negocio?",findExample:"Ejemplo: Una tienda de neumáticos puede explicar tamaños, servicios y ubicación para orientar a quien busca cerca.",siteValue:"¿Por qué una página web?",siteValueTitle:"6 razones por las que una empresa puede beneficiarse de una web",siteValueHelp:"Use estas explicaciones, ejemplos y preguntas para identificar las necesidades reales. No prometa posiciones ni ventas. Confirme el paquete autorizado antes de ofrecer funciones.",findTitle:"1 · Que le encuentren",findText:"Una web ofrece un destino central al buscar una empresa por nombre, ubicación o servicio. Las descripciones, horarios y datos de contacto precisos ayudan a clientes y buscadores a entender su oferta. Puede apoyar la visibilidad, sin garantizar una posición en Google.",trustTitle:"2 · Inspirar confianza",trustText:"Una web profesional y precisa ayuda al cliente a evaluar una empresa antes de contratarla. Puede mostrar credenciales verificadas, trabajos reales, políticas y opiniones auténticas con permiso. La marca coherente y la información correcta ayudan a decidir.",contactTitle:"3 · Facilitar el contacto",contactText:"Una web puede reunir teléfono, indicaciones, horarios, solicitudes de presupuesto y enlaces de citas en un sitio adaptable al móvil. Los visitantes pueden consultar información fuera del horario comercial y contactar si las funciones están habilitadas. Confirme el alcance del paquete.",siteNeed:"“¿Por qué necesito una página web?”",siteNeedAnswer:"Una web puede ayudar a encontrarle, confiar en su negocio, contactarle, conocer su oferta, reconocer su marca y responder al marketing. ¿Qué beneficio sería más importante para usted?",socialQuestion:"“Pero ya tengo Facebook.”",socialAnswer:"¡Excelente! Mantenga Facebook. Una web ofrece un destino estable para sus publicaciones, servicios, horarios y contacto. No necesita abandonar los canales que funcionan.",careTitle:"Configuración y gestión mensual",careText:"El paquete inicial figura a $199. Una gestión opcional de $79 al mes está en revisión del propietario; no se debe presentar como disponible. Confirme alcance y facturación antes de ofrecerla.",accounts:'Mis cuentas',handoffs:'Transferencias de investigación',social:'Estudio de redes',controls:'Seguridad y controles',connected:'Conectado al CRM de SBC',back:'Centro de mando',signOut:'Cerrar sesión',refresh:'Actualizar',portfolio:'Cartera de clientes asignados',portfolioHelp:'Cada contacto pertenece a una empresa con un administrador responsable.',researchQueue:'Investigación → Gestión de cuentas',researchHelp:'Los clientes potenciales verificados se revisan antes de asignarse.',contentStudio:'Estudio de redes sociales',contentHelp:'Prepare publicaciones para Facebook e Instagram. El dueño autoriza cada publicación.',safety:'Controles operativos',customer:'Cliente',channel:'Cuenta social autorizada',caption:'Texto de la publicación',media:'URL pública HTTPS de la imagen (requerida para Instagram)',link:'URL de destino',createDraft:'Crear borrador',contentQueue:'Publicaciones y aprobaciones',note:'Nota de cuenta',saveNote:'Guardar nota',timeline:'Historial de relaciones',quickTitle:'Una acción · Guardar resultado',quickHelp:'Registre lo ocurrido, conserve el historial y programe el siguiente paso. Esto no realiza llamadas ni envía mensajes.',quickOutcome:'¿Qué sucedió?',quickPick:'Seleccione resultado…',quickConnected:'Hablé con el negocio',quickNoAnswer:'Sin respuesta',quickFollowUp:'Solicitó seguimiento',quickBadNumber:'Número incorrecto · requiere investigación',quickDnc:'No contactar · bloquear ahora',quickDate:'Fecha del próximo seguimiento',quickNote:'¿Qué se aprendió o solicitó?',quickGuard:'Use Llamar ahora en la consola de llamadas. Se respetan los bloqueos y las solicitudes de no contactar. Aquí no se inicia ninguna llamada.',quickSave:'Guardar resultado y siguiente paso',accountSearch:'Buscar cuenta'}};
  const t=k=>dict[state.lang]?.[k]||document.querySelector(`[data-t="${k}"]`)?.dataset.en||k;
  const escapeHtml=v=>String(v??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
@@ -325,16 +326,40 @@
   const d=await r.json().catch(()=>({}));if(!r.ok||d.ok!==true)throw Error(String(d.error||d.code||'REQUEST_NOT_AUTHORIZED'));
   return d.data;
  }
+ function setAccountLocation(id){
+  try{const url=new URL(location.href);if(id){url.searchParams.set('account',String(id));url.searchParams.set('accountView',accountOrigin);}else{url.searchParams.delete('account');url.searchParams.delete('accountView');}window.history.replaceState(window.history.state,'',url);}catch(_){/* explicit Back remains available */}
+ }
+ function returnToAccountQueue(){
+  if(window.SBCCallCommandLiveV3?.isBusy()){message('End the active call first.',true);return;}
+  const id=state.selected,origin=accountOrigin;
+  page(origin);
+  const button=[...$('accountGrid').querySelectorAll('[data-action="open-account"]')].find(b=>String(b.dataset.id)===String(id));
+  button?.focus?.({preventScroll:true});
+  window.scrollTo?.(0,accountQueueScroll);
+ }
  function page(view){
   if(!document.getElementById('view-'+view))return;
+  if(view==='account'&&!state.selected)return;
   if(view!==state.view&&window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before switching workspace tabs.',true);return;}
-  const wasCalls=state.view==='calls';if(wasCalls&&view!=='calls'&&$('sbcAmIndependentPhoneHost')?.children.length)window.SBCCallCommandLiveV3?.close();state.view=view;document.body.dataset.sbcAmPhoneFirst=String(view==='calls');
-  const more=$('sbcApexMoreTools');if(more&&more.querySelector('[data-view="'+view+'"]'))more.open=true;
-  const content=$('sbcAmPortfolioContent'),host=$(view==='calls'?'sbcAmCallsHost':'sbcAmPortfolioHome');
-  if(content&&host&&content.parentElement!==host)host.appendChild(content);
+  const prior=state.view,wasCalls=prior==='calls'||(prior==='account'&&accountOrigin==='calls');
+  if(prior==='account'&&view!=='account'){
+   window.SBCCallCommandLiveV3?.close();window.SBCCallCommand?.clear();
+   $('accountDetail').hidden=true;state.selected=null;pendingQuick=null;setAccountLocation(null);
+  }
+  if(prior==='calls'&&view!=='calls'&&$('sbcAmIndependentPhoneHost')?.children.length)window.SBCCallCommandLiveV3?.close();
+  state.view=view;const navView=view==='account'?accountOrigin:view;
+  document.body.dataset.sbcAmPhoneFirst=String(navView==='calls');
+  const more=$('sbcApexMoreTools');if(more&&more.querySelector('[data-view="'+navView+'"]'))more.open=true;
+  if(view==='accounts'||view==='calls'){
+   const content=$('sbcAmPortfolioContent'),host=$(view==='calls'?'sbcAmCallsHost':'sbcAmPortfolioHome');
+   if(content&&host&&content.parentElement!==host)host.appendChild(content);
+   if(wasCalls!==(view==='calls'))apexIndex=0;
+   renderAccountGrid();
+  }
   $('metrics').hidden=!['accounts','calls'].includes(view);
-  if(wasCalls!==(view==='calls')){if(typeof apexIndex!=='undefined')apexIndex=0;renderAccountGrid();}document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===view);b.setAttribute('aria-current',b.dataset.view===view?'page':'false')});
-  document.querySelectorAll('main .view').forEach(el=>el.hidden=el.id!==`view-${view}`);$('pageTitle').textContent=document.querySelector(`[data-view="${view}"] span`)?.textContent||view;
+  document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===navView);b.setAttribute('aria-current',b.dataset.view===navView?'page':'false')});
+  document.querySelectorAll('main .view').forEach(el=>el.hidden=el.id!==`view-${view}`);
+  $('pageTitle').textContent=view==='account'?($('detailTitle').textContent||'Account workspace'):(document.querySelector(`[data-view="${view}"] span`)?.textContent||view);
   const guide=$('sbcPolicyGuide');if(guide){if(view==='resources')guide.open=true;else guide.open=false;}
   if(view==='social'&&state.portfolioStatus==='verified')socialLoad().catch(showSocialUnavailable);if(view==='handoffs'&&state.portfolioStatus==='verified')void loadHandoffs();if(['today','pipeline','followups'].includes(view))renderProfessionalWorkspace();if(view==='playbook')renderProductPlaybook();
  }
@@ -473,7 +498,8 @@
    $('accountGrid').innerHTML='<article class="account-card"><h3>Example workflow · no customer record</h3><p>After clearance, select an assigned account to review its contact, conversation history, next action, quotation and delivery. You can practice those steps in Academy 360.</p></article>';return;
   }
   const term=String($('sbcAccountSearch')?.value||'').trim().toLowerCase();
-  const source=state.view==='calls'?(window.SBCCallCommand?.reviewQueue(state.accounts)||[]):state.accounts;
+  const queueView=state.view==='account'?accountOrigin:state.view;
+  const source=queueView==='calls'?(window.SBCCallCommand?.reviewQueue(state.accounts)||[]):state.accounts;
   const matches=source.filter(a=>!term||
    [a.businessName,a.contactName,a.phone,a.id,a.city].some(v=>String(v??'').toLowerCase().includes(term)));
   const page=apexPage(matches,apexIndex),shown=page.rows,count=matches.length,spanish=state.lang==='es';apexIndex=page.index;
@@ -489,7 +515,7 @@
     (spanish?'Mostrando '+shown.length+' de '+count+' cuentas. Busque para encontrar otra empresa.':'Showing '+shown.length+' of '+count+' accounts. Search to find another business.'):
     (spanish?count+' cuentas asignadas.':count+' assigned accounts.'));
   if(!shown.length){
-   if(state.view==='calls'&&!term){$('sbcAccountCount').textContent='No assigned leads with usable phone numbers for review.';$('accountGrid').innerHTML='<p class="empty">No usable numbers in this queue. Open Contacts to review or request research.</p>';return;}
+   if(queueView==='calls'&&!term){$('sbcAccountCount').textContent='No assigned leads with usable phone numbers for review.';$('accountGrid').innerHTML='<p class="empty">No usable numbers in this queue. Open Contacts to review or request research.</p>';return;}
    $('accountGrid').innerHTML='<p class="empty">'+(spanish?
     'No se encontraron cuentas asignadas con esa búsqueda.':'No matching assigned accounts. Try a business name, phone or CRM ID.')+'</p>';
    return;
@@ -499,7 +525,7 @@
    '<h3>'+escapeHtml(a.businessName||'Business name not recorded')+'</h3>'+
    
    '<div class="meta">'+escapeHtml(a.phoneStatus==='invalid'?'Invalid phone · needs research':a.phone||'Phone not recorded')+'</div>'+productionReview(a)+
-   '<button class="button secondary" data-action="open-account" data-id="'+escapeHtml(a.id)+'">'+(state.view==='calls'?'Open call console':'Open account')+'</button></article>'
+   '<button class="button secondary" data-action="open-account" data-id="'+escapeHtml(a.id)+'">'+(queueView==='calls'?'Open call console':'Open account')+'</button></article>'
   ).join('');
  }
  async function signOut(){
@@ -572,7 +598,7 @@ async function load(){
  workspaceLoad=loadWorkspace().finally(()=>{workspaceLoad=null;});
  return workspaceLoad;
 }
-async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return message('End the active call before refreshing.',true);if($('sbcAmIndependentPhoneHost')?.children.length)window.SBCCallCommandLiveV3?.close();message('');state.portfolioStatus='pending';++revenueActionsRequest;++handoffRead;++socialRead;apexRows=null;apexIndex=0;renderApexStart();renderProfessionalWorkspace();try{
+async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return message('End the active call before refreshing.',true);if($('sbcAmIndependentPhoneHost')?.children.length)window.SBCCallCommandLiveV3?.close();message('');state.portfolioStatus='pending';++revenueActionsRequest;++handoffRead;++socialRead;apexRows=null;if(state.view!=='account')apexIndex=0;renderApexStart();renderProfessionalWorkspace();try{
   const me=await fetch('/api/me',{credentials:'same-origin',headers:{Accept:'application/json'}});
   const identity=await me.json().catch(()=>({}));
   if(!me.ok||identity.ok!==true||!['owner','account_manager'].includes(identity.user?.role)||identity.user.active===false)throw Error('ACCOUNT_MANAGER_AUTHORIZATION_REQUIRED');
@@ -587,7 +613,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   $('rolePill').textContent=(state.role==='owner'?'OWNER':'ACCOUNT MANAGER')+' · TENANT '+p.tenantId;
   $('metrics').innerHTML=[['Contacts',state.accounts.length],['Numbers on file',state.accounts.filter(x=>x.phoneStatus==='recorded'||(!x.phoneStatus&&window.SBCCallCommand?.cleanPhone(x.phone))).length],[p.phoneHealth?.status==='OWNER_RECONCILIATION_REQUIRED'?'Phone data · owner review':'Missing or invalid phone fields',state.accounts.filter(x=>x.phoneStatus==='missing'||x.phoneStatus==='invalid'||(!x.phoneStatus&&!window.SBCCallCommand?.cleanPhone(x.phone))).length],['Contact restricted',state.accounts.filter(x=>x.doNotContact).length]].map(([label,v])=>`<div class="metric"><strong>${escapeHtml(v)}</strong><small>${escapeHtml(label)}</small></div>`).join('');
   renderAccountGrid();void loadRevenueActions();
-  $('socialCustomer').innerHTML=accountOptions();renderHandoffs();if(state.selected)openAccount(state.selected);void loadHandoffs();if(state.view==='social')void socialLoad().catch(showSocialUnavailable);
+  $('socialCustomer').innerHTML=accountOptions();renderHandoffs();if(state.selected){if(state.accounts.some(a=>String(a.id)===String(state.selected)))openAccount(state.selected);else{state.selected=null;setAccountLocation(null);if(state.view==='account')page(accountOrigin);}}void loadHandoffs();if(state.view==='social')void socialLoad().catch(showSocialUnavailable);
  }catch(e){
   // Access may have expired while this page was open. Clear *every* previously
   // authorized customer view (not just the primary account cards).
@@ -596,7 +622,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   if($('sbcAMTodayRevenueActions'))$('sbcAMTodayRevenueActions').replaceChildren();
   if($('sbcAMAppointmentBooking'))$('sbcAMAppointmentBooking').replaceChildren();
   state.selected=null;state.role='';pendingQuick=null;window.SBCCallCommand?.clear();state.portfolioStatus=e.message==='ACCOUNT_MANAGER_ACADEMY_CERTIFICATION_REQUIRED'?'training':'unavailable';renderApexStart();renderProfessionalWorkspace();if($('sbcAmAccountActions'))$('sbcAmAccountActions').replaceChildren();if(state.portfolioStatus!=='training')void loadAmOnboarding(null);
-  $('accountDetail').hidden=true;
+  $('accountDetail').hidden=true;setAccountLocation(null);if(state.view==='account')page(accountOrigin);
   for(const id of ['metrics','handoffList','socialCustomer','socialChannel','socialList',
     'accountFacts','timeline','detailTitle','sbcAccountRevenuePlays']){
     const node=$(id);if(node)node.replaceChildren();
@@ -658,8 +684,12 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   updatePlay();
  }
 
- function openAccount(id){if(window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before opening another account.',true);return;}const a=state.accounts.find(x=>x.id===id);if(!a)return;state.selected=id;
-  $('accountDetail').hidden=false;$('detailTitle').textContent=a.businessName;const advanced=$('sbcAmAdvancedAccount');if(advanced)advanced.open=false;
+ function openAccount(id){if(window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before opening another account.',true);return;}const a=state.accounts.find(x=>String(x.id)===String(id));if(!a||state.portfolioStatus!=='verified')return;id=a.id;
+  if(state.view!=='account'){accountOrigin=state.view==='calls'?'calls':state.view==='accounts'?'accounts':accountOrigin;accountQueueScroll=window.scrollY||0;}
+  state.selected=id;$('accountDetail').hidden=false;$('detailTitle').textContent=a.businessName;
+  $('closeDetail').textContent=accountOrigin==='calls'?'← Back to Call Center':'← Back to My Accounts';
+  $('sbcAmAccountBreadcrumb').textContent=accountOrigin==='calls'?'Call Center · assigned account':'My Accounts · assigned account';
+  page('account');setAccountLocation(id);const advanced=$('sbcAmAdvancedAccount');if(advanced)advanced.open=false;
   $('accountFacts').innerHTML=`<p class="muted">${escapeHtml(a.status)} · ${escapeHtml(a.phone||'Phone not recorded')}${a.doNotContact?' · Contact restricted':''}</p>`+productionReview(a)+
    '<button type="button" class="button secondary" data-action="generate-website" data-id="'+escapeHtml(a.id)+'">✨ Generate website · ChatGPT + Website ZIP</button>';
   $('timeline').innerHTML=(a.timeline||[]).length?a.timeline.map(x=>`<div class="timeline-row"><span class="tag">${escapeHtml(x.kind)}</span> ${escapeHtml(x.summary)}<div class="muted">${escapeHtml(x.createdAt)}</div></div>`).join(''):'<p class="empty">No recorded account interactions yet.</p>';
@@ -669,7 +699,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   void loadCloseDesk(a);
   window.SBCCallCommand?.open({account:a,accounts:state.accounts,role:state.role,lang:state.lang,onNext:openAccount});
   if(window.SBC_MANAGER_DESIGN_BRIEFS?.open)window.SBC_MANAGER_DESIGN_BRIEFS.open(a.id,a.businessName);
-  $('accountDetail').scrollIntoView({behavior:'smooth',block:'start'});
+  $('detailTitle').focus?.({preventScroll:true});window.scrollTo?.(0,0);
   void loadAccountAppointments(id);
   void loadAccountHistoryV5(id);if(state.role==='account_manager'){void loadAccountResearchV4(id);void loadAccountPlanV5(id);}
  }
@@ -1025,7 +1055,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
  $('guidedProgress').onclick=()=>{const p=$('sbcAmMyProgress');p.open=!p.open;if(p.open)p.scrollIntoView?.({block:'nearest'});};
  document.querySelectorAll('.top-actions [data-view="academy"]').forEach(b=>b.addEventListener('click',()=>page('academy')));
  $('amSignOut').addEventListener('click',signOut);
- $('refresh').addEventListener('click',load);$('sbcAccountSearch').addEventListener('input',()=>{apexIndex=0;renderAccountGrid();});$('closeDetail').addEventListener('click',()=>{if(window.SBCCallCommandLiveV3?.isBusy()){message('End the active call first.',true);return;}$('accountDetail').hidden=true;window.SBCCallCommandLiveV3?.close();window.SBCCallCommand?.clear();});
+ $('refresh').addEventListener('click',load);$('sbcAccountSearch').addEventListener('input',()=>{apexIndex=0;renderAccountGrid();});$('closeDetail').addEventListener('click',returnToAccountQueue);
  $('noteForm').addEventListener('submit',async e=>{e.preventDefault();if(!state.selected)return;
   try{const form=e.target,summary=form.elements.summary.value.trim(),id=state.selected;
    if(state.role==='account_manager'){
