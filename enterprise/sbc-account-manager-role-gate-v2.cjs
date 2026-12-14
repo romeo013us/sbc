@@ -38,6 +38,7 @@ const RE={
  ],
  POST:[
   /^\/api\/v6606\/crm\/call-command\/cancel-prepared$/,
+  /^\/api\/v6606\/crm\/call-command\/qa\/ccv3_[a-f0-9]{32}\/consent$/,
   /^\/api\/v6606\/crm\/call-command\/manual\/(?:readiness|start|history)$/,
   /^\/api\/sbc\/academy-am\/v1\/window\/start$/,
   /^\/api\/sbc\/academy-am\/v1\/(?:skill-profile|kim-simulator|field-readiness|guided-practicum)$/,
