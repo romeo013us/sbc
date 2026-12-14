@@ -24,6 +24,7 @@ const expected = [
   'GET /api/sbc/design-briefs/public/:token',
   'POST /api/sbc/design-briefs/public/:token',
   'GET /api/v6606/crm/account-portfolios/mine',
+  'GET /api/v6606/crm/account-portfolios/research-supply',
   'GET /api/v6606/crm/account-portfolios/:id/call-preflight',
   'GET /api/v6606/crm/account-portfolios/launch-readiness',
   'GET /api/v6606/crm/account-portfolios/allocation-preview',
@@ -104,6 +105,15 @@ async function main() {
   await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>allocationRoute({user:{role:'account_manager',tenantId:1},query:{}},staffDenied));
   assert.equal(staffDenied.statusCode,403,'allocation preview is owner only');
   assert.equal(recoveryConnections,0,'unauthorized preview must never connect to SQL');
+
+  const supplyRoute=findHandler(bootApp,'GET','/api/v6606/crm/account-portfolios/research-supply');
+  const supplyDenied=mockResponse();
+  await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>supplyRoute({user:{role:'account_manager',tenantId:1},query:{}},supplyDenied));
+  assert.equal(supplyDenied.statusCode,403,'research supply is owner only');
+  const supplyRecovery=mockResponse();
+  await runWithTenantContext({tenantId:1,actorId:'owner',role:'owner'},()=>supplyRoute({user:{role:'owner',tenantId:1},query:{}},supplyRecovery));
+  assert.equal(supplyRecovery.statusCode,503,'research supply holds during recovery');
+  assert.equal(recoveryConnections,0,'denied or recovery-locked supply never connects to SQL');
 
   const reviewRoute=bootApp.routes.find(r=>r.method==='GET'&&r.path==='/api/v6606/crm/call-command/owner/daily-review');
   assert.equal(reviewRoute.handlers.length,2,'daily review must mount authentication and handler');
