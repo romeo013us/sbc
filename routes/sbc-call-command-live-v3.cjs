@@ -356,6 +356,7 @@ function register(app,{auth,getContext}){
     }
     const phone=V3.phone(row.phone);
     if(!phone)throw Error('PHONE_INVALID');
+    if(delegated&&V3.phone(b.expectedPhone)!==phone)throw Error('PHONE_VERIFICATION_STALE');
     // Cross-account suppression must be checked against durable tenant CRM,
     // not just the current customer or an optionally hydrated memory cache.
     // Normalize common telephone punctuation inside MySQL for matching.
