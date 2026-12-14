@@ -138,6 +138,30 @@ function bindDailyCoaching(people){
   finally{if(current())btn.disabled=false;}
  });
 }
+function bindDailyManagerReport(){
+ const host=document.getElementById('sbcAmDailyReportResults'),date=document.getElementById('sbcAmDailyReportDate'),btn=document.getElementById('sbcAmDailyReportRefresh');if(!host||!date||!btn)return;
+ const fmt=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
+ const p=Object.fromEntries(fmt.formatToParts(new Date()).map(x=>[x.type,x.value]));date.value=p.year+'-'+p.month+'-'+p.day;date.max=date.value;
+ let seq=0;
+ const minutes=x=>Number.isSafeInteger(x)&&x>=0?String(Math.floor(x/60))+'h '+String(x%60)+'m':'Not verified';
+ async function refresh(){
+  if(!owner())return;const n=++seq,day=date.value,actor=window.state.me,tenant=String(actor.tenantId??actor.tenant_id??'');
+  const current=()=>seq===n&&host.isConnected&&window.state?.me===actor&&owner()&&String(actor.tenantId??actor.tenant_id??'')===tenant&&date.value===day;
+  btn.disabled=true;host.textContent='Generating business-day report from recorded evidence…';
+  try{
+   const response=await fetch('/api/v6606/crm/call-command/owner/daily-report?date='+encodeURIComponent(day),{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
+   const d=await response.json().catch(()=>({}));
+   if(!current())return;
+   if(!response.ok||d.ok!==true||d.date!==day||d.timeZone!=='America/New_York'||d.source!=='MYSQL_SIGNED_CALLS_AND_MANUAL_ACTIVITY_V9_SHIFTS'||!Array.isArray(d.managers)||d.readOnly!==true||d.payrollAuthorized!==false)throw Error(d.code||'REPORT_UNVERIFIED');
+   const count=n=>Number.isSafeInteger(n)&&n>=0?esc(n):'Unknown';
+   host.innerHTML='<p><strong>'+esc(day)+' · Miami business day</strong> · Updated '+esc(d.asOf)+'</p>'+
+    '<div class="table-wrap"><table class="table"><thead><tr><th>Account manager</th><th>Call attempts / connected / pending</th><th>Manual outcomes</th><th>Follow-ups</th><th>Bad numbers / DNC</th><th>Paid / work / lunch</th><th>Shift review</th><th>Collected sales</th></tr></thead><tbody>'+
+    d.managers.map(m=>'<tr><td>'+esc(m.name)+'</td><td>'+count(m.calls?.attempts)+' / '+count(m.calls?.connected)+' / '+count(m.calls?.pending)+'</td><td>'+count(m.manual?.total)+'</td><td>'+count(m.manual?.followUps)+'</td><td>'+count(m.manual?.badNumbers)+' / '+count(m.manual?.doNotContact)+'</td><td>'+minutes(m.shift?.paidMinutes)+' / '+minutes(m.shift?.workMinutes)+' / '+minutes(m.shift?.mealMinutes)+'</td><td>'+esc(m.shift?.status||'Unknown')+' '+esc((m.shift?.flags||[]).join(', '))+'</td><td>Reconciliation required</td></tr>').join('')+
+    '</tbody></table></div><p>Call attempts and manual outcomes overlap and must never be added together as total calls. Provider failures and no answers are not sales rejections.</p><p>Historical or non-active actor evidence outside this roster: '+count(d.historicalCallEvents)+' calls, '+count(d.historicalManualEvents)+' manual entries. No automatic payroll, revenue credit, personnel action, or email delivery.</p>';
+  }catch(e){if(current())host.textContent='Report unavailable: '+String(e.message||e)+'. Missing evidence is not zero activity.';}finally{if(current())btn.disabled=false;}
+ }
+ date.addEventListener('change',refresh);btn.addEventListener('click',refresh);void refresh();
+}
 function open(accountId){
  if(!owner())return;
  const db=window.state?.data||{},people=(db.users||[]).filter(u=>u.active!==false&&u.role==='account_manager');
@@ -148,6 +172,7 @@ function open(accountId){
   '<h2>SBC Account Manager Portfolios</h2>'+
   '<p>Account Manager first: all new assignments go to active Account Managers. Historical caller assignments remain intact until an owner-authorized transfer. No prior CRM history is removed.</p>'+
   '<div id="sbcPortfolioSummary" role="status">Loading authoritative portfolio counts…</div>'+
+  '<section aria-label="Daily Account Manager Report" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Daily Account Manager Report 360</h3><p>Automatically generated when you open this workspace. Select a Miami business day to review recorded calls, outcomes and paid time. Revenue is not inferred.</p><label>Business date (Miami)<input type="date" id="sbcAmDailyReportDate"></label><button type="button" class="btn" id="sbcAmDailyReportRefresh">Refresh daily report</button><div id="sbcAmDailyReportResults" role="status" aria-live="polite">Reading evidence…</div></section>'+
   '<section aria-label="Daily call performance and coaching" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Call Evidence &amp; Coaching 360</h3><p>Review factual call activity and coach the relationship, not the script. Owner-only, read-only, no paid AI.</p><label>Reporting date (UTC)<input type="date" id="sbcDailyCoachingDate"></label><button id="sbcDailyCoachingRun" type="button" class="btn">Run daily call review</button><div id="sbcDailyCoachingResult" role="status" aria-live="polite">No review loaded. Select a date and run review.</div></section>'+
 
   '<section aria-label="Account Manager launch audit" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0;background:transparent;color:inherit">'+
@@ -184,6 +209,7 @@ function open(accountId){
  if(typeof window.openModal!=='function')return;
  window.openModal('Account Manager Portfolios',html);
  bindDailyCoaching(people);
+ bindDailyManagerReport();
  const allocationButton=document.getElementById('sbcAllocationPreview'),allocationResults=document.getElementById('sbcAllocationResults');
  allocationButton?.addEventListener('click',async()=>{
   if(!owner()||!allocationResults||allocationButton.disabled)return;
