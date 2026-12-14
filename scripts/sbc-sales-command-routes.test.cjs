@@ -290,7 +290,7 @@ test('trial academy snapshot uses existing server training state, not submitted 
  const r=await env.call('GET',uri,m,{}, {managerId:'m2',ready:true,score:100});
  assert.equal(r.code,200);assert.equal(r.json.academy.completedModules,0);assert.equal(r.json.academy.totalModules,12);
  assert.equal(r.json.academy.certified,false);assert.equal(r.json.academy.trainingMinutes,0);
- assert.equal(r.json.academy.earnedPayUnaffected,true);assert.equal(env.writes,0);
+ assert.equal(r.json.academy.earnedPayUnaffected,true);assert.equal(r.json.academy.trainingAllowanceReviewRequired,r.json.academy.ownerReviewRequired);assert.equal(r.json.academy.salesClearanceActive,false);assert.equal(env.writes,0);
  assert.equal((await env.call('GET',uri,{...m,tenantId:2})).code,403);
  const owner=await env.call('GET','/api/owner/sales-command/workforce/academy',{id:'owner',role:'owner',tenantId:1},{},{managerId:'m1'});
  assert.equal(owner.code,200);assert.deepEqual(owner.json.academy,r.json.academy);
