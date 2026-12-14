@@ -302,6 +302,7 @@ function open(accountId){
    '<label>Number of unassigned accounts<input type="number" name="amount" min="1" max="100" value="50" required></label>'+
    '<p class="mini">Sales batches require matching CRM phones and reviewed research. Existing customers are assigned separately. Assignment does not authorize calling.</p>'+
    '<button class="btn primary" type="submit">Assign & Keep Account Ownership</button><p id="sbcPortfolioBatchStatus" role="status" aria-live="polite">Select a manager and assign eligible unowned prospects.</p></form>'+
+  '<section aria-label="Recurring Revenue and Retention 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Recurring Revenue &amp; Retention 360</h3><p>Renewal schedules and recorded Office Box checkout evidence. No automatic billing or outreach.</p><button id="sbcRetentionRefresh" class="btn" type="button">Refresh renewal review</button><div id="sbcRetentionResults" role="status" aria-live="polite">Reading renewal evidence…</div></section>'+
   '<section aria-label="Research-to-Sales Supply 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Research-to-Sales Supply 360</h3><p>One shared qualified inventory forecast across active managers. Research and phone repairs are separate. No automatic assignments.</p><button id="sbcResearchSupplyRefresh" class="btn" type="button">Refresh research demand</button><div id="sbcResearchSupplyResults" role="status" aria-live="polite">Checking supply…</div></section>'+
   '<section aria-label="Production Readiness 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Production Readiness 360 · Phase 10</h3><p>One owner audit for runtime, workforce, phone, ownership and follow-up evidence. No unverified production certification.</p><button id="sbcProductionReadinessRun" class="btn primary" type="button">Run consolidated readiness audit</button><div id="sbcProductionReadinessResults" role="status" aria-live="polite">Not yet checked.</div></section>'+
   '<section aria-label="Follow-up Engine 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Follow-up Engine 360 · Owner oversight</h3><button id="sbcOwnerFollowup360Refresh" class="btn" type="button">Refresh follow-up review</button><div id="sbcOwnerFollowup360Results" role="status" aria-live="polite">Reading CRM commitments…</div></section>'+
@@ -361,6 +362,28 @@ function open(accountId){
   finally{if(current())supplyButton.disabled=false;}
  }
  supplyButton?.addEventListener('click',loadSupply);void loadSupply();
+ const retentionButton=document.getElementById('sbcRetentionRefresh'),retentionResults=document.getElementById('sbcRetentionResults');
+ async function loadRetention(){
+  if(!owner()||!retentionButton||!retentionResults||retentionButton.disabled)return;
+  const actor=window.state.me,tenant=String(actor.tenantId??actor.tenant_id??'');
+  const current=()=>retentionResults.isConnected&&owner()&&window.state.me===actor&&String(actor.tenantId??actor.tenant_id??'')===tenant;
+  retentionButton.disabled=true;
+  try{
+   const res=await fetch('/api/owner/sales-command/recurring-retention',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
+   const d=await res.json().catch(()=>({})),v=d.result;
+   if(!current())return;
+   if(!res.ok||d.ok!==true||v?.schema!=='SBC_AM_RECURRING_RETENTION_V1'||v.readOnly!==true||v.paymentAuthorized!==false||v.providerVerified!==false||v.verifiedMrrCents!==null||!Array.isArray(v.renewals?.items))throw Error('RETENTION_EVIDENCE_UNVERIFIED');
+   const r=v.renewals,b=v.officeBox,money=n=>Number.isSafeInteger(n)&&n>=0?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100):'Unverified';
+   retentionResults.innerHTML='<p><strong>'+esc(r.overdue)+' overdue renewals · '+esc(r.dueWithin7)+' due within 7 days · '+esc(r.dueWithin30)+' due within 30 days</strong></p>'+
+    '<p>Scheduled overdue amount: '+esc(money(r.overdueCents))+' · Scheduled next 30 days: '+esc(money(r.dueWithin30Cents))+' · '+esc(r.held)+' held for review. These are not collected sales.</p>'+
+    '<p>Office Box: '+esc(b.checkoutPending)+' recorded pending checkouts · '+esc(b.review)+' require billing review. Verified MRR, ARR, active and past-due subscriptions: unavailable without provider-period evidence.</p>'+
+    '<div class="table-wrap"><table class="table"><thead><tr><th>Service</th><th>Due (Miami)</th><th>Scheduled amount</th><th>Review</th></tr></thead><tbody>'+r.items.map(i=>'<tr><td>'+esc(i.service)+'</td><td>'+esc(i.dueDate)+'</td><td>'+esc(money(i.amountCents))+'</td><td>'+esc(i.status)+'</td></tr>').join('')+'</tbody></table></div>'+
+    (r.itemsTruncated?'<p>Showing the first 100 due or overdue records.</p>':'')+'<p>No payments, entitlements, tasks or customer messages have been created.</p>';
+  }catch(e){if(current())retentionResults.textContent='Retention review unavailable. Missing evidence is not zero recurring revenue.';}
+  finally{if(current())retentionButton.disabled=false;}
+ }
+ retentionButton?.addEventListener('click',loadRetention);void loadRetention();
+
 
  const allocationButton=document.getElementById('sbcAllocationPreview'),allocationResults=document.getElementById('sbcAllocationResults');
  allocationButton?.addEventListener('click',async()=>{
