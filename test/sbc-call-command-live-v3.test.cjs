@@ -170,3 +170,15 @@ test('local microphone check releases every audio track without placing or recor
   assert.match(html,/No call is placed/);
  }
 });
+
+test('provider setup classifies transport, credential and response failures without exposing secret detail',async()=>{
+ const cfg=v3.settings({SBC_PUBLIC_URL:'https://sbc.example',TWILIO_ACCOUNT_SID:'AC'+'1'.repeat(32),TWILIO_API_KEY_SID:'SK'+'2'.repeat(32),TWILIO_API_KEY_SECRET:'key',TWILIO_PHONE_NUMBER:'+13055550199',TWILIO_AUTH_TOKEN:'token'});
+ const cases=[
+  [async()=>{throw Error('private network detail')},'PROVIDER_APP_NETWORK_UNAVAILABLE'],
+  [async()=>({ok:false,status:401}),'PROVIDER_APP_AUTH_REJECTED'],
+  [async()=>({ok:false,status:403}),'PROVIDER_APP_AUTH_REJECTED'],
+  [async()=>({ok:false,status:429}),'PROVIDER_APP_RATE_LIMITED'],
+  [async()=>({ok:true,json:async()=>{throw Error('private response body')}}),'PROVIDER_APP_RESPONSE_INVALID']
+ ];
+ for(const [request,code] of cases)await assert.rejects(v3.ensureDedicatedApp(cfg,{request}),e=>e.message===code);
+});
