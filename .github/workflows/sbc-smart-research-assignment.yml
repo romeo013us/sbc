@@ -1,0 +1,15 @@
+name: SBC Smart Research Assignment 360
+on:
+  pull_request:
+    branches: [a-sbc-master]
+permissions:
+  contents: read
+jobs:
+  backlog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test test/sbc-smart-research-assignment.test.cjs test/sbc-lorna-research-integrity.test.cjs test/sbc-owner-phone-research-approval.test.cjs test/sbc-phone-research-evidence.test.cjs
