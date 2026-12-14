@@ -167,6 +167,23 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    return res.json({ok:true,readOnly:true,result,recoveryRequired:typeof ctx.recoveryRequired==='function'?ctx.recoveryRequired():null,writerReady:typeof ctx.canWrite==='function'?ctx.canWrite():null});
   }catch(e){return error(res,e)}
  });
+ // Phase 16: owner-only renewal schedule and recurring checkout review.
+ app.get('/api/owner/sales-command/recurring-retention',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  let conn;
+  try{
+   const {ctx,t}=gate(req);
+   if(Number(req.user?.tenantId??req.user?.tenant_id)!==t)throw Object.assign(Error('SALES_COMMAND_TENANT_MISMATCH'),{status:403});
+   if(typeof ctx.recoveryRequired!=='function'||ctx.recoveryRequired()!==false)throw Object.assign(Error('RETENTION_RECOVERY_HOLD'),{status:503});
+   conn=await ctx.mysqlPool.getConnection();
+   const [renewals]=await conn.query("SELECT id,tenant_id,customer_id,service,DATE_FORMAT(due_date,'%Y-%m-%d') AS due_date,amount,status FROM sbc_renewals WHERE tenant_id=? AND COALESCE(status,'')<>'Deleted' ORDER BY id LIMIT 5001",[t]);
+   const [orders]=await conn.query("SELECT id,tenant_id,customer_id,customer_name,product,price,status,notes FROM sbc_orders WHERE tenant_id=? ORDER BY id LIMIT 5001",[t]);
+   const customers=ctx.db?.customers;
+   const result=require('../enterprise/sbc-am-recurring-retention-v1.cjs').review({tenantId:t,customers,renewals,orders});
+   if(ctx.recoveryRequired()!==false)throw Object.assign(Error('RETENTION_RECOVERY_HOLD'),{status:503});
+   return res.json({ok:true,readOnly:true,result});
+  }catch(e){return error(res,e)}finally{try{conn?.release()}catch{}}
+ });
  // Phase 12B: read-only provider comparison for one recorded commercial payment.
  app.get('/api/owner/sales-command/payment-readback/:orderId',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
