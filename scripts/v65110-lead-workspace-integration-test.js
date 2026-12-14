@@ -128,6 +128,37 @@ async function main() {
     assert.equal(recoveryConnections,0,'unscoped diagnostic must never connect to SQL');
   }
 
+  // The owner workstation must work with the optional Social Studio disabled.
+  const portfolioApp=mockApp(),calls=[];
+  const ownerUser={id:'owner',role:'owner',active:true,tenantId:1},staffUser={id:'manager',role:'account_manager',active:true,tenantId:1};
+  const tenantRows=[{id:'owner-test-1',business_name:'Synthetic business',phone:'3055550147',status:'Lead',assigned_to:'manager',tenant_id:1}];
+  registerCRM(portfolioApp,{auth:(req,res,next)=>next(),getContext:()=>({
+   db:{users:[ownerUser,staffUser],customers:[{id:'owner-test-1',tenantId:1,assignedTo:'manager',phone:'3055550147'}]},
+   mysqlPool:{getConnection:async()=>({release(){},query:async(sql,params)=>{calls.push({sql,params});return [tenantRows,[]];}})},recoveryRequired:()=>false
+  })});
+  const portfolio=findHandler(portfolioApp,'GET','/api/v6606/crm/account-portfolios/mine');
+  const ownerView=mockResponse();
+  await runWithTenantContext({tenantId:1,actorId:'owner',role:'owner'},()=>portfolio({user:ownerUser},ownerView));
+  assert.equal(ownerView.statusCode,200,'owner canonical portfolio must work without optional social');
+  assert.equal(ownerView.body.data.accounts[0].managerId,'manager');
+  assert.deepEqual(calls[0].params,[1],'owner portfolio must stay tenant-scoped');
+  const staffView=mockResponse();
+  await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>portfolio({user:staffUser},staffView));
+  assert.equal(staffView.statusCode,200);
+  assert.deepEqual(calls[1].params,[1,'manager'],'employee portfolio must stay assigned-only');
+  const deniedOwner=mockResponse();
+  await portfolio({user:ownerUser},deniedOwner);
+  assert.equal(deniedOwner.statusCode,403);assert.equal(calls.length,2);
+  tenantRows[0].tenant_id=2;
+  const wrongTenant=mockResponse();
+  await runWithTenantContext({tenantId:1,actorId:'owner',role:'owner'},()=>portfolio({user:ownerUser},wrongTenant));
+  assert.equal(wrongTenant.statusCode,503,'foreign tenant result must fail closed');
+  const workspace=fs.readFileSync(path.join(root,'public/sbc-account-manager-v1.js'),'utf8');
+  assert.ok(!workspace.includes("api('/api/account-social/v1/portfolio')"),'owner workspace must not depend on optional social portfolio');
+  const ownerUI=fs.readFileSync(path.join(root,'public/sbc-account-portfolios-v1.js'),'utf8');
+  assert.ok(ownerUI.includes('sbcCallProviderSetup')&&ownerUI.includes('/api/v6606/crm/call-command/provider-setup'),'owner diagnostic panel exposes real setup action');
+  for(const name of ['sbc-account-manager-v1.js','sbc-account-portfolios-v1.js'])assert.equal(fs.readFileSync(path.join(root,'public',name),'utf8'),fs.readFileSync(path.join(root,'browser_public',name),'utf8'));
+
   const lockedRes = mockResponse();
   await findHandler(bootApp, 'POST', '/api/v65110/crm/leads')({ user: { role: 'owner', username: 'owner' }, tenantId: 1, body: { businessName: 'Locked Test Lead' } }, lockedRes);
   assert.equal(lockedRes.statusCode, 423, 'lead write must fail closed while recovery is active');
