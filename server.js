@@ -5873,6 +5873,60 @@ app.post('/api/owner/national-research/assignments',auth,ownerOnly,async(req,res
  try{activity=addActivity('task','National research assigned: '+t.title,{taskId:t.id,assignedTo:t.assignedTo},tenant);await saveData();return res.status(201).json({ok:true,replayed:false,task:t});}
  catch{db.tasks=db.tasks.filter(x=>x!==t);if(activity)db.activities=db.activities.filter(x=>x!==activity);return sbcTaskError(res,503,'Research assignment save could not be confirmed.');}
 }));
+// SBC_OWNER_PHONE_RESEARCH_APPROVAL_V1
+function sbcPhoneResearchPending(t){return t?.phoneResearchHandoff===true&&t.contactAuthorized===false&&t.status==='Completed'&&t.completionBasis==='research_evidence_owner_review'&&t.researchEvidence?.ownerReviewRequired===true&&t.researchEvidence?.contactAuthorized===false&&!t.researchDecision;}
+function sbcPhoneResearchStable(e){return JSON.stringify(Object.keys(e||{}).sort().map(k=>[k,e[k]]));}
+function sbcPhoneResearchRevision(t,c){return require('node:crypto').createHash('sha256').update(JSON.stringify([String(t.id),String(t.customerId),String(t.assignedTo),sbcPhoneResearchStable(t.researchEvidence),c?SNAPSHOT_TENANTS.researchRevision(c):null])).digest('hex');}
+function sbcPhoneReviewOwner(req){const tenant=sbcTaskRequestTenant(req),actor=sbcTaskUnique(db.users,req.user.id);return tenant&&req.user.role==='owner'&&actor?.role==='owner'&&actor.active!==false&&sbcTaskTenant(actor)===tenant?tenant:null;}
+app.get('/api/owner/phone-research-approvals',auth,ownerOnly,(req,res)=>{
+ res.setHeader('Cache-Control','no-store');const tenant=sbcPhoneReviewOwner(req);
+ if(!tenant)return sbcTaskError(res,403,'Owner access required.');
+ if(!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!mysqlPool)return sbcTaskError(res,503,'Research reviews unavailable.');
+ const rows=(db.tasks||[]).filter(t=>sbcTaskOwnership(t)===tenant&&sbcPhoneResearchPending(t));
+ const pages=Math.max(1,Math.ceil(rows.length/50)),requested=Number(req.query?.page||1),page=Number.isSafeInteger(requested)&&requested>0?Math.min(pages,requested):1;
+ return res.json({ok:true,readOnly:!sbcTaskWriterReady(),total:rows.length,page,pages,items:rows.slice((page-1)*50,page*50).map(t=>{
+  const c=sbcTaskUnique(db.customers,t.customerId),linked=c&&sbcTaskTenant(c)===tenant?c:null;
+  return {id:String(t.id),customerId:String(t.customerId||''),businessName:linked?.businessName||t.customerName||'',currentPhone:linked?.phone||'',linked:!!linked,researcher:String(t.assignedToName||t.assignedTo||''),evidence:t.researchEvidence,revision:sbcPhoneResearchRevision(t,linked)};
+ })});
+});
+app.post('/api/owner/phone-research-approvals/:id',auth,ownerOnly,async(req,res)=>sbcTaskSerialize(async()=>{
+ res.setHeader('Cache-Control','no-store');const tenant=sbcPhoneReviewOwner(req);
+ if(!tenant)return sbcTaskError(res,403,'Owner access required.');
+ if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+ const t=sbcTaskUnique(db.tasks,req.params.id),b=req.body||{};
+ if(!t||sbcTaskOwnership(t)!==tenant)return sbcTaskError(res,404,'Research report not found.');
+ if(!sbcPhoneResearchPending(t))return sbcTaskError(res,409,'Research report is not pending owner review.');
+ if(Object.keys(b).some(k=>!['decision','revision'].includes(k))||!['APPROVE_PHONE','RECORD_NO_CHANGE'].includes(b.decision)||typeof b.revision!=='string')return sbcTaskError(res,400,'Choose an explicit research decision.');
+ const c=sbcTaskUnique(db.customers,t.customerId);
+ if(!c||sbcTaskTenant(c)!==tenant||c._recoveryProjection||sbcPhoneResearchRevision(t,c)!==b.revision)return sbcTaskError(res,409,'Linked CRM record or evidence changed. Reload the review.');
+ const H=require('./enterprise/sbc-phone-research-evidence.cjs'),P=require('./enterprise/sbc-call-command-live-v3.cjs');
+ let e;try{const {ownerReviewRequired,contactAuthorized,...fields}=t.researchEvidence;e=H.validate(fields,now());if(sbcPhoneResearchStable(e)!==sbcPhoneResearchStable(t.researchEvidence))throw Error('Evidence mismatch');}catch{return sbcTaskError(res,409,'Research evidence requires manual reconciliation.');}
+ const approve=b.decision==='APPROVE_PHONE',previous={phone:c.phone,verificationStatus:c.verificationStatus,updatedAt:c.updatedAt,leadIntelligence:c.leadIntelligence};
+ let saved=false,mutated=false;
+ const readTask=async()=>{const [rows]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");const raw=rows?.length===1?rows[0].tasks:null,items=typeof raw==='string'?JSON.parse(raw):raw;const matches=Array.isArray(items)?items.filter(x=>String(x.id)===String(t.id)):[];const r=matches[0];if(matches.length!==1||sbcTaskOwnership(r)!==tenant||String(r.customerId)!==String(c.id)||String(r.assignedTo)!==String(t.assignedTo)||sbcPhoneResearchStable(r.researchEvidence)!==sbcPhoneResearchStable(e))throw Error('Research report readback unavailable');return r;};
+ const readCustomer=async()=>{const [rows]=await mysqlPool.query('SELECT id,tenant_id,business_name,phone,assigned_to,status,lead_intelligence_json FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 2',[tenant,c.id]);if(rows?.length!==1||Number(rows[0].tenant_id)!==tenant||String(rows[0].id)!==String(c.id))throw Error('CRM record readback unavailable');return rows[0];};
+ try{
+  const stored=await readTask(),row=await readCustomer();
+  if(!sbcPhoneResearchPending(stored)||String(row.phone||'')!==String(c.phone||'')||String(row.assigned_to||'')!==String(c.assignedTo||'')||String(row.status||'')!==String(c.status||'')||String(row.business_name||'')!==String(c.businessName||''))return sbcTaskError(res,409,'CRM or research snapshot changed; reconcile before approving.');
+  if(approve){
+   if(e.outcome!=='FOUND'||!P.phone(e.phone)||String(c.phone||'').trim()||P.isSuppressed(row,c)||c.optedOut||c.emailOptOut||c.smsOptOut||c.sbcSmsOptOut||c.test||c.isTestRecord||SBC_PHONE_RECOVERY.isHeld(c)||!['new','lead','prospect','qualified','contacted','customer'].includes(String(c.status||'').toLowerCase()))return sbcTaskError(res,409,'Phone cannot be applied automatically; preserve the record for manual review.');
+   if(e.businessName&&e.businessName.trim().toLowerCase()!==String(c.businessName||'').trim().toLowerCase())return sbcTaskError(res,409,'Research business name differs from the CRM record.');
+   const [peers]=await mysqlPool.query('SELECT id,tenant_id,phone FROM sbc_customers WHERE tenant_id=? ORDER BY id LIMIT 5001',[tenant]);
+   if(!Array.isArray(peers)||peers.length>5000||peers.some(x=>Number(x.tenant_id)!==tenant)||peers.some(x=>String(x.id)!==String(c.id)&&P.phone(x.phone)===P.phone(e.phone))||(db.customers||[]).some(x=>sbcTaskTenant(x)===tenant&&String(x.id)!==String(c.id)&&P.phone(x.phone)===P.phone(e.phone)))return sbcTaskError(res,409,'Possible duplicate phone or incomplete duplicate check; manual review required.');
+  }
+  if(!sbcTaskWriterReady()||!sbcPhoneResearchPending(t)||sbcPhoneResearchRevision(t,c)!==b.revision)return sbcTaskError(res,409,'Research state changed; reload before applying.');
+  const decision={decision:b.decision,actorId:String(req.user.id),at:now(),customerId:String(c.id),phone:approve?e.phone:'',sourceUrl:e.sourceUrl,checkedDate:e.checkedDate,contactAuthorized:false};
+  if(approve){c.phone=e.phone;c.verificationStatus='Needs Verification';c.updatedAt=decision.at;c.leadIntelligence={...(c.leadIntelligence||{}),phoneResearchApprovalV1:{...decision,taskId:String(t.id)}};}
+  t.researchDecision=decision;mutated=true;
+  const result=await saveData();if(result?.skipped===true||result?.ok===false||result?.persisted===false)throw Error('Save not confirmed');saved=true;
+  const committedTask=await readTask(),committed=await readCustomer(),raw=committed.lead_intelligence_json,li=typeof raw==='string'?JSON.parse(raw):raw;
+  if(sbcPhoneResearchStable(committedTask.researchDecision)!==sbcPhoneResearchStable(decision)||String(committed.assigned_to||'')!==String(c.assignedTo||'')||String(committed.status||'')!==String(c.status||'')||String(committed.phone||'')!==String(c.phone||'')||(approve&&(li?.phoneResearchApprovalV1?.taskId!==String(t.id)||li?.verificationStatus!=='Needs Verification')))throw Error('Decision readback not confirmed');
+  return res.json({ok:true,decision,persistence:{verified:true},contactAuthorized:false});
+ }catch{
+  if(mutated&&!saved){for(const [k,v] of Object.entries(previous)){if(v===undefined)delete c[k];else c[k]=v;}delete t.researchDecision;}
+  return sbcTaskError(res,503,'Research decision persistence not confirmed. Reconcile durable state before retrying.');
+ }
+}));
 app.post('/api/tasks',auth,async(req,res)=>sbcTaskSerialize(async()=>{
  if(!['owner','manager'].includes(req.user.role))return sbcTaskError(res,403,'Only owner or manager can create and assign team tasks.');
  const tenant=sbcTaskRequestTenant(req);if(!tenant)return sbcTaskError(res,403,'Tenant context required.');
