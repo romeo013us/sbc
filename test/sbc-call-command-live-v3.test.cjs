@@ -116,3 +116,39 @@ test('owner system snapshot fails closed and never returns credentials or grants
  const missing=v3.systemReadiness({cfg:v3.settings({}),databaseReady:false,sdkReady:true,loggingReady:false});
  assert.equal(missing.status,'BLOCKED');assert.ok(missing.missingSettings.includes('TWILIO_ACCOUNT_SID'));assert.ok(missing.holds.includes('MYSQL_UNAVAILABLE'));
 });
+
+test('dedicated vault application works without another environment slot, never aliases legacy',async()=>{
+ const env={SBC_PUBLIC_URL:'https://sbc.example',TWILIO_ACCOUNT_SID:'AC'+'1'.repeat(32),
+ TWILIO_API_KEY_SID:'SK'+'2'.repeat(32),TWILIO_API_KEY_SECRET:'test-key',
+ TWILIO_PHONE_NUMBER:'+13055550199',TWILIO_AUTH_TOKEN:'test-token',
+ TWILIO_TWIML_APP_SID:'AP'+'4'.repeat(32)};
+ const dedicated='AP'+'3'.repeat(32);
+ const cfg=await v3.runtimeSettings(()=>Promise.resolve(dedicated),env);
+ assert.equal(cfg.appSid,dedicated);assert.equal(cfg.configured,true);
+ assert.equal((await v3.runtimeSettings(()=>Promise.resolve(env.TWILIO_TWIML_APP_SID),env)).configured,false);
+ assert.equal((await v3.runtimeSettings(()=>Promise.reject(Error('database unavailable')),env)).configured,false);
+ assert.equal((await v3.runtimeSettings(()=>Promise.resolve('invalid'),env)).configured,false);
+ assert.equal((await v3.runtimeSettings(()=>Promise.resolve(dedicated),{...env,SBC_CALL_COMMAND_V3_ENABLED:'0'})).enabled,false);
+ assert.equal((await v3.runtimeSettings(()=>Promise.resolve(dedicated),{...env,SBC_CALL_COMMAND_TWIML_APP_SID:'invalid'})).configured,false);
+ assert.equal((await v3.runtimeSettings(()=>{throw Error('should not consult vault')},{...env,SBC_CALL_COMMAND_TWIML_APP_SID:'AP'+'5'.repeat(32)})).appSid,'AP'+'5'.repeat(32));
+});
+test('owner provider setup control is not rendered for staff',()=>{
+ const ui=require('../public/sbc-call-command-live-v3.js');
+ const account={id:'cust-1',businessName:'Test',phone:'+13055550147'};
+ assert.match(ui.render({account,role:'owner',lang:'en'}),/sbcCcV3ProviderSetup/);
+ assert.doesNotMatch(ui.render({account,role:'account_manager',lang:'en'}),/sbcCcV3ProviderSetup/);
+});
+test('provider application setup is bound to the exact dedicated webhook and account',async()=>{
+ const cfg=v3.settings({SBC_PUBLIC_URL:'https://sbc.example',TWILIO_ACCOUNT_SID:'AC'+'1'.repeat(32),TWILIO_API_KEY_SID:'SK'+'2'.repeat(32),TWILIO_API_KEY_SECRET:'key',TWILIO_PHONE_NUMBER:'+13055550199',TWILIO_AUTH_TOKEN:'token'});
+ const dedicated={sid:'AP'+'3'.repeat(32),account_sid:cfg.accountSid,friendly_name:'SBC Call Command V3',voice_url:cfg.origin+'/api/v6606/crm/call-command/twiml',voice_method:'POST',voice_caller_id_lookup:false,public_application_connect_enabled:false};
+ const calls=[];
+ const request=async(url,options)=>{calls.push({url,method:options.method});return {ok:true,json:async()=>({applications:[dedicated],next_page_uri:null})}};
+ assert.equal(await v3.ensureDedicatedApp(cfg,{request}),dedicated.sid);
+ assert.equal(calls.length,1);assert.equal(calls[0].method,'GET');
+ await assert.rejects(v3.ensureDedicatedApp(cfg,{request:async()=>({ok:true,json:async()=>({applications:[{...dedicated,voice_url:'https://sbc.example/api/voice/twiml'}],next_page_uri:null})})}),/PROVIDER_APP_CONFLICT/);
+ const createCalls=[];
+ assert.equal(await v3.ensureDedicatedApp(cfg,{request:async(url,options)=>{createCalls.push(options);return {ok:true,json:async()=>options.method==='GET'?{applications:[],next_page_uri:null}:dedicated}}}),dedicated.sid);
+ assert.equal(createCalls.length,2);assert.equal(createCalls[1].method,'POST');
+ assert.equal(new URLSearchParams(createCalls[1].body).get('VoiceUrl'),dedicated.voice_url);
+ await assert.rejects(v3.ensureDedicatedApp(cfg,{legacySid:dedicated.sid,request}),/PROVIDER_APP_CONFLICT/);
+});
