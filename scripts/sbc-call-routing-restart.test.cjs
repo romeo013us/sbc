@@ -74,7 +74,8 @@ test('real relational loader restores computed lead quality before first advisor
  const restored=context.db.customers;
  assert.equal(restored.length,3);
  assert.deepEqual(Array.from(restored,x=>x.leadTemperature),['Hot','Warm','Cold']);
- assert.deepEqual(Array.from(restored,x=>x.leadScore),[90,55,20]);
+ // The recovered city and ZIP contribute 3 + 2 points, without changing consent.
+ assert.deepEqual(Array.from(restored,x=>x.leadScore),[95,55,20]);
  assert.deepEqual(Array.from(restored,x=>x.verificationStatus),['Needs Verification','Owner Review','Needs Verification']);
  assert.equal(restored[0].address,'100 Example Street');
  assert.equal(restored[0].city,'Miami');
