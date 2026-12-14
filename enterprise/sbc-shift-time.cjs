@@ -19,6 +19,8 @@ function summarize(e,now=Date.now(),standard=false){
  const start=Date.parse(e?.clockIn),end=e?.clockOut?Date.parse(e.clockOut):now;
  const flags=new Set(),invalid=()=>({paidMinutes:null,workMinutes:null,mealMinutes:null,flags:['INVALID_SHIFT']});
  if(!Number.isFinite(start)||!Number.isFinite(end)||end<start)return invalid();
+ if(end-start>86400000)return {...invalid(),flags:['SHIFT_OVER_24_HOURS']};
+ if((e.breaks!=null&&!Array.isArray(e.breaks))||(e.clockOut&&e.activeBreak))return {...invalid(),flags:['INVALID_BREAK']};
  const breaks=Array.isArray(e.breaks)?e.breaks.slice():[];
  if(e.activeBreak&&!e.clockOut)breaks.push({...e.activeBreak,end:new Date(end).toISOString()});
  const ranges=[];

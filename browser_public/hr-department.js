@@ -37,7 +37,7 @@
   const payroll=Array.isArray(d.payrollRuns)?d.payrollRuns:[];
   $('staffCount').textContent=String(d.totals?.active??0);
   $('onboardingCount').textContent=String(d.totals?.onboardingReview??0);
-  $('clockCount').textContent=String(d.totals?.openTimeEntries??0);
+  $('clockCount').textContent=String(d.totals?.openTimeEntries??'Review required');
   $('payCount').textContent=String(d.totals?.approvedPayroll??0);
   $('alert').textContent=String(d.warning||'Read-only personnel records. No payment or classification is certified.');
   const peopleBody=clear('peopleRows'),attendanceBody=clear('attendanceRows'),payBody=clear('payrollRows');
@@ -50,8 +50,11 @@
    cell(tr,p.expired?'Expired':p.active?'Active':'Inactive');
    peopleBody.append(tr);
    const time=document.createElement('tr');cell(time,p.strName||p.username||'Unknown');
-   cell(time,String(p.closedHours??0));cell(time,String(p.openClockEntries??0));
-   cell(time,(p.openClockEntries??0)>0?'Investigate open clock':'No open clock flagged');
+   cell(time,p.closedHours??'Review required');cell(time,p.openClockEntries??'Review required');
+   const issues=(p.timeReview||[]).map(code=>String(code).replaceAll('_',' ').toLowerCase());
+   if(p.closedHours==null||p.openClockEntries==null)issues.push('attendance total unavailable');
+   if(p.openClockEntries>0)issues.push('open clock');
+   cell(time,issues.length?'Review required · '+issues.join(', '):'No open clock flagged');
    attendanceBody.append(time);
   }
   if(!people.length){empty(peopleBody,6,'No assigned workforce accounts.');empty(attendanceBody,4,'No time records.');}

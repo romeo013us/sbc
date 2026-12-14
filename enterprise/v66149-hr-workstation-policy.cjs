@@ -58,7 +58,7 @@ function overview({tenantId,users,v9,actor}={}){
   const id=text(u.id),onboarding=data.onboarding?.[id]||{},comp=data.compensation?.[id]||{};
   const shiftTime=require('./sbc-shift-time.cjs');
   const shifts=shiftTime.scope(entries,users,u,tid);
-  const completed=(shifts||[]).filter(e=>e.clockIn&&e.clockOut);
+  const completed=(shifts||[]).filter(e=>e.clockOut);
   const totals={paid:0,work:0,meal:0},mealReview={};
   let missing=!shifts;
   for(const entry of completed){

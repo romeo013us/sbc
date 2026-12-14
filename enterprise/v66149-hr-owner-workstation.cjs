@@ -28,7 +28,7 @@ function visible(opts={}){
   const id=String(u.id),c=compensation[id]||{},o=onboarding[id]||{};
   const time=require('./sbc-shift-time.cjs');
   const logged=time.scope(timeEntries,users,u,tid);
-  const closed=(logged||[]).filter(e=>e.clockIn&&e.clockOut).map(e=>time.summarize(e,now,u.role==='account_manager'));
+  const closed=(logged||[]).filter(e=>e.clockOut).map(e=>time.summarize(e,now,u.role==='account_manager'));
   const complete=logged&&closed.every(e=>e.paidMinutes!==null);
   const hours=key=>complete?Math.round(closed.reduce((sum,e)=>sum+e[key],0)/60*100)/100:null;
   const exp=str(u.expiresAt,35);
@@ -42,6 +42,7 @@ function visible(opts={}){
     ownerVerified:o.ownerVerified===true,
     payCurrency:str(c.currency,12)||'USD',
     rate:amount(c.payRate),payPeriod:str(c.payPeriod,30)||'Unspecified',
+    timeReview:[...new Set(closed.flatMap(e=>e.flags))],
     closedHours:hours('paidMinutes'),closedWorkHours:hours('workMinutes'),
     openClockEntries:logged?logged.filter(e=>e.clockIn&&!e.clockOut).length:null};
  });
@@ -54,7 +55,7 @@ function visible(opts={}){
    paidAt:str(r.paidAt,35),hasPaymentReference:Boolean(str(r.paymentReference))}));
  const totals={active:work.filter(p=>p.active).length,inactive:work.filter(p=>!p.active).length,
   onboardingReview:work.filter(p=>p.onboardingStatus!=='Approved'||!p.ownerVerified).length,
-  openTimeEntries:work.reduce((a,p)=>a+p.openClockEntries,0),
+  openTimeEntries:work.some(p=>p.openClockEntries===null)?null:work.reduce((a,p)=>a+p.openClockEntries,0),
   draftPayroll:owned.filter(r=>r.status==='Draft').length,
   approvedPayroll:owned.filter(r=>r.status==='Approved').length,
   paidMarked:owned.filter(r=>r.status==='Paid').length};

@@ -58,3 +58,21 @@ test('owner and trial read models isolate worker time, keep lunch paid and withh
  assert.equal(report([shift,shift]).counts.MULTIPLE_SHIFTS,1);
  assert.equal(report([{...shift,clockOut:null}]).counts.TIME_REVIEW,1);
 });
+
+test('overlong shifts require review in both attendance reports and the owner UI distinguishes zero from unknown',()=>{
+ const owner=require('../enterprise/v66149-hr-owner-workstation.cjs');
+ const user={tenantId:1,id:'am',role:'account_manager'},data={tenantId:1,users:[user],v9:{timeEntries:[{userId:user.id,clockIn:'2026-12-01T15:00:00Z',clockOut:end}]}};
+ const person=HR.overview(data).people[0],report=owner.visible(data);
+ assert.equal(person.completedTimeHours,null);assert.equal(person.completedWorkHours,null);
+ assert.equal(person.mealReview.SHIFT_OVER_24_HOURS,1);assert.equal(report.people[0].closedHours,null);
+ const {JSDOM}=require('jsdom'),{window}=new JSDOM(fs.readFileSync(require.resolve('../public/hr-department.html'),'utf8'));
+ const ui=fs.readFileSync(require.resolve('../public/hr-department.js'),'utf8').split('let hrSalesSequence=0;')[0];
+ const document=window.document;
+ const render=d=>vm.runInNewContext(ui+'paint(report);})();',{document,report:d});
+ const row=()=>[...document.querySelectorAll('#attendanceRows tr:first-child td')].map(td=>td.textContent);
+ render(report);assert.equal(row()[1],'Review required');assert.match(row()[3],/shift over 24 hours/);
+ render({...report,people:[{closedHours:0,openClockEntries:0}]});assert.equal(row()[1],'0');assert.equal(row()[3],'No open clock flagged');
+ render({...report,totals:{openTimeEntries:null},people:[{closedHours:null,openClockEntries:null}]});
+ assert.equal(row()[2],'Review required');assert.match(row()[3],/unavailable/);assert.equal(document.getElementById('clockCount').textContent,'Review required');
+ window.close();
+});

@@ -27,7 +27,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;b
 @media(max-width:850px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.grid2{grid-template-columns:1fr}}
 @media(max-width:490px){.cards{grid-template-columns:1fr 1fr}.card{padding:14px}table{min-width:640px}.topnav .ghost{font-size:12px;padding:8px}}
 </style>
-<script defer src="/hr-department.js?v=66.149"></script>
+<script defer src="/hr-department.js?v=20261213-attendance"></script>
 <link rel="stylesheet" href="/sbc-chatgpt-os-v1.css?v=66.0.132-resume">
 </head>
 <body>
@@ -60,7 +60,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;b
 <section class="panel" data-panel="people"><h2>Personnel directory</h2><p class="meta">Accounts, roles and onboarding records from the established SBC workforce systems. No personal banking details or passwords.</p>
 <div class="tablewrap"><table><thead><tr><th>Team member</th><th>Role</th><th>Location</th><th>Onboarding</th><th>Contract record</th><th>Account</th></tr></thead><tbody id="peopleRows"></tbody></table></div></section>
 <section class="panel" data-panel="attendance" hidden><h2>Time & attendance</h2><p class="meta">Closed hours from existing clock sessions; open sessions are flagged and not assumed paid. Review and resolve corrections in the owner system.</p>
-<div class="tablewrap"><table><thead><tr><th>Team member</th><th>Closed clock hours (all history)</th><th>Open clock records</th><th>Review status</th></tr></thead><tbody id="attendanceRows"></tbody></table></div></section>
+<div class="tablewrap"><table><thead><tr><th>Team member</th><th>Recorded paid hours on closed shifts</th><th>Open clock records</th><th>Review status</th></tr></thead><tbody id="attendanceRows"></tbody></table></div></section>
 <section class="panel" data-panel="payroll" hidden><h2>Payroll review queue</h2><p class="meta">Existing payroll runs only. An internal “Paid” label is not proof of a Wise, bank or payroll-provider transfer.</p>
 <div class="tablewrap"><table><thead><tr><th>Team member</th><th>Period</th><th>Recorded amount</th><th>Status</th><th>Reference recorded?</th></tr></thead><tbody id="payrollRows"></tbody></table></div>
 <div class="panel" aria-label="Canonical Account Manager compensation"><h3>Account Manager monthly compensation · automatic ledger totals</h3><p>Current signed monthly commission terms apply. Base pay remains biweekly; the report groups saved base-pay periods by their end month, not the dates worked or paid. Estimates and drafts are not payable approvals.</p><label>Reporting month <input type="month" id="hrSalesMonth"></label> <button type="button" id="hrSalesRefresh">Refresh compensation</button><p id="hrSalesSummary" role="status" aria-live="polite">Loading canonical ledger…</p><div id="hrSalesPeople"></div><p id="hrAttendancePolicy">Attendance policy unavailable until the ledger loads.</p></div><div class="actions"><a class="btn ghost" href="/">Open Command Center to review/approve payroll</a></div></section>
