@@ -467,6 +467,9 @@ function register(app,{auth,getContext}){
     research={research:{source:String(c.source||'').slice(0,160),notes:String(c.notes||'').slice(0,5000),
      sourceNotes:String(intelligence.sourceResearchNotes||'').slice(0,2000),verificationNotes:String(intelligence.verificationNotes||'').slice(0,2000),
      websiteAssessment,recordedWebsiteStatus:status.slice(0,120),googleBusinessUrl,
+     googleBusinessPresence:['found','not_found'].includes(brief.googleBusinessPresence)?brief.googleBusinessPresence:'unverified',
+     bookingPlatform:typeof intelligence.bookingPlatform==='string'?intelligence.bookingPlatform.trim().slice(0,120):'',
+     opportunityType:typeof intelligence.opportunityType==='string'?intelligence.opportunityType.trim().slice(0,120):'',
      evidenceDate:String(brief.checkedAt||brief.evidenceDate||'').slice(0,50)}};
    }
    res.setHeader('Cache-Control','no-store');
