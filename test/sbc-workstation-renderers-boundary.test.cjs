@@ -181,7 +181,8 @@ test('AM practice review refuses incomplete evidence, calculates weighted feedba
   const html=fs.readFileSync(path.resolve(__dirname,'../'+root+'/sbc-account-manager-v1.html'),'utf8');
   const start=source.indexOf('/* SBC practice-only call review; no transport or persistence. */');
   assert.ok(start>=0);
-  const code=source.slice(start);
+  const end=source.indexOf('/* Employee Feedback 360 — no customer records or paid AI. */',start);
+  const code=source.slice(start,end<0?source.length:end);
   assert.doesNotMatch(code,/\b(?:fetch|XMLHttpRequest|localStorage|sessionStorage|sendBeacon)\b/);
   const nodes={};const fields=['rapport','discovery','listening','fit','pricing','objections','closing','documentation'];
   for(const id of ['sbcAmCoachReview','sbcAmCoachResult','sbcAmCoachSummary','sbcAmCoachReset',...fields.map(key=>'sbcAmCoach-'+key)]){
