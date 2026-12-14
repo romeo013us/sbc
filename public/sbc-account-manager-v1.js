@@ -155,7 +155,7 @@
   const deliveryCount=Array.isArray(account.productionFollowups)?account.productionFollowups.length:null;
   const historyCount=Array.isArray(loadedNotes)?loadedNotes.length:null;
   const action=restricted?'Review restriction with owner; do not contact.':deliveryCount>0?'Review recorded delivery tasks and customer needs.':validDate&&date<=day?'Review the recorded follow-up and confirm contact permission.':stage.toLowerCase()==='customer'?'Review current services and customer needs; confirm records before recommending changes.':'Review verified business information and discover needs before recommending any product.';
-  return {stage:stage||'Not recorded',contact:restricted?'Restricted — internal review only':'Unverified — review call readiness',followup:validDate?(date<day?'Overdue':date===day?'Due today':'Upcoming')+' · '+date:'No valid follow-up recorded',deliveryCount,historyCount,action};
+  return {stage:stage||'Not recorded',contact:restricted?'Restricted — internal review only':'Check Call Console for live readiness',followup:validDate?(date<day?'Overdue':date===day?'Due today':'Upcoming')+' · '+date:'No valid follow-up recorded',deliveryCount,historyCount,action};
  }
  async function apexHeadset(w){
   const result={microphone:false,voiceSdk:typeof w?.Twilio?.Device==='function',providerVerified:false};
