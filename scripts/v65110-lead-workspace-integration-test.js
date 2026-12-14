@@ -34,6 +34,8 @@ const expected = [
   'POST /api/v6606/crm/account-portfolios/replenish',
   'POST /api/v6606/crm/account-portfolios/:id/transfer',
   'POST /api/v6606/crm/account-portfolios/:id/follow-up',
+  'POST /api/v6606/crm/account-portfolios/:id/follow-up-complete',
+  'GET /api/v6606/crm/account-portfolios/followup-queue',
   'GET /api/v6606/crm/account-portfolios/:id/history',
   'POST /api/v6606/crm/account-portfolios/:id/note',
   'POST /api/v6606/crm/account-portfolios/:id/stage',
