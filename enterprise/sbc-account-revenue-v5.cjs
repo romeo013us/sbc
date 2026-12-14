@@ -61,7 +61,7 @@ function buildPlan({customer={},links=[],now=Date.now()}={}){
  return {
   schema:'SBC-ACCOUNT-REVENUE-PLAN-V5',roleModel:'ACCOUNT_MANAGER_FIRST',
   accountId:String(customer.id??''),businessName:String(customer.businessName??customer.business_name??'').slice(0,140),
-  customerStage:stage(customer),contactStatus:isBlocked?'SUPPRESSED':'PERMISSION_NOT_VERIFIED',
+  customerStage:stage(customer),contactStatus:isBlocked?'SUPPRESSED':'CALL_CONSOLE_READINESS',
   auditStatus:opportunity.verification,researchPriority:isBlocked||!fresh?null:opportunity.score,
   sourcePacketIds:sources.slice(0,10).map(x=>String(x.packetId||'')),
   evidenceDate:fresh?opportunity.evidenceDate:null,
