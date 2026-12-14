@@ -38,7 +38,7 @@
   $('noteForm').hidden=['owner','account_manager'].includes(state.role);
   if(section.hidden)return;
   const form=$('sbcManagerOutcomeForm'),blocked=blockedAccount(account);
-  form.reset();pendingQuick=null;
+  form.reset();form.dataset.saving='';pendingQuick=null;
   $('sbcQuickPhone').textContent='Account phone: '+String(account.phone||'Not verified')+
    ' · Use Call Now in the Call Console for live readiness.';
   $('sbcQuickStatus').dataset.saved='';
@@ -49,30 +49,48 @@
   $('sbcQuickSave').disabled=blocked;
   updateQuickForm();
  }
+ function setQuickSaving(form,saving,account){
+  form.dataset.saving=saving?'yes':'';
+  form.querySelectorAll('input,select,textarea,button').forEach(x=>x.disabled=saving||blockedAccount(account));
+ }
+ function finishQuickOutcome(account,form,status,receipt){
+  const id=String(account.id);
+  if(String(state.selected)!==id)return;
+  pendingQuick=null;
+  form.reset();
+  setQuickSaving(form,false,account);
+  status.dataset.saved='yes';status.textContent=receipt;
+  updateQuickForm();
+  // Confirm navigation immediately after persistence, independent of optional history reads.
+  renderAccountGrid();renderProfessionalWorkspace();
+  document.dispatchEvent(new Event('sbc:crm-committed'));
+  window.SBCCallCommand?.saved(id);
+  if(String(state.selected)===id)void loadAccountHistoryV5(id);
+ }
  let spanishHandoffBusy=false;
  async function reportSpanishBarrier(accountId){
   const account=state.accounts.find(x=>String(x.id)===String(accountId));
   const form=$('sbcManagerOutcomeForm'),status=$('sbcQuickStatus');
-  if(spanishHandoffBusy||state.role!=='account_manager'||state.portfolioStatus!=='verified'||!account||String(state.selected)!==String(accountId)||blockedAccount(account)||window.SBCCallCommandLiveV3?.isBusy())return;
+  if(form.dataset.saving==='yes'||spanishHandoffBusy||state.role!=='account_manager'||state.portfolioStatus!=='verified'||!account||String(state.selected)!==String(accountId)||blockedAccount(account)||window.SBCCallCommandLiveV3?.isBusy())return;
   const note=String(form.elements.note.value||'').trim();
   const reason=('Spanish-speaking business — language barrier reported by assigned manager. '+note).slice(0,1000);
-  spanishHandoffBusy=true;status.textContent='Routing to the Spanish Call Station…';
+  spanishHandoffBusy=true;setQuickSaving(form,true,account);status.dataset.saved='';status.textContent='Routing to the Spanish Call Station…';
   try{
    const res=await fetch('/api/sales/spanish-callbacks/'+encodeURIComponent(account.id)+'/move',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({managerReportedLanguage:true,reason})});
    const d=await res.json().catch(()=>({}));
    if(!res.ok||d.ok!==true||d.durable!==true)throw Error(d.error||'LANGUAGE_HANDOFF_UNCONFIRMED');
+   if(String(state.selected)!==String(account.id))return;
    account.preferredContactLanguage='es';account.salesQueueState=d.queueState;
-   form.reset();pendingQuick=null;status.dataset.saved='yes';
-   status.textContent='Saved. Spanish callback queued; CRM ownership and call history preserved.';
-   renderAccountGrid();renderProfessionalWorkspace();document.dispatchEvent(new Event('sbc:crm-committed'));
+   finishQuickOutcome(account,form,status,'Saved. Spanish callback queued; CRM ownership and call history preserved.');
    window.SBCSpanishCallbacks?.reload();message('Spanish callback queued. No call or message was sent.');
-  }catch(e){status.textContent='Spanish handoff not confirmed: '+String(e.message||e)+'. Refresh or retry.';message(status.textContent,true);}
-  finally{spanishHandoffBusy=false;}
+  }catch(e){if(String(state.selected)===String(account.id)){window.SBCCallCommand?.failed(String(account.id));status.textContent='Spanish handoff not confirmed: '+String(e.message||e)+'. Refresh or retry.';message(status.textContent,true);}}
+  finally{spanishHandoffBusy=false;if(String(state.selected)===String(account.id))setQuickSaving(form,false,account);}
  }
  async function submitQuickOutcome(event){
   event.preventDefault();
   const form=event.currentTarget,status=$('sbcQuickStatus');
   const account=state.accounts.find(x=>String(x.id)===String(state.selected));
+  if(form.dataset.saving==='yes')return;
   if(!['owner','account_manager'].includes(state.role)||!account||blockedAccount(account)){
    status.textContent='This account is no longer authorized for contact. Refresh the account.';
    return;
@@ -84,19 +102,19 @@
   if(due&&['CONNECTED','FOLLOW_UP_REQUESTED'].includes(body.outcome))body.dueDate=due;
   if(!['CONNECTED','NO_ANSWER','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(body.outcome)||
    body.note.length<12||body.note.length>1000||revenuePlays.some(([title])=>body.note===title+':')||(body.outcome==='FOLLOW_UP_REQUESTED'&&!body.dueDate)){
-   status.textContent='Choose an outcome, write a clear account note, and supply the required date.';
+   window.SBCCallCommand?.failed(String(account.id));status.textContent='Choose an outcome, write a clear account note, and supply the required date.';
    return;
   }
   if(!window.crypto?.randomUUID){
-   status.textContent='A secure browser session is required to save this outcome.';return;
+   window.SBCCallCommand?.failed(String(account.id));status.textContent='A secure browser session is required to save this outcome.';return;
   }
-  if(body.outcome==='DO_NOT_CONTACT'&&!window.confirm('Suppress this account from future outreach? This is an immediate CRM safety change.'))return;
+  if(body.outcome==='DO_NOT_CONTACT'&&!window.confirm('Suppress this account from future outreach? This is an immediate CRM safety change.')){window.SBCCallCommand?.failed(String(account.id));return;}
   const signature=JSON.stringify(body),id=String(account.id);
   if(!pendingQuick||pendingQuick.id!==id||pendingQuick.signature!==signature){
    pendingQuick={id,signature,requestId:'sbc-action-'+window.crypto.randomUUID().replace(/-/g,'')};
   }
   body.requestId=pendingQuick.requestId;
-  $('sbcQuickSave').disabled=true;
+  setQuickSaving(form,true,account);status.dataset.saved='';
   status.textContent='Saving the outcome and any next step together…';
   try{
    const res=await fetch('/api/v6606/crm/account-portfolios/'+encodeURIComponent(id)+'/interaction',
@@ -105,34 +123,27 @@
    const data=await res.json().catch(()=>({}));
    if(!res.ok||data.ok!==true||data.durable!==true)
     throw Error(data.code||'ACCOUNT_INTERACTION_NOT_CONFIRMED');
-   if(state.selected!==id)return;
+   if(String(state.selected)!==id)return;
    pendingQuick=null;
    account.status=data.status;account.followUp=data.followUp;
    account.doNotContact=data.outcome==='DO_NOT_CONTACT'||account.doNotContact===true;
    account.salesSuppressed=data.outcome==='BAD_NUMBER'||account.salesSuppressed===true;
    if(blockedAccount(account)){showRevenuePlays(account);void loadCloseDesk(account);}
-   status.dataset.saved='yes';
-   status.textContent=data.outcome==='BAD_NUMBER'?
+   const receipt=data.outcome==='BAD_NUMBER'?
     'Saved. Number removed from normal outreach; return the account for research. No automatic retry.':
     data.outcome==='DO_NOT_CONTACT'?
     'Saved. Contact is suppressed and follow-up cleared. Do not contact this business.':
     'Saved in the existing CRM. '+(data.followUp?'Next review: '+data.followUp+'. ':'')+
      'No phone call or customer message was sent.';
-   // Only a verified durable CRM outcome may invalidate local read-only priorities.
-   // No customer identifiers or content are broadcast, and no outbound action runs.
-   renderProfessionalWorkspace();document.dispatchEvent(new Event('sbc:crm-committed'));
-   await loadAccountHistoryV5(id);
-   if(data.outcome==='DO_NOT_CONTACT'||data.outcome==='BAD_NUMBER'){
-    form.querySelectorAll('input,select,textarea,button').forEach(x=>x.disabled=true);
-   }else{form.reset();updateQuickForm();}
-   window.SBCCallCommand?.saved(id);
+   finishQuickOutcome(account,form,status,receipt);
   }catch(error){
+   if(String(state.selected)!==id)return;
    window.SBCCallCommand?.failed(id);
    status.dataset.saved='';
    status.textContent='Not confirmed: '+String(error.message||error)+
     '. The same Save action safely retries the identical request.';
   }finally{
-   if(!blockedAccount(account)&&state.selected===id)$('sbcQuickSave').disabled=false;
+   if(String(state.selected)===id)setQuickSaving(form,false,account);
   }
  }
 
@@ -733,6 +744,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
  }
 
  function openAccount(id){if(window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before opening another account.',true);return;}const a=state.accounts.find(x=>String(x.id)===String(id));if(!a||state.portfolioStatus!=='verified')return;id=a.id;
+  if($('sbcManagerOutcomeForm')?.dataset.saving==='yes'){message('Finish saving the current outcome before switching accounts.',true);return;}
   if(state.view!=='account'){accountOrigin=state.view==='calls'?'calls':state.view==='accounts'?'accounts':accountOrigin;accountQueueScroll=window.scrollY||0;}
   state.selected=id;$('accountDetail').hidden=false;$('detailTitle').textContent=a.businessName;
   $('closeDetail').textContent=accountOrigin==='calls'?'← Back to Call Center':'← Back to My Accounts';
