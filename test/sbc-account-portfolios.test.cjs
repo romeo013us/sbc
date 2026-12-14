@@ -14,7 +14,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
  const base=[
   {id:'a',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550101',follow_up:null,created_at:'2026-10-01'},
   {id:'b',tenant_id:5,assigned_to:'',status:'Customer',follow_up:null,created_at:'2026-10-02'},
-  {id:'c',tenant_id:5,assigned_to:'m1',status:'Customer',follow_up:null,created_at:'2026-10-03',contact_name:'Approved Contact',email:'fixture@example.invalid',website:'https://example.invalid',industry:'Printing',notes:'Lorna checked the public listing; verify the recorded website.',website_status:'Website Present',source:'Lorna — Lead Research',lead_intelligence_json:JSON.stringify({researchBrief:{websitePresence:'found',googleBusinessUrl:'https://www.google.com/maps?cid=123'}})},
+  {id:'c',tenant_id:5,assigned_to:'m1',status:'Customer',follow_up:null,created_at:'2026-10-03',contact_name:'Approved Contact',email:'fixture@example.invalid',website:'https://example.invalid',industry:'Printing',notes:'Lorna checked the public listing; verify the recorded website.',website_status:'Website Present',source:'Lorna — Lead Research',lead_intelligence_json:JSON.stringify({bookingPlatform:'Square',sourceResearchNotes:'Existing online booking recorded.',researchBrief:{websitePresence:'found',googleBusinessPresence:'found',googleBusinessUrl:'https://www.google.com/maps?cid=123'}})},
   {id:'d',tenant_id:9,assigned_to:'',status:'Lead',follow_up:null,created_at:'2026-10-04'},
   {id:'e',tenant_id:5,assigned_to:'',status:'Do Not Call',follow_up:null,created_at:'2026-10-05'},
   {id:'f',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550102',follow_up:null,created_at:'2026-10-06'},
@@ -215,6 +215,10 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.match(visibleHistory.data.research.notes,/Lorna checked/);
   assert.equal(visibleHistory.data.research.websiteAssessment,'recorded_website');
   assert.equal(visibleHistory.data.research.googleBusinessUrl,'https://www.google.com/maps?cid=123');
+  assert.equal(visibleHistory.data.research.bookingPlatform,'Square');
+  assert.equal(visibleHistory.data.research.googleBusinessPresence,'found');
+  assert.equal(visibleHistory.data.research.sourceNotes,'Existing online booking recorded.');
+
   assert.equal((await call('GET',pre+'/legacy-account/history',null,'legacy')).data.research,undefined);
   assert.equal(visibleHistory.data.profile.contactName,'Approved Contact');assert.equal(visibleHistory.data.profile.email,'fixture@example.invalid');
   assert.equal((await call('GET',pre+'/legacy-account/history',null,'legacy')).data.profile,undefined);
