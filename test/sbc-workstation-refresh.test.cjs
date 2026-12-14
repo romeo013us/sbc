@@ -42,3 +42,14 @@ test('demo role offers three clearly synthetic examples with no outreach destina
  assert.equal(examples.length,3);
  for(const x of examples){assert.equal(x.demoOnly,true);assert.equal(x.tenantId,0);assert.equal(x.phone,'');assert.equal(x.email,'');assert.match(x.businessName,/DEMO/)}
 });
+
+test('owner account panel provides explicit design storage recovery without automatic DDL',()=>{
+ const ui=read('public','sbc-customer-design-requests-v1.js');
+ assert.match(ui,/function recoverDesignStorage\(/);
+ assert.match(ui,/data-sbc-design-recover/);
+ assert.match(ui,/role\(\)!=='owner'/);
+ assert.match(ui,/X-SBC-Design-Migration/);
+ assert.match(ui,/backupConfirmed:true/);
+ assert.match(ui,/schemaVerified!==true/);
+ assert.match(ui,/await fetchList\(id\)/);
+});
