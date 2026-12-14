@@ -522,22 +522,26 @@ function register(app,{auth,getContext}){
   let actor,id;try{actor=followupActor(x,req);id=safeId(req.params.id)}catch{return fail(res,403,'FOLLOWUP_SCOPE_DENIED')}
   try{
    const result=await withTx(x.ctx,async conn=>{
-    const [rows]=await conn.query('SELECT id,assigned_to,status,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1 FOR UPDATE',[x.tenant,id]);
+    const [rows]=await conn.query('SELECT id,assigned_to,status,follow_up,account_notes_json,tenant_id FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1 FOR UPDATE',[x.tenant,id]);
     if(!Array.isArray(rows)||rows.length!==1)return {status:404,code:'ACCOUNT_NOT_FOUND'};
     const matches=(x.ctx.db?.customers||[]).filter(c=>String(c.id)===id&&Number(c.tenantId??c.tenant_id)===x.tenant);
     let receipt;try{receipt=Followup.completion({row:rows[0],customer:matches.length===1?matches[0]:null,actor,tenantId:x.tenant,body:req.body})}
     catch(e){return {status:e.message==='FOLLOWUP_SCOPE_DENIED'?403:409,code:String(e.message)};}
     if(x.ctx.recoveryRequired())throw Error('FOLLOWUP_WRITE_LOCKED');
-    const [updated]=await conn.query('UPDATE sbc_customers SET follow_up=?,updated_at=? WHERE tenant_id=? AND id=? AND assigned_to=?',[null,stamp(),x.tenant,id,receipt.managerId]);
+    let oldNotes;try{oldNotes=typeof rows[0].account_notes_json==='string'?JSON.parse(rows[0].account_notes_json):rows[0].account_notes_json||[];}catch{return {status:503,code:'ACCOUNT_NOTES_UNREADABLE'};}
+    if(!Array.isArray(oldNotes)||oldNotes.some(n=>!n||typeof n!=='object'))return {status:503,code:'ACCOUNT_NOTES_UNREADABLE'};
+    const record={id:'anote_'+randomUUID().replace(/-/g,''),customerId:id,authorId:receipt.actorId,authorName:String(actor.name||actor.username||'SBC team').slice(0,160),createdAt:receipt.completedAt,note:'Follow-up resolved ('+receipt.previousDate+'): '+receipt.note,source:'FOLLOWUP_COMPLETION',outcome:'FOLLOW_UP_COMPLETED'};
+    const notes=[record,...oldNotes].slice(0,100);
+    const [updated]=await conn.query('UPDATE sbc_customers SET account_notes_json=?,status=?,follow_up=?,updated_at=? WHERE tenant_id=? AND id=? AND assigned_to=?',[JSON.stringify(notes),rows[0].status,null,stamp(),x.tenant,id,receipt.managerId]);
     if(updated?.affectedRows!==1)throw Error('FOLLOWUP_SAVE_FAILED');
     const ev=eventData(id,'account_follow_up_completed','Account follow-up resolved by authorized human',receipt,x.tenant);
     const [saved]=await conn.query(ev.sql,ev.params);
     if(saved?.affectedRows!==1||x.ctx.recoveryRequired())throw Error('FOLLOWUP_SAVE_FAILED');
-    return {status:200,receipt};
+    return {status:200,receipt,notes};
    });
    if(result.status!==200)return fail(res,result.status,result.code);
    const cache=(x.ctx.db?.customers||[]).filter(c=>String(c.id)===id&&Number(c.tenantId??c.tenant_id)===x.tenant&&String(c.assignedTo??c.assigned_to??'')===result.receipt.managerId);
-   if(cache.length===1){cache[0].followUp=null;cache[0].followUpAt=null;}
+   if(cache.length===1){cache[0].followUp=null;cache[0].followUpAt=null;cache[0].accountNotes=result.notes;}
    return res.json({ok:true,durable:true,id,followUp:null,...result.receipt});
   }catch{return fail(res,503,'FOLLOWUP_SAVE_FAILED')}
  });
