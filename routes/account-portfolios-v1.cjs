@@ -71,7 +71,7 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
  const phone=x=>{let p=String(x||'').trim().replace(/[\s().-]/g,'');if(/^\d{10}$/.test(p))p='+1'+p;else if(/^1\d{10}$/.test(p))p='+'+p;return /^\+[1-9]\d{7,14}$/.test(p)?p:'';};
  const today=new Date(now).toISOString().slice(0,10);
  for(const [id,u] of staff)if(u?.role==='account_manager'&&u.active!==false)managers.set(id,{id,name:String(u.name||u.username||id).slice(0,130),currentAccounts:0,overdue:0,projectedAccounts:0,accountIds:[],spanishApproved:Routing.isSpanishApproved(u)});
- const candidates=[];
+ const candidates=[],languageReview=[];
  const coverage={total:rows.length,excluded:0,active:0,assigned:0,unassigned:0,assignedPhoneMissing:0,assignedPhoneInvalid:0,assignedPhoneConflict:0,assignedCacheUnresolved:0,assignedPhoneAligned:0,held:0,eligible:0};
  for(const r of rows){
   const st=status(r.status),assigned=String(r.assigned_to||'');
@@ -92,7 +92,14 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   if(st==='customer'){hold('EXISTING_CUSTOMER_REVIEW');continue;}
   if(STATUS_BLOCKED.has(st)||['opt-out','closed','not qualified'].includes(st)||Routing.hasDnc(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||Revenue.isQaCustomer(c)||Date.parse(c.websiteSalesBadNumberUntil||'')>now){hold('CONTACT_RESTRICTED');continue;}
   if(String(c.preferredContactLanguage||'').toLowerCase()==='es'||['spanish_callback','callback_assigned'].includes(String(c.salesQueueState||''))){hold('SPANISH_QUEUE');continue;}
-  if(String(c.preferredContactLanguage||'').toLowerCase()!=='en'){hold('LANGUAGE_UNCONFIRMED');continue;}
+  if(String(c.preferredContactLanguage||'').toLowerCase()!=='en'){
+   hold('LANGUAGE_UNCONFIRMED');
+   if(['','unknown'].includes(String(c.preferredContactLanguage||'').trim().toLowerCase())&&['lead','prospect','contacted'].includes(st)&&Routing.eligibleForEnglish(c,callLogs,tid,new Date(now))){
+    const revision=createHash('sha256').update(JSON.stringify([tid,r.id,st,r.assigned_to||'',r.phone||'',String(c.businessName||''),c.preferredContactLanguage||'',c.salesQueueState||'',c.verificationStatus||'',c.phone||'',c.updatedAt||''])).digest('hex');
+    languageReview.push({id:r.id,businessName:String(c.businessName||r.id).slice(0,220),language:'unknown',revision,phoneAligned:Boolean(phone(r.phone)&&phone(r.phone)===phone(c.phone)),researchVerified:['Verified','Sales Ready'].includes(String(c.verificationStatus||''))&&c.researchRejected!==true});
+   }
+   continue;
+  }
   if(!String(r.phone??'').trim()){hold('PHONE_MISSING');continue;}
   if(!phone(r.phone)){hold('PHONE_INVALID');continue;}
   if(phone(r.phone)!==phone(c.phone)){hold('PHONE_CONFLICT');continue;}
@@ -109,7 +116,8 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
  }
  coverage.held=Object.values(holds).reduce((n,v)=>n+v,0);
  coverage.eligible=candidates.length;
- return {coverage,policyVersion:'SBC_ALLOCATION_V1',status:eligibleManagers.length?'review_required':'no_active_managers',executionAllowed:false,totalEligible:candidates.length,totalProposed:eligibleManagers.reduce((n,m)=>n+m.accountIds.length,0),managers:eligibleManagers.sort((a,b)=>a.id.localeCompare(b.id)),holds,limitation:'Relative CRM workload is not staff capacity or availability. Confirm English capability, availability and existing portfolio obligations before any owner-approved assignment. Spanish callbacks remain in their dedicated workflow. No contact or social permission is inferred.'};
+ languageReview.sort((a,b)=>Number(b.phoneAligned&&b.researchVerified)-Number(a.phoneAligned&&a.researchVerified)||a.id.localeCompare(b.id));
+ return {languageReview:{total:languageReview.length,items:languageReview.slice(0,100),callingAuthorized:false},coverage,policyVersion:'SBC_ALLOCATION_V1',status:eligibleManagers.length?'review_required':'no_active_managers',executionAllowed:false,totalEligible:candidates.length,totalProposed:eligibleManagers.reduce((n,m)=>n+m.accountIds.length,0),managers:eligibleManagers.sort((a,b)=>a.id.localeCompare(b.id)),holds,limitation:'Relative CRM workload is not staff capacity or availability. Confirm English capability, availability and existing portfolio obligations before any owner-approved assignment. Spanish callbacks remain in their dedicated workflow. No contact or social permission is inferred.'};
 }
 
 function register(app,{auth,getContext}){
