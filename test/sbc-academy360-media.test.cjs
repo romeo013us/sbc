@@ -165,3 +165,36 @@ test('trainer checkpoint pauses playback, offers corrective feedback and never g
  await w.SBC_ACADEMY_VIDEO.render('am-02','en');assert.equal(panel.hidden,true);assert(panel.textContent.includes('Fantastic 4'));assert(plays>=3);
  }finally{dom.window.close();}
 });
+
+test('learner-local bookmarks restore exact playback after reload without repeating completed optional coaching',async()=>{
+ const dom=new JSDOM(read('public/sbc-am-academy.html'),{url:'https://academy.test/',runScripts:'outside-only'});
+ try{
+  const w=dom.window,d=w.document,v=d.getElementById('academyRecording'),panel=d.getElementById('academyTrainerCheckpoint');
+  let paused=true;
+  Object.defineProperties(v,{paused:{get:()=>paused},duration:{value:100}});
+  w.HTMLMediaElement.prototype.pause=function(){if(this===v)paused=true};
+  w.HTMLMediaElement.prototype.play=async function(){if(this===v)paused=false};
+  w.HTMLMediaElement.prototype.load=function(){this.currentTime=0;};
+  w.fetch=async url=>({ok:url.endsWith('.mp4'),headers:{get:()=>'video/mp4'}});
+  const mount=async key=>{
+   w.eval(read('public/sbc-am-academy-media-v1.js'));await w.SBC_ACADEMY_VIDEO.render('am-06','en',key);
+   v.dispatchEvent(new w.Event('loadedmetadata'));
+  };
+  await mount('tenant-A:learner-1:edition-1');v.currentTime=54.75;await v.play();v.dispatchEvent(new w.Event('timeupdate'));
+  assert.equal(panel.hidden,false);assert.equal(paused,true);panel.querySelector('button').click();
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(panel.hidden,true);
+  w.dispatchEvent(new w.Event('pagehide'));const saved={...w.localStorage};
+  for(const [key,position,expected] of [['tenant-A:learner-1:edition-1',54.75,true],['tenant-B:learner-1:edition-1',0,false],['tenant-A:learner-1:edition-2',0,false]]){
+   const fresh=new JSDOM(read('public/sbc-am-academy.html'),{url:'https://academy.test/',runScripts:'outside-only'});
+   try{
+    const page=fresh.window,vid=page.document.getElementById('academyRecording');
+    for(const [k,value] of Object.entries(saved))page.localStorage.setItem(k,value);
+    page.HTMLMediaElement.prototype.load=()=>{};page.HTMLMediaElement.prototype.pause=()=>{};
+    Object.defineProperties(vid,{paused:{value:false},duration:{value:100}});page.fetch=w.fetch;
+    page.eval(read('public/sbc-am-academy-media-v1.js'));await page.SBC_ACADEMY_VIDEO.render('am-06','en',key);
+    vid.dispatchEvent(new page.Event('loadedmetadata'));assert.equal(vid.currentTime,position);
+    vid.currentTime=58;vid.dispatchEvent(new page.Event('timeupdate'));assert.equal(page.document.getElementById('academyTrainerCheckpoint').hidden,expected);
+   }finally{fresh.window.close();}
+  }
+ }finally{dom.window.close();}
+});

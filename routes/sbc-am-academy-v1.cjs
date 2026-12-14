@@ -247,12 +247,24 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   const id=req.params.moduleId,questions=ACADEMY.publicQuestions(id,req.query?.lang);
   if(!questions)fail('ACADEMY_LESSON_UNKNOWN',404);
   if(ctx.user.role!=='owner'&&!GATES.canEnter(ctx.s,ctx.user.id,id))fail('ACADEMY_PREVIOUS_STAGE_REQUIRED',423);
-  return {courseId:ACADEMY.COURSE_ID,moduleId:id,passScore:ACADEMY.KNOWLEDGE_PASS_SCORE,questions,serverGraded:true,certificationOwnerOnly:true};
+  const prior=GATES.latestAttempt(ctx.s,ctx.user.id,id,'sbc_am_objective');
+  const assessmentId=GATES.assessmentId(id);
+  const recorded=ctx.user.role==='account_manager'&&prior?.assessmentId===assessmentId&&GATES.objectivePassed(ctx.s,ctx.user.id,id);
+  return {courseId:ACADEMY.COURSE_ID,moduleId:id,assessmentId,recorded,passScore:ACADEMY.KNOWLEDGE_PASS_SCORE,questions,serverGraded:true,certificationOwnerOnly:true};
  });
  post('/quiz/:moduleId',(ctx,req)=>{
-  const id=req.params.moduleId;learner(ctx,id);const result=ACADEMY.grade(id,req.body?.answers,req.body?.lang);
-  const a=attempt(ctx,id,{type:'sbc_am_objective',answers:req.body.answers,score:result.score,passed:result.passed,response:'Server-graded '+ACADEMY.VERSION});a.lang=ACADEMY.quizLanguage(req.body?.lang);if(id==='am-06'){a.productMasteryVersion=PRODUCT.VERSION;a.productMasteryTotal=result.total;}
-  return {attemptId:a.id,serverGraded:true,...result,certified:false,automaticOutreach:false};
+  const id=req.params.moduleId;learner(ctx,id);
+  const assessmentId=GATES.assessmentId(id);
+  if(req.body?.assessmentId!=null&&req.body.assessmentId!==assessmentId)fail('ASSESSMENT_CHANGED_REFRESH_LESSON',409);
+  const prior=GATES.latestAttempt(ctx.s,ctx.user.id,id,'sbc_am_objective');
+  if(prior?.assessmentId===assessmentId&&prior.passed===true){
+   const saved=ACADEMY.grade(id,prior.answers,prior.lang);
+   if(!saved.passed||saved.score!==prior.score)fail('ASSESSMENT_EVIDENCE_REVIEW_REQUIRED',409);
+   return {attemptId:prior.id,assessmentId,reused:true,serverGraded:true,...saved,certified:false,automaticOutreach:false};
+  }
+  const result=ACADEMY.grade(id,req.body?.answers,req.body?.lang);
+  const a=attempt(ctx,id,{type:'sbc_am_objective',answers:req.body.answers,score:result.score,passed:result.passed,response:'Server-graded '+ACADEMY.VERSION});a.assessmentId=assessmentId;a.lang=ACADEMY.quizLanguage(req.body?.lang);if(id==='am-06'){a.productMasteryVersion=PRODUCT.VERSION;a.productMasteryTotal=result.total;}
+  return {attemptId:a.id,assessmentId,serverGraded:true,...result,certified:false,automaticOutreach:false};
  });
  get('/lab/:moduleId',(ctx,req)=>{
   const id=req.params.moduleId,lab=PRACTICE.publicLab(id,req.query?.lang);if(!lab)fail('ACADEMY_LAB_UNKNOWN',404);

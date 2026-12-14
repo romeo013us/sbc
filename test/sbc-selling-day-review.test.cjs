@@ -27,3 +27,12 @@ test('new-standard trial coaching waits for verified selling days instead of old
  assert.equal(unverifiedSellingDayAssessment('standard','2026-12-01'),null);
  assert.equal(unverifiedSellingDayAssessment('senior','2026-12-07'),null);
 });
+
+test('credit follows the exact full selling dates and unknown ledger totals stay unknown',()=>{
+ const skip={date:'2026-12-12',kind:'OUTAGE',verified:true};
+ const credits=[credit('2026-12-12',80000),credit(dates[1],22000,'b',2000),credit(dates[7],32000,'c')];
+ const r=review([...rows,skip],credits);
+ assert.equal(r.firstFiveCents,20000);assert.equal(r.secondFiveCents,32000);
+ assert.equal(r.status,'BELOW_MINIMUM');
+ for(const k of ['collectedCents','remainingCents','firstFiveCents','secondFiveCents'])assert.equal(review(rows,credits,false)[k],null);
+});

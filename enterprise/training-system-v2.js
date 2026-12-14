@@ -266,7 +266,7 @@ function getForUser(db,user) {
   const s=ensureState(db); ensureAssignmentsForWorkforce(db,s); ensureLornaTrainingAccess(db,s);
   const assignments=s.assignments.filter(a=>String(a.userId)===String(user.id)&&a.status!=='withdrawn').map(a=>{const c=findCourse(s,a.courseId);return c&&userCanSeeCourse(user,c)?{assignment:a,course:c,summary:courseSummary(s,user.id,c)}:null}).filter(Boolean);
   const available=s.courses.filter(c=>userCanSeeCourse(user,c)&&!assignments.some(x=>x.course.id===c.id));
-  return {version:VERSION,user:{id:user.id,name:user.name,role:user.role},assigned:assignments,available,progress:s.progress.filter(p=>String(p.userId)===String(user.id)),attempts:s.attempts.filter(a=>String(a.userId)===String(user.id)),certifications:s.certifications.filter(c=>String(c.userId)===String(user.id)),history:s.events.filter(e=>String(e.userId)===String(user.id)).slice(-500).reverse(),notes:s.notes.filter(n=>String(n.userId)===String(user.id)).slice(-100).reverse()};
+  return {version:VERSION,user:{id:user.id,name:user.name,role:user.role,tenantId:user.tenantId??user.tenant_id},assigned:assignments,available,progress:s.progress.filter(p=>String(p.userId)===String(user.id)),attempts:s.attempts.filter(a=>String(a.userId)===String(user.id)),certifications:s.certifications.filter(c=>String(c.userId)===String(user.id)),history:s.events.filter(e=>String(e.userId)===String(user.id)).slice(-500).reverse(),notes:s.notes.filter(n=>String(n.userId)===String(user.id)).slice(-100).reverse()};
 }
 
 function overview(db,s,opts={}) {

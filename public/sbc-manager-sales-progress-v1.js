@@ -31,6 +31,8 @@
    const checkpoint=newPolicy?' · After training and clearance: 10 full selling days. First 5: $500 collected; next 5: $500; total $1,000 minimum. Third selling week: $750. Verified selling-day evidence and owner review required; signed pay terms separate.':d&&d.band!=='LEGACY_REVIEW'?' · Day 10 benchmark: '+(d.band==='PENDING'?'pending; target '+money(d.targetCents)+'; minimum '+money(d.minimumCents):money(d.collectedCents)+' / '+money(d.targetCents)+'; '+(labels[d.band]||'review required')+'; owner evidence review required'):'';
 
    trialNode.textContent=!t?'No paid trial enrollment recorded.':(newPolicy?('Paid trial enrollment · '+t.startDate+' · '+t.stage+(r?' · Recorded receipts '+money(r.revenueCents)+' (not a verified selling-day assessment).':'')+checkpoint):('Paid trial · '+t.startDate+' to '+t.endDate+' · '+t.stage+' · Day 5: '+t.checkpoints.day5+' · Day 10: '+t.checkpoints.day10+' · Day 15: '+t.checkpoints.day15+(r?' · Recorded sales '+money(r.revenueCents)+' / '+money(r.targetCents)+' · '+r.newPayingCustomers+' new customers. Results provisional; ledger completeness not verified.':' · No completed trial days yet.')+checkpoint));
+   const clocks=t?.sellingDayAssessment?.shiftEvidence;
+   if(newPolicy)trialNode.textContent+=clocks?' Full shifts for owner review · '+clocks.reviewDates.length+'. Selling days still need confirmation.':' Clock or clearance evidence unavailable.';
   }catch{if(seq===trialRead)trialNode.textContent='Paid trial data unavailable. Owner: check database readiness and enrollment.';}
  }
 

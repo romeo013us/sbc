@@ -434,10 +434,10 @@ test('trainer checkpoint visibly explains the pause, resumes after correct answe
  for(const root of ['public','browser_public']){
   const source=fs.readFileSync(path.join(__dirname,'..',root,'sbc-am-academy-media-v1.js'),'utf8');
   const start=source.indexOf(' let checkpointShown='),end=source.indexOf(' function clearMedia',start);
-  const panel={children:[],hidden:false,replaceChildren(){this.children=[]},append(...nodes){this.children.push(...nodes)},scrollIntoView(){this.scrolled=true}};
+  const panel={children:[],hidden:false,querySelector(){return null},replaceChildren(){this.children=[]},append(...nodes){this.children.push(...nodes)},scrollIntoView(){this.scrolled=true}};
   const node={duration:56,currentTime:28,hidden:false,paused:false,pauseCount:0,pause(){this.paused=true;this.pauseCount++},play(){this.paused=false;return Promise.resolve()}};
   const document={createElement:()=>({setAttribute(){},dataset:{}})};
-  const api=vm.runInNewContext(source.slice(start,end)+';({coachReset,pauseForCoach})',{$:()=>panel,document,checkpoints:[['Title','Question','Correct','Wrong','Título','Pregunta','Correcto','Mal']],mediaNow:()=>node,Promise});
+  const api=vm.runInNewContext(source.slice(start,end)+';({coachReset,pauseForCoach})',{generation:1,window:{addEventListener(){}},$:()=>panel,document,checkpoints:[['Title','Question','Correct','Wrong','Título','Pregunta','Correcto','Mal']],mediaNow:()=>node,Promise});
   api.coachReset('am-01',false);assert.equal(panel.hidden,true);
   api.pauseForCoach(node);assert.equal(node.paused,true);assert.equal(panel.hidden,false);assert.equal(Boolean(panel.scrolled),false);
   const wrong=panel.children.find(x=>x.dataset.coachChoice==='1'),correct=panel.children.find(x=>x.dataset.coachChoice==='0');
@@ -477,4 +477,26 @@ test('Sales Arena access is paid, authenticated, isolated and never mutates offi
  assert.equal((await h.request('GET','/window',{query})).data.arenaAvailable,false);
  assert.equal((await h.request('POST','/practice-ai',{body,headers})).status,409);
  assert.equal((await harness({role:'owner',aiPractice}).request('GET','/window',{query})).data.arenaAvailable,false);
+});
+
+test('current quiz is replay-safe, revision changes block stale answers, and failed attempts can be retried',async()=>{
+ const h=harness(),params={moduleId:'am-01'},path='/quiz/:moduleId';
+ await h.request('POST','/window/start');
+ const quiz=await h.request('GET',path,{params}),assessmentId=quiz.data.assessmentId;
+ assert.match(assessmentId,/^[a-f0-9]{64}$/);
+ const answers=A.QUESTIONS['am-01'].map(q=>q.correct);
+ const submit=(data)=>h.request('POST',path,{params,body:{assessmentId,answers,...data}});
+ assert.equal((await submit({assessmentId:G.assessmentId('am-06')})).status,409);
+ assert.equal((await submit({answers:answers.map(x=>(x+1)%3)})).data.passed,false);
+ const pass=await submit({});assert.equal(pass.data.passed,true);
+ const snapshot=JSON.stringify(T.ensureState(h.db).attempts);
+ const replay=await submit({answers:answers.map(x=>(x+1)%3)});
+ assert.equal(replay.data.reused,true);assert.equal(replay.data.attemptId,pass.data.attemptId);
+ assert.equal(JSON.stringify(T.ensureState(h.db).attempts),snapshot);
+ assert.equal((await h.request('GET',path,{params})).data.recorded,true);
+ const s=T.ensureState(h.db);
+ s.attempts.at(-1).assessmentId='prior-bank';
+ assert.equal(G.objectivePassed(s,'am','am-01'),false);
+ assert.equal(G.objectivePassed(s,'foreign','am-01'),false);
+ assert.equal(s.certifications.length,0);
 });

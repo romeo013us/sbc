@@ -56,30 +56,27 @@ function overview({tenantId,users,v9,actor}={}){
  const entries=Array.isArray(data.timeEntries)?data.timeEntries:[];
  const people=list.map(u=>{
   const id=text(u.id),onboarding=data.onboarding?.[id]||{},comp=data.compensation?.[id]||{};
-  const shifts=entries.filter(e=>e&&text(e.userId)===id).slice(0,2000);
-  const completed=shifts.filter(e=>e.clockIn&&e.clockOut);
-  const totals=completed.reduce((sum,e)=>{
-   const duration=Date.parse(e.clockOut)-Date.parse(e.clockIn);
-   if(!Number.isFinite(duration)||duration<0||duration>24*3600000)return sum;
-   let unpaid=0,all=0;
-   for(const b of (Array.isArray(e.breaks)?e.breaks:[])){
-    const ms=Date.parse(b?.end)-Date.parse(b?.start);
-    if(!Number.isFinite(ms)||ms<=0)continue;
-    all+=ms;if(!(b.kind==='paid_lunch'&&b.paid===true))unpaid+=ms;
-   }
-   sum.paid+=Math.max(0,Math.round((duration-unpaid)/60000));
-   sum.work+=Math.max(0,Math.round((duration-all)/60000));
-   return sum;
-  },{paid:0,work:0});
+  const shiftTime=require('./sbc-shift-time.cjs');
+  const shifts=shiftTime.scope(entries,users,u,tid);
+  const completed=(shifts||[]).filter(e=>e.clockOut);
+  const totals={paid:0,work:0,meal:0},mealReview={};
+  let missing=!shifts;
+  for(const entry of completed){
+   const result=shiftTime.summarize(entry,Date.now(),u.role==='account_manager');
+   for(const flag of result.flags)mealReview[flag]=(mealReview[flag]||0)+1;
+   if(result.paidMinutes===null){missing=true;continue;}
+   totals.paid+=result.paidMinutes;totals.work+=result.workMinutes;totals.meal+=result.mealMinutes;
+  }
   return {id,name:text(u.name).slice(0,130),role:text(u.role),active:u.active!==false,
    country:text(onboarding.country||'Not recorded').slice(0,80),
    onboardingStatus:text(onboarding.status||'Not Started').slice(0,80),
    classification:'NOT_VERIFIED',
    agreedRateUsd:Number.isFinite(Number(comp.payRate))?Number(comp.payRate):null,
    payPeriod:text(comp.payPeriod||'Not configured').slice(0,30),
-   completedTimeHours:Math.round(totals.paid/60*100)/100,
-   completedWorkHours:Math.round(totals.work/60*100)/100,
-   openShifts:shifts.filter(e=>e.clockIn&&!e.clockOut).length,
+   completedTimeHours:missing?null:Math.round(totals.paid/60*100)/100,
+   completedWorkHours:missing?null:Math.round(totals.work/60*100)/100,
+   paidMealMinutes:missing?null:totals.meal,mealReview,
+   openShifts:missing?null:shifts.filter(e=>e.clockIn&&!e.clockOut).length,
    payoutPreference:method(prefs[id]?.provider)||'Not selected',
    payoutPreferenceStatus:text(prefs[id]?.status||'Not reviewed'),
    documents:'CHECKLIST_ONLY_NO_FILES',
