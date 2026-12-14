@@ -106,6 +106,20 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   assert.equal((await request('POST',manual+'/authorization',manualApproval)).status,403);
   assert.equal((await request('POST',manual+'/authorization',manualApproval,'owner')).status,200);
   assert.equal((await request('POST',manual+'/readiness',{phone:number})).data.liveCallAvailable,true);
+  delete env.SBC_CALL_COMMAND_MANUAL_ENABLED;
+  let manualReady=await request('POST',manual+'/readiness',{phone:number});
+  assert.equal(manualReady.data.liveCallAvailable,true,'verified manual calling requires no additional hosting secret');
+  assert.equal(manualReady.data.activationState,'CONFIGURED');
+  assert.equal(manualReady.data.webhookUrl,'https://sbc.test/api/v6606/crm/call-command/twiml');
+  for(const flag of ['0','invalid']){
+   env.SBC_CALL_COMMAND_MANUAL_ENABLED=flag;
+   assert.equal((await request('POST',manual+'/readiness',{phone:number})).data.liveCallAvailable,false);
+   assert.equal((await request('POST',manual+'/start',{phone:number,requestId:'4'.repeat(32)})).status,423);
+  }
+  delete env.SBC_CALL_COMMAND_MANUAL_ENABLED;
+  ctx.academyCleared=()=>false;
+  assert.equal((await request('POST',manual+'/readiness',{phone:number})).data.liveCallAvailable,false,'training clearance still required for independent calling');
+  ctx.academyCleared=()=>true;
   assert.equal(state.customers.length,1,'manual permission never creates a CRM record');
   assert.equal((await request('POST',manual+'/start',{phone:'+12025550124',requestId:'8'.repeat(32)})).status,403);
   assert.equal((await request('POST',manual+'/revoke',{phone:number},'owner')).status,200);
