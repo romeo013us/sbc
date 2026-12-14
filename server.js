@@ -2982,6 +2982,33 @@ function sbcMarketSiteTenant(tenantId){
   }catch{return false;}
 }
 
+// SBC_SOCIAL_COMMAND_360_OWNER_PREVIEW: no scheduler, external writes, credentials or automatic DDL.
+app.get('/owner/social-command-360',auth,ownerOnly,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+    const tenantId=requireRequestTenant(req);
+    if(!sbcMarketSiteTenant(tenantId))return res.status(403).json({ok:false,error:'SBC_SOCIAL_TENANT_REQUIRED'});
+    const {createSocialCommandService}=require('./sbc-social-command-service-v1.cjs');
+    const {renderWorkstation}=require('./sbc-social-command-workstation-v1.cjs');
+    const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
+    const day=parts.year+'-'+parts.month+'-'+parts.day;
+    const service=createSocialCommandService({
+      loadDailyLedger:async date=>{
+        if(!mysqlPool||MYSQL_RECOVERY_REQUIRED||!MYSQL_RECOVERY_EVALUATED)return null;
+        try{
+          const [rows]=await mysqlPool.execute("SELECT slot_key,channel,account_id,state,receipt_id FROM sbc_social_publications_v1 WHERE slot_key>=? AND slot_key<=? ORDER BY slot_key,channel LIMIT 25",[date+'/01:39',date+'/21:39']);
+          if(!Array.isArray(rows)||rows.length>24)return null;
+          return {authenticated:true,complete:true,day:date,rows};
+        }catch{return null;}
+      }
+    });
+    const view=await service.ownerEvidence({ownerAuthorized:true,day,period:{from:day<'2026-12-14'?day:'2026-12-14',to:day}});
+    res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'");
+    return res.type('html').send('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SBC Social Command 360</title><body style="margin:0;background:#101b31;color:#f2f4f8;font-family:system-ui,sans-serif">'+renderWorkstation(view)+'</body></html>');
+  }catch{return res.status(503).json({ok:false,readOnly:true,error:'SOCIAL_COMMAND_PREVIEW_UNAVAILABLE'});}
+});
+
 // V54.0.4 — Auth bootstrap contract: the production frontend calls GET /api/me
 // before loading the Command Center. Keep this endpoint on the existing session/RBAC
 // middleware so it authenticates with the same durable cookie/session as every other
