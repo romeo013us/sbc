@@ -30,9 +30,12 @@ async function refreshSummary(){
 }
 function allocationPanel(plan){
  if(plan?.policyVersion!=='SBC_ALLOCATION_V1'||plan.executionAllowed!==false)return '<p>Allocation evidence unavailable.</p>';
- const labels={SPANISH_QUEUE:'Spanish-language workflow',LANGUAGE_UNCONFIRMED:'Language not confirmed',CONTACT_RESTRICTED:'Contact restrictions or routing hold',CRM_RECONCILIATION_REQUIRED:'CRM evidence requires reconciliation',RESEARCH_UNVERIFIED:'Research unverified',EXISTING_CUSTOMER_REVIEW:'Existing customer · relationship review'};
+ const labels={PHONE_MISSING:'Missing phone',PHONE_INVALID:'Invalid number',PHONE_CONFLICT:'Phone mismatch',SPANISH_QUEUE:'Spanish-language workflow',LANGUAGE_UNCONFIRMED:'Language not confirmed',CONTACT_RESTRICTED:'Contact restrictions or routing hold',CRM_RECONCILIATION_REQUIRED:'CRM evidence requires reconciliation',RESEARCH_UNVERIFIED:'Research unverified',EXISTING_CUSTOMER_REVIEW:'Existing customer · relationship review'};
  const managers=Array.isArray(plan.managers)?plan.managers:[];
- return '<p><strong>'+esc(plan.totalProposed)+'</strong> suggested accounts of '+esc(plan.totalEligible)+' eligible · '+esc(plan.status==='no_active_managers'?'No active Account Managers':'Owner review required')+'</p>'+
+ const c=plan.coverage;
+ const summary=c?'<p>'+esc(c.active)+' active CRM accounts · '+esc(c.assigned)+' assigned · '+esc(c.unassigned)+' unassigned · '+esc(c.held)+' held from allocation</p>'+
+  '<p>Assigned phones · '+esc(c.assignedPhoneAligned)+' match · '+esc(c.assignedPhoneMissing)+' missing · '+esc(c.assignedPhoneInvalid)+' invalid · '+esc(c.assignedPhoneConflict)+' conflicting · '+esc(c.assignedCacheUnresolved)+' records need review. Matching records still require call authorization.</p>':'';
+ return summary+'<p><strong>'+esc(plan.totalProposed)+'</strong> suggested accounts of '+esc(plan.totalEligible)+' eligible · '+esc(plan.status==='no_active_managers'?'No active Account Managers':'Owner review required')+'</p>'+
  '<div class="table-wrap"><table class="table"><thead><tr><th>Manager</th><th>Current</th><th>Overdue</th><th>Suggested</th><th>Projected</th></tr></thead><tbody>'+managers.map(m=>'<tr><td>'+esc(m.name)+'</td><td>'+esc(m.currentAccounts)+'</td><td>'+esc(m.overdue)+'</td><td>'+esc(m.accountIds?.length||0)+'</td><td>'+esc(m.projectedAccounts)+'</td></tr>').join('')+'</tbody></table></div>'+
  managers.filter(m=>m.accountIds?.length).map(m=>'<details><summary>'+esc(m.name)+' · proposed CRM IDs</summary><p>'+m.accountIds.map(esc).join(' · ')+'</p></details>').join('')+
  '<h4>Excluded from this plan</h4>'+Object.entries(plan.holds||{}).map(([k,v])=>'<p>'+esc(labels[k]||'Owner review')+' · '+esc(v)+'</p>').join('')+
@@ -109,8 +112,9 @@ function open(accountId){
   '<form id="sbcPortfolioBatch" style="padding:15px;border:1px solid #d7e1ea;border-radius:12px;margin:18px 0">'+
    '<h3>Assign a batch of business accounts</h3>'+
    '<label>Account manager<select name="managerId" required>'+options+'</select></label>'+
+   '<label>Assignment type<select name="purpose" required><option value="sales">Sales prospects only</option><option value="relationships">Existing customers only</option></select></label>'+
    '<label>Number of unassigned accounts<input type="number" name="amount" min="1" max="100" value="25" required></label>'+
-   '<p class="mini">Includes prospects and existing customers without an assigned manager. Suppressed and lost accounts remain excluded. No contacts, charges or website actions are initiated.</p>'+
+   '<p class="mini">Sales batches require matching CRM phones and reviewed research. Existing customers are assigned separately. Assignment does not authorize calling.</p>'+
    '<button class="btn primary" type="submit">Assign & Keep Account Ownership</button></form>'+
   (id?'<form id="sbcPortfolioTransfer" style="padding:15px;border:1px solid #d7e1ea;border-radius:12px">'+
    '<h3>Transfer the current business account</h3>'+
@@ -195,8 +199,8 @@ function open(accountId){
   try{
    const data=new FormData(batch),managerId=String(data.get('managerId')||''),amount=Number(data.get('amount'));
    if(!Number.isInteger(amount)||amount<1||amount>100)throw Error('Choose 1–100 accounts.');
-   const result=await request('/assign-batch',{method:'POST',body:JSON.stringify({managerId,amount})});
-   status('Verified: '+result.assigned+' accounts assigned to '+result.managerName+'. Customer relationships and notes remain intact.');
+   const result=await request('/assign-batch',{method:'POST',body:JSON.stringify({managerId,amount,purpose:data.get('purpose')})});
+   status(result.assigned+' of '+result.requested+' assigned to '+result.managerName+'. '+(result.shortfall?result.shortfall+' unfilled. Review the allocation preview for holds.':'No shortfall.'));
    await refreshSummary();
   }catch(e){status('Assignment not completed: '+String(e.message||e))}
   finally{b.disabled=false}

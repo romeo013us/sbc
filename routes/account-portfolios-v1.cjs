@@ -72,17 +72,31 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
  const today=new Date(now).toISOString().slice(0,10);
  for(const [id,u] of staff)if(u?.role==='account_manager'&&u.active!==false)managers.set(id,{id,name:String(u.name||u.username||id).slice(0,130),currentAccounts:0,overdue:0,projectedAccounts:0,accountIds:[],spanishApproved:Routing.isSpanishApproved(u)});
  const candidates=[];
+ const coverage={total:rows.length,excluded:0,active:0,assigned:0,unassigned:0,assignedPhoneMissing:0,assignedPhoneInvalid:0,assignedPhoneConflict:0,assignedCacheUnresolved:0,assignedPhoneAligned:0,held:0,eligible:0};
  for(const r of rows){
   const st=status(r.status),assigned=String(r.assigned_to||'');
-  if(['deleted','archived','duplicate'].includes(st))continue;
-  if(assigned){const m=managers.get(assigned);if(m){m.currentAccounts++;m.projectedAccounts++;if(r.follow_up&&String(r.follow_up).slice(0,10)<today)m.overdue++;}continue;}
+  if(['deleted','archived','duplicate'].includes(st)){coverage.excluded++;continue;}
+  coverage.active++;
+  if(assigned){
+   coverage.assigned++;
+   const contact=cache.get(r.id);
+   if(!String(r.phone??'').trim())coverage.assignedPhoneMissing++;
+   else if(!phone(r.phone))coverage.assignedPhoneInvalid++;
+   else if(!contact||String(contact.assignedTo??contact.assigned_to??'')!==assigned||status(contact.status)!==st)coverage.assignedCacheUnresolved++;
+   else if(phone(r.phone)!==phone(contact.phone))coverage.assignedPhoneConflict++;
+   else coverage.assignedPhoneAligned++;
+   const m=managers.get(assigned);if(m){m.currentAccounts++;m.projectedAccounts++;if(r.follow_up&&String(r.follow_up).slice(0,10)<today)m.overdue++;}continue;}
+  coverage.unassigned++;
   const c=cache.get(r.id);
   if(!c||String(c.assignedTo??c.assigned_to??'')!==assigned||status(c.status)!==st){hold('CRM_RECONCILIATION_REQUIRED');continue;}
   if(st==='customer'){hold('EXISTING_CUSTOMER_REVIEW');continue;}
   if(STATUS_BLOCKED.has(st)||['opt-out','closed','not qualified'].includes(st)||Routing.hasDnc(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||Revenue.isQaCustomer(c)||Date.parse(c.websiteSalesBadNumberUntil||'')>now){hold('CONTACT_RESTRICTED');continue;}
   if(String(c.preferredContactLanguage||'').toLowerCase()==='es'||['spanish_callback','callback_assigned'].includes(String(c.salesQueueState||''))){hold('SPANISH_QUEUE');continue;}
   if(String(c.preferredContactLanguage||'').toLowerCase()!=='en'){hold('LANGUAGE_UNCONFIRMED');continue;}
-  if(!['lead','prospect','contacted'].includes(st)||!Routing.eligibleForEnglish(c,callLogs,tid,new Date(now))||!phone(r.phone)||phone(r.phone)!==phone(c.phone||c.primaryPhone)){hold('CONTACT_RESTRICTED');continue;}
+  if(!String(r.phone??'').trim()){hold('PHONE_MISSING');continue;}
+  if(!phone(r.phone)){hold('PHONE_INVALID');continue;}
+  if(phone(r.phone)!==phone(c.phone)){hold('PHONE_CONFLICT');continue;}
+  if(!['lead','prospect','contacted'].includes(st)||!Routing.eligibleForEnglish(c,callLogs,tid,new Date(now))){hold('CONTACT_RESTRICTED');continue;}
   if(!['Verified','Sales Ready'].includes(String(c.verificationStatus||''))||c.researchRejected===true){hold('RESEARCH_UNVERIFIED');continue;}
   const brief=c.leadIntelligence?.researchBrief;
   candidates.push({id:r.id,gap:brief?.websitePresence==='not_found'&&brief?.googleBusinessPresence==='found'});
@@ -93,13 +107,15 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   const m=eligibleManagers.slice().sort((a,b)=>a.projectedAccounts-b.projectedAccounts||a.overdue-b.overdue||a.id.localeCompare(b.id))[0];
   if(!m)break;m.accountIds.push(c.id);m.projectedAccounts++;
  }
- return {policyVersion:'SBC_ALLOCATION_V1',status:eligibleManagers.length?'review_required':'no_active_managers',executionAllowed:false,totalEligible:candidates.length,totalProposed:eligibleManagers.reduce((n,m)=>n+m.accountIds.length,0),managers:eligibleManagers.sort((a,b)=>a.id.localeCompare(b.id)),holds,limitation:'Relative CRM workload is not staff capacity or availability. Confirm English capability, availability and existing portfolio obligations before any owner-approved assignment. Spanish callbacks remain in their dedicated workflow. No contact or social permission is inferred.'};
+ coverage.held=Object.values(holds).reduce((n,v)=>n+v,0);
+ coverage.eligible=candidates.length;
+ return {coverage,policyVersion:'SBC_ALLOCATION_V1',status:eligibleManagers.length?'review_required':'no_active_managers',executionAllowed:false,totalEligible:candidates.length,totalProposed:eligibleManagers.reduce((n,m)=>n+m.accountIds.length,0),managers:eligibleManagers.sort((a,b)=>a.id.localeCompare(b.id)),holds,limitation:'Relative CRM workload is not staff capacity or availability. Confirm English capability, availability and existing portfolio obligations before any owner-approved assignment. Spanish callbacks remain in their dedicated workflow. No contact or social permission is inferred.'};
 }
 
 function register(app,{auth,getContext}){
  const context=(req,res,write=false)=>{
   const ctx=getContext();
-  if(!req.user||!['owner','caller','account_manager'].includes(req.user.role))return {denied:fail(res,403,'ACCOUNT_ACCESS_DENIED')};
+  if(!req.user||req.user.active===false||!['owner','caller','account_manager'].includes(req.user.role))return {denied:fail(res,403,'ACCOUNT_ACCESS_DENIED')};
   let tenant;
   try{tenant=safeTenant(req)}catch(_){return {denied:fail(res,403,'TENANT_CONTEXT_REQUIRED')}}
   if(write&&(typeof ctx.recoveryRequired!=='function'||ctx.recoveryRequired()))
@@ -269,16 +285,19 @@ function register(app,{auth,getContext}){
  app.post('/api/v6606/crm/account-portfolios/assign-batch',auth,async(req,res)=>{
   const x=context(req,res,true);if(x.denied)return;
   if(req.user.role!=='owner')return fail(res,403,'OWNER_REQUIRED');
-  let target,ids,amount;
+  let target,ids,amount,purpose;
   try{
    if(!req.body||typeof req.body!=='object'||Array.isArray(req.body))throw Error('INVALID_ASSIGNMENT');
    target=manager(x.ctx,safeId(req.body.managerId),x.tenant);
+   purpose=req.body.purpose??(req.body.accountIds!==undefined?'explicit':'sales');
    if(req.body.accountIds!==undefined){
+    if(purpose!=='explicit')throw Error('INVALID_ASSIGNMENT_PURPOSE');
     if(!Array.isArray(req.body.accountIds)||!req.body.accountIds.length||req.body.accountIds.length>100)throw Error('INVALID_BATCH_SIZE');
     ids=req.body.accountIds.map(safeId);
     if(new Set(ids).size!==ids.length)throw Error('DUPLICATE_ACCOUNT_ID');
     amount=ids.length;
    }else{
+    if(!['sales','relationships'].includes(purpose))throw Error('INVALID_ASSIGNMENT_PURPOSE');
     amount=Number(req.body.amount??25);
     if(!Number.isInteger(amount)||amount<1||amount>100)throw Error('INVALID_BATCH_SIZE');
    }
@@ -288,23 +307,39 @@ function register(app,{auth,getContext}){
   }
   try{
    const result=await withTx(x.ctx,async conn=>{
-    let selected;
+    let selected,holds=null;
     if(ids){
      const holders=ids.map(()=>'?').join(',');
      [selected]=await conn.query('SELECT id,assigned_to,status,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=? AND id IN ('+holders+') ORDER BY id ASC FOR UPDATE',[x.tenant,...ids]);
      if(!Array.isArray(selected)||selected.length!==ids.length)return {status:404,code:'ACCOUNT_NOT_FOUND'};
     }else{
-     // Automatic allocation must not confuse an incomplete prospect with usable sales inventory.
-     // Existing customers may still need a relationship owner even without a phone.
-     const [candidates]=await conn.query("SELECT id,assigned_to,status,follow_up,tenant_id,phone FROM sbc_customers WHERE tenant_id=? AND (assigned_to IS NULL OR assigned_to='') AND LOWER(TRIM(status)) IN ('lead','prospect','contacted','customer') ORDER BY created_at ASC,id ASC LIMIT ? FOR UPDATE",[x.tenant,1000]);
+     // Lock the same bounded population the preview evaluates. A truncated
+     // scan cannot establish a genuine shortfall or a safe allocation.
+     const customersOnly=purpose==='relationships';
+     const scope=customersOnly?"='customer'":"IN ('lead','prospect','contacted')";
+     const [candidates]=await conn.query("SELECT id,assigned_to,status,follow_up,tenant_id,phone FROM sbc_customers WHERE tenant_id=? AND (assigned_to IS NULL OR assigned_to='') AND LOWER(TRIM(status)) "+scope+" ORDER BY created_at ASC,id ASC LIMIT ? FOR UPDATE",[x.tenant,5001]);
      if(!Array.isArray(candidates)||candidates.some(c=>Number(c.tenant_id)!==x.tenant||String(c.assigned_to||'')!==''))throw Error('ACCOUNT_DB_READ_FAILED');
-     const suppressed=new Set((x.ctx.db?.customers||[]).filter(c=>Number(c.tenantId??c.tenant_id)===x.tenant&&(c.doNotContact===true||c.doNotCall===true||c.salesSuppressed===true||Routing.hasDnc(c))).map(c=>String(c.id)));
-     // Use the same evidence and routing predicates as the owner's allocation preview.
-     // Relationship ownership for existing customers remains distinct from sales readiness.
+     if(candidates.length>5000)return {status:409,code:'ACCOUNT_SCAN_LIMIT_EXCEEDED'};
      const db=x.ctx.db||{};
-     const plan=planAllocation({rows:candidates,customers:db.customers||[],users:[target],callLogs:db.callLogs||[],tenantId:x.tenant,limit:100});
-     const ready=new Set(plan.managers.flatMap(m=>m.accountIds));
-     selected=candidates.filter(c=>!suppressed.has(String(c.id))&&(String(c.status||'').trim().toLowerCase()==='customer'||ready.has(String(c.id)))).slice(0,amount);
+     if(customersOnly){
+      const cached=new Map();
+      for(const c of db.customers||[]){
+       if(Number(c?.tenantId??c?.tenant_id)!==x.tenant)continue;
+       const key=String(c.id);
+       cached.set(key,cached.has(key)?null:c);
+      }
+      selected=candidates.filter(row=>{
+       const c=cached.get(String(row.id));
+       return c&&Number(c.tenant_id??c.tenantId)===x.tenant&&String(row.status).trim().toLowerCase()==='customer'&&
+        String(c.status).trim().toLowerCase()==='customer'&&!String(c.assignedTo??c.assigned_to??'')&&
+        !Routing.hasDnc(c)&&!c.optedOut&&!c.isTestRecord&&!c.test&&!Revenue.isQaCustomer(c);
+      }).slice(0,amount);
+     }else{
+      const plan=planAllocation({rows:candidates,customers:db.customers||[],users:[target],callLogs:db.callLogs||[],tenantId:x.tenant,limit:amount});
+      const index=new Map(candidates.map(c=>[c.id,c]));
+      selected=plan.managers.flatMap(m=>m.accountIds).map(id=>index.get(id));
+      holds=plan.holds;
+     }
     }
     if(!Array.isArray(selected))throw Error('ACCOUNT_DB_READ_FAILED');
     if(selected.some(c=>String(c.assigned_to||'')!==''))return {status:409,code:'ACCOUNT_ALREADY_ASSIGNED'};
@@ -314,10 +349,10 @@ function register(app,{auth,getContext}){
      const [updated]=await conn.query("UPDATE sbc_customers SET assigned_to=?,updated_at=? WHERE tenant_id=? AND id=? AND (assigned_to IS NULL OR assigned_to='')",[String(target.id),at,x.tenant,String(c.id),null]);
      if(updated?.affectedRows!==1)throw Error('ACCOUNT_ASSIGNMENT_READBACK_FAILED');
      const event=eventData(String(c.id),'account_assigned','SBC account assigned to manager',
-      {fromManagerId:'',toManagerId:String(target.id),actorId:String(req.user.id||''),assignedAt:at},x.tenant);
+      {purpose,fromManagerId:'',toManagerId:String(target.id),actorId:String(req.user.id||''),assignedAt:at},x.tenant);
      await conn.query(event.sql,event.params);
     }
-    return {status:200,assigned:selected.length,ids:selected.map(c=>String(c.id)),managerId:String(target.id),managerName:String(target.name||target.username||target.id)};
+    return {status:200,holds,assigned:selected.length,ids:selected.map(c=>String(c.id)),managerId:String(target.id),managerName:String(target.name||target.username||target.id)};
    });
    if(result.status!==200)return fail(res,result.status,result.code);
    for(const c of x.ctx.db?.customers||[]){
@@ -326,7 +361,7 @@ function register(app,{auth,getContext}){
     }
    }
    res.setHeader('Cache-Control','no-store');
-   return res.json({ok:true,durable:true,assigned:result.assigned,requested:amount,shortfall:Math.max(0,amount-result.assigned),accountIds:result.ids,managerId:result.managerId,managerName:result.managerName});
+   return res.json({ok:true,durable:true,purpose,holds:result.holds,assigned:result.assigned,requested:amount,shortfall:Math.max(0,amount-result.assigned),accountIds:result.ids,managerId:result.managerId,managerName:result.managerName});
   }catch(_){return fail(res,503,'ACCOUNT_ASSIGNMENT_FAILED')}
  });
  app.post('/api/v6606/crm/account-portfolios/:id/transfer',auth,async(req,res)=>{
