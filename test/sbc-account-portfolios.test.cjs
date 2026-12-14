@@ -519,3 +519,4 @@ require('./sbc-am-replenishment-phase6.test.cjs');
 require('./sbc-am-daily-report-phase7.test.cjs');
 
 require('./sbc-am-recording-qa-phase8.test.cjs');
+require('./sbc-am-followup-phase9.test.cjs');
