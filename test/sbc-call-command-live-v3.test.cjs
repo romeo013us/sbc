@@ -17,10 +17,11 @@ test('certificate is default-deny and bound to exact verified phone and expiry',
 test('later owner revocation cancels prior phone authorization',()=>{
  assert.equal(v3.authorizationRecord([cert,{kind:'SBC_CALL_AUTH_V3_REVOKED',authorizedAt:'2026-11-20T00:00:00Z'}],account,new Date('2026-11-21T16:00:00Z')),null);
 });
-test('preflight denies suppressed, foreign and missing compliance',()=>{
- const opt={account,user:actor,tenantId:7,cert,providerReady:true,loggingReady:true,enabled:true,now:when};
+test('assigned CRM calling needs no contact attestation and blocks suppressed, foreign, revoked and outside-hours calls',()=>{
+ const opt={account,user:actor,tenantId:7,providerReady:true,loggingReady:true,enabled:true,now:when,prospectTimeZone:'America/New_York'};
  assert.equal(v3.evaluate(opt).allowed,true);
- assert.equal(v3.evaluate({...opt,cert:null}).allowed,false);
+ assert.equal(v3.evaluate({...opt,cert:null}).allowed,true);
+ assert.equal(v3.evaluate({...opt,revoked:true}).allowed,false);
  assert.equal(v3.evaluate({...opt,account:{...account,status:'DNC'}}).allowed,false);
  assert.equal(v3.evaluate({...opt,tenantId:4}).allowed,false);
  assert.equal(v3.evaluate({...opt,user:{...actor,id:'manager-2'}}).allowed,false);
@@ -79,7 +80,7 @@ test('call console is a focused four-step workflow with safe shortcuts',()=>{
  const html=ui.render({account:{id:'cust-1',businessName:'Miami Test Shop',phone:'+13055550147'},role:'account_manager',lang:'en'});
  assert.match(html,/FOCUS MODE/);
  assert.match(html,/Miami Test Shop/);
- assert.match(html,/1 · Verify/);
+ assert.match(html,/1 · Call/);
  assert.match(html,/4 · Save outcome/);
  assert.match(html,/Alt\+C/);
  assert.match(html,/Live call in progress/);
@@ -190,7 +191,7 @@ test('delegated verification remains bound to the current assigned manager',()=>
  assert.equal(v3.authorizationRecord([{...delegated,verifiedBy:'other-manager'}],account,when),null);
  const ui=require('../public/sbc-call-command-live-v3.js');
  const gate=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
- assert.match(ui.render({account,role:'account_manager',lang:'en'}),/no owner approval required/);
+ assert.doesNotMatch(ui.render({account,role:'account_manager',lang:'en'}),/sbcCcV3OwnerForm/);
  assert.doesNotMatch(ui.render({account,role:'account_manager',lang:'en',manual:true}),/sbcCcV3OwnerForm/);
  assert.equal(gate.allowed('POST','/api/v6606/crm/account-portfolios/cust-1/call-verification'),true);
  assert.equal(gate.allowed('POST','/api/v6606/crm/account-portfolios/cust-1/call-revoke'),false);

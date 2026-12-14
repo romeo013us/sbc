@@ -26,12 +26,7 @@
   if(!account||isSuppressed(account))return {allowed:false,reason:'Contact is suppressed. Do not call.'};
   const phone=cleanPhone(account.phone);
   if(!phone)return {allowed:false,reason:'A valid phone number is required.'};
-  if(account.phoneVerified!==true||account.dncChecked!==true||account.callingAuthorized!==true)
-   return {allowed:false,reason:'Permission not yet verified. Confirm phone, DNC screening, and outreach authorization.'};
-  if(!validTimeZone(account.prospectTimeZone))return {allowed:false,reason:'Prospect time zone must be verified.'};
-  const hour=localHour(now,account.prospectTimeZone);
-  if(hour<9||hour>=20)return {allowed:false,reason:'Outside SBC calling window (9 AM–8 PM prospect local time).'};
-  return {allowed:true,phone,reason:'Verified for manual device calling only. Does not use Twilio or create a call log.'};
+  return {allowed:true,phone,reason:'Open Call Console for live server readiness. This panel does not initiate a call.'};
  }
  function reviewQueue(accounts,now=new Date()){
   if(!Array.isArray(accounts))return [];
@@ -67,9 +62,9 @@
  }
  const words={
   en:{eyebrow:'SBC / CALL COMMAND',title:'Your next conversation, prepared',lead:'One account. One workflow. No unnecessary tabs.',
-   ready:'Manual call preflight passed',review:'Calling preflight required',phone:'CRM phone',status:'Account stage',follow:'Next follow-up',manager:'Account owner',
+   ready:'Open Call Console to call',review:'Account review required',phone:'CRM phone',status:'Account stage',follow:'Next follow-up',manager:'Account owner',
    opener:'Conversation starter',script:'Hi, is this the person who handles the website or online presence for',scriptEnd:'? I’m calling from Successful By Choice. Would you have a minute for a quick question about your business website?',
-   copy:'Copy opener',copyPhone:'Copy CRM phone',outcome:'Go to call outcome',save:'Save outcome & next account',next:'Next account',reviewNote:'These account details are not proof of consent. Use only approved calling tools after verification.',
+   copy:'Copy opener',copyPhone:'Copy CRM phone',outcome:'Go to call outcome',save:'Save outcome & next account',next:'Next account',reviewNote:'Use Call Now in the Call Console. Recorded opt-outs and system holds remain in effect.',
    device:'Manual device calling requires verified server preflight',queue:'Accounts available for review',nextUp:'Next in queue',none:'No other eligible review account',manual:'A manual call is not automatically tracked. Save the real outcome below.',
    pending:'Save a factual outcome below; no call will be placed by this panel.'},
   es:{eyebrow:'SBC / CENTRO DE LLAMADAS',title:'Su próxima conversación, preparada',lead:'Una cuenta. Un flujo. Sin pestañas innecesarias.',
