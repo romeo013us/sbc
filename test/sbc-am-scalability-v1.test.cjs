@@ -14,3 +14,17 @@ test('restricted, mismatched, same-day and future-followup stock never becomes e
 test('tenant mismatch, duplicate CRM row and oversized snapshot fail closed',()=>{const a=fixture(1,5);for(const rows of [[...a.rows,{...a.rows[0]}],[...a.rows,{...a.rows[0],id:'foreign',tenant_id:2}],fixture(1,5000).rows])assert.throws(()=>portfolioSupply({...a,rows}));});
 test('foreign cache and conflicting tenant fields never count as stock',()=>{const a=fixture(1,2);a.customers[5].tenantId=2;a.customers[6].tenant_id=2;assert.equal(portfolioSupply(a).eligibleUnassigned,0);});
 test('strict roster limit and portfolio capacity',()=>{assert.throws(()=>portfolioSupply(fixture(51,1)));const a=fixture(1,450);for(const c of a.customers)c.assignedTo='m00';for(const r of a.rows)r.assigned_to='m00';assert.equal(portfolioSupply(a).plans[0].capacity,0);});
+
+test('shared census indexes unrelated call history rather than rescanning it for every lead',()=>{
+ const a=fixture(4,100);let reads=0;
+ a.callLogs=Array.from({length:1000},(_,i)=>({get customerId(){reads++;return 'unrelated'+i;},tenantId:1,status:'completed',outcome:'No answer',endedAt:new Date(now-60000).toISOString()}));
+ a.callLogs.push({customerId:a.customers[20].id,tenantId:1,status:'completed',outcome:'No answer',endedAt:new Date(now-60000).toISOString()});
+ const r=portfolioSupply(a);
+ assert.equal(r.eligibleUnassigned,99);
+ assert(reads<10000,'unrelated history must be indexed, not rescanned per lead');
+});
+test('shared census preserves provider retry and tenant routing decisions',()=>{
+ const a=fixture(2,10);
+ a.callLogs=[{customerId:a.customers[10].id,tenantId:1,status:'completed',outcome:'No answer',endedAt:new Date(now-60000).toISOString()},{customerId:a.customers[11].id,tenantId:2,status:'completed',outcome:'Do Not Call',endedAt:new Date(now-60000).toISOString()}];
+ assert.equal(portfolioSupply(a).eligibleUnassigned,9);
+});
