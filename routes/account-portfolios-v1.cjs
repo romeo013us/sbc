@@ -237,13 +237,18 @@ function register(app,{auth,getContext}){
    const [crmRows]=await conn.query(
     'SELECT id,assigned_to,status,tenant_id FROM sbc_customers WHERE tenant_id=? ORDER BY id ASC LIMIT ?',
     [x.tenant,5001]);
-   const [socialRows]=await conn.query(
-    'SELECT customer_id,manager_id,tenant_id FROM sbc_account_ownership_v1 WHERE tenant_id=? ORDER BY customer_id ASC LIMIT ?',
-    [x.tenant,5001]);
+   let socialRows=null,socialFailure;
+   try{
+    [socialRows]=await conn.query(
+     'SELECT customer_id,manager_id,tenant_id FROM sbc_account_ownership_v1 WHERE tenant_id=? ORDER BY customer_id ASC LIMIT ?',
+     [x.tenant,5001]);
+   }catch(e){
+    socialFailure=({ER_NO_SUCH_TABLE:'SOCIAL_SCHEMA_MISSING',ER_BAD_FIELD_ERROR:'SOCIAL_SCHEMA_MISMATCH',ER_TABLEACCESS_DENIED_ERROR:'SOCIAL_READ_DENIED',ER_DBACCESS_DENIED_ERROR:'SOCIAL_READ_DENIED'})[e?.code]||'SOCIAL_READ_UNAVAILABLE';
+   }
    const audit=AccountManagerReadiness({
-    crmRows,socialRows,users:x.ctx.db?.users||[],tenantId:x.tenant,observedAt:Date.now()
+    crmRows,socialRows,socialFailure,users:x.ctx.db?.users||[],tenantId:x.tenant,observedAt:Date.now()
    });
-   return res.json({ok:true,audit,readOnly:true,source:'LIVE_CRM_AND_SOCIAL_DB_SNAPSHOT',
+   return res.json({ok:true,audit,readOnly:true,source:audit.status==='PARTIAL'?'LIVE_CRM_DB_SNAPSHOT_SOCIAL_UNAVAILABLE':'LIVE_CRM_AND_SOCIAL_DB_SNAPSHOT',
     permission:'OWNER_ONLY',writes:0});
   }catch{return fail(res,503,'ACCOUNT_MANAGER_READINESS_UNAVAILABLE')}
   finally{try{conn?.release()}catch(_){ }}
