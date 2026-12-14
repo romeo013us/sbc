@@ -1,0 +1,13 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {review}=require('../enterprise/sbc-am-employee-exceptions-v1.cjs');
+const date='2026-12-14',now=Date.parse('2026-12-14T22:00:00Z');
+const manager={id:'m',name:'JM',shift:{status:'CLOSED_REVIEW',flags:[],paidMinutes:360},calls:{attempts:4,connected:2,failed:0,pending:0},manual:{total:3},collectedCents:null};
+const report={date,readOnly:true,managers:[manager]};
+const current={date,followups:[{managerId:'m',overdue:2,dueToday:1,held:0,quoteStageUnscheduled:0}],inventory:[{managerId:'m',usable:12,lowWater:15,shortfall:3}]};
+test('current overdue followups and low usable lead inventory appear as review exceptions',()=>{const r=review({report,current,now});const codes=r.managers[0].exceptions.map(x=>x.code);assert(codes.includes('OVERDUE_FOLLOWUPS'));assert(codes.includes('LEAD_INVENTORY_LOW'));assert(codes.includes('RESEARCH_SHORTFALL'));assert.equal(r.personnelActionAuthorized,false);});
+test('missing time record is not an absence determination and no sales evidence remains unknown',()=>{const r=review({report:{...report,managers:[{...manager,shift:{status:'NO_SHIFT_RECORD'}}]},now});assert(r.managers[0].exceptions.some(x=>x.code==='SHIFT_RECORD_MISSING'));assert.equal(r.managers[0].salesStatus,'UNVERIFIED');assert.equal(r.managers[0].attendanceDetermined,false);});
+test('provider failure is technical review and cannot become poor employee performance',()=>{const r=review({report:{...report,managers:[{...manager,calls:{attempts:4,failed:3,pending:1}}]},now});assert(r.managers[0].exceptions.some(x=>x.code==='PROVIDER_FAILURES'&&x.category==='SYSTEM'));assert.equal(r.managers[0].performanceScore,null);});
+test('historical reports never attach current live pipeline or lead counts',()=>{const r=review({report:{...report,date:'2026-12-11'},current,now});assert.equal(r.managers[0].pipelineStatus,'NOT_HISTORICAL_EVIDENCE');assert(!r.managers[0].exceptions.some(x=>x.code==='OVERDUE_FOLLOWUPS'));});
+test('duplicate manager projections and absent data fail closed',()=>{assert.throws(()=>review({report:{...report,managers:[manager,manager]},now}));const r=review({report,current:{...current,inventory:[current.inventory[0],current.inventory[0]]},now});assert.equal(r.managers[0].inventoryStatus,'UNVERIFIED');});
+test('open current shift is not late or absent; historical open shift needs review',()=>{const m={...manager,shift:{status:'OPEN_REVIEW'}};assert(!review({report:{...report,managers:[m]},now}).managers[0].exceptions.some(x=>x.code==='OPEN_HISTORICAL_SHIFT'));assert(review({report:{...report,date:'2026-12-11',managers:[m]},now}).managers[0].exceptions.some(x=>x.code==='OPEN_HISTORICAL_SHIFT'));});
