@@ -18,7 +18,7 @@
  function controls(){
   const allowed=readiness?.liveCallAvailable===true;
   for(const [id,disabled] of [['sbcCcV3Call',busy||audioCheckBusy||!allowed],['sbcCcV3End',!busy],
-   ['sbcCcV3Mute',!call],['sbcCcV3History',busy],['sbcCcV3Recheck',busy||audioCheckBusy],['sbcCcV3ProviderSetup',busy||providerSetupBusy],['sbcCcV3AudioCheck',busy||audioCheckBusy]]){
+   ['sbcCcV3Spanish',busy],['sbcCcV3Mute',!call],['sbcCcV3History',busy],['sbcCcV3Recheck',busy||audioCheckBusy],['sbcCcV3ProviderSetup',busy||providerSetupBusy],['sbcCcV3AudioCheck',busy||audioCheckBusy]]){
    const el=$(id);if(el)el.disabled=disabled;
   }
   const active=$('sbcCcV3Active');if(active)active.hidden=!busy;
@@ -134,6 +134,7 @@
    '<p class="sbc-cc-v3-disclaimer">No automated dialing or recording. Twilio charges apply only if a permitted call is placed. Follow applicable calling, DNC and recording rules.</p>'+
    '<div id="sbcCcV3Active" hidden><span class="sbc-cc-v3-live-dot"></span><div><strong>Live call in progress</strong><p>Stay on this account. Listen first, take factual notes, then save one clear outcome below.</p></div></div>'+
    (role==='owner'?'<details class="sbc-cc-v3-owner" id="sbcCcV3ProviderPanel" hidden><summary>Owner: phone service setup</summary><p>Configure the dedicated Call Command V3 TwiML application using the existing Twilio credentials. The identifier is stored in the encrypted vault; no extra GoDaddy secret or test call is required.</p><p>Configured webhook: <code id="sbcCcV3ProviderWebhook">Checking…</code></p><button type="button" id="sbcCcV3ProviderSetup">Configure phone service</button><p id="sbcCcV3ProviderResult" role="status" aria-live="polite"></p></details>':'')+
+   (!manual&&role==='account_manager'?'<div class="sbc-cc-v3-control"><button type="button" id="sbcCcV3Spanish">Spanish speaker — route to Spanish Call Station</button></div>':'')+
    '<details class="sbc-cc-v3-history"><summary>Provider-verified call history</summary>'+
     '<button type="button" id="sbcCcV3History">Refresh call history</button><div id="sbcCcV3HistoryRows">No provider history loaded.</div></details>'+
    '</section>';
@@ -273,6 +274,10 @@
   if(el.id==='sbcCcV3End')return void end();
   if(el.id==='sbcCcV3Mute')return void mute();
   if(el.id==='sbcCcV3History')return void history();
+  if(el.id==='sbcCcV3Spanish'){
+   if(!current||current.manual||current.role!=='account_manager'||busy)return;
+   W.document.dispatchEvent(new W.CustomEvent('sbc:spanish-language-report',{detail:{accountId:String(current.account.id)}}));return;
+  }
   const digit=el.dataset.sbcV3Digit;
   if(digit&&call){try{call.sendDigits(digit);note('Keypad tone sent.')}catch{note('Keypad tone unavailable.',true)}}
  }
