@@ -173,20 +173,20 @@ function open(accountId){
  });
  const serviceButton=document.getElementById('sbcCallSystemCheck'),serviceResults=document.getElementById('sbcCallSystemResults');
  const setupButton=document.getElementById('sbcCallProviderSetup'),setupResult=document.getElementById('sbcCallProviderResult');
- let verifiedWebhook='';
+ let verifiedWebhook='',lastSetupResult='';
  function resetProviderSetup(){verifiedWebhook='';if(setupButton)setupButton.disabled=true;}
  setupButton?.addEventListener('click',async()=>{
   if(!owner()||!setupResult?.isConnected||setupButton.disabled||!verifiedWebhook)return;
   const actor=String(window.state.me.id||''),webhookUrl=verifiedWebhook;
   if(!window.confirm('Configure the dedicated SBC phone service?\n\n'+webhookUrl+'\n\nNo calls will be placed.'))return;
-  resetProviderSetup();if(serviceButton)serviceButton.disabled=true;setupResult.textContent='Configuring dedicated phone service…';
+  resetProviderSetup();lastSetupResult='';if(serviceButton)serviceButton.disabled=true;setupResult.textContent='Configuring dedicated phone service…';
   try{
    const response=await fetch('/api/v6606/crm/call-command/provider-setup',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({confirm:true,webhookUrl})});
    const j=await response.json().catch(()=>({}));
    if(!owner()||String(window.state.me.id||'')!==actor||!setupResult.isConnected)return;
    if(!response.ok||j.ok!==true||j.durable!==true||j.configured!==true||j.callingAuthorized!==false||j.liveProviderVerified!==false)throw Error(j.code||j.error||'PROVIDER_SETUP_UNCONFIRMED');
-   setupResult.textContent='Dedicated phone configuration saved. Check readiness again. Live call testing remains required.';
-  }catch(e){if(setupResult.isConnected)setupResult.textContent='Phone setup not confirmed: '+String(e.message||e);}
+   lastSetupResult='Dedicated phone configuration saved. Check readiness again. Live call testing remains required.';setupResult.textContent=lastSetupResult;
+  }catch(e){if(owner()&&String(window.state.me.id||'')===actor&&setupResult.isConnected){lastSetupResult='Phone setup not confirmed: '+String(e.message||e);setupResult.textContent=lastSetupResult;}}
   finally{if(serviceButton)serviceButton.disabled=false;}
   if(owner()&&String(window.state.me.id||'')===actor&&serviceResults?.isConnected)serviceButton?.click();
  });
@@ -199,8 +199,8 @@ function open(accountId){
    if(d?.readOnly!==true||d.callingAuthorized!==false||d.liveProviderVerified!==false||!Array.isArray(d.holds)||!Array.isArray(d.missingSettings))throw Error('PHONE_SYSTEM_RECEIPT_INVALID');
    const canSetup=d.missingSettings.length===1&&d.missingSettings[0]==='SBC_CALL_COMMAND_TWIML_APP_SID'&&d.activationState==='PROVIDER_SETUP_REQUIRED'&&d.databaseReady===true&&d.loggingReady===true&&d.sdkReady===true;
    if(canSetup&&setupButton){
-    try{const url=new URL(d.webhookUrl);if(url.protocol==='https:'&&!url.username&&!url.password&&!url.search&&!url.hash&&url.pathname==='/api/v6606/crm/call-command/twiml'){verifiedWebhook=url.href;setupButton.disabled=false;if(setupResult)setupResult.textContent='Ready to configure: '+verifiedWebhook;}}catch{}
-   }else if(setupResult&&d.activationState==='CONFIGURED')setupResult.textContent='Phone configuration is present. Verify live calling separately.';
+    try{const url=new URL(d.webhookUrl);if(url.protocol==='https:'&&!url.username&&!url.password&&!url.search&&!url.hash&&url.pathname==='/api/v6606/crm/call-command/twiml'){verifiedWebhook=url.href;setupButton.disabled=false;if(setupResult)setupResult.textContent=(lastSetupResult?lastSetupResult+' · ':'')+'Ready to configure: '+verifiedWebhook;}}catch{}
+   }else if(setupResult&&d.activationState==='CONFIGURED')setupResult.textContent=(lastSetupResult?lastSetupResult+' · ':'')+'Phone configuration is present. Verify live calling separately.';
    serviceResults.innerHTML='<p><strong>'+esc(d.status==='CONFIGURATION_READY'?'Configuration checks passed':'Calling infrastructure blocked')+'</strong></p><p>Database query: '+(d.databaseReady?'passed':'not verified')+' · Voice SDK: '+(d.sdkReady?'loaded':'unavailable')+' · Recovery gate: '+(d.loggingReady?'open':'not ready')+'</p>'+d.holds.map(h=>'<p>'+esc(h)+'</p>').join('')+(d.missingSettings.length?'<p>Missing or invalid settings: '+d.missingSettings.map(esc).join(', ')+'</p>':'')+'<p>Configuration only. Live provider connectivity and individual calling authorization still require verification.</p>';
   }catch(e){if(serviceResults.isConnected)serviceResults.textContent='Phone infrastructure check unavailable: '+String(e.message||e);}
   finally{serviceButton.disabled=false;}
