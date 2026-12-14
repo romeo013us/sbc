@@ -322,3 +322,13 @@ test('workforce alerts prioritize urgent handoffs and surface orphaned revenue w
  const owner=alerts('boss');assert(owner.some(x=>x.ref==='orphan'&&x.kind==='assignment_review'));assert(owner.some(x=>x.ref==='owner-routing'&&x.kind==='handoff_routing_review'));assert(!owner.some(x=>['closed','foreign'].includes(x.ref)));
  assert(!JSON.stringify(owner).includes('departed'));
 });
+
+test('Connect schema inspection distinguishes compatible signed BIGINT display width from incompatible unsigned storage',async()=>{
+ const {inspect}=require('../routes/sbc-connect-migration-v1.cjs');
+ const cols=[['tenant_id','bigint(20)','NO'],['id','char(36)','NO'],['sender_id','varchar(80)','NO'],['recipient_id','varchar(80)','NO'],['message','text','NO'],['priority','varchar(12)','NO'],['created_at','datetime(3)','NO'],['read_at','datetime(3)','YES']];
+ const indexes=[['PRIMARY',0,1,'tenant_id'],['PRIMARY',0,2,'sender_id'],['PRIMARY',0,3,'id'],['idx_connect_recipient',1,1,'tenant_id'],['idx_connect_recipient',1,2,'recipient_id'],['idx_connect_recipient',1,3,'created_at'],['idx_connect_unread',1,1,'tenant_id'],['idx_connect_unread',1,2,'recipient_id'],['idx_connect_unread',1,3,'read_at'],['idx_connect_unread',1,4,'priority'],['idx_connect_unread',1,5,'created_at']];
+ const conn={query:async sql=>[sql.includes('information_schema.TABLES')?[{ENGINE:'InnoDB',TABLE_COLLATION:'utf8mb4_bin'}]:sql.includes('information_schema.COLUMNS')?cols.map(([COLUMN_NAME,COLUMN_TYPE,IS_NULLABLE])=>({COLUMN_NAME,COLUMN_TYPE,IS_NULLABLE,COLLATION_NAME:/char|text/.test(COLUMN_TYPE)?'utf8mb4_bin':null})):indexes.map(([INDEX_NAME,NON_UNIQUE,SEQ_IN_INDEX,COLUMN_NAME])=>({INDEX_NAME,NON_UNIQUE,SEQ_IN_INDEX,COLUMN_NAME,SUB_PART:null}))]};
+ assert.deepEqual(await inspect(conn),{exists:true,schemaVerified:true});
+ cols[0][1]='bigint(20) unsigned';assert.deepEqual(await inspect(conn),{exists:true,schemaVerified:false});
+ await assert.rejects(inspect({query:async()=>{throw Error('private database connection details')}}),/CONNECT_SCHEMA_INSPECTION_UNAVAILABLE/);
+});

@@ -452,9 +452,10 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
   let profile=null;try{profile=await ACADEMY_GATES.loadProfile(pool,t,m);}catch(_){}
   const state=ctx.db.settings?.trainingCenterV2;
   const readiness=ACADEMY_GATES.readiness(state,ctx.db,m,profile),budget=ACADEMY_BUDGET.asOf(state,ctx.db,m);
+  const certified=ACADEMY_GATES.hasClearance(state,ctx.db,m,profile),productionClearance=ACADEMY_GATES.productionClearance(state,ctx.db,m,profile);
   return {completedModules:readiness.done,totalModules:readiness.total,readyForOwnerCertification:readiness.ready,
-   certified:ACADEMY_GATES.hasClearance(state,ctx.db,m,profile),productionClearance:ACADEMY_GATES.productionClearance(state,ctx.db,m,profile),trainingMinutes:budget.trainingMinutes,
-   approvedMinutes:budget.approvedMinutes,shiftsUsed:budget.shiftsUsed,ownerReviewRequired:budget.ownerReviewRequired,
+   certified,productionClearance,salesClearanceActive:certified===true||productionClearance?.active===true,trainingMinutes:budget.trainingMinutes,
+   approvedMinutes:budget.approvedMinutes,shiftsUsed:budget.shiftsUsed,ownerReviewRequired:budget.ownerReviewRequired,trainingAllowanceReviewRequired:budget.ownerReviewRequired,
    missingModules:readiness.missing,earnedPayUnaffected:true};
  }
  app.get('/api/sbc/sales/workforce/academy/me',auth,async(req,res)=>{

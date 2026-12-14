@@ -107,7 +107,7 @@ function open(accountId){
    '<div id="sbcManagerReadinessResults"></div>'+
   '</section>'+
 
-  '<section aria-label="Workstation Integrity 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Workstation Integrity 360</h3><p>Compare an employee\'s assigned database records with the owner CRM application data. Comparison is read-only. Confirmed blank fields may be restored separately; no calling permissions are granted.</p><label>Account manager<select id="sbcParityManager">'+options+'</select></label><button id="sbcParityRun" type="button" class="btn">Compare owner vs. employee CRM</button><button id="sbcCallSystemCheck" type="button" class="btn">Check phone service</button><div id="sbcCallSystemResults" role="status" aria-live="polite">Phone service not checked.</div><button id="sbcCallProviderSetup" type="button" class="btn" disabled>Configure phone service</button><div id="sbcCallProviderResult" role="status" aria-live="polite">Check phone service first. No calls are placed during setup.</div><div id="sbcParityResults" role="status" aria-live="polite">Not checked.</div><button id="sbcPhoneQueueHistory" class="btn" type="button">Refresh repair queue history</button><div id="sbcPhoneQueueResults" role="status" aria-live="polite">Queue not loaded.</div></section>'+ 
+  '<section aria-label="Workstation Integrity 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Workstation Integrity 360</h3><p>Compare an employee\'s assigned database records with the owner CRM application data. Comparison is read-only. Confirmed blank fields may be restored separately; no calling permissions are granted.</p><label>Account manager<select id="sbcParityManager">'+options+'</select></label><button id="sbcParityRun" type="button" class="btn">Compare owner vs. employee CRM</button><button id="sbcCallSystemCheck" type="button" class="btn">Check phone service</button><div id="sbcCallSystemResults" role="status" aria-live="polite">Phone service not checked.</div><button id="sbcCallProviderSetup" type="button" class="btn" disabled>Configure phone service</button><div id="sbcCallProviderResult" role="status" aria-live="polite">Check phone service first. No calls are placed during setup.</div><div id="sbcParityResults" role="status" aria-live="polite">Not checked.</div><h4>Account manager launch readiness</h4><button id="sbcManagerLaunchReview" class="btn" type="button">Check certification &amp; compensation</button><div id="sbcManagerLaunchResult" role="status" aria-live="polite">Select a manager first.</div><button id="sbcManagerResearchReview" class="btn" type="button">Review missing-phone research</button><div id="sbcManagerResearchResult" role="status" aria-live="polite">No research review loaded.</div><button id="sbcPhoneQueueHistory" class="btn" type="button">Refresh repair queue history</button><div id="sbcPhoneQueueResults" role="status" aria-live="polite">Queue not loaded.</div></section>'+ 
   '<section aria-label="Intelligent allocation preview" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Intelligent allocation preview</h3><p>Review verified unowned opportunities and relative workload. Spanish callbacks stay in their dedicated workflow.</p><label>Maximum suggestions<input id="sbcAllocationLimit" type="number" min="1" max="100" value="25"></label><button id="sbcAllocationPreview" type="button" class="btn">Prepare allocation plan</button><div id="sbcAllocationResults" aria-live="polite">No preview prepared.</div></section>'+
   '<form id="sbcPortfolioBatch" style="padding:15px;border:1px solid #d7e1ea;border-radius:12px;margin:18px 0">'+
    '<h3>Assign a batch of business accounts</h3>'+
@@ -193,6 +193,67 @@ function open(accountId){
    historyResults.innerHTML='<p>Latest 50 approvals · '+(j.automationEnabled?'Automation enabled':'Automation paused')+' · Verified means a database repair receipt exists, not dialing permission.</p>'+(!j.repairs.length?'<p>No approvals recorded.</p>':'<div class="table-wrap"><table class="table"><thead><tr><th>Account</th><th>State</th><th>Attempts</th><th>Review</th></tr></thead><tbody>'+j.repairs.map(r=>'<tr><td>'+esc(names.get(String(r.customerId))||r.customerId)+'</td><td>'+esc(r.status==='VERIFIED'?'Repair receipt verified':r.status==='QUEUED'?'Pending repair':'Owner review required')+'</td><td>'+esc(r.attempts)+'</td><td>'+esc(r.lastError||'—')+'</td></tr>').join('')+'</tbody></table></div>');
   }catch(e){if(historyResults.isConnected)historyResults.textContent='Repair history unavailable: '+String(e.message||e);}
   finally{historyButton.disabled=false;}
+ });
+ const selectedManager=document.getElementById('sbcParityManager');
+ const launchButton=document.getElementById('sbcManagerLaunchReview'),launchResult=document.getElementById('sbcManagerLaunchResult');
+ const researchButton=document.getElementById('sbcManagerResearchReview'),researchResult=document.getElementById('sbcManagerResearchResult');
+ let launchEpoch=0,researchEpoch=0;
+ const ownerJson=async(url,body)=>{
+  const r=await fetch(url,{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{method:'POST',body:JSON.stringify(body)}:{})});
+  const d=await r.json().catch(()=>({}));if(!r.ok||d.ok!==true)throw Error(d.code||d.error||'OWNER_ACTION_UNVERIFIED');return d;
+ };
+ const selection=()=>String(selectedManager?.value||'');
+ const sameSelection=(id,actor,node)=>owner()&&String(window.state.me.id||'')===actor&&selection()===id&&node?.isConnected;
+ selectedManager?.addEventListener('change',()=>{++launchEpoch;++researchEpoch;if(launchResult)launchResult.textContent='Check this manager.';if(researchResult)researchResult.textContent='Review this manager before assigning research.';});
+ launchButton?.addEventListener('click',async()=>{
+  const id=selection(),actor=String(window.state.me?.id||''),epoch=++launchEpoch;
+  if(!owner()||!id||!launchResult?.isConnected)return;
+  launchButton.disabled=true;launchResult.textContent='Checking existing workforce records…';
+  const valid=()=>epoch===launchEpoch&&sameSelection(id,actor,launchResult);
+  try{
+   const month=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit'}).formatToParts(new Date());
+   const key=month.find(x=>x.type==='year').value+'-'+month.find(x=>x.type==='month').value;
+   const results=await Promise.allSettled([
+    ownerJson('/api/owner/sales-command/workforce/academy?managerId='+encodeURIComponent(id)),
+    ownerJson('/api/owner/sales-command/workforce/enrollment?managerId='+encodeURIComponent(id)),
+    ownerJson('/api/owner/sales-command/overview?month='+encodeURIComponent(key))
+   ]);
+   if(!valid())return;
+   const a=results[0].status==='fulfilled'?results[0].value.academy:null,t=results[1].status==='fulfilled'?results[1].value:null;
+   const pay=results[2].status==='fulfilled'?results[2].value.managers?.find(m=>String(m.managerId)===id):null;
+   launchResult.innerHTML='<p>Academy: '+esc(a?.certified===true?'Certified':a?.productionClearance?.active===true?'Temporary owner clearance active':a?'Clearance not verified':'Unavailable')+'</p><p>Training allowance review: '+esc(a? (a.ownerReviewRequired?'Required':'Not flagged'):'Unavailable')+' (separate from calling clearance)</p><p>Paid trial: '+esc(t?(t.trial?'Recorded':'Not recorded'):'Unavailable')+'</p><p>Signed commission terms · '+esc(key)+': '+esc(pay?(pay.termsConfigured===true?'Recorded':'Not recorded'):'Unavailable')+'</p><p><a href="/sbc-sales-command.html">Open Sales Command · review signed terms and paid trial</a>. No payroll or certification records are changed by this check.</p>';
+  }catch(e){if(valid())launchResult.textContent='Workforce readiness unavailable: '+String(e.message||e);}
+  finally{launchButton.disabled=false;}
+ });
+ researchButton?.addEventListener('click',async()=>{
+  const id=selection(),actor=String(window.state.me?.id||''),epoch=++researchEpoch;
+  if(!owner()||!id||!researchResult?.isConnected)return;
+  researchButton.disabled=true;researchResult.textContent='Reconciling blank phone fields with owner CRM…';
+  const valid=()=>epoch===researchEpoch&&sameSelection(id,actor,researchResult);
+  try{
+   const d=await ownerJson('/api/owner/phone-research-backlog?managerId='+encodeURIComponent(id));
+   if(!valid())return;
+   if(d.managerId!==id||typeof d.readOnly!=='boolean'||!Array.isArray(d.candidates)||d.candidates.length>25||d.candidates.some(x=>x.managerId!==id||typeof x.id!=='string')||!Array.isArray(d.assignees))throw Error('RESEARCH_SCOPE_UNVERIFIED');
+   researchResult.innerHTML='<p>'+esc(d.missing)+' blank · '+esc(d.covered)+' already covered · '+esc(d.held)+' held · '+esc(d.eligible)+' eligible. Invalid or conflicting nonblank numbers require separate reconciliation.</p>';
+   if(!d.candidates.length||d.readOnly||!d.assignees.length){researchResult.insertAdjacentHTML('beforeend','<p>No currently assignable batch, published writer or researcher available.</p>');return;}
+   researchResult.insertAdjacentHTML('beforeend','<form id="sbcManagerResearchAssign"><label>Researcher<select name="researcher" required><option value="">Choose researcher</option>'+d.assignees.map(u=>'<option value="'+esc(u.id)+'">'+esc(u.name)+'</option>').join('')+'</select></label><p>Review and select records:</p>'+d.candidates.map(x=>'<label style="display:block"><input type="checkbox" name="customer" value="'+esc(x.id)+'" checked> '+esc(x.name)+'</label>').join('')+'<button type="submit" class="btn">Assign selected research</button></form>');
+   const form=researchResult.querySelector('form');
+   form?.addEventListener('submit',async e=>{
+    e.preventDefault();if(!valid())return;
+    const data=new FormData(form),assigneeId=String(data.get('researcher')||''),customerIds=data.getAll('customer').map(String),button=form.querySelector('button[type=submit]');
+    if(!d.assignees.some(u=>String(u.id)===assigneeId)||!customerIds.length||customerIds.some(cid=>!d.candidates.some(c=>c.id===cid)))return;
+    if(!window.confirm('Assign '+customerIds.length+' verified blank-phone research tasks? This does not grant calling permission.'))return;
+    button.disabled=true;researchButton.disabled=true;
+    try{
+     const receipt=await ownerJson('/api/owner/phone-research-backlog/assign',{approved:true,assigneeId,customerIds});
+     if(!valid())return;
+     if(receipt.persistence?.verified!==true||receipt.contactAuthorized!==false||receipt.created!==customerIds.length)throw Error('RESEARCH_ASSIGNMENT_UNCONFIRMED');
+     researchResult.textContent=receipt.created+' research tasks saved and verified. No customer contact authorized.';
+    }catch(err){if(valid())researchResult.textContent='Research assignment not confirmed: '+String(err.message||err)+'. Recheck before retrying.';}
+    finally{researchButton.disabled=false;}
+   });
+  }catch(e){if(valid())researchResult.textContent='Research review unavailable: '+String(e.message||e);}
+  finally{researchButton.disabled=false;}
  });
  const parityButton=document.getElementById('sbcParityRun'),parityResults=document.getElementById('sbcParityResults');
  parityButton?.addEventListener('click',async()=>{
