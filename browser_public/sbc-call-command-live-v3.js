@@ -39,8 +39,9 @@
   BILINGUAL_ACCOUNT_MANAGER_APPROVAL_REQUIRED:'This Spanish callback needs an owner-approved bilingual Account Manager.',
   SPANISH_CALLBACK_NOT_DUE:'This Spanish callback is scheduled for a later time.',
   CONTACT_SUPPRESSED:'This account is suppressed and must not be called.',
-  CALL_AUTHORIZATION_REQUIRED:'Owner calling verification is required.',
-  CALL_AUTHORIZATION_EXPIRED:'Owner calling verification has expired.',
+  OWNER_REVOCATION_ACTIVE:'The owner revoked permission. Do not call or reauthorize this account.',
+  CALL_AUTHORIZATION_REQUIRED:'Document contact calling verification.',
+  CALL_AUTHORIZATION_EXPIRED:'Contact calling verification has expired.',
   OUTSIDE_CALLING_HOURS:'Wait until the approved local calling window.',
   PHONE_INVALID:'Add and verify a valid business phone number.',
   USE_EXISTING_CONTACT:'Use the existing assigned contact for this number.',
@@ -50,7 +51,7 @@
   PHONE_24H_LIMIT:'This number has reached two calls in the last 24 hours. Wait for the next available window.',
   CALL_COMMAND_NOT_ENABLED:'Calling is not enabled for this mode.',
   PHONE_NOT_VERIFIED:'Phone verification required.',
-  OUTREACH_AUTHORIZATION_REQUIRED:'Owner-approved calling permission required.',
+  OUTREACH_AUTHORIZATION_REQUIRED:'Document the lawful calling permission.',
   VOICE_PROVIDER_NOT_READY:'Phone service needs setup.',
   ACCOUNT_NOT_ASSIGNED:'This account must be assigned to you first.'
  });
@@ -124,9 +125,9 @@
    '<p class="sbc-cc-v3-disclaimer">No automated dialing or recording. Twilio charges apply only if a permitted call is placed. Follow applicable calling, DNC and recording rules.</p>'+
    '<div id="sbcCcV3Active" hidden><span class="sbc-cc-v3-live-dot"></span><div><strong>Live call in progress</strong><p>Stay on this account. Listen first, take factual notes, then save one clear outcome below.</p></div></div>'+
    (role==='owner'?'<details class="sbc-cc-v3-owner" id="sbcCcV3ProviderPanel" hidden><summary>Owner: phone service setup</summary><p>Configure the dedicated Call Command V3 TwiML application using the existing Twilio credentials. The identifier is stored in the encrypted vault; no extra GoDaddy secret or test call is required.</p><p>Configured webhook: <code id="sbcCcV3ProviderWebhook">Checking…</code></p><button type="button" id="sbcCcV3ProviderSetup">Configure phone service</button><p id="sbcCcV3ProviderResult" role="status" aria-live="polite"></p></details>':'')+
-   (role==='owner'?'<details class="sbc-cc-v3-owner"><summary>Owner: verify or revoke calling permission</summary>'+
-    '<p>Only record verification after independently checking the phone, applicable Do Not Call rules and lawful outreach basis. This is a seven-day, phone-specific owner attestation—not automated legal verification.</p>'+
-    '<form id="sbcCcV3OwnerForm"><label>Prospect time zone<input name="prospectTimeZone" value="America/New_York" required></label>'+
+   ((role==='owner'||(role==='account_manager'&&!manual))?'<details class="sbc-cc-v3-owner"'+(role==='account_manager'?' open':'')+'><summary>'+(role==='owner'?'Owner: verify or revoke calling permission':'Verify this assigned contact — no owner approval required')+'</summary>'+
+    '<p>Only record verification after independently checking the phone, applicable Do Not Call rules and lawful outreach basis. This is a seven-day, phone-specific documented attestation—not automated legal verification.</p>'+
+    '<form id="sbcCcV3OwnerForm"><label>Prospect time zone<input name="prospectTimeZone" placeholder="e.g. America/New_York" required></label>'+
     '<label>Verification evidence and source<textarea name="evidence" minlength="24" maxlength="1200" required placeholder="Document when and where DNC screening, phone verification and lawful basis were checked."></textarea></label>'+
     '<label class="sbc-cc-v3-checkbox"><input type="checkbox" name="phoneVerified" required> I verified this phone number.</label>'+
     '<label class="sbc-cc-v3-checkbox"><input type="checkbox" name="dncChecked" required> I checked the applicable Do Not Call restrictions.</label>'+
@@ -134,7 +135,7 @@
     '<label class="sbc-cc-v3-checkbox"><input type="checkbox" name="basis" required> The lawful outreach basis is documented.</label>'+
     '<label class="sbc-cc-v3-checkbox"><input type="checkbox" name="policyReviewed" required> I reviewed applicable calling requirements.</label>'+
     '<div class="sbc-cc-v3-control"><button type="submit" id="sbcCcV3Verify">Save verification</button>'+
-    '<button type="button" id="sbcCcV3Revoke" class="sbc-cc-v3-end">Revoke permission</button></div></form></details>':'')+
+    (role==='owner'?'<button type="button" id="sbcCcV3Revoke" class="sbc-cc-v3-end">Revoke permission</button>':'')+'</div></form></details>':'')+
    '<details class="sbc-cc-v3-history"><summary>Provider-verified call history</summary>'+
     '<button type="button" id="sbcCcV3History">Refresh call history</button><div id="sbcCcV3HistoryRows">No provider history loaded.</div></details>'+
    '</section>';
@@ -148,7 +149,7 @@
  }
  function callApi(action,body={}){
   if(current?.manual)return api('/api/v6606/crm/call-command/manual/'+action,{method:'POST',body:JSON.stringify({...body,phone:current.account.phone})});
-  const endpoint={readiness:'call-readiness',history:'call-history',start:'call-start',authorization:'call-authorization',revoke:'call-revoke'}[action];
+  const endpoint={readiness:'call-readiness',history:'call-history',start:'call-start',authorization:current?.role==='account_manager'?'call-verification':'call-authorization',revoke:'call-revoke'}[action];
   return api('/api/v6606/crm/account-portfolios/'+encodeURIComponent(current.account.id)+'/'+endpoint,['readiness','history'].includes(action)?{}:{method:'POST',body:JSON.stringify(body)});
  }
  async function refresh(){
@@ -226,14 +227,16 @@
  function mute(){if(!call)return;muted=!muted;try{call.mute(muted);controls();note(muted?'Microphone muted.':'Microphone active.')}catch{muted=!muted;note('Mute not available.',true)}}
  async function saveVerification(event){
   event.preventDefault();
-  if(!current||current.role!=='owner'||busy)return;
+  if(!current||busy||!(current.role==='owner'||(current.role==='account_manager'&&!current.manual)))return;
   const f=event.currentTarget;
   if(!f.reportValidity())return;
   const id=String(current.account.id),button=$('sbcCcV3Verify');
-  button.disabled=true;note('Saving owner verification in MySQL…');
+  button.disabled=true;note('Saving contact verification in MySQL…');
   try{
-   await callApi('authorization',{prospectTimeZone:String(f.elements.prospectTimeZone.value),evidence:String(f.elements.evidence.value).trim(),phoneVerified:true,dncChecked:true,callingAuthorized:true,consentOrLegalBasisVerified:true,policyReviewed:true});
-   f.reset();note('Owner verification saved. Refreshing server-side calling eligibility…');
+   const receipt=await callApi('authorization',{expectedPhone:String(current.account.phone||''),prospectTimeZone:String(f.elements.prospectTimeZone.value),evidence:String(f.elements.evidence.value).trim(),phoneVerified:true,dncChecked:true,callingAuthorized:true,consentOrLegalBasisVerified:true,policyReviewed:true});
+   if(receipt.durable!==true)throw Error('CALL_AUTHORIZATION_NOT_DURABLE');
+   if(!current||String(current.account.id)!==id||!f.isConnected)return;
+   f.reset();note('Contact verification saved. Refreshing server-side calling eligibility…');
    await refresh();
   }catch(e){note('Authorization was not saved: '+e.message,true)}
   finally{button.disabled=false}
