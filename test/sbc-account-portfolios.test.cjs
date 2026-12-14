@@ -257,7 +257,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal((await call('POST',pre+interaction,body,'m1')).status,403,'prior manager has no access after transfer');
   assert.equal((await call('POST',pre+'/d/interaction',body,'m2')).status,404,'foreign tenant is not accessible');
   assert.equal((await call('POST',pre+interaction,{...body,outcome:'BOGUS'},'m2')).status,400);
-  assert.equal((await call('POST',pre+interaction,{...body,note:'short'},'m2')).status,400);
+  assert.equal((await call('POST',pre+interaction,{...body,note:'   '},'m2')).status,400);
   assert.equal((await call('POST',pre+interaction,{...body,dueDate:'yesterday'},'m2')).status,400);
   assert.equal((await call('POST',pre+interaction,{...body,dueDate:followUpDay,outcome:'NO_ANSWER'},'m2')).status,400);
   const done=await call('POST',pre+interaction,body,'m2');
@@ -271,6 +271,9 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(repeated.status,200);assert.equal(repeated.data.duplicate,true);
   assert.equal(writes,savedWrites);
   assert.equal((await call('POST',pre+interaction,{...body,note:'A different instruction for the same request id.'},'m2')).status,409);
+  const shortOutcome=await call('POST',pre+interaction,{requestId:'sbc-action-'+'1'.repeat(32),outcome:'NO_ANSWER',note:'No answer'},'m2');
+  assert.equal(shortOutcome.status,200);assert.equal(shortOutcome.data.durable,true);
+  assert.equal(JSON.parse(rows.find(c=>c.id==='c').account_notes_json)[0].note,'No answer');
   const beforeOutcome=JSON.stringify(rows);badAudit=true;
   assert.equal((await call('POST',pre+interaction,
    {requestId:'sbc-action-'+'b'.repeat(32),outcome:'NO_ANSWER',note:'Tried verified permitted number and no answer.'},'m2')).status,503);

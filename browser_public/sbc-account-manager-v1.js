@@ -45,13 +45,13 @@
   $('sbcQuickStatus').textContent=blocked?
    'Contact suppressed or number invalid. This account is for internal review only.':
    'Ready to record a verified manual outcome. No call or message is initiated.';
-  form.querySelectorAll('input,select,textarea,button').forEach(field=>field.disabled=blocked);
+  form.querySelectorAll('input,select,textarea,button').forEach(field=>field.disabled=blocked&&!['sbcQuickNext','sbcQuickSaveNext'].includes(field.id));
   $('sbcQuickSave').disabled=blocked;
   updateQuickForm();
  }
  function setQuickSaving(form,saving,account){
   form.dataset.saving=saving?'yes':'';
-  form.querySelectorAll('input,select,textarea,button').forEach(x=>x.disabled=saving||blockedAccount(account));
+  form.querySelectorAll('input,select,textarea,button').forEach(x=>x.disabled=saving||(!['sbcQuickNext','sbcQuickSaveNext'].includes(x.id)&&blockedAccount(account)));
  }
  function finishQuickOutcome(account,form,status,receipt){
   const id=String(account.id);
@@ -101,7 +101,7 @@
   const due=String(form.elements.dueDate.value||'');
   if(due&&['CONNECTED','FOLLOW_UP_REQUESTED'].includes(body.outcome))body.dueDate=due;
   if(!['CONNECTED','NO_ANSWER','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(body.outcome)||
-   body.note.length<12||body.note.length>1000||revenuePlays.some(([title])=>body.note===title+':')||(body.outcome==='FOLLOW_UP_REQUESTED'&&!body.dueDate)){
+   !body.note.length||body.note.length>1000||revenuePlays.some(([title])=>body.note===title+':')||(body.outcome==='FOLLOW_UP_REQUESTED'&&!body.dueDate)){
    window.SBCCallCommand?.failed(String(account.id));status.textContent='Choose an outcome, write a clear account note, and supply the required date.';
    return;
   }
@@ -978,7 +978,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   const language=account.preferredContactLanguage==='es'?'Spanish':account.preferredContactLanguage==='en'?'English':'Unknown';
   const offer=blockedAccount(account)?'Internal review only. Do not contact.':r.websiteAssessment==='research_reported_not_found'?'If reverified and qualified, discuss Starter Website from $199; confirm current scope and price.':'Verify the current website and business needs before recommending a package.';
   const opener=blockedAccount(account)?'No outreach permitted.':language==='Spanish'&&account.spanishCallbackCallable!==true?'Route to the Spanish Call Station; do not redial from the English queue.':'Hi, this is [your name] with Successful By Choice. Am I speaking with the person who handles your business website? Do you have a quick minute?';
-  host.innerHTML='<div class="sbc-am-pro-grid">'+[['Business',business],['Decision maker / contact',p.contactName||'Not verified'],['Phone',p.phone||'Not recorded'],['Industry',p.industry||'Not recorded'],['Website status',assessment],['Language preference',language],['Research source',r.source||'Not recorded'],['Evidence date',r.evidenceDate||'Not recorded'],['Next follow-up',data.followUp||'Not scheduled']].map(([label,value])=>'<div><strong>'+escapeHtml(label)+'</strong><p>'+escapeHtml(value)+'</p></div>').join('')+'</div>'+
+  host.innerHTML='<div class="sbc-am-pro-grid">'+[['Business',business],['Business owner / contact',p.contactName?String(p.contactName)+' · Owner not confirmed':'Owner not confirmed — contact name not recorded'],['Phone',p.phone||'Not recorded'],['Industry',p.industry||'Not recorded'],['Website status',assessment],['Language preference',language],['Research source',r.source||'Not recorded'],['Evidence date',r.evidenceDate||'Not recorded'],['Next follow-up',data.followUp||'Not scheduled']].map(([label,value])=>'<div><strong>'+escapeHtml(label)+'</strong><p>'+escapeHtml(value)+'</p></div>').join('')+'</div>'+
    '<div class="controls">'+external(lookup,'Open recorded Google business link')+external(mapSearch,'Find business on Google Maps (verify match)')+external(website,'Open recorded website')+'</div>'+
    (r.recordedWebsiteStatus?'<p class="muted">Imported CRM status: '+escapeHtml(r.recordedWebsiteStatus)+' · not independent verification.</p>':'')+
    '<div class="sbc-am-pro-grid sbc-lead-research-summary">'+summaryList('What the business has',assets,'No business assets recorded.')+summaryList('What research did not find',gaps,'No documented gaps. Do not assume missing services.')+summaryList('Needs verification',verify,'No additional checks listed.')+'</div>'+
@@ -1204,6 +1204,9 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   }catch(error){message(error.message,true)}
  });
  $('sbcManagerOutcomeForm').addEventListener('submit',submitQuickOutcome);
+ $('sbcQuickSaveNext')?.addEventListener('click',()=>document.querySelector('#sbcCallCommandV1 [data-sbc-cc="save-next"]')?.click());
+ $('sbcQuickNext')?.addEventListener('click',()=>document.querySelector('#sbcCallCommandV1 [data-sbc-cc="next"]')?.click());
+
  $('sbcSpanishHandoffQuick')?.addEventListener('click',()=>reportSpanishBarrier(state.selected));
  document.addEventListener('sbc:spanish-language-report',e=>reportSpanishBarrier(e.detail?.accountId));
 

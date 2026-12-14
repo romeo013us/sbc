@@ -584,7 +584,7 @@ function register(app,{auth,getContext}){
     throw Error('ACCOUNT_OUTCOME_INVALID');
    if(typeof req.body?.note!=='string')throw Error('ACCOUNT_INTERACTION_NOTE_REQUIRED');
    note=req.body.note.trim();
-   if(note.length<12||note.length>1000||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(note))
+   if(!note.length||note.length>1000||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(note))
     throw Error('ACCOUNT_INTERACTION_NOTE_INVALID');
    if(req.body?.dueDate!==undefined&&req.body?.dueDate!==null&&req.body?.dueDate!==''){
     if(!['CONNECTED','FOLLOW_UP_REQUESTED'].includes(outcome))throw Error('ACCOUNT_OUTCOME_DATE_FORBIDDEN');
