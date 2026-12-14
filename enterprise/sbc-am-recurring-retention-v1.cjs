@@ -8,7 +8,7 @@ const key=x=>String(x??'').trim();
 const status=x=>key(x).toLowerCase();
 const cents=x=>{const s=String(x??'');if(!/^\d{1,10}(?:\.\d{1,2})?$/.test(s))return null;const n=Math.round(Number(s)*100);return Number.isSafeInteger(n)?n:null;};
 function rows(a,t){if(!Array.isArray(a)||a.length>5000)throw Error('RETENTION_COVERAGE_UNVERIFIED');const ids=new Set();for(const r of a){const id=key(r?.id);if(!scoped(r,t)||!id||ids.has(id))throw Error('RETENTION_SCOPE_UNVERIFIED');ids.add(id);}return a;}
-const qa=(o,c)=>QA.isQaOrder(o,c)||[o,c,QA.parseNotes(o)].some(x=>x&&(x.test===true||x.isTestRecord===true||x.testMode===true||x.sbcTest===true||x.sandbox===true||x.sbcLaunchQa||/^(sandbox|test|demo)$/i.test(String(x.environment||x.squareEnvironment||''))));
+const qa=(o,c)=>QA.isQaOrder({...o,customerName:o.customerName??o.customer_name},c)||[o,c,QA.parseNotes(o),QA.parseNotes(o).monthlyCheckout].some(x=>x&&(x.test===true||x.isTestRecord===true||x.testMode===true||x.sbcTest===true||x.sandbox===true||x.sbcLaunchQa||/^(sandbox|test|demo)$/i.test(String(x.environment||x.squareEnvironment||''))));
 function review({tenantId,customers,renewals,orders,now=Date.now()}={}){
  const t=Number(tenantId);if(!Number.isSafeInteger(t)||t<1||!Number.isFinite(now)||!Array.isArray(customers)||customers.length>50000)throw Error('RETENTION_SCOPE_UNVERIFIED');
  rows(renewals,t);rows(orders,t);const today=day(now),dateMs=Date.parse(today+'T00:00:00Z');
@@ -26,7 +26,7 @@ function review({tenantId,customers,renewals,orders,now=Date.now()}={}){
   if(delta<0){renewal.overdue++;renewal.overdueCents+=amount;}
   else if(delta<=30){renewal.dueWithin30++;renewal.dueWithin30Cents+=amount;if(delta<=7)renewal.dueWithin7++;}
   else renewal.later++;
-  if(delta<=30)renewal.items.push({renewalId:key(r.id),customerId:key(c.id),service:key(r.service).slice(0,150),dueDate:due,amountCents:amount,status:delta<0?'OVERDUE':'UPCOMING',contactAuthorized:false});
+  if(delta<=30)renewal.items.push({renewalId:key(r.id),customerId:key(c.id),customerName:key(c.businessName||c.contactName||c.id).slice(0,150),service:key(r.service).slice(0,150),dueDate:due,amountCents:amount,status:delta<0?'OVERDUE':'UPCOMING',contactAuthorized:false});
  }
  renewal.items.sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.renewalId.localeCompare(b.renewalId));
  const fullCount=renewal.items.length;renewal.items=renewal.items.slice(0,100);renewal.itemsTruncated=fullCount>100;
