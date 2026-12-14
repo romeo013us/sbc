@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const {captureCallRouting,restoreCallRouting}=require('../enterprise/integration/sbc-snapshot-tenants.cjs');
+const {captureCallRouting,restoreCallRouting,researchFieldsFromRow}=require('../enterprise/integration/sbc-snapshot-tenants.cjs');
 const routing=require('../enterprise/sbc-call-routing-v1.cjs');
 const now='2026-11-24T14:00:00Z';
 const c=(id,tenantId,fields={})=>({id,tenantId,phone:'+13055550101',status:'Lead',...fields});
@@ -58,12 +58,12 @@ test('real relational loader restores computed lead quality before first advisor
  const scoreStart=source.lastIndexOf('function leadQuality(c){'),scoreEnd=source.indexOf('function isActiveSalesLead(',scoreStart);
  assert(start>=0&&end>start&&scoreStart>=0&&scoreEnd>scoreStart);
  const customers=[
-  {id:'hot',tenant_id:1,business_name:'Synthetic A',contact_name:'Test',phone:'5550100',email:'test@example.invalid',website:'https://example.invalid',industry:'Test',source:'fixture',status:'Lead',lead_intelligence_json:'{"verificationStatus":"Needs Verification"}'},
+  {id:'hot',tenant_id:1,business_name:'Synthetic A',contact_name:'Test',phone:'5550100',email:'test@example.invalid',website:'https://example.invalid',industry:'Test',source:'fixture',status:'Lead',lead_intelligence_json:'{"verificationStatus":"Needs Verification","researchLocationV1":{"address":"100 Example Street","city":"Miami","zip":"33101","verificationSource":"https://example.invalid/contact"}}'},
   {id:'warm',tenant_id:1,business_name:'Synthetic B',phone:'5550101',contact_name:'Test',status:'Lead',lead_intelligence_json:'{"verificationStatus":"Owner Review"}'},
   {id:'cold',tenant_id:2,business_name:'Synthetic C',status:'Do Not Call',lead_intelligence_json:'{"verificationStatus":"Needs Verification"}'}
  ];
  const workspace=captureCallRouting({customers:[{id:'cold',tenantId:2,doNotCall:true}],users:[]});
- const context={seed:{settings:{}},persistenceEpoch:0,PERSISTENCE_EPOCH_KEY:'epoch',db:null,normalize:x=>x,fromSqlDate:x=>x,fromSqlDateTime:x=>x,safeJsonParse:(s,f)=>s?JSON.parse(s):f,SNAPSHOT_TENANTS:{restoreCallRouting},console,mysqlPool:{async query(sql){
+ const context={seed:{settings:{}},persistenceEpoch:0,PERSISTENCE_EPOCH_KEY:'epoch',db:null,normalize:x=>x,fromSqlDate:x=>x,fromSqlDateTime:x=>x,safeJsonParse:(s,f)=>s?JSON.parse(s):f,SNAPSHOT_TENANTS:{restoreCallRouting,researchFieldsFromRow},console,mysqlPool:{async query(sql){
   if(sql.includes('FROM sbc_customers'))return [customers];
   if(sql.includes('FROM sbc_workspace'))return [[{payload:JSON.stringify({callRoutingStateV1:workspace})}]];
   assert.match(sql,/^SELECT /);return [[]];
@@ -74,8 +74,13 @@ test('real relational loader restores computed lead quality before first advisor
  const restored=context.db.customers;
  assert.equal(restored.length,3);
  assert.deepEqual(Array.from(restored,x=>x.leadTemperature),['Hot','Warm','Cold']);
- assert.deepEqual(Array.from(restored,x=>x.leadScore),[90,55,20]);
+ // The recovered city and ZIP contribute 3 + 2 points, without changing consent.
+ assert.deepEqual(Array.from(restored,x=>x.leadScore),[95,55,20]);
  assert.deepEqual(Array.from(restored,x=>x.verificationStatus),['Needs Verification','Owner Review','Needs Verification']);
+ assert.equal(restored[0].address,'100 Example Street');
+ assert.equal(restored[0].city,'Miami');
+ assert.equal(restored[0].zip,'33101');
+ assert.equal(restored[0].verificationSource,'https://example.invalid/contact');
  assert.equal(restored[2].doNotCall,true);
  assert.equal(restored[2].status,'Do Not Call');
  assert.equal(restored[2].tenantId,2);

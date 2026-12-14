@@ -120,3 +120,39 @@ test('both research views expose assigned search and CRM ID search',()=>{
  assert.equal(js,read('browser_public/lead-research.js'));assert.equal(html,read('browser_public/lead-research.html'));
  assert.match(js,/\[c\.id,c\.businessName/);assert.match(html,/id="assigned-task-search"/);assert.match(html,/Find assigned business/);
 });
+
+
+async function exerciseDurableDraft(source,assert,compile){
+ const a=source.indexOf("app.post('/api/workforce/assigned-tasks/:id/draft',auth,"),b=source.indexOf('// Researcher readback uses',a);
+ assert.ok(a>=0&&b>a,'authenticated draft route exists');
+ const actor={id:'r1',tenantId:1,role:'researcher',active:true},task={id:'t1',tenantId:1,assignedTo:'r1',status:'In Progress',phoneResearchHandoff:true};
+ const db={users:[actor],tasks:[task]};let handler,stored,fail=false;
+ const context={app:{post(_p,_a,fn){handler=fn}},auth(){},db,sbcTaskSerialize:fn=>fn(),sbcTaskRequestTenant:r=>r.tenantId,sbcTaskUnique:(rows,id)=>rows.find(r=>r.id===id),sbcTaskTenant:r=>r.tenantId,sbcTaskOwnership:r=>r.tenantId,sbcTaskWriterReady:()=>true,sbcTaskError:(res,status,error)=>res.status(status).json({ok:false,error}),now:()=> '2026-12-13T22:00:00Z',saveData:async()=>{if(fail)throw Error('write failed');stored=JSON.parse(JSON.stringify(task));},mysqlPool:{query:async()=>[[{tasks:JSON.stringify(stored?[stored]:[])}]]}};
+ compile(source.slice(a,b),context);
+ async function call(body,tenantId=1){let output={status:200};await handler({tenantId,user:actor,params:{id:'t1'},body},{setHeader(){},status(n){output.status=n;return this},json(v){output.body=v;return this}});return output;}
+ const fields={outcome:'',phone:'3055550123',notes:'Partial research',businessName:'Example'};
+ let r=await call({version:0,fields});assert.equal(r.status,200);assert.equal(r.body.draft.version,1);assert.equal(stored.researchDraft.fields.notes,'Partial research');assert.equal(task.status,'In Progress');assert.equal(task.researchEvidence,undefined);
+ r=await call({version:0,fields});assert.equal(r.status,409);
+ r=await call({version:1,fields:{notes:'Changed'}},2);assert.equal(r.status,403);
+ r=await call({version:1,fields:{notes:'x',assignedTo:'r2'}});assert.equal(r.status,400);
+ fail=true;r=await call({version:1,fields:{notes:'Unsaved'}});assert.equal(r.status,503);assert.equal(task.researchDraft.version,1);assert.equal(task.researchDraft.fields.notes,'Partial research');
+ fail=false;task.status='Completed';r=await call({version:1,fields});assert.equal(r.status,409);
+}
+
+test('unfinished phone research survives a confirmed durable save without completing the assignment',async()=>{
+ await exerciseDurableDraft(read('server.js'),assert,(code,context)=>vm.runInNewContext(code,context));
+});
+test('research draft UI uses authenticated save, restores saved fields, and preserves mirrored assets',()=>{
+ const ui=read('public/lead-research.js');assert.equal(ui,read('browser_public/lead-research.js'));new vm.Script(ui);
+ assert.match(ui,/Save draft & resume later/);assert.match(ui,/task\.researchDraft\?\.fields/);assert.match(ui,/\/draft'/);
+});
+
+
+test('researcher role guard permits only scoped draft POST, not owner APIs',()=>{
+ const src=read('server.js'),a=src.indexOf('function sbcLornaAllowedRequest('),b=src.indexOf('\n}',a)+2;
+ const policy=vm.runInNewContext(src.slice(a,b)+'\nsbcLornaAllowedRequest',{require:()=>({allowed:()=>false})});
+ const user={id:'r1'},path='/api/workforce/assigned-tasks/t1/draft';
+ assert.equal(policy({path,method:'POST'},user),true);
+ assert.equal(policy({path,method:'GET'},user),false);
+ assert.equal(policy({path:'/api/owner/research-approvals',method:'POST'},user),false);
+});

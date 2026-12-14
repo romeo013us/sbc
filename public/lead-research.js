@@ -454,7 +454,7 @@ function trainedToday(){
 
 var phoneResearchDrafts=new Map();
 function phoneEvidenceForm(task,onSubmit){
- var form=element('form','daily-task-body'),draft=phoneResearchDrafts.get(String(task.id))||{},lead=task.researchLead||{};
+ var form=element('form','daily-task-body'),draft=phoneResearchDrafts.get(String(task.id))||task.researchDraft?.fields||{},lead=task.researchLead||{},draftVersion=task.researchDraft?.version||0;
  form.append(element('strong',null,'Research result · owner review'),element('p','muted','Match the business and location. Submit your evidence, not a new lead. This does not change the CRM phone or authorize calling.'));
  form.append(businessMapsLookup({businessName:lead.businessName||String(task.title||'').replace(/^Verify business phone\s*·\s*/,''),city:lead.city,address:lead.address,zip:lead.zip}));
  function field(label,tag,type,key){
@@ -475,12 +475,14 @@ function phoneEvidenceForm(task,onSubmit){
  var source=field('Original public source URL','input','url','sourceUrl');source.required=true;source.maxLength=1000;source.value=draft.sourceUrl||'';source.placeholder='https://business-website.com/contact';
  var date=field('Date checked (Eastern time)','input','date','checkedDate');date.required=true;date.max=easternDay().key;date.value=draft.checkedDate||date.max;
  var notes=field('Evidence notes / business and location match','textarea',null,'notes');notes.required=true;notes.maxLength=1000;notes.rows=3;notes.value=draft.notes||'';
- var submit=element('button','outline','Submit research for owner review');submit.type='submit';form.append(submit);
+ var submit=element('button','outline','Submit research for owner review'),saveDraft=element('button','outline','Save draft & resume later'),draftStatus=element('p','muted',task.researchDraft?.savedAt?'Saved draft recovered · '+new Date(task.researchDraft.savedAt).toLocaleString():'Save a draft before leaving to recover this work after signing in again.');submit.type='submit';saveDraft.type='button';draftStatus.setAttribute('role','status');form.append(saveDraft,submit,draftStatus);
  function data(){return {outcome:outcome.value,phone:outcome.value==='FOUND'?phone.value.trim():'',sourceUrl:source.value.trim(),checkedDate:date.value,notes:notes.value.trim(),businessName:business.value.trim(),address:address.value.trim(),city:city.value.trim(),zip:zip.value.trim(),website:website.value.trim()};}
  function sync(){phone.disabled=outcome.value!=='FOUND';phone.required=outcome.value==='FOUND';}
- function remember(){sync();phoneResearchDrafts.set(String(task.id),data());}
+ function draftData(){return {...data(),phone:phone.value.trim()};}
+ function remember(){sync();phoneResearchDrafts.set(String(task.id),draftData());draftStatus.textContent='Unsaved changes · Save draft to resume after sign-in.';}
  form.addEventListener('input',remember);form.addEventListener('change',remember);sync();
- form.addEventListener('submit',async function(e){e.preventDefault();if(submit.disabled)return;remember();var evidence=data(),locked=Array.from(form.querySelectorAll('input,textarea,select')).filter(function(el){return !el.disabled;});locked.forEach(function(el){el.disabled=true;});submit.disabled=true;try{await onSubmit(evidence);}finally{locked.forEach(function(el){el.disabled=false;});sync();submit.disabled=false;}});
+ saveDraft.onclick=async function(){if(assignedTaskMutation||saveDraft.disabled)return;var fields=draftData(),locked=Array.from(form.querySelectorAll('input,textarea,select')).filter(el=>!el.disabled);assignedTaskMutation=true;saveDraft.disabled=submit.disabled=true;locked.forEach(el=>el.disabled=true);draftStatus.textContent='Saving draft to SBC…';try{var receipt=await api('/api/workforce/assigned-tasks/'+encodeURIComponent(task.id)+'/draft',{method:'POST',body:JSON.stringify({version:draftVersion,fields})});if(receipt.ok!==true||receipt.draft?.version!==draftVersion+1||!Object.keys(fields).every(k=>receipt.draft.fields?.[k]===fields[k]))throw Error('Draft receipt not confirmed.');draftVersion=receipt.draft.version;phoneResearchDrafts.delete(String(task.id));draftStatus.textContent='Draft saved to SBC. You may sign out and resume later.';}catch(e){phoneResearchDrafts.set(String(task.id),fields);draftStatus.textContent='Draft not confirmed: '+errorMessage(e);}finally{assignedTaskMutation=false;saveDraft.disabled=submit.disabled=false;locked.forEach(el=>el.disabled=false);sync();}};
+ form.addEventListener('submit',async function(e){e.preventDefault();if(submit.disabled||assignedTaskMutation)return;remember();var evidence=data(),locked=Array.from(form.querySelectorAll('input,textarea,select')).filter(function(el){return !el.disabled;});locked.forEach(function(el){el.disabled=true;});submit.disabled=true;try{await onSubmit(evidence);}finally{locked.forEach(function(el){el.disabled=false;});sync();submit.disabled=false;}});
  return form;
 }
 var assignedTaskSequence=0,assignedTaskMutation=false,assignedTaskQuery='',assignedTaskPage=1;
