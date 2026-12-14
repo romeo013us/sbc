@@ -9,7 +9,7 @@
  else root.SBCCallCommandLiveV3=api;
 })(typeof window!=='undefined'?window:{},function(){
  'use strict';
- let W=null,host=null,current=null,call=null,device=null,busy=false,connecting=false,muted=false,providerSetupBusy=false,
+ let W=null,host=null,current=null,call=null,device=null,busy=false,connecting=false,muted=false,providerSetupBusy=false,audioCheckBusy=false,
   timer=null,startedAt=0,requestId='',readiness=null,attemptEpoch=0,readinessEpoch=0;
  const $=id=>W?.document?.getElementById(id);
  const escapeHtml=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -17,8 +17,8 @@
  function clearTimer(){if(timer){clearInterval(timer);timer=null;}}
  function controls(){
   const allowed=readiness?.liveCallAvailable===true;
-  for(const [id,disabled] of [['sbcCcV3Call',busy||!allowed],['sbcCcV3End',!busy],
-   ['sbcCcV3Mute',!call],['sbcCcV3History',busy],['sbcCcV3ProviderSetup',busy||providerSetupBusy]]){
+  for(const [id,disabled] of [['sbcCcV3Call',busy||audioCheckBusy||!allowed],['sbcCcV3End',!busy],
+   ['sbcCcV3Mute',!call],['sbcCcV3History',busy],['sbcCcV3ProviderSetup',busy||providerSetupBusy],['sbcCcV3AudioCheck',busy||audioCheckBusy]]){
    const el=$(id);if(el)el.disabled=disabled;
   }
   const active=$('sbcCcV3Active');if(active)active.hidden=!busy;
@@ -76,6 +76,31 @@
   if(other.length)parts.push('Other holds: '+other.map(readableReason).map(sentence).join(' '));
   return 'Calling is unavailable: '+(parts.join(' ')||'Owner verification required.');
  }
+ async function checkMicrophone(mediaDevices){
+  if(typeof mediaDevices?.getUserMedia!=='function')throw Error('Microphone access unavailable; use a supported browser on HTTPS.');
+  let stream;
+  try{
+   stream=await mediaDevices.getUserMedia({audio:true,video:false});
+   if(!stream?.getAudioTracks?.().some(track=>track.readyState==='live'&&track.enabled!==false))throw Error('No active microphone detected.');
+   return true;
+  }catch(e){
+   if(e?.name==='NotAllowedError'||e?.name==='PermissionDeniedError')throw Error('Microphone permission denied. Allow microphone access in browser settings.');
+   if(e?.name==='NotFoundError')throw Error('No microphone found. Connect your headset and retry.');
+   if(e?.name==='NotReadableError')throw Error('Microphone unavailable. Close other applications using the headset and retry.');
+   throw e;
+  }finally{for(const track of stream?.getTracks?.()||[]){try{track.stop()}catch{}}}
+ }
+ async function runAudioCheck(){
+  if(!current||busy||audioCheckBusy)return;
+  const target=$('sbcCcV3AudioStatus');
+  audioCheckBusy=true;controls();if(target)target.textContent='Checking microphone access…';
+  try{
+   if(!W.isSecureContext||!W.Twilio?.Device||!W.crypto?.randomUUID)throw Error('Secure HTTPS and Twilio Voice SDK required.');
+   await checkMicrophone(W.navigator?.mediaDevices);
+   if(target)target.textContent='Microphone access and SDK ready. Check headset output during a controlled two-way call.';
+  }catch(e){if(target)target.textContent=String(e?.message||e);}
+  finally{audioCheckBusy=false;controls();}
+ }
  function render({account,role,lang,manual=false}){
   const es=lang==='es';
   const name=escapeHtml(account.businessName||account.business_name||account.name||'Selected business');
@@ -91,6 +116,7 @@
    '<button type="button" id="sbcCcV3Mute" disabled>Mute microphone <kbd>Alt+M</kbd></button>'+
    '<button type="button" id="sbcCcV3End" disabled class="sbc-cc-v3-end">■ '+(es?'Finalizar':'End Call')+' <kbd>Alt+E</kbd></button>'+
    '<span id="sbcCcV3Timer" aria-label="Call duration" aria-live="off">00:00</span></div>'+
+   '<div class="sbc-cc-v3-control"><button type="button" id="sbcCcV3AudioCheck">Test microphone & headset setup</button><span id="sbcCcV3AudioStatus" role="status" aria-live="polite">No call is placed by this check.</span></div>'+
    '<div id="sbcCcV3Digits"><p>Dialpad · tones enabled during a connected call</p><div class="sbc-cc-v3-keys">'+
     ['1','2','3','4','5','6','7','8','9','*','0','#'].map(n=>'<button type="button" data-sbc-v3-digit="'+n+'" disabled aria-label="Send '+n+' tone">'+n+'</button>').join('')+
    '</div></div>'+
@@ -164,14 +190,17 @@
   controls();
  }
  async function start(){
-  if(!current||busy||readiness?.liveCallAvailable!==true)return;
+  if(!current||busy||audioCheckBusy||readiness?.liveCallAvailable!==true)return;
   if(!W.isSecureContext||!W.crypto?.randomUUID||!W.Twilio?.Device){
    return note('Secure HTTPS, browser microphone access and the Twilio Voice SDK are required.',true);
   }
   const id=String(current.account.id),epoch=++attemptEpoch;
   const valid=()=>busy&&epoch===attemptEpoch&&current&&String(current.account.id)===id;
-  busy=true;connecting=true;controls();note('Preparing a one-use, server-authorized call…');
+  busy=true;connecting=true;controls();note('Checking microphone before preparing the call…');
   try{
+   await checkMicrophone(W.navigator?.mediaDevices);
+   if(!valid())return;
+   note('Preparing a one-use, server-authorized call…');
    if(!requestId)requestId=W.crypto.randomUUID().replace(/-/g,'');
    const d=await callApi('start',{requestId});
    if(!valid())return;
@@ -186,9 +215,9 @@
     el.textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
    },1000);
    call.on?.('accept',()=>{if(!valid()||call!==active)return;connecting=false;controls();note('Connected. Listen first, confirm the need, and agree on one next step. Save the outcome below when finished.');});
-   call.on?.('disconnect',()=>{if(!valid()||call!==active)return;cleanupCall();requestId='';note('Call ended locally. Refresh provider history to confirm the final status.');history().catch(()=>{})});
-   call.on?.('error',e=>{if(!valid()||call!==active)return;cleanupCall();note('Twilio call error: '+String(e?.message||'Unknown error'),true);history().catch(()=>{})});
-  }catch(e){if(!valid())return;cleanupCall();note('Call was not established: '+String(e?.message||e)+'. The server may hold this attempt briefly to prevent duplicate calling.',true);refresh().catch(()=>{})}
+   call.on?.('disconnect',()=>{if(!valid()||call!==active)return;readiness=null;cleanupCall();requestId='';note('Call ended locally. Refreshing call eligibility and provider history.');refresh().catch(()=>{});history().catch(()=>{})});
+   call.on?.('error',e=>{if(!valid()||call!==active)return;readiness=null;cleanupCall();requestId='';note('Twilio call error: '+String(e?.message||'Unknown error'),true);refresh().catch(()=>{});history().catch(()=>{})});
+  }catch(e){if(!valid())return;readiness=null;cleanupCall();requestId='';note('Call was not established: '+String(e?.message||e)+'. The server may hold this attempt briefly to prevent duplicate calling.',true);refresh().catch(()=>{})}
  }
  function end(){if(!busy)return;note('Ending the call…');readiness=null;cleanupCall();requestId='';refresh().catch(()=>{});history().catch(()=>{})}
  function mute(){if(!call)return;muted=!muted;try{call.mute(muted);controls();note(muted?'Microphone muted.':'Microphone active.')}catch{muted=!muted;note('Mute not available.',true)}}
@@ -231,6 +260,7 @@
  }
  function onClick(e){
   const el=e.target.closest('button');if(!el||!host?.contains(el))return;
+  if(el.id==='sbcCcV3AudioCheck')return void runAudioCheck();
   if(el.id==='sbcCcV3ProviderSetup')return void setupProvider();
   if(el.id==='sbcCcV3Call')return void start();
   if(el.id==='sbcCcV3End')return void end();
@@ -265,5 +295,5 @@
  function close(){++readinessEpoch;if(busy){readiness=null;cleanupCall();}W?.document?.removeEventListener('keydown',onShortcut);current=null;readiness=null;requestId='';if(host)host.remove();host=null}
  const isBusy=()=>busy;
  function openManual({phone,role,lang='en'}={}){if(!/^\+[1-9]\d{7,14}$/.test(String(phone||'')))return;open({account:{id:'manual:'+phone,phone,businessName:'Manual call'},role,lang,manual:true});}
- return Object.freeze({open,openManual,close,isBusy,render,statusText,readableReason});
+ return Object.freeze({open,openManual,close,isBusy,render,statusText,readableReason,checkMicrophone});
 });
