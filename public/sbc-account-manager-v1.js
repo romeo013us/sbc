@@ -758,7 +758,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   showRevenuePlays(a);
   void loadCloseDesk(a);
   window.SBCCallCommand?.open({account:a,accounts:state.accounts,role:state.role,lang:state.lang,onNext:openAccount});
-  if(window.SBC_MANAGER_DESIGN_BRIEFS?.open)window.SBC_MANAGER_DESIGN_BRIEFS.open(a.id,a.businessName);
+  if(window.SBC_MANAGER_DESIGN_BRIEFS?.open)window.SBC_MANAGER_DESIGN_BRIEFS.open(a.id,a.businessName,state.role);
   $('detailTitle').focus?.({preventScroll:true});window.scrollTo?.(0,0);
   void loadAccountAppointments(id);
   void loadAccountHistoryV5(id);if(state.role==='account_manager'){void loadAccountResearchV4(id);void loadAccountPlanV5(id);}
@@ -1240,19 +1240,31 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
 /* SBC paid lunch controls: authenticated server timestamps are authoritative. */
 ;(()=>{
  const host=document.getElementById('sbcAmTodaySummary');if(!host)return;
- const panel=document.createElement('section');panel.className='panel';panel.hidden=true;panel.setAttribute('aria-label','Paid lunch');
- const heading=document.createElement('h3');heading.textContent='Paid lunch · 1:00–1:30 PM Eastern';
+ const panel=document.createElement('section');panel.className='panel';panel.hidden=true;panel.setAttribute('aria-label','Shift time clock');
+ const heading=document.createElement('h3');heading.textContent='My Time Clock';
  const status=document.createElement('p');status.setAttribute('role','status');status.textContent='Checking time clock…';
  const button=document.createElement('button');button.type='button';button.className='button secondary';button.disabled=true;button.textContent='Start Lunch';
- panel.append(heading,status,button);host.after(panel);
- let open=null,busy=false,ready=false,requestVersion=0;
+ const shiftStatus=document.createElement('p');shiftStatus.setAttribute('role','status');shiftStatus.textContent='Checking shift…';
+ const shiftButton=document.createElement('button');shiftButton.type='button';shiftButton.className='button';shiftButton.disabled=true;shiftButton.textContent='Clock In';
+ const mealHeading=document.createElement('h4');mealHeading.textContent='Paid lunch · 1:00–1:30 PM Eastern';
+ panel.append(heading,shiftStatus,shiftButton,mealHeading,status,button);host.after(panel);
+ let open=null,busy=false,ready=false,verified=false,requestVersion=0,mode='training';
  async function request(url,body){const options={credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}};if(body){options.method='POST';options.headers['Content-Type']='application/json';options.body=JSON.stringify(body);}const r=await fetch(url,options);const d=await r.json().catch(()=>null);if(!r.ok||!d||d.ok===false)throw Error(d?.error||'Time clock unavailable');return d;}
- function paint(){if(!ready||busy){button.disabled=true;return;}const b=open?.activeBreak;const lunch=b?.kind==='paid_lunch'&&b?.paid===true;button.textContent=lunch?'End Lunch':'Start Lunch';const finished=Array.isArray(open?.breaks)&&open.breaks.some(x=>x.kind==='paid_lunch'&&x.paid===true);
+ function paint(){shiftButton.textContent=open?'Clock Out':'Clock In';shiftButton.disabled=!ready||busy||!verified||Boolean(open?.activeBreak);shiftStatus.textContent=!verified?'Shift status not verified. Refresh before taking action.':open?'Clocked in · '+new Date(open.clockIn).toLocaleString('en-US',{timeZone:'America/New_York'})+' ET'+(open.activeBreak?' · End your active break before clocking out.':''):'Not clocked in. Start your shift when ready.';if(!ready||busy||!verified){button.disabled=true;return;}const b=open?.activeBreak;const lunch=b?.kind==='paid_lunch'&&b?.paid===true;button.textContent=lunch?'End Lunch':'Start Lunch';const finished=Array.isArray(open?.breaks)&&open.breaks.some(x=>x.kind==='paid_lunch'&&x.paid===true);
   button.disabled=!open||Boolean(b&&!lunch)||Boolean(!b&&finished);
   if(!b&&finished){button.textContent='Lunch recorded';status.textContent='Your paid lunch is recorded for this shift.';return;}
   if(lunch){const elapsed=Math.max(0,Math.floor((Date.now()-Date.parse(b.start))/1000));const remaining=Math.max(0,1800-elapsed);status.textContent=remaining?'On paid lunch · '+Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0')+' remaining. End lunch when you return.':'Scheduled lunch duration reached. End lunch when you return; actual time is recorded.';}else status.textContent=!open?'Clock in using the authorized workforce clock first.':b?'Another break is active. End it before starting lunch.':new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',hourCycle:'h23'}).format(new Date())==='13'?'Paid lunch is scheduled now. Finish any active call, then start lunch.':'Paid lunch is scheduled for 1:00–1:30 PM Eastern. Keep the shift clock running.';}
- async function refresh(){if(busy||!ready)return;const version=++requestVersion;try{const d=await request('/api/v9/time/status');if(version!==requestVersion||busy)return;open=d.open||null;paint();}catch(e){if(version!==requestVersion)return;open=null;button.disabled=true;status.textContent=e.message;}}
- button.addEventListener('click',async()=>{if(busy||!open)return;busy=true;++requestVersion;button.disabled=true;try{const action=open.activeBreak?.kind==='paid_lunch'?'lunch_end':'lunch_start';open=await request('/api/v9/time/clock',{action,shiftId:open.id});busy=false;paint();}catch(e){busy=false;button.disabled=true;status.textContent=e.message;await refresh();}});
+ async function refresh(){if(busy||!ready)return;const version=++requestVersion;try{const d=await request('/api/v9/time/status');if(version!==requestVersion||busy)return;if(!Object.hasOwn(d,'open'))throw Error('Shift status unverified');open=d.open||null;verified=true;paint();}catch(e){if(version!==requestVersion)return;verified=false;shiftButton.disabled=true;button.disabled=true;shiftStatus.textContent=e.message;status.textContent=e.message;}}
+ button.addEventListener('click',async()=>{if(busy||!open||!verified)return;busy=true;++requestVersion;button.disabled=true;shiftButton.disabled=true;try{const action=open.activeBreak?.kind==='paid_lunch'?'lunch_end':'lunch_start';open=await request('/api/v9/time/clock',{action,shiftId:open.id});busy=false;paint();}catch(e){busy=false;button.disabled=true;status.textContent=e.message;await refresh();}});
+ shiftButton.addEventListener('click',async()=>{
+  if(!verified||busy||open?.activeBreak)return;
+  if(window.SBCCallCommandLiveV3?.isBusy()) {shiftStatus.textContent='End the active call before changing your shift.';return;}
+  const body=open?{action:'out',shiftId:open.id}:{action:'in',mode:document.body.dataset.amPortfolioState==='verified'?'calling':'training'};
+  busy=true;verified=false;++requestVersion;shiftButton.disabled=true;button.disabled=true;
+  try{await request('/api/v9/time/clock',body);shiftStatus.textContent='Checking saved shift…';}
+  catch(e){shiftStatus.textContent=e.message+' Checking current shift before retry.';}
+  finally{busy=false;await refresh();}
+ });
  request('/api/me').then(d=>{if(d.user?.role!=='account_manager'||d.user?.active===false)return;ready=true;panel.hidden=false;refresh();setInterval(()=>{if(open?.activeBreak?.kind==='paid_lunch'&&!busy)paint();},1000);setInterval(refresh,15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});}).catch(()=>{});
 })();
 

@@ -4,7 +4,7 @@
 (function(win){
  'use strict';
  if(win.SBC_MANAGER_DESIGN_BRIEFS)return;
- let active='',customerName='',lastLink='',busy=false,seen=0;
+ let active='',customerName='',lastLink='',busy=false,seen=0,schemaReady=false,ownerView=false;
  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const host=()=>document.getElementById('sbcManagerDesignRequests');
  const status=msg=>{const el=document.getElementById('sbcManagerDesignStatus');if(el)el.textContent=String(msg||'')};
@@ -38,25 +38,53 @@
    (b.status==='OPEN'?'<button class="button secondary" type="button" data-manager-brief-revoke="'+esc(b.id)+'">Revoke unused link</button>':'')+'</div></article>').join(''):
    '<p class="muted">No design request has been created for this account.</p>';
  }
+ function schemaState(ready){
+  schemaReady=ready;
+  host()?.querySelectorAll('[data-manager-brief-create]').forEach(b=>b.disabled=!ready);
+ }
+ async function recoverSchema(){
+  if(!ownerView||busy||!active)return;
+  const id=active,epoch=seen;
+  const current=()=>id===active&&epoch===seen&&ownerView;
+  busy=true;
+  try{
+   const info=await api('/api/owner/design-briefs/migrate');
+   if(!current())return;
+   if(info.schemaVerified===true){await refresh(id);return;}
+   if(info.exists===true)throw Error('Existing design schema differs from the approved migration. No changes made.');
+   if(info.writerReady!==true)throw Error('Open the published writer; preview cannot recover storage.');
+   if(!win.confirm('Confirm you have a verified production database backup and authorize creation of the missing design-request table only. Existing customer records will not be changed.'))return;
+   status('Applying approved additive schema migration…');
+   const response=await fetch('/api/owner/design-briefs/migrate',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json','X-SBC-Design-Migration':'1'},body:JSON.stringify({confirmation:'CREATE DESIGN REQUEST TABLE',backupConfirmed:true})});
+   const result=await response.json().catch(()=>({}));
+   if(!current())return;
+   if(!response.ok||result.ok!==true||result.schemaVerified!==true)throw Error(result.code||'SCHEMA_RECOVERY_UNCONFIRMED');
+   await refresh(id);
+   if(current()&&schemaReady)status('Design request storage verified. Forms are available.');
+  }catch(e){if(current())status('Recovery not confirmed: '+String(e.message||e));}
+  finally{busy=false;}
+ }
  async function refresh(id){
   try{const result=await api('/api/sbc/design-briefs/customer/'+encodeURIComponent(id));
-   if(active!==id)return;renderItems(Array.isArray(result.briefs)?result.briefs:[]);
-  }catch(e){if(active===id)status('Design requests unavailable: '+String(e.message||e));}
+   if(active!==id)return;if(!Array.isArray(result.briefs))throw Error('REQUEST_LIST_UNCONFIRMED');schemaState(true);renderItems(result.briefs);
+   const recovery=document.getElementById('sbcDesignSchemaRecovery');if(recovery)recovery.hidden=true;
+  }catch(e){if(active===id){schemaState(false);const list=document.getElementById('sbcManagerDesignList');if(list)list.textContent='Requests could not be loaded; no empty list is assumed.';const missing=String(e.message||e)==='DESIGN_REQUEST_SCHEMA_NOT_READY';status(missing?'Design request storage needs owner setup. No link has been created. Use internal support if a customer needs a form.':'Design requests unavailable: '+String(e.message||e));const recovery=document.getElementById('sbcDesignSchemaRecovery');if(recovery)recovery.hidden=!missing;}}
  }
  function render(){
   const el=host();if(!el||!active)return;
   el.hidden=false;
   el.innerHTML='<h3>🎨 Customer Design Request</h3>'+
    '<p class="muted">When '+esc(customerName)+' wants a website or business cards, create the right questionnaire and share the link after confirming they asked for it.</p>'+
-   '<div class="controls"><button type="button" class="button" data-manager-brief-create="WEBSITE">Website form</button>'+
-   '<button type="button" class="button secondary" data-manager-brief-create="BUSINESS_CARDS">Business card form</button>'+
+   '<div class="controls"><button type="button" class="button" data-manager-brief-create="WEBSITE" disabled>Website form</button>'+
+   '<button type="button" class="button secondary" data-manager-brief-create="BUSINESS_CARDS" disabled>Business card form</button>'+
    '<button type="button" class="button secondary" data-manager-brief-refresh>Refresh requests</button></div>'+
+   (ownerView?'<button type="button" class="button secondary" id="sbcDesignSchemaRecovery" data-manager-brief-recover hidden>Recover design request storage (owner)</button>':'')+
    '<div id="sbcManagerDesignShare"></div><div id="sbcManagerDesignStatus" class="muted" role="status"></div>'+
    '<h4>Customer submissions</h4><div id="sbcManagerDesignList" aria-live="polite">Loading…</div>'+
    '<p class="muted">Links last 14 days, can be submitted once, and never place an order or send a message automatically.</p>';
  }
  async function create(kind){
-  if(busy||!active)return;
+  if(busy||!active||!schemaReady)return;
   if(!win.confirm('Create a '+(label[kind]||'design')+' form for '+customerName+'? Share it only after the customer requests it.'))return;
   busy=true;const id=active;status('Creating secure customer questionnaire…');
   try{
@@ -83,17 +111,18 @@
   catch(e){if(active===customerId)status('Update not confirmed: '+String(e.message||e))}
   finally{busy=false}
  }
- function open(id,labelText){
+ function open(id,labelText,role=''){
   const el=host();if(!el)return;
   const normalized=String(id||'');
   if(!normalized||!/^[A-Za-z0-9_.:-]{1,120}$/.test(normalized))return;
-  active=normalized;customerName=String(labelText||'this customer');lastLink='';seen++;
+  active=normalized;customerName=String(labelText||'this customer');lastLink='';schemaReady=false;ownerView=role==='owner';seen++;
   render();void refresh(active);
  }
  document.addEventListener('click',async e=>{
-  const el=e.target.closest?.('[data-manager-brief-create],[data-manager-brief-refresh],[data-manager-brief-copy],[data-manager-brief-review],[data-manager-brief-revoke]');
+  const el=e.target.closest?.('[data-manager-brief-create],[data-manager-brief-refresh],[data-manager-brief-copy],[data-manager-brief-review],[data-manager-brief-revoke],[data-manager-brief-recover]');
   if(!el||!el.closest('#sbcManagerDesignRequests'))return;
   e.preventDefault();
+  if(el.hasAttribute('data-manager-brief-recover'))return recoverSchema();
   if(el.dataset.managerBriefCreate)return create(el.dataset.managerBriefCreate);
   if(el.hasAttribute('data-manager-brief-refresh'))return refresh(active);
   if(el.hasAttribute('data-manager-brief-review'))return change(el.dataset.managerBriefReview,'review');
