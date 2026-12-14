@@ -24,7 +24,7 @@ test('Account Manager access permits only dedicated per-account calling endpoint
  assert(gate.allowed('GET',route),route);
  assert(gate.allowed('POST','/api/v6606/crm/account-portfolios/acc_1/call-start'));
  for(const [verb,route] of [['GET','/api/voice/token'],['POST','/api/voice/log'],['POST','/api/v6606/crm/account-portfolios/acc_1/call-authorization'],
- ['POST','/api/v6606/crm/account-portfolios/acc_1/call-revoke']])
+ ['POST','/api/v6606/crm/account-portfolios/acc_1/call-revoke'],['POST','/api/v6606/crm/call-command/provider-setup']])
  assert(!gate.allowed(verb,route),'privileged route must remain denied: '+route);
 });
 test('dedicated Twilio V3 preserves emergency stop, signed one-use permit and owner attestation',()=>{
@@ -36,4 +36,23 @@ test('dedicated Twilio V3 preserves emergency stop, signed one-use permit and ow
  assert.match(route,/ACCOUNT_NOT_ASSIGNED/);
  assert.match(route,/ANOTHER_CALL_SESSION_ACTIVE/);
  assert.match(route,/AUTHORIZED|CALL_AUTHORIZATION_EVIDENCE_REQUIRED/);
+});
+
+test('provider setup uses owner-only writer, tenant-pinned encrypted vault and separate legacy credential',()=>{
+ const route=src('routes/sbc-call-command-live-v3.cjs'),server=src('server.js');
+ const start=route.indexOf("app.post(WEB+'/provider-setup'"),end=route.indexOf('// Owner-only system check',start);
+ assert(start>=0&&end>start);const setup=route.slice(start,end);
+ assert.match(setup,/req.user\?\.role!=='owner'/);
+ assert.match(setup,/selectedContext\(req,res,getContext,true\)/);
+ assert.match(setup,/x.tenant!==x.ctx.callCommandSetupTenant/);
+ assert.match(setup,/req.body\?\.confirm!==true/);
+ assert.match(setup,/sbc-call-command-v3-app-setup/);
+ assert.match(setup,/readCallCommandAppSid\(conn\)!==sid/);
+ assert.match(setup,/liveProviderVerified:false,callingAuthorized:false/);
+ assert.doesNotMatch(setup,/voiceToken\(|dialXml\(/);
+ assert.match(server,/callCommandSetupTenant:TENANT_DEFAULT_ID/);
+ assert.match(server,/vaultSecret\('SBC_CALL_COMMAND_TWIML_APP_SID',TENANT_DEFAULT_ID/);
+ assert.match(server,/vaultSecret\('TWILIO_TWIML_APP_SID',TENANT_DEFAULT_ID/);
+ assert.match(server,/'SBC_CALL_COMMAND_TWIML_APP_SID',encryptVault\(sid\)/);
+ assert.equal(src('public/sbc-call-command-live-v3.js'),src('browser_public/sbc-call-command-live-v3.js'));
 });

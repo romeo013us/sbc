@@ -208,6 +208,53 @@ async function prepareAttempt(conn,x,user,identity,requestId,id,phone,authorizat
 
 }
 function register(app,{auth,getContext}){
+ const runtimeSettings=(ctx=getContext(),conn)=>V3.runtimeSettings(
+  typeof ctx.readCallCommandAppSid==='function'?()=>ctx.readCallCommandAppSid(conn):undefined);
+ // Owner-only, published writer only. No call attempts, token minting, or
+ // contact authorization changes are part of configuring the provider.
+ app.post(WEB+'/provider-setup',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  if(req.user?.role!=='owner'||req.user.active===false)return fail(res,403,'OWNER_REQUIRED');
+  const x=selectedContext(req,res,getContext,true);if(!x)return;
+  if(x.tenant!==x.ctx.callCommandSetupTenant)return fail(res,403,'PROVIDER_SETUP_TENANT_REQUIRED');
+  if(req.body?.confirm!==true)return fail(res,400,'PROVIDER_SETUP_CONFIRMATION_REQUIRED');
+  const expectedWebhook=V3.settings().origin+WEB+'/twiml';
+  if(!expectedWebhook.startsWith('https://')||req.body?.webhookUrl!==expectedWebhook)
+   return fail(res,409,'PROVIDER_SETUP_WEBHOOK_CONFIRMATION_REQUIRED');
+  if(typeof x.ctx.readCallCommandAppSid!=='function'||typeof x.ctx.saveCallCommandAppSid!=='function'||
+   typeof x.ctx.readLegacyCallAppSid!=='function')return fail(res,503,'PROVIDER_VAULT_UNAVAILABLE');
+  if(String(process.env.SBC_CALL_COMMAND_TWIML_APP_SID||'').trim())
+   return fail(res,409,'PROVIDER_APP_ENVIRONMENT_MANAGED');
+  try{
+   const result=await transaction(x.ctx.mysqlPool,async conn=>{
+    const prior=String(await x.ctx.readCallCommandAppSid(conn)||'').trim();
+    const legacy=await x.ctx.readLegacyCallAppSid(conn);
+    if(prior){
+     const cfg=await V3.runtimeSettings(()=>prior);
+     if(!cfg.configured||[legacy,process.env.TWILIO_TWIML_APP_SID].some(s=>s&&String(s).toLowerCase()===prior.toLowerCase()))
+      throw Error('PROVIDER_VAULT_APP_REVIEW_REQUIRED');
+     return {configured:true,alreadyConfigured:true,providerAppVerified:false};
+    }
+    const writerCheck=()=>{if(x.ctx.recoveryRequired())throw Error('CALL_COMMAND_RECOVERY_LOCKED')};
+    writerCheck();
+    const cfg=V3.settings();
+    const sid=await V3.ensureDedicatedApp(cfg,{legacySid:[legacy,process.env.TWILIO_TWIML_APP_SID],beforeCreate:writerCheck});
+    writerCheck();
+    await x.ctx.saveCallCommandAppSid(conn,sid);
+    if(await x.ctx.readCallCommandAppSid(conn)!==sid)throw Error('PROVIDER_VAULT_WRITE_UNCONFIRMED');
+    const [saved]=await conn.query(appendActivitySql(),['act_'+randomUUID().replace(/-/g,''),'sbc_call_provider_configured',
+     'Owner configured dedicated Call Command TwiML application',JSON.stringify({actorId:String(req.user.id),at:new Date().toISOString(),providerAppVerified:true}),stamp(),x.tenant]);
+    if(saved?.affectedRows!==1)throw Error('PROVIDER_SETUP_AUDIT_UNCONFIRMED');
+    writerCheck();
+    return {configured:true,alreadyConfigured:false,providerAppVerified:true};
+   },'sbc-call-command-v3-app-setup');
+   return res.json({ok:true,...result,durable:true,liveProviderVerified:false,callingAuthorized:false});
+  }catch(e){
+   const code=String(e?.message||'');
+   const allowed=new Set(['PROVIDER_CREDENTIALS_REQUIRED','PROVIDER_APP_REQUEST_FAILED','PROVIDER_APP_COVERAGE_UNVERIFIED','PROVIDER_APP_CONFLICT','PROVIDER_APP_CREATION_UNVERIFIED','PROVIDER_VAULT_APP_REVIEW_REQUIRED','CALL_COMMAND_RECOVERY_LOCKED','ANOTHER_CALL_SESSION_ACTIVE','PROVIDER_VAULT_WRITE_UNCONFIRMED','PROVIDER_SETUP_AUDIT_UNCONFIRMED']);
+   return fail(res,503,allowed.has(code)?code:'PROVIDER_SETUP_UNCONFIRMED');
+  }
+ });
  // Owner-only system check, independent of individual contact authorization.
  app.get(ROOT+'/call-system-readiness',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
@@ -221,7 +268,7 @@ function register(app,{auth,getContext}){
    loggingReady=databaseReady&&typeof ctx.recoveryRequired==='function'&&ctx.recoveryRequired()===false;
   }catch{}finally{try{conn?.release()}catch{}}
   const sdk=getTwilio();
-  const data=V3.systemReadiness({cfg:V3.settings(),databaseReady,loggingReady,sdkReady:typeof sdk?.jwt?.AccessToken==='function'&&typeof sdk?.validateRequest==='function'});
+  const data=V3.systemReadiness({cfg:await runtimeSettings(ctx),databaseReady,loggingReady,sdkReady:typeof sdk?.jwt?.AccessToken==='function'&&typeof sdk?.validateRequest==='function'});
   return res.json({ok:true,data,checkedAt:new Date().toISOString()});
  });
  // Supervisor 360 phase 1: read-only owner status from existing durable attempts.
@@ -236,7 +283,7 @@ function register(app,{auth,getContext}){
    const [rows]=await conn.query("SELECT id,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 24 HOUR) ORDER BY created_at DESC LIMIT 251",[x.tenant,TYPE]);
    if(!Array.isArray(rows))throw Error('ATTEMPT_COVERAGE_UNAVAILABLE');
    try{conn.release()}finally{conn=null}
-   const cfg=V3.settings();
+   const cfg=await runtimeSettings(x.ctx);
    const data=await require('../enterprise/sbc-call-supervisor-v1.cjs').snapshot({rows,tenant:x.tenant,people:x.ctx.db?.users||[],
     providerReady:cfg.configured,
     readStatus:async sid=>{
@@ -262,7 +309,7 @@ function register(app,{auth,getContext}){
    const row=await account(conn,x.tenant,id);
    if(!row)return fail(res,404,'ACCOUNT_NOT_FOUND');
    if(!userAllowed(x.ctx,req,row,x.tenant))return fail(res,403,'ACCOUNT_NOT_ASSIGNED');
-   const cfg=V3.settings(),a=await authorize(x.ctx,row,req.user,x.tenant,cfg,conn);
+   const cfg=await runtimeSettings(x.ctx,conn),a=await authorize(x.ctx,row,req.user,x.tenant,cfg,conn);
    res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,accountId:id,...a.result,authorizationExpiresAt:a.cert?.expiresAt||null,
     ...configPublic(cfg),liveCallAvailable:a.result.allowed});
@@ -339,7 +386,7 @@ function register(app,{auth,getContext}){
   const x=selectedContext(req,res,getContext,true);if(!x)return;
   const requestId=String(req.body?.requestId||'');
   if(!/^[a-f0-9]{32}$/.test(requestId))return fail(res,400,'REQUEST_ID_REQUIRED');
-  const cfg=V3.settings();
+  const cfg=await runtimeSettings(x.ctx);
   if(!cfg.enabled||!cfg.configured)return fail(res,423,cfg.activationState==='PAUSED_BY_OWNER'?'CALL_COMMAND_PAUSED_BY_OWNER':cfg.activationState==='INVALID_SETTING'?'CALL_COMMAND_INVALID_SETTING':'CALL_COMMAND_NOT_CONFIGURED');
   try{
    const id=safeId(req.params.id),identity=V3.identityFor(x.tenant,req.user.id);
@@ -363,7 +410,7 @@ function register(app,{auth,getContext}){
  app.post(WEB+'/manual/readiness',auth,async(req,res)=>{
   const x=selectedContext(req,res,getContext);if(!x)return;
   const phone=V3.phone(req.body?.phone);if(!phone)return fail(res,400,'PHONE_INVALID');
-  let conn;try{conn=await x.ctx.mysqlPool.getConnection();const cfg=V3.settings();
+  let conn;try{conn=await x.ctx.mysqlPool.getConnection();const cfg=await runtimeSettings(x.ctx,conn);
    const a=await manualAuthorize(x.ctx,conn,req.user,x.tenant,phone,cfg);
    res.setHeader('Cache-Control','no-store');return res.json({ok:true,liveCallAvailable:a.allowed,reasons:a.reasons,manualOnly:true});
   }catch{return fail(res,503,'MANUAL_READINESS_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
@@ -388,7 +435,7 @@ function register(app,{auth,getContext}){
   const x=selectedContext(req,res,getContext,true);if(!x)return;
   const phone=V3.phone(req.body?.phone),requestId=String(req.body?.requestId||'');
   if(!phone||!/^[a-f0-9]{32}$/.test(requestId))return fail(res,400,'INVALID_MANUAL_REQUEST');
-  const cfg=V3.settings();if(!cfg.enabled||!cfg.configured||!manualEnabled())return fail(res,423,'MANUAL_CALLING_NOT_ENABLED');
+  const cfg=await runtimeSettings(x.ctx);if(!cfg.enabled||!cfg.configured||!manualEnabled())return fail(res,423,'MANUAL_CALLING_NOT_ENABLED');
   const identity=V3.identityFor(x.tenant,req.user.id);
   try{
    const result=await transaction(x.ctx.mysqlPool,async conn=>{
@@ -411,7 +458,7 @@ function register(app,{auth,getContext}){
  });
  // Twilio signs every callback. This is the ONLY place that may return Dial.
  app.post(WEB+'/twiml',async(req,res)=>{
-  const cfg=V3.settings();
+  const cfg=await runtimeSettings();
   if(!cfg.enabled||!cfg.configured||!signed(req,cfg))return fail(res,403,'VOICE_WEBHOOK_NOT_AUTHORIZED');
   const attemptId=String(req.body?.AttemptId||''),from=String(req.body?.From||'');
   if(!validAttemptId(attemptId)||!/^client:sbc-cc-/.test(from)||
@@ -460,7 +507,7 @@ function register(app,{auth,getContext}){
  });
  // Signed provider events make account history authoritative even if browser exits.
  app.post(WEB+'/status',async(req,res)=>{
-  const cfg=V3.settings();
+  const cfg=await runtimeSettings();
   // Emergency stop disables new calls, not signed status callbacks from calls
   // already in progress; otherwise active sessions can remain locked forever.
   if(!cfg.configured||!signed(req,cfg))return fail(res,403,'VOICE_STATUS_NOT_AUTHORIZED');

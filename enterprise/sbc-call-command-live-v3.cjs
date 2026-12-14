@@ -88,6 +88,48 @@ function settings(env=process.env){
  return {origin,accountSid,apiKeySid,apiKeySecret,appSid,callerId,authToken,configured,
   enabled:activationState==='CONFIGURED',activationState,missingSettings};
 }
+// A dedicated application may be stored in the server-owned vault instead of
+// consuming another hosting environment slot. Never fall back to legacy Voice.
+async function runtimeSettings(readDedicatedSid,env=process.env){
+ const explicit=String(env.SBC_CALL_COMMAND_TWIML_APP_SID||'').trim();
+ let sid=explicit;
+ if(!sid&&typeof readDedicatedSid==='function'){
+  try{sid=String(await readDedicatedSid()||'').trim()}catch{sid=''}
+ }
+ const legacy=String(env.TWILIO_TWIML_APP_SID||'').trim();
+ if(sid&&legacy&&sid.toLowerCase()===legacy.toLowerCase())sid='';
+ return settings({...env,SBC_CALL_COMMAND_TWIML_APP_SID:sid});
+}
+// Owner-triggered provisioning only. Reuse an exact match, never update or
+// repurpose a legacy application, and never place a call during setup.
+async function ensureDedicatedApp(cfg,{request=fetch,legacySid='',beforeCreate=()=>{}}={}){
+ if(!cfg?.origin||!/^AC[0-9a-f]{32}$/i.test(cfg.accountSid)||!cfg.authToken||
+  cfg.missingSettings?.some(key=>key!=='SBC_CALL_COMMAND_TWIML_APP_SID'))throw Error('PROVIDER_CREDENTIALS_REQUIRED');
+ const friendly='SBC Call Command V3',voiceUrl=cfg.origin+'/api/v6606/crm/call-command/twiml';
+ const endpoint='https://api.twilio.com/2010-04-01/Accounts/'+encodeURIComponent(cfg.accountSid)+'/Applications.json';
+ const valid=a=>a&&/^AP[0-9a-f]{32}$/i.test(a.sid)&&a.account_sid===cfg.accountSid&&
+  a.friendly_name===friendly&&a.voice_url===voiceUrl&&a.voice_method==='POST'&&
+  a.voice_caller_id_lookup===false&&a.public_application_connect_enabled===false&&!a.voice_fallback_url&&
+  ![].concat(legacySid).some(s=>s&&String(a.sid).toLowerCase()===String(s).toLowerCase());
+ const json=async(url,method,body)=>{
+  const response=await request(url,{method,redirect:'error',signal:AbortSignal.timeout(8000),
+   headers:{Authorization:'Basic '+Buffer.from(cfg.accountSid+':'+cfg.authToken).toString('base64'),Accept:'application/json',
+    ...(body?{'Content-Type':'application/x-www-form-urlencoded'}:{})},...(body?{body}:{})});
+  if(!response.ok)throw Error('PROVIDER_APP_REQUEST_FAILED');
+  return response.json();
+ };
+ const list=await json(endpoint+'?'+new URLSearchParams({FriendlyName:friendly,PageSize:'50'}),'GET');
+ if(!Array.isArray(list?.applications)||list.next_page_uri!==null)throw Error('PROVIDER_APP_COVERAGE_UNVERIFIED');
+ if(list.applications.length>0){
+  if(list.applications.length!==1||!valid(list.applications[0]))throw Error('PROVIDER_APP_CONFLICT');
+  return list.applications[0].sid;
+ }
+ await beforeCreate();
+ const created=await json(endpoint,'POST',new URLSearchParams({FriendlyName:friendly,VoiceUrl:voiceUrl,
+  VoiceMethod:'POST',VoiceCallerIdLookup:'false',PublicApplicationConnectEnabled:'false'}).toString());
+ if(!valid(created))throw Error('PROVIDER_APP_CREATION_UNVERIFIED');
+ return created.sid;
+}
 // Configuration-only diagnostic: neither a provider probe nor a call permit.
 function systemReadiness({cfg=settings(),databaseReady=false,sdkReady=false,loggingReady=false}={}){
  const holds=[];
@@ -127,5 +169,5 @@ function validateActor(user,row,tenant,staff){
     Number(s.tenantId??s.tenant_id)===Number(tenant)&&s.role==='account_manager'&&s.active!==false);
 }
 module.exports=Object.freeze({authorizationRecord,evaluate,identityFor,dialXml,
- verifyTwilioForm,settings,systemReadiness,voiceToken,parseNotes,isSuppressed,validateActor,phone,
+ verifyTwilioForm,settings,runtimeSettings,ensureDedicatedApp,systemReadiness,voiceToken,parseNotes,isSuppressed,validateActor,phone,
  authKind,revokedKind});
