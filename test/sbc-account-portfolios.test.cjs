@@ -45,6 +45,9 @@ test('owner assigns batches, customer relationship persists, transfers are audit
      }
      return [[...groups.values()],[]];
     }
+    if(sql.startsWith('SELECT id,business_name,status,assigned_to,follow_up,tenant_id FROM sbc_customers')){
+     return [working.filter(c=>c.tenant_id===params[0]&&(params.length===1||c.assigned_to===params[1])).map(c=>({...c,business_name:c.business_name||c.id})),[]];
+    }
     if(/^SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id(?:,account_notes_json)? FROM sbc_customers/.test(sql)){
       return [[...working.filter(c=>c.tenant_id===params[0]&&c.assigned_to===params[1]&&String(c.status).toLowerCase()!=='deleted')
        .map(c=>({id:c.id,business_name:c.business_name||c.id,phone:c.phone||'',status:c.status,assigned_to:c.assigned_to,follow_up:c.follow_up,tenant_id:c.tenant_id,account_notes_json:c.account_notes_json}))],[]];
@@ -192,6 +195,31 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(fu.status,200);
   assert.equal(rows.find(x=>x.id==='c').follow_up,followUpDay);
   assert(events.some(x=>x.customerId==='c'&&String(x.purpose||'').includes('hosting')));
+
+  // Phase 9: scope the queue and close a real CRM commitment only on explicit confirmation.
+  assert.equal((await call('GET',pre+'/followup-queue',null,'guest')).status,401);
+  assert.equal((await call('GET',pre+'/followup-queue',null,'legacy')).status,403);
+  assert.equal((await call('GET',pre+'/followup-queue',null,'m2')).data.data.held.find(x=>x.id==='c').reason,'CRM_RECONCILIATION_REQUIRED');
+  cachedCustomers.push({id:'c',tenantId:5,assignedTo:'m2',status:'Customer'});
+  const fq=await call('GET',pre+'/followup-queue',null,'m2');
+  assert.equal(fq.status,200);assert.equal(fq.data.data.items.find(x=>x.id==='c').dueDate,followUpDay);
+  assert.equal((await call('GET',pre+'/followup-queue',null,'m1')).data.data.items.some(x=>x.id==='c'),false);
+  const resolution={expectedDate:followUpDay,note:'Customer confirmed renewal discussion is resolved.'};
+  assert.equal((await call('POST',pre+'/c/follow-up-complete',resolution,'m1')).status,403);
+  assert.equal((await call('POST',pre+'/c/follow-up-complete',{...resolution,expectedDate:'2026-01-01'},'m2')).status,409);
+  badAudit=true;
+  assert.equal((await call('POST',pre+'/c/follow-up-complete',resolution,'m2')).status,503);
+  badAudit=false;assert.equal(rows.find(x=>x.id==='c').follow_up,followUpDay);
+  const closedFollowup=await call('POST',pre+'/c/follow-up-complete',resolution,'m2');
+  assert.equal(closedFollowup.status,200);assert.equal(closedFollowup.data.durable,true);assert.equal(closedFollowup.data.contactSent,false);
+  assert.equal(rows.find(x=>x.id==='c').follow_up,null);
+  assert.equal(JSON.parse(rows.find(x=>x.id==='c').account_notes_json)[0].outcome,'FOLLOW_UP_COMPLETED');
+  assert.equal((await call('POST',pre+'/c/follow-up-complete',resolution,'m2')).status,409);
+  assert.equal((await call('GET',pre+'/followup-queue',null,'m2')).data.data.items.some(x=>x.id==='c'),false);
+  // Restore fixture date and initial notes so the existing note and interaction assertions remain independent.
+  const fixtureRow=rows.find(x=>x.id==='c');fixtureRow.follow_up=followUpDay;delete fixtureRow.account_notes_json;
+  cachedCustomers.splice(cachedCustomers.findIndex(x=>x.id==='c'),1);
+
   assert.equal((await call('GET',pre+'/summary')).data.managers.some(x=>x.id==='m2'&&x.customers>=1),true);
   assert.equal((await call('GET',pre+'/summary')).data.managers.some(x=>x.id==='legacy'&&/Legacy/.test(x.name)),true);
   assert.equal((await call('POST',pre+'/c/note',{note:'Notes by the previous account manager'},'m1')).status,403);
