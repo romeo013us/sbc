@@ -97,7 +97,7 @@
    '<div class="sbc-cc-v3-guidance"><span aria-hidden="true">✓</span><p id="sbcCcV3Status" role="status" aria-live="polite">Checking the authenticated CRM record…</p></div>'+
    '<p class="sbc-cc-v3-disclaimer">No automated dialing or recording. Twilio charges apply only if a permitted call is placed. Follow applicable calling, DNC and recording rules.</p>'+
    '<div id="sbcCcV3Active" hidden><span class="sbc-cc-v3-live-dot"></span><div><strong>Live call in progress</strong><p>Stay on this account. Listen first, take factual notes, then save one clear outcome below.</p></div></div>'+
-   (role==='owner'?'<details class="sbc-cc-v3-owner" id="sbcCcV3ProviderPanel" hidden><summary>Owner: phone service setup</summary><p>Configure the dedicated Call Command V3 TwiML application using the existing Twilio credentials. The identifier is stored in the encrypted vault; no extra GoDaddy secret or test call is required.</p><button type="button" id="sbcCcV3ProviderSetup">Configure phone service</button><p id="sbcCcV3ProviderResult" role="status" aria-live="polite"></p></details>':'')+
+   (role==='owner'?'<details class="sbc-cc-v3-owner" id="sbcCcV3ProviderPanel" hidden><summary>Owner: phone service setup</summary><p>Configure the dedicated Call Command V3 TwiML application using the existing Twilio credentials. The identifier is stored in the encrypted vault; no extra GoDaddy secret or test call is required.</p><p>Configured webhook: <code id="sbcCcV3ProviderWebhook">Checking…</code></p><button type="button" id="sbcCcV3ProviderSetup">Configure phone service</button><p id="sbcCcV3ProviderResult" role="status" aria-live="polite"></p></details>':'')+
    (role==='owner'?'<details class="sbc-cc-v3-owner"><summary>Owner: verify or revoke calling permission</summary>'+
     '<p>Only record verification after independently checking the phone, applicable Do Not Call rules and lawful outreach basis. This is a seven-day, phone-specific owner attestation—not automated legal verification.</p>'+
     '<form id="sbcCcV3OwnerForm"><label>Prospect time zone<input name="prospectTimeZone" value="America/New_York" required></label>'+
@@ -135,7 +135,7 @@
    const d=await callApi('readiness');
    if(!valid())return;
    readiness=d;note(statusText(d,current.role),!d.liveCallAvailable);
-   const setupPanel=$('sbcCcV3ProviderPanel');if(setupPanel){setupPanel.hidden=!(d.missingSettings||[]).includes('SBC_CALL_COMMAND_TWIML_APP_SID');if(!setupPanel.hidden)setupPanel.open=true;}
+   const setupPanel=$('sbcCcV3ProviderPanel');if(setupPanel){setupPanel.hidden=!(d.missingSettings||[]).includes('SBC_CALL_COMMAND_TWIML_APP_SID');if(!setupPanel.hidden)setupPanel.open=true;const webhook=$('sbcCcV3ProviderWebhook');if(webhook)webhook.textContent=d.webhookUrl||'Public URL not configured';}
    if(pill){pill.textContent=d.liveCallAvailable?'READY':'REVIEW REQUIRED';pill.dataset.ready=String(Boolean(d.liveCallAvailable));}
    controls();
   }catch(e){if(valid()){note('Cannot verify call readiness: '+e.message,true);if(pill)pill.textContent='BLOCKED';controls();}}
@@ -215,11 +215,13 @@
  }
  async function setupProvider(){
   if(!current||current.role!=='owner'||busy||providerSetupBusy)return;
-  if(!W.confirm('Create or reuse the dedicated SBC Call Command V3 TwiML application and securely save its identifier? No calls will be placed.'))return;
+  const webhookUrl=String(readiness?.webhookUrl||'');
+  if(!/^https:\/\//.test(webhookUrl)){note('Public Command Center URL must be configured first.',true);return;}
+  if(!W.confirm('Configure the dedicated SBC Call Command V3 application for this exact published webhook?\n'+webhookUrl+'\nNo calls will be placed.'))return;
   providerSetupBusy=true;controls();
   const result=$('sbcCcV3ProviderResult');if(result)result.textContent='Verifying Twilio application and saving encrypted configuration…';
   try{
-   const d=await api('/api/v6606/crm/call-command/provider-setup',{method:'POST',body:JSON.stringify({confirm:true})});
+   const d=await api('/api/v6606/crm/call-command/provider-setup',{method:'POST',body:JSON.stringify({confirm:true,webhookUrl})});
    if(!d.durable||!d.configured)throw Error('PROVIDER_SETUP_UNCONFIRMED');
    if(result)result.textContent='Configuration saved. Live calling still requires contact verification and a controlled test.';
    await refresh();
