@@ -13,6 +13,7 @@ function authorizationRecord(notes,account,now=new Date()){
   .sort((a,b)=>Date.parse(b.authorizedAt||0)-Date.parse(a.authorizedAt||0));
  if(!records.length||records[0].kind!==authKind)return null;
  const r=records[0];
+ if(r.verificationRole==='account_manager'&&(!r.assignedManagerId||String(r.verifiedBy)!==String(r.assignedManagerId)||String(account.assigned_to??account.assignedTo??'')!==String(r.assignedManagerId)))return null;
  if(!r.verifiedBy||phone(r.phone)!==phone(account.phone)||r.phoneVerified!==true||
   r.dncChecked!==true||r.callingAuthorized!==true||r.consentOrLegalBasisVerified!==true)return null;
  const since=Date.parse(r.authorizedAt||''),expiry=Date.parse(r.expiresAt||'');
