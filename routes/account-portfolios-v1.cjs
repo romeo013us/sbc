@@ -148,9 +148,9 @@ function register(app,{auth,getContext}){
  // It deliberately does not grant Social Studio or telephony privileges.
  app.get('/api/v6606/crm/account-portfolios/mine',auth,async(req,res)=>{
   const x=context(req,res);if(x.denied)return;
-  if(!['account_manager','caller'].includes(req.user.role)||req.user.active===false)
+  if(!['owner','account_manager','caller'].includes(req.user.role)||req.user.active===false)
    return fail(res,403,'ACCOUNT_MANAGER_SESSION_REQUIRED');
-  const uid=String(req.user.id||'');
+  const uid=String(req.user.id||''),ownerView=req.user.role==='owner';
   const u=(x.ctx.db?.users||[]).find(row=>String(row.id)===uid&&
    Number(row.tenantId??row.tenant_id)===x.tenant&&row.role===req.user.role&&row.active!==false);
   if(!u)return fail(res,403,'ACCOUNT_MANAGER_SESSION_REQUIRED');
@@ -158,11 +158,11 @@ function register(app,{auth,getContext}){
   try{
    conn=await x.ctx.mysqlPool.getConnection();
    const [records]=await conn.query(
-    "SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=? AND assigned_to=? AND COALESCE(status,'') <> 'Deleted' ORDER BY created_at DESC,id ASC LIMIT 500",
-    [x.tenant,uid]);
+    "SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=?"+(ownerView?"":" AND assigned_to=?")+" AND COALESCE(status,'') <> 'Deleted' ORDER BY created_at DESC,id ASC LIMIT 500",
+    ownerView?[x.tenant]:[x.tenant,uid]);
    if(!Array.isArray(records)||records.some(row=>Number(row.tenant_id)!==x.tenant||
-    String(row.assigned_to||'')!==uid))throw Error('CRM_ACCOUNT_ASSIGNMENT_MISMATCH');
-   const parity=require('../enterprise/sbc-workstation-parity.cjs')({rows:records,customers:Array.isArray(x.ctx.db?.customers)?x.ctx.db.customers:[],tenantId:x.tenant,managerId:uid});
+    (!ownerView&&String(row.assigned_to||'')!==uid)))throw Error('CRM_ACCOUNT_ASSIGNMENT_MISMATCH');
+   const parity=ownerView?{accounts:[],health:null}:require('../enterprise/sbc-workstation-parity.cjs')({rows:records,customers:Array.isArray(x.ctx.db?.customers)?x.ctx.db.customers:[],tenantId:x.tenant,managerId:uid});
    const parityById=new Map(parity.accounts.map(a=>[a.id,a.status]));
    const accounts=records.map(row=>{
     const cached=(x.ctx.db?.customers||[]).find(c=>String(c.id)===String(row.id)&&
@@ -171,12 +171,12 @@ function register(app,{auth,getContext}){
      cached?.doNotContact===true||cached?.doNotCall===true||cached?.salesSuppressed===true;
     return {id:String(row.id),businessName:String(row.business_name||'').slice(0,220),
      phone:String(row.phone||'').slice(0,80),phoneStatus:!String(row.phone||'').trim()?'missing':SBCVoicePreflightV2.phone(row.phone)?'recorded':'invalid',status:String(row.status||'').slice(0,60),
-     managerId:uid,followUp:row.follow_up||null,doNotContact,phoneReconciliationStatus:parityById.get(String(row.id))||'CACHE_UNAVAILABLE',
+     managerId:ownerView?String(row.assigned_to||''):uid,followUp:row.follow_up||null,doNotContact,phoneReconciliationStatus:parityById.get(String(row.id))||'CACHE_UNAVAILABLE',
      productionFollowups:req.user.role==='account_manager'?ProductionFollowup.forAccount(x.ctx.db?.tasks,x.tenant,String(row.id),uid):[],
      timeline:[]};
    });
    res.setHeader('Cache-Control','no-store');
-   return res.json({ok:true,data:{tenantId:x.tenant,accounts,source:'AUTHORITATIVE_CRM_ASSIGNMENT',
+   return res.json({ok:true,data:{tenantId:x.tenant,accounts,source:ownerView?'AUTHORITATIVE_OWNER_CRM':'AUTHORITATIVE_CRM_ASSIGNMENT',
     socialPermissionsNotInferred:true,legacyCallerReadOnly:req.user.role==='caller',phoneHealth:parity.health}});
   }catch{return fail(res,503,'ACCOUNT_PORTFOLIO_MINE_UNAVAILABLE')}
   finally{try{conn?.release()}catch(_){}}
