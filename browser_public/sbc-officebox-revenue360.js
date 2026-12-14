@@ -1,0 +1,16 @@
+'use strict';
+(()=>{const $=id=>document.getElementById(id),button=$('officeBoxRevenueRefresh'),status=$('officeBoxRevenueStatus'),cards=$('officeBoxRevenueCards'),plans=$('officeBoxRevenuePlans'),managers=$('officeBoxRevenueManagers'),notes=$('officeBoxRevenueNotes');if(!button||!status||!cards||!plans||!managers||!notes)return;
+ const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=String(text);if(cls)node.className=cls;return node;};
+ const money=c=>Number.isSafeInteger(c)&&c>=0?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(c/100):'Unavailable';
+ const count=v=>Number.isSafeInteger(v)&&v>=0?String(v):'Unavailable';
+ function card(label,value,detail){const node=el('article',undefined,'kpi');node.append(el('span',label),el('strong',value),el('small',detail));cards.append(node);}
+ function rows(root,items,label){for(const x of items){const tr=el('tr');for(const v of [label(x),count(x.subscriptions),money(x.mrrCents)])tr.append(el('td',v));root.append(tr);}if(!items.length){const tr=el('tr'),td=el('td','No included records in this view.');td.colSpan=3;tr.append(td);root.append(tr);}}
+ function clear(){cards.replaceChildren();plans.replaceChildren();managers.replaceChildren();notes.textContent='';}
+ async function refresh(){button.disabled=true;clear();status.textContent='Reading acknowledged subscription evidence…';try{
+ const res=await fetch('/api/owner/officebox/revenue360',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});const d=await res.json();if(!res.ok||d?.ok!==true||d.readOnly!==true)throw Error(res.status===403?'Owner access required.':'Subscription evidence unavailable.');
+ status.textContent='Recorded subset · '+d.coverage.replaceAll('_',' ')+' · '+d.asOf+' · '+d.scope;
+ card('Recorded MRR',money(d.recordedMrrCents),'Included production Square monthly rates only');card('Annualized recorded MRR',money(d.recordedArrCents),'12 × recorded monthly rates, not projected cash');card('Active subscriptions',count(d.recordedActiveSubscriptions),'Current paid-period evidence');card('Active businesses',count(d.recordedActiveBusinesses),'Distinct included business records');card('Unresolved orders',count(d.unresolved),'Excluded from recorded MRR');card('Excluded test / other environment',count(d.excluded),'Not customer revenue');card('Paid-through in 7 days',count(d.renewalsWithin7Days),'Boundary, not a payment guarantee');card('Paid-through in 30 days',count(d.renewalsWithin30Days),'Includes 7-day window');card('Canceled / past due / expired',[d.canceled,d.pastDue,d.expired].map(count).join(' / '),'Acknowledged recorded evidence');card('Founding 20 enrollment','Unavailable','Target: '+count(d.founding20?.target)+'; membership not reconciled');card('Company-wide MRR','Unavailable','Direct Office Box Stripe subscriptions not covered');card('CAC · churn · LTV','Unavailable','Historical cohort and cost evidence needed');
+ rows(plans,d.plans||[],x=>x.plan);rows(managers,d.portfolios||[],x=>x.name);notes.textContent=(d.notes||[]).join(' ');
+ }catch(e){clear();status.textContent='Unable to load Office Box revenue: '+e.message;}finally{button.disabled=false;}}
+ button.addEventListener('click',refresh);
+})();
