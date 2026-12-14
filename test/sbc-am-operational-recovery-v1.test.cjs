@@ -1,0 +1,13 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {review}=require('../enterprise/sbc-am-operational-recovery-v1.cjs');
+const now=Date.parse('2026-12-14T22:00:00Z'),at=new Date(now-60000).toISOString();
+const incident={state:'OPEN',affected:1,firstSeenAt:now-120000,changedAt:now-60000,clearCycleAt:null};
+const runtime={mode:'enabled',running:false,heartbeatState:'FRESH',lastCompletedAt:at,lanes:{}};
+const base={now,runtime,writerReady:true,watchdog:{state:'OBSERVED',observedAt:at,incidents:{'outbox:BACKLOG_EXCEPTIONS':incident,'delivery:WORK_REMAINING':incident,'backup:WORK_HELD':incident}}};
+test('uncertain outbound and finance events must never be automatically replayed',()=>{const v=review(base);assert.equal(v.replayAuthorized,false);assert.equal(v.actions.find(x=>x.key==='outbox:BACKLOG_EXCEPTIONS').action,'RECONCILE_PROVIDER_EVIDENCE');});
+test('delivery backlog continues through native bounded supervisor only',()=>{const v=review(base);assert.equal(v.actions.find(x=>x.key==='delivery:WORK_REMAINING').action,'OBSERVE_NATIVE_RECONCILIATION');assert.equal(v.jobsCreated,0);});
+test('backup hold requires restore drill review rather than live restore',()=>{const v=review(base);assert.equal(v.actions.find(x=>x.key==='backup:WORK_HELD').action,'VERIFY_BACKUP_AND_RESTORE_DRILL');assert.equal(v.restoreAuthorized,false);});
+test('stale persisted evidence and writer closure prevent native recovery recommendation',()=>{for(const x of [{...base,writerReady:false},{...base,watchdog:{...base.watchdog,state:'STALE'}},{...base,runtime:{...runtime,heartbeatState:'STALLED'}}]){const v=review(x);assert.equal(v.nativeCycleObserved,false);assert(v.actions.every(a=>a.action!=='OBSERVE_NATIVE_RECONCILIATION'));}});
+test('unknown incident types fail closed and recovered records do not request new work',()=>{const v=review({...base,watchdog:{...base.watchdog,incidents:{'unknown:WORK_HELD':incident,'delivery:WORK_HELD':{...incident,state:'RECOVERED',affected:0}}}});assert.equal(v.actions.length,1);assert.equal(v.actions[0].action,'REVIEW_UNRECOGNIZED_EVIDENCE');});
+test('missing watchdog record is not healthy',()=>{const v=review({...base,watchdog:null});assert.equal(v.state,'EVIDENCE_UNAVAILABLE');assert.equal(v.productionCertified,false);});
