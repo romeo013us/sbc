@@ -923,6 +923,19 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   const business=String(p.businessName||account.businessName||'').trim(),address=String(p.address||'').trim();
   const mapSearch=business?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent([business,address].filter(Boolean).join(' ')):'';
   const external=(url,label)=>url?'<a class="button secondary" href="'+escapeHtml(url)+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(label)+'</a>':'';
+  const assets=[],gaps=[],verify=[];
+  if(r.websiteAssessment==='recorded_website')assets.push('Website recorded — verify current condition');
+  else if(r.websiteAssessment==='research_reported_not_found')gaps.push('Dedicated website — not found in recorded research');
+  else verify.push('Dedicated website — not verified');
+  if(r.googleBusinessPresence==='found')assets.push('Google Business Profile — found in research');
+  else if(r.googleBusinessPresence==='not_found')gaps.push('Google Business Profile — not found in recorded research');
+  else verify.push('Google Business Profile — not verified');
+  if(r.bookingPlatform)assets.push('Booking platform — '+r.bookingPlatform);
+  else verify.push('Online booking — not recorded');
+  if(p.email)assets.push('Business email — recorded');else verify.push('Business email — not recorded');
+  if(p.contactName)assets.push('Contact name — recorded, decision-making role unverified');else verify.push('Decision maker — not recorded');
+  if(p.phone)assets.push('Phone — recorded, check live readiness');else verify.push('Phone — missing from account');
+  const summaryList=(label,rows,empty)=>'<section><h4>'+escapeHtml(label)+'</h4>'+(rows.length?'<ul>'+rows.map(v=>'<li>'+escapeHtml(v)+'</li>').join('')+'</ul>':'<p>'+escapeHtml(empty)+'</p>')+'</section>';
   const noteBlocks=[['Original research notes',r.notes],['Researcher findings',r.sourceNotes],['Verification tasks',r.verificationNotes]].filter(([,v])=>String(v||'').trim());
   const language=account.preferredContactLanguage==='es'?'Spanish':account.preferredContactLanguage==='en'?'English':'Unknown';
   const offer=blockedAccount(account)?'Internal review only. Do not contact.':r.websiteAssessment==='research_reported_not_found'?'If reverified and qualified, discuss Starter Website from $199; confirm current scope and price.':'Verify the current website and business needs before recommending a package.';
@@ -930,7 +943,9 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   host.innerHTML='<div class="sbc-am-pro-grid">'+[['Business',business],['Decision maker / contact',p.contactName||'Not verified'],['Phone',p.phone||'Not recorded'],['Industry',p.industry||'Not recorded'],['Website status',assessment],['Language preference',language],['Research source',r.source||'Not recorded'],['Evidence date',r.evidenceDate||'Not recorded'],['Next follow-up',data.followUp||'Not scheduled']].map(([label,value])=>'<div><strong>'+escapeHtml(label)+'</strong><p>'+escapeHtml(value)+'</p></div>').join('')+'</div>'+
    '<div class="controls">'+external(lookup,'Open recorded Google business link')+external(mapSearch,'Find business on Google Maps (verify match)')+external(website,'Open recorded website')+'</div>'+
    (r.recordedWebsiteStatus?'<p class="muted">Imported CRM status: '+escapeHtml(r.recordedWebsiteStatus)+' · not independent verification.</p>':'')+
-   '<h4>Research notes</h4>'+(noteBlocks.length?noteBlocks.map(([label,value])=>'<p><strong>'+escapeHtml(label)+'</strong></p><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHtml(value)+'</p>').join(''):'<p>No original research notes attached to this account.</p>')+
+   '<div class="sbc-am-pro-grid sbc-lead-research-summary">'+summaryList('What the business has',assets,'No business assets recorded.')+summaryList('What research did not find',gaps,'No documented gaps. Do not assume missing services.')+summaryList('Needs verification',verify,'No additional checks listed.')+'</div>'+
+   (r.opportunityType&&r.opportunityType!=='Unclassified'?'<p><strong>Recorded opportunity:</strong> '+escapeHtml(r.opportunityType)+' · confirm with the business.</p>':'')+
+   '<h4>Original lead research notes</h4>'+(noteBlocks.length?noteBlocks.map(([label,value])=>'<p><strong>'+escapeHtml(label)+'</strong></p><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHtml(value)+'</p>').join(''):'<p>No original research notes attached to this account.</p>')+
    '<h4>Last recorded interactions</h4>'+(notes.length?notes.slice(0,5).map(n=>'<div class="timeline-row"><strong>'+escapeHtml(n.outcome||'CRM note')+'</strong><p>'+escapeHtml(n.note)+'</p><small>'+escapeHtml(n.createdAt)+' · '+escapeHtml(n.authorName)+'</small></div>').join(''):'<p>No account interactions recorded yet.</p>')+
    '<h4>Sales opportunity and opening</h4><p>'+escapeHtml(offer)+'</p><p>'+escapeHtml(opener)+'</p><p class="muted">Recorded details and research do not authorize calling or establish consent. Do not claim a website is missing until verified.</p>';
  }
