@@ -10,7 +10,7 @@
 })(typeof window!=='undefined'?window:{},function(){
  'use strict';
  let W=null,host=null,current=null,call=null,device=null,busy=false,connecting=false,muted=false,providerSetupBusy=false,audioCheckBusy=false,
-  timer=null,startedAt=0,requestId='',prepared=null,readiness=null,attemptEpoch=0,readinessEpoch=0;
+  timer=null,startedAt=0,requestId='',prepared=null,readiness=null,attemptEpoch=0,readinessEpoch=0,qaBusy=false,qaState='';
  const $=id=>W?.document?.getElementById(id);
  const escapeHtml=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  function note(s,error=false){const n=$('sbcCcV3Status');if(n){n.textContent=String(s);n.dataset.error=String(Boolean(error));}}
@@ -22,6 +22,7 @@
    const el=$(id);if(el)el.disabled=disabled;
   }
   const active=$('sbcCcV3Active');if(active)active.hidden=!busy;
+  for(const [id,disabled] of [['sbcCcV3Consent',!call||!prepared||qaBusy||!!qaState],['sbcCcV3Decline',!call||!prepared||qaBusy||!!qaState],['sbcCcV3Withdraw',!call||!prepared||qaBusy||qaState!=='CONSENT_REPORTED']]){const e=$(id);if(e)e.disabled=disabled;}
   const mute=$('sbcCcV3Mute');if(mute)mute.textContent=muted?'Unmute microphone':'Mute microphone';
   const keypad=$('sbcCcV3Digits');if(keypad){keypad.hidden=false;keypad.querySelectorAll('[data-sbc-v3-digit]').forEach(button=>{button.disabled=!call;});}
   const clock=$('sbcCcV3Timer');if(clock&&!busy){clock.textContent='00:00'}
@@ -133,6 +134,7 @@
    '<div class="sbc-cc-v3-guidance"><span aria-hidden="true">✓</span><p id="sbcCcV3Status" role="status" aria-live="polite">Checking phone service and contact restrictions…</p><button type="button" id="sbcCcV3Recheck" hidden>Retry check</button></div>'+
    '<p class="sbc-cc-v3-disclaimer">No automated dialing or recording. Twilio charges apply only if a permitted call is placed. Follow applicable calling, DNC and recording rules.</p>'+
    '<div id="sbcCcV3Active" hidden><span class="sbc-cc-v3-live-dot"></span><div><strong>Live call in progress</strong><p>Stay on this account. Listen first, take factual notes, then save one clear outcome below.</p></div></div>'+
+   '<details><summary>Recording consent &amp; QA · recording disabled</summary><p>No audio is captured in this release. If documenting consent for this call, ask every participant: May SBC record this call for training and quality assurance? You may decline or withdraw permission at any time, and we can continue without recording.</p><button type="button" id="sbcCcV3Consent" disabled>All parties agreed</button><button type="button" id="sbcCcV3Decline" disabled>Declined / not granted</button><button type="button" id="sbcCcV3Withdraw" disabled>Withdraw consent</button><p id="sbcCcV3QaStatus" role="status">No consent evidence saved. Recording disabled.</p></details>'+
    (role==='owner'?'<details class="sbc-cc-v3-owner" id="sbcCcV3ProviderPanel" hidden><summary>Owner: phone service setup</summary><p>Configure the dedicated Call Command V3 TwiML application using the existing Twilio credentials. The identifier is stored in the encrypted vault; no extra GoDaddy secret or test call is required.</p><p>Configured webhook: <code id="sbcCcV3ProviderWebhook">Checking…</code></p><button type="button" id="sbcCcV3ProviderSetup">Configure phone service</button><p id="sbcCcV3ProviderResult" role="status" aria-live="polite"></p></details>':'')+
    (!manual&&role==='account_manager'?'<div class="sbc-cc-v3-control"><button type="button" id="sbcCcV3Spanish">Spanish speaker — route to Spanish Call Station</button></div>':'')+
    '<details class="sbc-cc-v3-history"><summary>Provider-verified call history</summary>'+
@@ -200,7 +202,7 @@
  }
  function cleanupCall(){
   ++attemptEpoch;clearTimer();const oldCall=call,oldDevice=device;
-  call=null;device=null;busy=false;connecting=false;muted=false;
+  call=null;device=null;busy=false;connecting=false;muted=false;qaBusy=false;qaState='';
   const pending=prepared;prepared=null;cancelPrepared(pending);
   try{oldCall?.disconnect?.()}catch{}
   try{oldDevice?.destroy?.()}catch{}
@@ -271,6 +273,19 @@
   }catch(e){if(result)result.textContent='Phone service setup not confirmed: '+e.message;}
   finally{providerSetupBusy=false;controls();}
  }
+ async function saveQa(action){
+  if(!call||!prepared||qaBusy)return;
+  if(action==='consent'&&!W.confirm('Confirm every participant affirmatively agreed after hearing the disclosure. This logs your attestation only; no recording will start.'))return;
+  const p=prepared,epoch=attemptEpoch,target=$('sbcCcV3QaStatus');qaBusy=true;controls();
+  try{
+   const body=action==='consent'?{action,allPartiesAgreed:true,disclosureVersion:'SBC_QA_DISCLOSURE_V1'}:{action};
+   const d=await api('/api/v6606/crm/call-command/qa/'+encodeURIComponent(p.attemptId)+'/consent',{method:'POST',body:JSON.stringify(body)});
+   if(epoch!==attemptEpoch||prepared!==p)return;
+   if(d.durable!==true||d.recordingEnabled!==false||d.audioAvailable!==false)throw Error('QA_SAVE_UNCONFIRMED');
+   qaState=d.result.state;target.textContent=qaState.replace(/_/g,' ')+' · saved. No audio recorded.';
+  }catch(e){if(epoch===attemptEpoch&&target)target.textContent='Consent not confirmed: '+e.message+'. Continue without recording.';}
+  finally{if(epoch===attemptEpoch){qaBusy=false;controls();}}
+ }
  function onClick(e){
   const el=e.target.closest('button');if(!el||!host?.contains(el))return;
   if(el.id==='sbcCcV3Recheck')return void refresh();
@@ -278,6 +293,9 @@
   if(el.id==='sbcCcV3ProviderSetup')return void setupProvider();
   if(el.id==='sbcCcV3Call')return void start();
   if(el.id==='sbcCcV3End')return void end();
+  if(el.id==='sbcCcV3Consent')return void saveQa('consent');
+  if(el.id==='sbcCcV3Decline')return void saveQa('decline');
+  if(el.id==='sbcCcV3Withdraw')return void saveQa('withdraw');
   if(el.id==='sbcCcV3Mute')return void mute();
   if(el.id==='sbcCcV3History')return void history();
   if(el.id==='sbcCcV3Spanish'){
