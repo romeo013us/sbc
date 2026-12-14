@@ -14,8 +14,14 @@ function database(opts={}){
    return [[customer,customerOther].filter(c=>c.tenant_id===args[0]&&c.id===args[1])];
   }
   if(sql.startsWith('INSERT INTO sbc_customer_design_briefs_v1')){
+   if(opts.insertUnconfirmed)return [{affectedRows:0}];
    const [id,tenant_id,customer_id,kind,token_hash,status,requested_by,created_at,expires_at]=args;
    rows.push({id,tenant_id,customer_id,kind,token_hash,status,requested_by,created_at,expires_at,answers_json:null,submitted_at:null,reviewed_at:null});wrote++;return [{affectedRows:1}];
+  }
+  if(sql.startsWith('SELECT id FROM sbc_customer_design_briefs_v1 WHERE tenant_id=? AND id=? AND customer_id=?')){
+   if(opts.readbackMissing)return [[]];
+   if(opts.readbackMismatch)return [[{id:'other_request'}]];
+   return [rows.filter(b=>b.tenant_id===args[0]&&b.id===args[1]&&b.customer_id===args[2]&&b.kind===args[3]&&b.token_hash===args[4]&&b.status===args[5]&&b.requested_by===args[6]&&b.expires_at>args[7]).map(b=>({id:b.id}))];
   }
   if(sql.includes('JOIN sbc_customers c')){
    return [rows.filter(b=>b.token_hash===args[0]).map(b=>({...b,business_name:[customer,customerOther].find(c=>c.id===b.customer_id)?.business_name}))];
@@ -112,4 +118,18 @@ test('design request schema absence returns safe owner-actionable 503 instead of
   assert.equal(created.body.code,'DESIGN_REQUEST_SCHEMA_NOT_READY');
   assert.equal(s.db.writes,0,'do not create phantom requests without approved schema setup');
  }finally{await s.close()}
+});
+
+test('design request does not issue a bearer link for an unconfirmed insert or mismatched durable readback',async()=>{
+ for(const opts of [{insertUnconfirmed:true},{readbackMissing:true},{readbackMismatch:true}]){
+  const s=await server(opts);
+  try{
+   const result=await s.ask('POST','/api/sbc/design-briefs',{customerId:'cust_1',kind:'WEBSITE'},'manager');
+   assert.equal(result.status,503);
+   assert.equal(result.body.code,'DESIGN_REQUEST_WRITE_UNCONFIRMED');
+   assert.equal(Object.hasOwn(result.body,'urlPath'),false);
+   assert.equal(Object.hasOwn(result.body,'id'),false);
+   assert.equal(s.db.writes,opts.insertUnconfirmed?0:1);
+  }finally{await s.close()}
+ }
 });
