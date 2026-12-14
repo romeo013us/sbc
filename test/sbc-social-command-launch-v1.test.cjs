@@ -28,3 +28,14 @@ test('owner workstation rejects unauthorized render and escapes content',()=>{
  assert.match(h,/Social Command 360/);assert.match(h,/Unknown/);assert.doesNotMatch(h,/<script>/);assert.match(h,/&lt;bad&gt;/);
 });
 test('cutover preview cannot activate and missing evidence remains blocked',()=>{const p=cutoverPreview({});assert.equal(p.ready,false);assert.equal(p.execute,false);assert.equal(p.steps.length,6);});
+test('Instagram transport cannot inspect arbitrary container or replay publishing',async()=>{
+ const account='17841459553160540',base='https://graph.facebook.com/v27.0/'+account;
+ let calls=0;const t=createTransport({credential:async()=>({account,token:'test',authorized:true,incrementalCost:0,expiresAt:now+10000}),now:()=>now,allowWrite:async()=>true,fetchImpl:async(u,o)=>{calls++;return new Response(JSON.stringify(o.method==='GET'?{status_code:'FINISHED'}:u.endsWith('/media')?{id:'123'}:{id:'456'}),{status:200});}});
+ await assert.rejects(t.inspectContainer('instagram','123','v27.0'));
+ await t.request('instagram',{method:'POST',url:base+'/media',body:{image_url:'https://sbcmia.com/demo.jpg'}});
+ await assert.rejects(t.request('instagram',{method:'POST',url:base+'/media_publish',body:{creation_id:'123'}}));
+ assert.equal(await t.inspectContainer('instagram','123','v27.0'),'FINISHED');
+ await t.request('instagram',{method:'POST',url:base+'/media_publish',body:{creation_id:'123'}});
+ await assert.rejects(t.request('instagram',{method:'POST',url:base+'/media_publish',body:{creation_id:'123'}}));
+ assert.equal(calls,3);
+});
