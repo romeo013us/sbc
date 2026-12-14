@@ -508,3 +508,5 @@ test('daily call coaching renders verified outcomes and distinguishes unknown du
 });
 
 require('./sbc-am-visible-shift-clock.test.cjs');
+
+require('./sbc-owner-portfolio-entry.test.cjs');
