@@ -15,8 +15,8 @@ function publicationGate(input={}){
  const blockers=[];
  if(input.owner!=='native')blockers.push('NATIVE_NOT_OWNER');
  for(const key of ['legacyStopped','zeroCostVerified','providerAuthorized','historyFresh','historyComplete','confirmedMissing','atomicClaim','assetApproved'])if(input[key]!==true)blockers.push(key);
- if(input.incrementalCost!==undefined&&input.incrementalCost!==0)blockers.push('COST_NOT_ZERO');
- if(input.receiptId||!['NOT_SUBMITTED',undefined].includes(input.state))blockers.push('SUBMISSION_EXISTS_OR_UNCERTAIN');
+ if(input.incrementalCost!==0)blockers.push('COST_NOT_ZERO');
+ if(input.receiptId||input.state!=='NOT_SUBMITTED')blockers.push('SUBMISSION_EXISTS_OR_UNCERTAIN');
  return {allowed:blockers.length===0,blockers};
 }
 module.exports={latestSlot,publicationGate};
