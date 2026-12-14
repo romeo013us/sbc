@@ -272,7 +272,8 @@ function register(app,{auth,getContext}){
    loggingReady=databaseReady&&typeof ctx.recoveryRequired==='function'&&ctx.recoveryRequired()===false;
   }catch{}finally{try{conn?.release()}catch{}}
   const sdk=getTwilio();
-  const data=V3.systemReadiness({cfg:await runtimeSettings(ctx),databaseReady,loggingReady,sdkReady:typeof sdk?.jwt?.AccessToken==='function'&&typeof sdk?.validateRequest==='function'});
+  const cfg=await runtimeSettings(ctx);
+  const data={...V3.systemReadiness({cfg,databaseReady,loggingReady,sdkReady:typeof sdk?.jwt?.AccessToken==='function'&&typeof sdk?.validateRequest==='function'}),webhookUrl:configPublic(cfg).webhookUrl};
   return res.json({ok:true,data,checkedAt:new Date().toISOString()});
  });
  // Supervisor 360 phase 1: read-only owner status from existing durable attempts.
