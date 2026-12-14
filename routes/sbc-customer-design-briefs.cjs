@@ -60,9 +60,13 @@ function register(app,{auth,getContext,tenantForRead}={}){
    const c=await customerAccess(ctx,tenant,req,id);
    const token=CONTRACT.generateToken(),hash=CONTRACT.hashToken(token),requestId='brief_'+randomBytes(12).toString('hex');
    const now=new Date(),expires=new Date(now.getTime()+14*86400000);
-   await ctx.mysqlPool.query(
+   const [inserted]=await ctx.mysqlPool.query(
     'INSERT INTO '+SCHEMA+' (id,tenant_id,customer_id,kind,token_hash,status,requested_by,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?)',
     [requestId,tenant,id,kind,hash,'OPEN',String(req.user.id||''),now,expires]);
+   if(inserted?.affectedRows!==1)throw Object.assign(Error('DESIGN_REQUEST_WRITE_UNCONFIRMED'),{status:503});
+   const [saved]=await ctx.mysqlPool.query('SELECT id FROM '+SCHEMA+' WHERE tenant_id=? AND id=? AND customer_id=? AND kind=? AND token_hash=? AND status=? AND requested_by=? AND expires_at>? LIMIT 2',
+    [tenant,requestId,id,kind,hash,'OPEN',String(req.user.id||''),now]);
+   if(saved?.length!==1||saved[0]?.id!==requestId)throw Object.assign(Error('DESIGN_REQUEST_WRITE_UNCONFIRMED'),{status:503});
    res.setHeader('Cache-Control','private, no-store');
    return res.status(201).json({ok:true,id:requestId,kind,businessName:c.business_name,status:'OPEN',urlPath:'/request/'+token,expiresAt:expires.toISOString(),
     sent:false,notice:'Copy and send this link yourself. No email or SMS was sent automatically.'});
