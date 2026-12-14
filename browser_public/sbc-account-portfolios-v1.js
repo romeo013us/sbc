@@ -88,6 +88,56 @@ function bindPhoneRepair(candidates,uid,actor,tenant,parityButton){
   finally{if(form.isConnected&&pending)b.disabled=false;}
  });
 }
+function dailyCoachingPanel(data,requestedDate,people){
+ if(data?.ok!==true||data.date!==requestedDate||data.timeZone!=='UTC'||data.source!=='SIGNED_TWILIO_AND_MYSQL'||!Array.isArray(data.managers))throw Error('COACHING_EVIDENCE_UNCONFIRMED');
+ const keys=['attempts','connected','completed','busy','noAnswer','failed','canceled','pending','knownDurationSeconds','durationKnownCount'];
+ const seen=new Set();
+ for(const row of data.managers){
+  if(!row||typeof row.actorId!=='string'||!row.actorId||seen.has(row.actorId)||keys.some(k=>!Number.isSafeInteger(row[k])||row[k]<0)||row.connected>row.attempts||row.completed+row.pending!==row.attempts||row.durationKnownCount>row.attempts||row.busy+row.noAnswer+row.failed+row.canceled>row.completed)throw Error('COACHING_EVIDENCE_INCONSISTENT');
+  seen.add(row.actorId);
+ }
+ const rows=data.managers.slice().sort((a,b)=>b.attempts-a.attempts||a.actorId.localeCompare(b.actorId));
+ const managerName=id=>{const m=people.filter(p=>String(p.id)===id);return m.length===1?(m[0].name||m[0].username||id):id;};
+ const pct=(n,d)=>d?Math.round(n*100/d)+'%':'—';
+ const duration=(n,d)=>d?Math.round(n/d)+' s':'Unknown';
+ const totals=Object.fromEntries(keys.map(k=>[k,rows.reduce((n,r)=>n+r[k],0)]));
+ if(Object.values(totals).some(n=>!Number.isSafeInteger(n)))throw Error('COACHING_EVIDENCE_INCONSISTENT');
+ const prompts=[];
+ if(totals.pending)prompts.push('Review pending calls before interpreting final outcomes.');
+ if(totals.failed)prompts.push('Inspect provider-reported failures and headset or service readiness; do not count technical failures as employee rejection.');
+ if(totals.noAnswer||totals.busy)prompts.push('Review callback timing and whether follow-ups were documented; an unanswered call is not a failed sale.');
+ if(totals.connected)prompts.push('Ask the manager what discovery questions worked, what the business needed, and which next step was agreed.');
+ if(!prompts.length)prompts.push('Review the next work session when provider evidence becomes available.');
+ return '<p><strong>'+esc(requestedDate)+' · UTC reporting day</strong> · Signed provider evidence and stored call attempts only.</p>'+
+  '<p><strong>'+totals.attempts+'</strong> attempts · <strong>'+totals.connected+'</strong> connected · <strong>'+pct(totals.connected,totals.attempts)+'</strong> observed connection rate · <strong>'+totals.pending+'</strong> pending</p>'+
+  (rows.length?'<div class="table-wrap"><table class="table"><thead><tr><th>Manager / actor</th><th>Attempts</th><th>Connected</th><th>Connection rate</th><th>Completed</th><th>No answer</th><th>Busy</th><th>Provider failure</th><th>Canceled</th><th>Pending</th><th>Mean reported duration</th><th>Duration evidence</th></tr></thead><tbody>'+
+   rows.map(r=>'<tr><td>'+esc(managerName(r.actorId))+'</td><td>'+r.attempts+'</td><td>'+r.connected+'</td><td>'+pct(r.connected,r.attempts)+'</td><td>'+r.completed+'</td><td>'+r.noAnswer+'</td><td>'+r.busy+'</td><td>'+r.failed+'</td><td>'+r.canceled+'</td><td>'+r.pending+'</td><td>'+duration(r.knownDurationSeconds,r.durationKnownCount)+'</td><td>'+r.durationKnownCount+' of '+r.attempts+'</td></tr>').join('')+'</tbody></table></div>':'<p>No qualifying call attempts recorded for this UTC day.</p>')+
+  '<h4>Coaching discussion</h4><ul>'+prompts.map(p=>'<li>'+esc(p)+'</li>').join('')+'</ul>'+
+  '<p class="mini">Duration averages include only attempts with reported duration; missing duration is unknown. Pending calls can change. Connection rate is not a conversion rate, and completed does not identify who ended the call. No audio recording, quality score, sales total or employee pay determination is inferred from these records.</p>';
+}
+function bindDailyCoaching(people){
+ const btn=document.getElementById('sbcDailyCoachingRun'),date=document.getElementById('sbcDailyCoachingDate'),host=document.getElementById('sbcDailyCoachingResult');
+ if(!btn||!date||!host)return;
+ let epoch=0;
+ date.value=new Date().toISOString().slice(0,10);
+ date.addEventListener('change',()=>{epoch++;btn.disabled=false;host.textContent='Reporting date changed. Run review for the selected UTC day.';});
+ btn.addEventListener('click',async()=>{
+  if(!owner()||btn.disabled)return;
+  const day=String(date.value||''),parsed=new Date(day+'T00:00:00Z');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==day){host.textContent='Choose a valid UTC date.';return;}
+  const seq=++epoch,actor=String(window.state.me.id||''),tenant=String(window.state.me.tenantId??window.state.me.tenant_id??'');
+  const current=()=>seq===epoch&&host.isConnected&&owner()&&String(window.state.me.id||'')===actor&&String(window.state.me.tenantId??window.state.me.tenant_id??'')===tenant&&date.value===day;
+  btn.disabled=true;host.textContent='Reading stored provider call evidence…';
+  try{
+   const response=await fetch('/api/v6606/crm/call-command/owner/daily-review?date='+encodeURIComponent(day),{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
+   const data=await response.json().catch(()=>({}));
+   if(!current())return;
+   if(!response.ok)throw Error(data.code||'CALL_REVIEW_UNAVAILABLE');
+   host.innerHTML=dailyCoachingPanel(data,day,people);
+  }catch(e){if(current())host.textContent='Daily review unavailable: '+String(e.message||e)+'. This does not mean zero calls.';}
+  finally{if(current())btn.disabled=false;}
+ });
+}
 function open(accountId){
  if(!owner())return;
  const db=window.state?.data||{},people=(db.users||[]).filter(u=>u.active!==false&&u.role==='account_manager');
@@ -98,6 +148,7 @@ function open(accountId){
   '<h2>SBC Account Manager Portfolios</h2>'+
   '<p>Account Manager first: all new assignments go to active Account Managers. Historical caller assignments remain intact until an owner-authorized transfer. No prior CRM history is removed.</p>'+
   '<div id="sbcPortfolioSummary" role="status">Loading authoritative portfolio counts…</div>'+
+  '<section aria-label="Daily call performance and coaching" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Call Evidence &amp; Coaching 360</h3><p>Review factual call activity and coach the relationship, not the script. Owner-only, read-only, no paid AI.</p><label>Reporting date (UTC)<input type="date" id="sbcDailyCoachingDate"></label><button id="sbcDailyCoachingRun" type="button" class="btn">Run daily call review</button><div id="sbcDailyCoachingResult" role="status" aria-live="polite">No review loaded. Select a date and run review.</div></section>'+
 
   '<section aria-label="Account Manager launch audit" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0;background:transparent;color:inherit">'+
    '<h3>Account Manager Launch Readiness · V6</h3>'+
@@ -132,6 +183,7 @@ function open(accountId){
   '<p id="sbcPortfolioStatus" role="status" aria-live="polite" style="margin-top:16px">Ready. No portfolio changes have been made.</p></section>';
  if(typeof window.openModal!=='function')return;
  window.openModal('Account Manager Portfolios',html);
+ bindDailyCoaching(people);
  const allocationButton=document.getElementById('sbcAllocationPreview'),allocationResults=document.getElementById('sbcAllocationResults');
  allocationButton?.addEventListener('click',async()=>{
   if(!owner()||!allocationResults||allocationButton.disabled)return;

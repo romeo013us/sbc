@@ -481,3 +481,28 @@ test('phone setup failure remains visible after automatic readiness refresh',asy
  assert.doesNotMatch(nodes.sbcCallProviderResult.textContent,/PROVIDER_APP_REQUEST_FAILED/);
  assert.equal(ui,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-portfolios-v1.js'),'utf8'));
 });
+
+test('daily call coaching renders verified outcomes and distinguishes unknown duration from zero',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const ui=fs.readFileSync(path.join(__dirname,'../public/sbc-account-portfolios-v1.js'),'utf8');
+ const start=ui.indexOf('function dailyCoachingPanel('),end=ui.indexOf('\nfunction bindDailyCoaching(',start);
+ assert.ok(start>=0&&end>start);
+ const render=new Function('esc',ui.slice(start,end)+';return dailyCoachingPanel;')(v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])));
+ const base={ok:true,date:'2026-12-14',timeZone:'UTC',source:'SIGNED_TWILIO_AND_MYSQL'};
+ const row={actorId:'m1',attempts:5,connected:2,completed:4,busy:1,noAnswer:1,failed:0,canceled:0,pending:1,knownDurationSeconds:120,durationKnownCount:2};
+ const html=render({...base,managers:[row]},base.date,[{id:'m1',name:'Manager <Test>'}]);
+ assert.match(html,/Manager &lt;Test&gt;/);
+ assert.match(html,/40%/);
+ assert.match(html,/60 s/);
+ assert.match(html,/2 of 5/);
+ assert.match(html,/No audio recording/);
+ assert.match(render({...base,managers:[{...row,knownDurationSeconds:0,durationKnownCount:0}]},base.date,[]),/Unknown/);
+ assert.match(render({...base,managers:[]},base.date,[]),/No qualifying call attempts/);
+ assert.throws(()=>render({...base,date:'2026-12-13',managers:[row]},base.date,[]));
+ assert.throws(()=>render({...base,managers:[{...row,connected:6}]},base.date,[]));
+ assert.throws(()=>render({...base,managers:[row,row]},base.date,[]));
+ assert.throws(()=>render({...base,managers:[{...row,attempts:-1}]},base.date,[]));
+ assert.match(ui,/\/api\/v6606\/crm\/call-command\/owner\/daily-review/);
+ assert.match(ui,/id="sbcDailyCoachingRun"/);
+ assert.equal(ui,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-portfolios-v1.js'),'utf8'));
+});
