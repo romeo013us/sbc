@@ -27,3 +27,12 @@ test('manager-specific research backlog exposes only eligible selected-manager r
  assert.match(s,/sbcOwnerPhoneBacklog\(tenant,managerId\)/);
  assert.match(u,/sbcManagerResearchReview/);assert.match(u,/phone-research-backlog\/assign/);
 });
+
+test('owner phone backlog accepts matching invalid phone evidence but not source disagreement',()=>{
+ const plan=require('../enterprise/sbc-phone-research-handoffs.cjs').planOwnerBacklog;
+ const rows=[{id:'a',tenant_id:1,business_name:'Alpha',phone:'123',assigned_to:'jm',status:'Lead'},{id:'b',tenant_id:1,business_name:'Beta',phone:'123',assigned_to:'jm',status:'Lead'},{id:'c',tenant_id:1,business_name:'Gamma',phone:'123',assigned_to:'jm',status:'Lead'}];
+ const customers=rows.map(r=>({id:r.id,tenantId:1,businessName:r.business_name,phone:r.phone,assignedTo:r.assigned_to,status:r.status}));
+ customers[1].phone='+13055550123';customers[2].phone='456';
+ const x=plan({tenant:1,rows,customers,tasks:[],persistedTasks:[],managerId:'jm'});
+ assert.equal(x.missing,3);assert.equal(x.held,2);assert.deepEqual(x.candidates.map(x=>x.id),['a']);
+});
