@@ -34,7 +34,7 @@ test('account briefing never treats missing data as a sales opportunity or permi
  const {apexBrief}=helpers();
  assert.equal(apexBrief('training',{id:'a'},'2026-12-07'),null);
  const a=apexBrief('verified',{id:'a',status:'Lead'},'2026-12-07');
- assert.equal(a.contact,'Unverified — review call readiness');assert.equal(a.followup,'No valid follow-up recorded');assert.equal(a.historyCount,null);
+ assert.equal(a.contact,'Check Call Console for live readiness');assert.equal(a.followup,'No valid follow-up recorded');assert.equal(a.historyCount,null);
  const b=apexBrief('verified',{id:'b',status:'DNC',followUp:'2026-12-06',timeline:[{}]},'2026-12-07');
  assert.equal(b.contact,'Restricted — internal review only');assert.equal(b.action,'Review restriction with owner; do not contact.');
  assert.equal(b.followup,'Overdue · 2026-12-06');assert.equal(b.historyCount,null);

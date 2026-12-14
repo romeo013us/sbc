@@ -75,7 +75,7 @@
   if(review.length)parts.push('Contact review: '+review.map(readableReason).map(sentence).join(' '));
   const other=reasons.filter(x=>!system.has(x)&&!contact.has(x));
   if(other.length)parts.push('Other holds: '+other.map(readableReason).map(sentence).join(' '));
-  return 'Calling is unavailable: '+(parts.join(' ')||'Owner verification required.');
+  return 'Calling is unavailable: '+(parts.join(' ')||'Refresh call readiness.');
  }
  async function checkMicrophone(mediaDevices){
   if(typeof mediaDevices?.getUserMedia!=='function')throw Error('Microphone access unavailable; use a supported browser on HTTPS.');
@@ -106,9 +106,9 @@
   const es=lang==='es';
   const name=escapeHtml(account.businessName||account.business_name||account.name||'Selected business');
   const phone=escapeHtml(account.phone||'Phone pending verification');
-  return '<section class="sbc-cc-v3" aria-label="SBC verified live calling">'+
+  return '<section class="sbc-cc-v3" aria-label="SBC live calling">'+
    '<div class="sbc-cc-v3-focus"><span>FOCUS MODE</span><strong>'+name+'</strong><small>'+phone+'</small></div>'+
-   '<div class="sbc-cc-v3-head"><div><p class="sbc-cc-v3-kicker">SBC CALL COMMAND / VERIFIED MANUAL DIALER</p>'+
+   '<div class="sbc-cc-v3-head"><div><p class="sbc-cc-v3-kicker">SBC CALL COMMAND / '+(manual?'VERIFIED MANUAL DIALER':'ASSIGNED ACCOUNT CALLING')+'</p>'+
    '<h4>'+(es?'Consola de llamada':'Call Console')+'</h4>'+
    '<p>'+(es?'Una cuenta, una conversación y un próximo paso claro.':'One conversation, one clear next step.')+'</p></div>'+
    '<span class="sbc-cc-v3-pill" id="sbcCcV3Pill">CHECKING</span></div>'+
@@ -152,7 +152,7 @@
    if(!valid())return;
    readiness=d;note(statusText(d,current.role),!d.liveCallAvailable);
    const setupPanel=$('sbcCcV3ProviderPanel');if(setupPanel){setupPanel.hidden=!(d.missingSettings||[]).includes('SBC_CALL_COMMAND_TWIML_APP_SID');if(!setupPanel.hidden)setupPanel.open=true;const webhook=$('sbcCcV3ProviderWebhook');if(webhook)webhook.textContent=d.webhookUrl||'Public URL not configured';}
-   if(pill){pill.textContent=d.liveCallAvailable?'READY':'REVIEW REQUIRED';pill.dataset.ready=String(Boolean(d.liveCallAvailable));}
+   if(pill){pill.textContent=d.liveCallAvailable?'READY':d.reasons?.includes('OUTSIDE_CALL_WINDOW')?'AFTER HOURS':'CALL ON HOLD';pill.dataset.ready=String(Boolean(d.liveCallAvailable));}
    controls();
   }catch(e){if(valid()){note('Cannot verify call readiness: '+e.message,true);if(pill)pill.textContent='BLOCKED';controls();}}
  }
