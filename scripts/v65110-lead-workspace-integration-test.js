@@ -31,6 +31,7 @@ const expected = [
   'GET /api/v6606/crm/account-portfolios/call-system-readiness',
   'GET /api/v6606/crm/account-portfolios/workstation-parity/:managerId',
   'POST /api/v6606/crm/account-portfolios/assign-batch',
+  'POST /api/v6606/crm/account-portfolios/replenish',
   'POST /api/v6606/crm/account-portfolios/:id/transfer',
   'POST /api/v6606/crm/account-portfolios/:id/follow-up',
   'GET /api/v6606/crm/account-portfolios/:id/history',
@@ -53,10 +54,14 @@ const expected = [
   'POST /api/v6606/crm/call-command/manual/revoke',
   'POST /api/v6606/crm/call-command/manual/start',
   'POST /api/v6606/crm/call-command/provider-setup',
+  'POST /api/v6606/crm/call-command/qa/:attemptId/consent',
+  'POST /api/v6606/crm/call-command/qa/:attemptId/review',
+  'GET /api/v6606/crm/call-command/owner/qa',
   'POST /api/v6606/crm/call-command/twiml',
   'POST /api/v6606/crm/call-command/status',
   'GET /api/v6606/crm/account-portfolios/:id/call-history',
   'GET /api/v6606/crm/call-command/supervisor',
+  'GET /api/v6606/crm/call-command/owner/daily-report',
   'GET /api/v6606/crm/call-command/owner/daily-review',
   'GET /api/v566/crm/customer-360/:id',
   'GET /api/v566/crm/customer-360-relational/:id',
@@ -106,6 +111,16 @@ async function main() {
   await reviewRoute.handlers.at(-1)({user:{role:'owner',active:true,tenantId:1},query:{}},unscopedReview);
   assert.equal(unscopedReview.statusCode,403,'daily review requires tenant context');
   assert.equal(recoveryConnections,0,'unauthorized daily review never reaches SQL');
+
+  const qaOwner=findHandler(bootApp,'GET','/api/v6606/crm/call-command/owner/qa');
+  const qaDenied=mockResponse();
+  await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>qaOwner({user:{role:'account_manager',active:true,tenantId:1}},qaDenied));
+  assert.equal(qaDenied.statusCode,403,'QA evidence is owner only');
+  const qaConsent=findHandler(bootApp,'POST','/api/v6606/crm/call-command/qa/:attemptId/consent');
+  const qaLocked=mockResponse();
+  await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>qaConsent({user:{role:'account_manager',active:true,tenantId:1},params:{attemptId:'ccv3_'+'a'.repeat(32)},body:{action:'consent'}},qaLocked));
+  assert.equal(qaLocked.statusCode,423,'consent writes blocked during recovery');
+  assert.equal(recoveryConnections,0,'unauthorized or locked QA never reaches SQL');
 
   // Dedicated provider setup is an explicit owner-only write, not a public
   // webhook or staff operation. Keep the exact route inventory strict.

@@ -767,6 +767,30 @@ function register(app,{auth,getContext}){
    return res.json({ok:true,date,timeZone:'UTC',source:'SIGNED_TWILIO_AND_MYSQL',managers:[...grouped.values()]});
   }catch{return fail(res,503,'CALL_REVIEW_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
  });
+ // Phase 7: regenerate daily owner evidence on read; never mutate records or payroll.
+ app.get(WEB+'/owner/daily-report',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  if(req.user?.role!=='owner'||req.user.active===false)return fail(res,403,'OWNER_REQUIRED');
+  const x=selectedContext(req,res,getContext);if(!x)return;
+  if(!x.ctx.recoveryRequired||x.ctx.recoveryRequired())return fail(res,503,'REPORT_SOURCE_UNAVAILABLE');
+  const Report=require('../enterprise/sbc-am-daily-report-v1.cjs');
+  const now=Date.now(),date=String(req.query?.date||Report.day(now));let range;
+  try{range=Report.bounds(date);if(date>Report.day(now))throw Error('FUTURE_REPORT');}catch{return fail(res,400,'INVALID_REPORT_DATE');}
+  let conn;
+  try{
+   conn=await x.ctx.mysqlPool.getConnection();
+   const sql='SELECT id,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND created_at>=? AND created_at<? ORDER BY created_at DESC LIMIT 5001';
+   const [calls]=await conn.query(sql,[x.tenant,TYPE,range.start,range.end]);
+   const [manual]=await conn.query(sql,[x.tenant,'account_manual_interaction',range.start,range.end]);
+   if(!Array.isArray(calls)||!Array.isArray(manual)||calls.length>5000||manual.length>5000)return fail(res,503,'REPORT_COVERAGE_INCOMPLETE');
+   const decode=rows=>rows.map(row=>{const m=parseAttempt(row);if(!m||Number(row.tenant_id)!==x.tenant)throw Error('REPORT_EVIDENCE_INVALID');return {...m,id:String(row.id||'')};});
+   const callRows=decode(calls).map(m=>({...m,...evidenceView(m)}));
+   const manualRows=decode(manual);
+   const shifts=x.ctx.db?.settings?.v9?.timeEntries;
+   if(!Array.isArray(shifts)||!Array.isArray(x.ctx.db?.users))return fail(res,503,'REPORT_SHIFT_SOURCE_UNAVAILABLE');
+   return res.json(Report.build({date,tenantId:x.tenant,users:x.ctx.db.users,calls:callRows,outcomes:manualRows,shifts,now}));
+  }catch{return fail(res,503,'DAILY_REPORT_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
+ });
  app.get(ROOT+'/:id/call-history',auth,async(req,res)=>{
   const x=selectedContext(req,res,getContext);if(!x)return;let conn;
   try{

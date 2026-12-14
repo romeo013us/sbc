@@ -11,6 +11,45 @@
  'use strict';
  let W=null,host=null,current=null,call=null,device=null,busy=false,connecting=false,muted=false,providerSetupBusy=false,audioCheckBusy=false,
   timer=null,startedAt=0,requestId='',prepared=null,readiness=null,attemptEpoch=0,readinessEpoch=0,qaBusy=false,qaState='';
+ let ringVolume=20,ringContext=null,ringNodes=[];
+ function clampRingVolume(value){
+  if(value==null||String(value).trim()==='')return 20;
+  const n=Number(value);return Number.isFinite(n)?Math.round(Math.max(0,Math.min(100,n))):20;
+ }
+ function readRingVolume(){
+  try{return clampRingVolume(W.localStorage.getItem('sbc.call.localRingVolume.v1'))}catch{return ringVolume;}
+ }
+ function stopLocalRing(){
+  for(const osc of ringNodes){try{osc.stop()}catch{}try{osc.disconnect()}catch{}}
+  ringNodes=[];
+ }
+ function prepareRingAudio(){
+  try{
+   const Audio=W?.AudioContext||W?.webkitAudioContext;
+   if(!Audio)return false;
+   if(!ringContext||ringContext.state==='closed')ringContext=new Audio();
+   if(ringContext.state==='suspended')ringContext.resume().catch(()=>{});
+   return true;
+  }catch{return false;}
+ }
+ function playLocalRing(){
+  stopLocalRing();
+  if(!ringVolume||!prepareRingAudio())return false;
+  try{
+   const ctx=ringContext,at=ctx.currentTime;
+   // Short, softly ramped local alert; never connected to the microphone or remote media.
+   for(const offset of [0,0.35]){
+    const osc=ctx.createOscillator(),gain=ctx.createGain(),start=at+offset,end=start+0.20;
+    osc.type='sine';osc.frequency.value=440;gain.gain.setValueAtTime(0,start);
+    gain.gain.linearRampToValueAtTime((ringVolume/100)*0.12,start+0.025);
+    gain.gain.setValueAtTime((ringVolume/100)*0.12,end-0.04);
+    gain.gain.linearRampToValueAtTime(0,end);
+    osc.connect(gain);gain.connect(ctx.destination);ringNodes.push(osc);
+    osc.onended=()=>{ringNodes=ringNodes.filter(x=>x!==osc);try{osc.disconnect();gain.disconnect()}catch{}};
+    osc.start(start);osc.stop(end);
+   }return true;
+  }catch{stopLocalRing();return false;}
+ }
  const $=id=>W?.document?.getElementById(id);
  const escapeHtml=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  function note(s,error=false){const n=$('sbcCcV3Status');if(n){n.textContent=String(s);n.dataset.error=String(Boolean(error));}}
@@ -18,7 +57,7 @@
  function controls(){
   const allowed=readiness?.liveCallAvailable===true;
   for(const [id,disabled] of [['sbcCcV3Call',busy||audioCheckBusy||!allowed],['sbcCcV3End',!busy],
-   ['sbcCcV3Spanish',busy],['sbcCcV3Mute',!call],['sbcCcV3History',busy],['sbcCcV3Recheck',busy||audioCheckBusy],['sbcCcV3ProviderSetup',busy||providerSetupBusy],['sbcCcV3AudioCheck',busy||audioCheckBusy]]){
+   ['sbcCcV3Spanish',busy],['sbcCcV3Mute',!call],['sbcCcV3History',busy],['sbcCcV3Recheck',busy||audioCheckBusy],['sbcCcV3ProviderSetup',busy||providerSetupBusy],['sbcCcV3AudioCheck',busy||audioCheckBusy],['sbcCcV3RingTest',busy],['sbcCcV3RingVolume',busy]]){
    const el=$(id);if(el)el.disabled=disabled;
   }
   const active=$('sbcCcV3Active');if(active)active.hidden=!busy;
@@ -128,6 +167,7 @@
    '<button type="button" id="sbcCcV3End" disabled class="sbc-cc-v3-end">■ '+(es?'Finalizar':'End Call')+' <kbd>Alt+E</kbd></button>'+
    '<span id="sbcCcV3Timer" aria-label="Call duration" aria-live="off">00:00</span></div>'+
    '<div class="sbc-cc-v3-control"><button type="button" id="sbcCcV3AudioCheck">Test microphone & headset setup</button><span id="sbcCcV3AudioStatus" role="status" aria-live="polite">No call is placed by this check.</span></div>'+
+   '<div class="sbc-cc-v3-control"><label for="sbcCcV3RingVolume">Local outgoing ringtone volume <output id="sbcCcV3RingValue">'+ringVolume+'%</output></label><input id="sbcCcV3RingVolume" type="range" min="0" max="100" step="5" value="'+ringVolume+'"><button type="button" id="sbcCcV3RingTest">Test ringtone</button><span id="sbcCcV3RingStatus" role="status" aria-live="polite">Separate local alert. Carrier ringback may still use conversation audio.</span></div>'+
    '<div id="sbcCcV3Digits"><p>Dialpad · tones enabled during a connected call</p><div class="sbc-cc-v3-keys">'+
     ['1','2','3','4','5','6','7','8','9','*','0','#'].map(n=>'<button type="button" data-sbc-v3-digit="'+n+'" disabled aria-label="Send '+n+' tone">'+n+'</button>').join('')+
    '</div></div>'+
@@ -201,7 +241,7 @@
   api('/api/v6606/crm/call-command/cancel-prepared',{method:'POST',keepalive:true,body:JSON.stringify(p)}).catch(()=>{});
  }
  function cleanupCall(){
-  ++attemptEpoch;clearTimer();const oldCall=call,oldDevice=device;
+  ++attemptEpoch;clearTimer();stopLocalRing();const oldCall=call,oldDevice=device;
   call=null;device=null;busy=false;connecting=false;muted=false;qaBusy=false;qaState='';
   const pending=prepared;prepared=null;cancelPrepared(pending);
   try{oldCall?.disconnect?.()}catch{}
@@ -215,7 +255,7 @@
   }
   const id=String(current.account.id),epoch=++attemptEpoch;
   const valid=()=>busy&&epoch===attemptEpoch&&current&&String(current.account.id)===id;
-  busy=true;connecting=true;controls();note('Checking microphone before preparing the call…');
+  prepareRingAudio();busy=true;connecting=true;controls();note('Checking microphone before preparing the call…');
   try{
    try{await checkMicrophone(W.navigator?.mediaDevices);}catch(e){
     if(valid()){cleanupCall();const message=String(e?.message||e);const audio=$('sbcCcV3AudioStatus');if(audio)audio.textContent=message;note(message,true);}
@@ -231,6 +271,10 @@
    prepared=permit;
    note('Connecting to Twilio. Allow microphone access when prompted.');
    const attemptDevice=device=new W.Twilio.Device(d.token,{logLevel:'warn'});
+   // Disable SDK's fixed-volume outgoing sound; replace with the local adjustable alert.
+   // Carrier early media and connected voice remain untouched.
+   attemptDevice.audio?.outgoing?.(false);
+   playLocalRing();
    const failed=error=>{
     if(!valid()||device!==attemptDevice)return;
     readiness=null;cleanupCall();requestId='';
@@ -245,7 +289,7 @@
     const s=Math.floor((Date.now()-startedAt)/1000);
     el.textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
    },1000);
-   call.on?.('accept',()=>{if(!valid()||call!==active)return;connecting=false;controls();note('Connected. Listen first, confirm the need, and agree on one next step. Save the outcome below when finished.');});
+   call.on?.('accept',()=>{if(!valid()||call!==active)return;stopLocalRing();connecting=false;controls();note('Connected. Listen first, confirm the need, and agree on one next step. Save the outcome below when finished.');});
    const ended=()=>{if(!valid()||call!==active)return;readiness=null;cleanupCall();requestId='';refresh().catch(()=>{});history().catch(()=>{});};
    for(const event of ['disconnect','cancel','reject'])call.on?.(event,ended);
    call.on?.('error',failed);
@@ -290,6 +334,7 @@
   const el=e.target.closest('button');if(!el||!host?.contains(el))return;
   if(el.id==='sbcCcV3Recheck')return void refresh();
   if(el.id==='sbcCcV3AudioCheck')return void runAudioCheck();
+  if(el.id==='sbcCcV3RingTest'&&!busy){const s=$('sbcCcV3RingStatus');const played=playLocalRing();if(s)s.textContent=ringVolume===0?'Local alert muted.':played?'Test alert played locally. No call placed.':'Local audio unavailable in this browser.';return;}
   if(el.id==='sbcCcV3ProviderSetup')return void setupProvider();
   if(el.id==='sbcCcV3Call')return void start();
   if(el.id==='sbcCcV3End')return void end();
@@ -316,7 +361,7 @@
  function open({account,role,lang='en',manual=false}={}){
   if(!account||!['owner','account_manager'].includes(role)||typeof window==='undefined')return;
   if(busy)return;
-  close();W=window;current={account,role,lang,manual};
+  close();W=window;ringVolume=readRingVolume();current={account,role,lang,manual};
   const target=$(manual?'sbcAmIndependentPhoneHost':'sbcCallCommandV1');if(!target)return;
   host=$('sbcCallCommandLiveV3');
   if(!host){host=W.document.createElement('div');host.id='sbcCallCommandLiveV3';target.appendChild(host);
@@ -324,9 +369,10 @@
    W.document.addEventListener('keydown',onShortcut);
   }
   host.innerHTML=render(current);
+  $('sbcCcV3RingVolume')?.addEventListener('input',e=>{if(busy)return;ringVolume=clampRingVolume(e.target.value);const v=$('sbcCcV3RingValue');if(v)v.textContent=ringVolume+'%';try{W.localStorage.setItem('sbc.call.localRingVolume.v1',String(ringVolume))}catch{}});
   controls();refresh().catch(()=>{});
  }
- function close(){++readinessEpoch;if(busy){readiness=null;cleanupCall();}W?.document?.removeEventListener('keydown',onShortcut);current=null;readiness=null;requestId='';if(host)host.remove();host=null}
+ function close(){stopLocalRing();if(ringContext){try{ringContext.close().catch(()=>{})}catch{}ringContext=null;}++readinessEpoch;if(busy){readiness=null;cleanupCall();}W?.document?.removeEventListener('keydown',onShortcut);current=null;readiness=null;requestId='';if(host)host.remove();host=null}
  const isBusy=()=>busy;
  function openManual({phone,role,lang='en'}={}){if(!/^\+[1-9]\d{7,14}$/.test(String(phone||'')))return;open({account:{id:'manual:'+phone,phone,businessName:'Manual call'},role,lang,manual:true});}
  return Object.freeze({open,openManual,close,isBusy,render,statusText,readableReason,checkMicrophone});

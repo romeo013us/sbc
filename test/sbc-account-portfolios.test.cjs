@@ -45,9 +45,9 @@ test('owner assigns batches, customer relationship persists, transfers are audit
      }
      return [[...groups.values()],[]];
     }
-    if(sql.startsWith('SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id FROM sbc_customers')){
+    if(/^SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id(?:,account_notes_json)? FROM sbc_customers/.test(sql)){
       return [[...working.filter(c=>c.tenant_id===params[0]&&c.assigned_to===params[1]&&String(c.status).toLowerCase()!=='deleted')
-       .map(c=>({id:c.id,business_name:c.business_name||c.id,phone:c.phone||'',status:c.status,assigned_to:c.assigned_to,follow_up:c.follow_up,tenant_id:c.tenant_id}))],[]];
+       .map(c=>({id:c.id,business_name:c.business_name||c.id,phone:c.phone||'',status:c.status,assigned_to:c.assigned_to,follow_up:c.follow_up,tenant_id:c.tenant_id,account_notes_json:c.account_notes_json}))],[]];
     }
     if(sql.startsWith('SELECT id,assigned_to,status,follow_up,tenant_id,phone FROM sbc_customers')){
       return [working.filter(c=>c.tenant_id===params[0]&&!c.assigned_to&&(sql.includes("='customer'")?['customer']:['lead','prospect','contacted']).includes(String(c.status||'').trim().toLowerCase())).sort((a,b)=>a.created_at.localeCompare(b.created_at)).slice(0,params[1]),[]];
@@ -257,7 +257,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal((await call('POST',pre+interaction,body,'m1')).status,403,'prior manager has no access after transfer');
   assert.equal((await call('POST',pre+'/d/interaction',body,'m2')).status,404,'foreign tenant is not accessible');
   assert.equal((await call('POST',pre+interaction,{...body,outcome:'BOGUS'},'m2')).status,400);
-  assert.equal((await call('POST',pre+interaction,{...body,note:'short'},'m2')).status,400);
+  assert.equal((await call('POST',pre+interaction,{...body,note:'   '},'m2')).status,400);
   assert.equal((await call('POST',pre+interaction,{...body,dueDate:'yesterday'},'m2')).status,400);
   assert.equal((await call('POST',pre+interaction,{...body,dueDate:followUpDay,outcome:'NO_ANSWER'},'m2')).status,400);
   const done=await call('POST',pre+interaction,body,'m2');
@@ -271,6 +271,9 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(repeated.status,200);assert.equal(repeated.data.duplicate,true);
   assert.equal(writes,savedWrites);
   assert.equal((await call('POST',pre+interaction,{...body,note:'A different instruction for the same request id.'},'m2')).status,409);
+  const shortOutcome=await call('POST',pre+interaction,{requestId:'sbc-action-'+'1'.repeat(32),outcome:'NO_ANSWER',note:'No answer'},'m2');
+  assert.equal(shortOutcome.status,200);assert.equal(shortOutcome.data.durable,true);
+  assert.equal(JSON.parse(rows.find(c=>c.id==='c').account_notes_json)[0].note,'No answer');
   const beforeOutcome=JSON.stringify(rows);badAudit=true;
   assert.equal((await call('POST',pre+interaction,
    {requestId:'sbc-action-'+'b'.repeat(32),outcome:'NO_ANSWER',note:'Tried verified permitted number and no answer.'},'m2')).status,503);
@@ -506,3 +509,13 @@ test('daily call coaching renders verified outcomes and distinguishes unknown du
  assert.match(ui,/id="sbcDailyCoachingRun"/);
  assert.equal(ui,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-portfolios-v1.js'),'utf8'));
 });
+
+require('./sbc-am-visible-shift-clock.test.cjs');
+
+require('./sbc-owner-portfolio-entry.test.cjs');
+
+require('./sbc-am-replenishment-phase6.test.cjs');
+
+require('./sbc-am-daily-report-phase7.test.cjs');
+
+require('./sbc-am-recording-qa-phase8.test.cjs');
