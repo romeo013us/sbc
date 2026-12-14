@@ -45,7 +45,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
      }
      return [[...groups.values()],[]];
     }
-    if(sql.startsWith('SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id FROM sbc_customers')){
+    if(sql.startsWith('SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers')){
       return [[...working.filter(c=>c.tenant_id===params[0]&&c.assigned_to===params[1]&&String(c.status).toLowerCase()!=='deleted')
        .map(c=>({id:c.id,business_name:c.business_name||c.id,phone:c.phone||'',status:c.status,assigned_to:c.assigned_to,follow_up:c.follow_up,tenant_id:c.tenant_id}))],[]];
     }
@@ -506,3 +506,5 @@ test('daily call coaching renders verified outcomes and distinguishes unknown du
  assert.match(ui,/id="sbcDailyCoachingRun"/);
  assert.equal(ui,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-portfolios-v1.js'),'utf8'));
 });
+
+require('./sbc-am-replenishment-phase6.test.cjs');
