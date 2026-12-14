@@ -67,13 +67,23 @@ assert(!/https?:\/\//i.test(css),'all motion styles must be self-hosted');
 // Automatic CRM-commit -> next-action refresh must be strictly read-only,
 // emitted only AFTER durable server confirmation. No polling or paid AI.
 const managerJs=file('public/sbc-account-manager-v1.js');
-const outcome=managerJs.slice(managerJs.indexOf('async function submitQuickOutcome('),managerJs.indexOf(' const message='));
-const confirmed=outcome.indexOf("if(!res.ok||data.ok!==true||data.durable!==true)");
-const eventAt=outcome.indexOf("document.dispatchEvent(new Event('sbc:crm-committed'))");
-assert(confirmed>=0&&eventAt>confirmed,'only durable account outcomes may signal a CRM refresh');
-assert(eventAt<outcome.indexOf('await loadAccountHistoryV5(id)'), 'update next actions immediately after durable CRM commit');
-assert(!outcome.slice(outcome.indexOf('}catch(error){')).includes("document.dispatchEvent(new Event('sbc:crm-committed'))"),
-  'failed saves must not trigger confirmed-commit refresh');
+const helper=managerJs.slice(managerJs.indexOf(' function finishQuickOutcome('),managerJs.indexOf(' let spanishHandoffBusy='));
+const spanish=managerJs.slice(managerJs.indexOf(' async function reportSpanishBarrier('),managerJs.indexOf(' async function submitQuickOutcome('));
+const outcome=managerJs.slice(managerJs.indexOf(' async function submitQuickOutcome('),managerJs.indexOf(' function amWorkspaceModel('));
+const event="document.dispatchEvent(new Event('sbc:crm-committed'))";
+for(const [body,guard,call] of [[outcome,"if(!res.ok||data.ok!==true||data.durable!==true)","finishQuickOutcome(account,form,status,receipt)"],[spanish,"if(!res.ok||d.ok!==true||d.durable!==true)","finishQuickOutcome(account,form,status,"]]){
+ const confirmed=body.indexOf(guard),finished=body.indexOf(call),caught=body.indexOf('}catch',finished);
+ assert(confirmed>=0&&finished>confirmed&&caught>finished,'only durable account outcomes may signal a CRM refresh');
+ assert(!body.slice(caught).includes('finishQuickOutcome('),'failed saves must not signal a confirmed outcome');
+ assert(!body.includes(event),'use the shared confirmed-outcome helper');
+}
+assert(helper.indexOf("status.dataset.saved='yes'")>=0&&helper.indexOf(event)>helper.indexOf("status.dataset.saved='yes'"),'refresh must follow the confirmed receipt');
+assert(helper.indexOf(event)<helper.indexOf('void loadAccountHistoryV5(id)')&&helper.indexOf(event)>=0,'update next actions immediately after durable CRM commit');
+assert.equal(managerJs.split(event).length,2,'one shared CRM commit event emitter');
+const trace=[],form={dataset:{saving:'yes'},reset(){trace.push('reset')}},status={dataset:{}},state={selected:'a'};
+const finish=new Function('state','setQuickSaving','updateQuickForm','renderAccountGrid','renderProfessionalWorkspace','document','window','loadAccountHistoryV5','Event',"let pendingQuick={};"+helper+';return finishQuickOutcome;')(state,(f)=>{f.dataset.saving='';},()=>{},()=>{},()=>{},{dispatchEvent(){trace.push('commit')}},{SBCCallCommand:{saved(id){assert.equal(form.dataset.saving,'');assert.equal(status.dataset.saved,'yes');trace.push('saved:'+id);}}},()=>trace.push('history'),class{});
+finish({id:'foreign'},form,status,'Saved');assert.deepEqual(trace,[]);
+finish({id:'a'},form,status,'Saved');assert.deepEqual(trace,['reset','commit','saved:a','history']);
 const boardScript=file('public/sbc-free-actions-v1.js');
 assert(boardScript.includes("document.addEventListener('sbc:crm-committed'"),'read-only action panel must listen for committed CRM changes');
 assert(boardScript.includes("document.addEventListener('visibilitychange'"),'returning to a workspace must refresh stale priorities');
