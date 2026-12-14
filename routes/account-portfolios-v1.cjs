@@ -121,6 +121,57 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
  return {languageReview:{total:languageReview.length,items:languageReview.slice(0,100),callingAuthorized:false},coverage,policyVersion:'SBC_ALLOCATION_V1',status:eligibleManagers.length?'review_required':'no_active_managers',executionAllowed:false,totalEligible:candidates.length,totalProposed:eligibleManagers.reduce((n,m)=>n+m.accountIds.length,0),managers:eligibleManagers.sort((a,b)=>a.id.localeCompare(b.id)),holds,limitation:'Relative CRM workload is not staff capacity or availability. Confirm English capability, availability and existing portfolio obligations before any owner-approved assignment. Spanish callbacks remain in their dedicated workflow. No contact or social permission is inferred.'};
 }
 
+ // A prospect is available for review only when durable CRM evidence and current
+ // routing agree. Miami business-day boundaries prevent same-shift recycling.
+ const queueDay=value=>{const d=new Date(value);if(!Number.isFinite(+d))return '';return new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);};
+ function queueEvidence(row,c,logs,tenantId,now=Date.now()){
+  const held=reason=>({eligible:false,reason});
+  const st=String(row?.status||'').trim().toLowerCase(),today=queueDay(now);
+  if(!today||!row||!c||Number(row.tenant_id)!==Number(tenantId)||Number(c.tenantId??c.tenant_id)!==Number(tenantId)||String(row.id)!==String(c.id)||String(row.assigned_to||'')!==String(c.assignedTo??c.assigned_to??'')||st!==String(c.status||'').trim().toLowerCase())return held('CRM_RECONCILIATION_REQUIRED');
+  if(!['lead','prospect','contacted','qualified'].includes(st)||Routing.hasDnc(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||Revenue.isQaCustomer(c))return held('CONTACT_RESTRICTED');
+  const phone=SBCVoicePreflightV2.phone(row.phone);
+  if(!phone||phone!==SBCVoicePreflightV2.phone(c.phone))return held('PHONE_RESEARCH_REQUIRED');
+  if(c.preferredContactLanguage!=='en'||c.salesLanguageReviewPending===true)return held('LANGUAGE_REVIEW');
+  if(!['Verified','Sales Ready'].includes(String(c.verificationStatus||''))||c.researchRejected===true)return held('RESEARCH_UNVERIFIED');
+  if(Date.parse(c.websiteSalesBadNumberUntil||'')>now)return held('PHONE_RESEARCH_REQUIRED');
+  let notes=[];try{notes=typeof row.account_notes_json==='string'?JSON.parse(row.account_notes_json):row.account_notes_json||[];}catch{return held('INTERACTION_EVIDENCE_UNREADABLE');}
+  if(!Array.isArray(notes)||notes.some(n=>!n||typeof n!=='object'))return held('INTERACTION_EVIDENCE_UNREADABLE');
+  const interactions=notes.filter(n=>n.source==='MANUAL_MANAGER_REPORTED'||['CONNECTED','NO_ANSWER','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(n.outcome));
+  if(interactions.some(n=>!Number.isFinite(Date.parse(n.createdAt||''))||Date.parse(n.createdAt)>now))return held('INTERACTION_EVIDENCE_UNREADABLE');
+  interactions.sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt));
+  const last=interactions[0],provider=Routing.lastAttempt(c,logs,tenantId);
+  if(provider&&!Number.isFinite(Date.parse(provider.endedAt||provider.updatedAt||provider.createdAt||'')))return held('INTERACTION_EVIDENCE_UNREADABLE');
+  if((last&&queueDay(last.createdAt)===today)||(provider&&queueDay(provider.endedAt||provider.updatedAt||provider.createdAt)===today))return held('ALREADY_WORKED_TODAY');
+  const due=row.follow_up?String(row.follow_up instanceof Date?row.follow_up.toISOString():row.follow_up).slice(0,10):'';
+  if(due&&(!/^\d{4}-\d{2}-\d{2}$/.test(due)||due>today))return held('FUTURE_FOLLOWUP');
+  if(last&&['BAD_NUMBER','DO_NOT_CONTACT'].includes(last.outcome))return held('CONTACT_RESTRICTED');
+  if(last&&['CONNECTED','FOLLOW_UP_REQUESTED'].includes(last.outcome)&&!due)return held('RELATIONSHIP_REVIEW');
+  if(!Routing.eligibleForEnglish(c,logs,tenantId,new Date(now)))return held('ROUTING_HOLD');
+  return {eligible:true,reason:due?'FOLLOWUP_DUE':'READY'};
+ }
+ function replenishmentPlan({rows,customers,users,callLogs,tenantId,managerId,now=Date.now(),lowWater=15,target=50}){
+  if(!Number.isInteger(lowWater)||!Number.isInteger(target)||lowWater<1||target<lowWater||target>100)throw Error('REPLENISHMENT_POLICY_INVALID');
+  // Validate the entire bounded tenant snapshot, never a truncated scan.
+  const baseline=planAllocation({rows,customers,users,callLogs,tenantId,limit:100,now});
+  const manager=baseline.managers.find(m=>m.id===managerId);
+  if(!manager)throw Error('MANAGER_NOT_ACTIVE');
+  const cache=new Map();for(const c of customers){if(Number(c?.tenantId??c?.tenant_id)!==Number(tenantId))continue;const id=String(c.id);cache.set(id,cache.has(id)?null:c);}
+  let usable=0;const held={};
+  const fresh=[];
+  for(const r of rows){
+   if(String(r.assigned_to||'')!==managerId&&String(r.assigned_to||'')!=='')continue;
+   const e=queueEvidence(r,cache.get(String(r.id)),callLogs,tenantId,now);
+   if(String(r.assigned_to||'')===managerId){if(e.eligible)usable++;else held[e.reason]=(held[e.reason]||0)+1;}
+   else if(e.eligible)fresh.push(r);
+  }
+  const capacity=Math.max(0,450-rows.filter(r=>String(r.assigned_to||'')===managerId).length);
+  const requested=usable<lowWater?Math.max(0,target-usable):0;
+  const limit=Math.min(requested,capacity);
+  const plan=limit?planAllocation({rows:fresh,customers,users:users.filter(u=>String(u.id)===managerId),callLogs,tenantId,limit,now}):null;
+  const accountIds=plan?.managers.find(m=>m.id===managerId)?.accountIds||[];
+  return {usable,lowWater,target,requested,accountIds,shortfall:requested-accountIds.length,held,allocationHolds:baseline.holds,capacity};
+ }
+
 function register(app,{auth,getContext}){
  const context=(req,res,write=false)=>{
   const ctx=getContext();
@@ -145,7 +196,7 @@ function register(app,{auth,getContext}){
   try{
    conn=await x.ctx.mysqlPool.getConnection();
    const [rows]=await conn.query(
-    "SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=? AND assigned_to=? AND COALESCE(status,'') <> 'Deleted' ORDER BY created_at DESC,id ASC LIMIT 500",
+    "SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=? AND assigned_to=? AND COALESCE(status,'') <> 'Deleted' ORDER BY created_at DESC,id ASC LIMIT 500",
     [x.tenant,uid]);
    const audit=require('../enterprise/sbc-workstation-parity.cjs');
    return res.json({ok:true,data:audit({rows,customers:x.ctx.db?.customers,tenantId:x.tenant,managerId:uid})});
@@ -184,6 +235,7 @@ function register(app,{auth,getContext}){
      preferredContactLanguage:cached?.preferredContactLanguage==='es'?'es':cached?.preferredContactLanguage==='en'?'en':'',
      salesQueueState:['spanish_callback','callback_assigned'].includes(String(cached?.salesQueueState||''))?cached.salesQueueState:'',
      spanishCallbackCallable:cached?.salesQueueState==='callback_assigned'&&String(cached?.salesCallbackAssignedTo||'')===uid&&Routing.isSpanishApproved(req.user),
+     callQueueEligible:req.user.role==='account_manager'?(cached?.salesQueueState==='callback_assigned'&&String(cached?.salesCallbackAssignedTo||'')===uid&&Routing.isSpanishApproved(req.user)?undefined:queueEvidence(row,cached,x.ctx.db?.callLogs||[],x.tenant).eligible):undefined,
      productionFollowups:req.user.role==='account_manager'?ProductionFollowup.forAccount(x.ctx.db?.tasks,x.tenant,String(row.id),uid):[],
      timeline:[]};
    });
@@ -299,6 +351,40 @@ function register(app,{auth,getContext}){
   }catch(_){return fail(res,503,'PORTFOLIO_SUMMARY_UNAVAILABLE')}
   finally{try{conn?.release()}catch(_){}}
  });
+
+ // Authenticated, opt-in self-replenishment. Never transfers existing ownership,
+ // changes contact permissions, places calls or creates a parallel research queue.
+ app.post('/api/v6606/crm/account-portfolios/replenish',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const x=context(req,res,true);if(x.denied)return;
+  const uid=String(req.user.id||'');
+  if(req.user.role!=='account_manager')return fail(res,403,'ACCOUNT_MANAGER_ROLE_REQUIRED');
+  if(process.env.SBC_RUNTIME_ROLE!=='writer'||!String(process.env.SBC_AM_AUTO_REPLENISH_SCOPE||'').split(',').map(s=>s.trim()).includes(x.tenant+':'+uid))return fail(res,423,'REPLENISHMENT_NOT_ENABLED');
+  if(req.body&&Object.keys(req.body).length)return fail(res,400,'REPLENISHMENT_BODY_FORBIDDEN');
+  try{
+   const target=manager(x.ctx,safeId(uid),x.tenant);
+   if(x.ctx.db?.settings?.automationEnabled===false)return fail(res,423,'AUTOMATION_PAUSED');
+   const result=await withTx(x.ctx,async conn=>{
+    const [rows]=await conn.query('SELECT id,assigned_to,status,phone,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=? ORDER BY id ASC LIMIT ? FOR UPDATE',[x.tenant,5001]);
+    const db=x.ctx.db||{};
+    const p=replenishmentPlan({rows,customers:db.customers||[],users:db.users||[],callLogs:db.callLogs||[],tenantId:x.tenant,managerId:uid});
+    if(!p.accountIds.length)return {status:200,readOnly:true,...p};
+    const at=stamp();
+    for(const id of p.accountIds){
+     if(x.ctx.recoveryRequired()||x.ctx.db?.settings?.automationEnabled===false)throw Error('REPLENISHMENT_WRITER_HOLD');
+     const [updated]=await conn.query("UPDATE sbc_customers SET assigned_to=?,updated_at=? WHERE tenant_id=? AND id=? AND (assigned_to IS NULL OR assigned_to='')",[uid,at,x.tenant,id,null]);
+     if(updated?.affectedRows!==1)throw Error('REPLENISHMENT_CONFLICT');
+     const ev=eventData(id,'account_assigned','SBC automatic qualified lead replenishment',{purpose:'sales_replenishment',fromManagerId:'',toManagerId:uid,actorId:uid,assignedAt:at},x.tenant);
+     await conn.query(ev.sql,ev.params);
+    }
+    if(x.ctx.recoveryRequired()||x.ctx.db?.settings?.automationEnabled===false)throw Error('REPLENISHMENT_WRITER_HOLD');
+    return {status:200,...p};
+   });
+   for(const c of x.ctx.db?.customers||[])if(result.accountIds.includes(String(c.id))&&Number(c.tenantId??c.tenant_id)===x.tenant){c.assignedTo=uid;c.assignedToName=String(target.name||target.username||uid);}
+   return res.json({ok:true,data:{durable:true,assigned:result.accountIds.length,usable:result.usable,shortfall:result.shortfall,lowWater:result.lowWater,target:result.target,contactAuthorized:false}});
+  }catch{return fail(res,503,'REPLENISHMENT_UNAVAILABLE')}
+ });
+
  app.post('/api/v6606/crm/account-portfolios/assign-batch',auth,async(req,res)=>{
   const x=context(req,res,true);if(x.denied)return;
   if(req.user.role!=='owner')return fail(res,403,'OWNER_REQUIRED');
@@ -664,3 +750,5 @@ function register(app,{auth,getContext}){
 }
 module.exports=register;
 module.exports.planAllocation=planAllocation;
+module.exports.queueEvidence=queueEvidence;
+module.exports.replenishmentPlan=replenishmentPlan;
