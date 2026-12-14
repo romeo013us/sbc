@@ -906,6 +906,7 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
  }
  app.post('/api/owner/sales-command/statements/:managerId/:month/approve',auth,(req,res)=>transition(req,res,'APPROVED'));
  app.post('/api/owner/sales-command/statements/:managerId/:month/paid',auth,(req,res)=>transition(req,res,'PAID'));
+ require('../enterprise/sbc-officebox-revenue360.cjs').register(app,{auth,getContext,tenantForRead,environment:()=>String(process.env.SQUARE_ENVIRONMENT||'production').toLowerCase(),location:()=>String(process.env.SQUARE_LOCATION_ID||'')});
  return {registered:true,providerActions:false,ownerApprovals:true};
 }
 module.exports={profitCoverage,register,createReport,creditRow};
