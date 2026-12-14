@@ -5892,12 +5892,13 @@ app.post('/api/owner/language-review/confirm',auth,ownerOnly,async(req,res)=>sbc
   const changes=items.map(i=>({i,c:sbcTaskUnique(db.customers,i.id)}));
   if(changes.some(x=>!x.c||sbcTaskTenant(x.c)!==tenant)||!sbcTaskWriterReady())return sbcTaskError(res,409,'Account state changed.');
   const stamp=now(),actor=String(req.user.id);
-  for(const {i,c} of changes){c.preferredContactLanguage='en';c.salesLanguageEvidenceKind=i.kind;c.salesLanguageEvidenceNote=i.note.trim();c.salesLanguageEvidenceUrl=i.url;c.salesLanguageConfirmedBy=actor;c.salesLanguageConfirmedAt=stamp;}
+  for(const {i,c} of changes){c.salesLanguageReviewPending=true;c.preferredContactLanguage='en';c.salesLanguageEvidenceKind=i.kind;c.salesLanguageEvidenceNote=i.note.trim();c.salesLanguageEvidenceUrl=i.url;c.salesLanguageConfirmedBy=actor;c.salesLanguageConfirmedAt=stamp;}
   const saved=await saveData();
   if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('LANGUAGE_SAVE_UNCONFIRMED');
   const [workspace]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.callRoutingStateV1.customers') AS routing FROM sbc_workspace WHERE id=1 LIMIT 2");
   const raw=workspace?.length===1?workspace[0].routing:null,stored=typeof raw==='string'?JSON.parse(raw):raw;
   if(!Array.isArray(stored)||changes.some(({i})=>{const m=stored.filter(x=>Number(x.tenantId)===tenant&&String(x.id)===i.id),f=m[0]?.fields;return m.length!==1||f?.preferredContactLanguage!=='en'||f.salesLanguageEvidenceKind!==i.kind||f.salesLanguageEvidenceNote!==i.note.trim()||f.salesLanguageEvidenceUrl!==i.url||f.salesLanguageConfirmedBy!==actor||f.salesLanguageConfirmedAt!==stamp;}))throw Error('LANGUAGE_READBACK_UNCONFIRMED');
+  for(const {c} of changes)delete c.salesLanguageReviewPending;
   return res.json({ok:true,durable:true,confirmed:items.length,callingAuthorized:false,assignmentsChanged:false});
  }catch{return sbcTaskError(res,503,'Language save not confirmed. Reconcile the stored state before retrying; no calling authorization granted.');}
 }));
