@@ -84,3 +84,18 @@ test('compact ten-row pagination reaches every account in the verified loaded qu
  assert.deepEqual(page(rows,99,10).rows,rows.slice(70));
  assert.equal(page(rows,99,10).total,8);
 });
+
+test('switching call sections never hides a busy phone, and research only refreshes when selected',()=>{
+ const js=read('public','sbc-account-manager-v1.js'),start=js.indexOf(' function selectAmPane('),end=js.indexOf('\n }',start)+3;
+ assert.ok(start>=0&&end>start);
+ const buttons=['queue','dialer','review'].map(x=>({dataset:{amPaneChoice:x},setAttribute(k,v){this[k]=v}}));
+ const root={id:'view-calls',dataset:{amPane:'queue'},querySelectorAll:()=>buttons};
+ let busy=false,renders=0,reviews=0;
+ const select=new Function('window','message','renderAccountGrid',js.slice(start,end)+';return selectAmPane')(
+  {SBCCallCommandLiveV3:{isBusy:()=>busy},SBC_FREE_ACTIONS_V1:{refresh:()=>reviews++}},()=>{},()=>renders++);
+ assert.equal(select(root,'dialer'),true);assert.equal(root.dataset.amPane,'dialer');
+ busy=true;assert.equal(select(root,'queue'),false);assert.equal(root.dataset.amPane,'dialer');
+ busy=false;assert.equal(select(root,'review'),true);assert.equal(reviews,1);
+ assert.equal(select(root,'queue'),true);assert.equal(renders,1);assert.equal(buttons[0]['aria-pressed'],'true');
+ assert.equal(select(root,'invalid'),false);
+});
