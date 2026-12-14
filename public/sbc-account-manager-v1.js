@@ -149,6 +149,52 @@
   }
  }
 
+/* Phase 9 — authoritative CRM commitments, separate from legacy delivery tasks. */
+function bindFollowup360(){
+ const host=$('sbcAmFollowup360Results'),refreshBtn=$('sbcAmFollowup360Refresh');if(!host||!refreshBtn)return;
+ let epoch=0,loading=false;
+ async function refresh(){
+  const n=++epoch;if(state.portfolioStatus!=='verified'||state.role!=='account_manager'){host.textContent='Verified Account Manager portfolio required.';return;}
+  loading=true;refreshBtn.disabled=true;host.textContent='Reading current CRM commitments…';
+  const original=state.accounts,current=()=>n===epoch&&host.isConnected&&state.accounts===original&&state.portfolioStatus==='verified'&&state.role==='account_manager';
+  try{
+   const d=await api('/api/v6606/crm/account-portfolios/followup-queue');
+   if(!current())return;
+   if(d?.schema!=='SBC_AM_FOLLOWUP_V1'||d.readOnly!==true||d.contactAuthorized!==false||!Array.isArray(d.items)||!Array.isArray(d.held)||!Array.isArray(d.unscheduledQuotes)||!d.counts)throw Error('FOLLOWUP_EVIDENCE_UNVERIFIED');
+   const owned=new Set(state.accounts.map(a=>String(a.id))),rows=d.items.filter(a=>owned.has(String(a.id))),quote=d.unscheduledQuotes.filter(a=>owned.has(String(a.id))),held=d.held.filter(a=>owned.has(String(a.id)));
+   const label={overdue:'Overdue · owner review',dueToday:'Due today',upcoming:'Upcoming'};
+   const card=a=>'<article class="account-card"><strong>'+escapeHtml(a.businessName)+'</strong><p>'+escapeHtml(label[a.priority]||'Quote-stage review')+' · '+escapeHtml(a.dueDate||'No commitment date')+' · '+escapeHtml(a.stage)+'</p><button type="button" class="button secondary" data-am-open="'+escapeHtml(a.id)+'">Open account</button>'+(a.dueDate?'<button type="button" class="button secondary" data-followup-complete="'+escapeHtml(a.id)+'" data-expected-date="'+escapeHtml(a.dueDate)+'">Mark resolved</button>':'')+'</article>';
+   const due=rows.filter(a=>a.priority!=='upcoming'),upcoming=rows.filter(a=>a.priority==='upcoming');
+   host.innerHTML='<p><strong>'+escapeHtml(d.today)+' · Miami business date</strong> · '+escapeHtml(d.counts.overdue)+' overdue · '+escapeHtml(d.counts.dueToday)+' due today · '+escapeHtml(d.counts.upcoming)+' upcoming · '+escapeHtml(d.counts.held)+' held</p>'+
+    '<h4>Due commitments</h4>'+(due.length?due.map(card).join(''):'<p>No due commitments in your loaded accounts.</p>')+
+    '<details><summary>Upcoming · '+upcoming.length+'</summary>'+upcoming.map(card).join('')+'</details>'+
+    '<details><summary>Quote-stage accounts without a scheduled follow-up · '+quote.length+'</summary><p>Review the actual quote before scheduling a next step; stage is not proof of an outstanding quote.</p>'+quote.map(card).join('')+'</details>'+
+    '<details><summary>Held for internal review · '+held.length+'</summary>'+held.map(a=>'<p>'+escapeHtml(a.businessName)+' · '+escapeHtml(a.reason)+'</p>').join('')+'</details>'+
+    '<p class="muted">One current CRM commitment per account. Review and resolve only after the agreed action is actually complete. No calls or messages are sent.</p>'+
+    (rows.length+quote.length+held.length!==d.items.length+d.unscheduledQuotes.length+d.held.length?'<p>Some records are outside the loaded workspace. Refresh your portfolio or ask the owner to review coverage.</p>':'');
+  }catch(e){if(current())host.textContent='Follow-up queue unavailable: '+String(e.message||e)+'. Missing data is not zero work.';}
+  finally{if(n===epoch){loading=false;refreshBtn.disabled=false;}}
+ }
+ refreshBtn.addEventListener('click',refresh);
+ host.addEventListener('click',async e=>{
+  const b=e.target.closest('button[data-followup-complete]');if(!b||loading||state.portfolioStatus!=='verified'||state.role!=='account_manager'||window.SBCCallCommandLiveV3?.isBusy())return;
+  const account=state.accounts.find(a=>String(a.id)===b.dataset.followupComplete);if(!account)return;
+  const date=b.dataset.expectedDate,note=window.prompt('Describe the completed agreed action. This clears the current CRM commitment, notifies no customer, and does not delete history.','');
+  if(note===null||!note.trim())return;
+  b.disabled=true;
+  try{
+   const result=await salesJson('/api/v6606/crm/account-portfolios/'+encodeURIComponent(account.id)+'/follow-up-complete',{method:'POST',body:{expectedDate:date,note:note.trim()}});
+   if(result.durable!==true||result.contactSent!==false||result.followUp!==null)throw Error('FOLLOWUP_SAVE_UNCONFIRMED');
+   if(state.portfolioStatus!=='verified'||!state.accounts.includes(account))return;
+   account.followUp=null;renderAccountGrid();renderProfessionalWorkspace();void loadRevenueActions();message('Follow-up resolved and audited. No customer message sent.');await refresh();
+  }catch(e){message('Follow-up resolution not confirmed: '+e.message+'. Refresh before retrying.',true);}
+  finally{b.disabled=false;}
+ });
+ document.addEventListener('sbc:crm-committed',()=>{if(state.view==='followups')void refresh();});
+ return refresh;
+}
+
+ const refreshFollowup360=bindFollowup360();
  function amWorkspaceModel(accounts,day){
   const stages=[['new','New & prospecting'],['discovery','Discovery & qualified'],['proposal','Proposal & decision'],['customer','Existing customers'],['restricted','Restricted / closed'],['review','Other · review']].map(([key,label])=>({key,label,accounts:[]}));
   const byKey=new Map(stages.map(s=>[s.key,s]));
@@ -423,7 +469,7 @@
   document.querySelectorAll('main .view').forEach(el=>el.hidden=el.id!==`view-${view}`);
   $('pageTitle').textContent=view==='account'?($('detailTitle').textContent||'Account workspace'):(document.querySelector(`[data-view="${view}"] span`)?.textContent||view);
   const guide=$('sbcPolicyGuide');if(guide){if(view==='resources')guide.open=true;else guide.open=false;}
-  if(view==='social'&&state.portfolioStatus==='verified')socialLoad().catch(showSocialUnavailable);if(view==='handoffs'&&state.portfolioStatus==='verified')void loadHandoffs();if(['today','pipeline','followups'].includes(view))renderProfessionalWorkspace();if(view==='playbook')renderProductPlaybook();
+  if(view==='social'&&state.portfolioStatus==='verified')socialLoad().catch(showSocialUnavailable);if(view==='handoffs'&&state.portfolioStatus==='verified')void loadHandoffs();if(['today','pipeline','followups'].includes(view))renderProfessionalWorkspace();if(view==='followups'&&state.portfolioStatus==='verified'&&state.role==='account_manager')void refreshFollowup360?.();if(view==='playbook')renderProductPlaybook();
  }
  function accountOptions(){return state.accounts.map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(a.businessName)}</option>`).join('');}
  async function salesJson(path,options={}){
@@ -690,7 +736,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   try{globalThis.SBCWorkforceTheme?.attach(identity.user.role,identity.user.id);}catch(_){/* Optional visual preference must never block account loading. */}
   const p=await api('/api/v6606/crm/account-portfolios/mine');
   closingCatalog=[];
-  state.accounts=verifiedPortfolioAccounts(p);state.portfolioStatus='verified';renderApexStart();renderProfessionalWorkspace();$('guidedLessonHost').hidden=false;if(new URLSearchParams(location.search).get('classroomHelp')==='1')setTimeout(()=>window.SBCConnect360?.open(),0);
+  state.accounts=verifiedPortfolioAccounts(p);state.portfolioStatus='verified';if(state.view==='followups')void refreshFollowup360?.();renderApexStart();renderProfessionalWorkspace();$('guidedLessonHost').hidden=false;if(new URLSearchParams(location.search).get('classroomHelp')==='1')setTimeout(()=>window.SBCConnect360?.open(),0);
   // Social Studio maintains separate permissions; its queue cannot hide valid CRM accounts.
   state.handoffs=[];state.handoffStatus='pending';
   $('rolePill').textContent=(state.role==='owner'?'OWNER':'ACCOUNT MANAGER')+' · TENANT '+p.tenantId;

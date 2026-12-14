@@ -229,6 +229,30 @@ function bindRecordingQa(people){
  });
  btn.addEventListener('click',refresh);
 }
+function bindOwnerFollowup360(){
+ const host=document.getElementById('sbcOwnerFollowup360Results'),btn=document.getElementById('sbcOwnerFollowup360Refresh');if(!host||!btn)return;
+ let seq=0;
+ async function refresh(){
+  if(!owner())return;const n=++seq,actor=window.state.me,current=()=>seq===n&&host.isConnected&&window.state?.me===actor&&owner();
+  btn.disabled=true;host.textContent='Reading tenant CRM follow-up commitments…';
+  try{
+   const r=await request('/followup-queue'),d=r.data;if(!current())return;
+   if(d?.schema!=='SBC_AM_FOLLOWUP_V1'||d.readOnly!==true||d.contactAuthorized!==false||!Array.isArray(d.managers)||!Array.isArray(d.items)||!Array.isArray(d.held)||!Array.isArray(d.unscheduledQuotes)||!d.counts)throw Error('FOLLOWUP_EVIDENCE_UNVERIFIED');
+   const cols=['overdue','dueToday','upcoming','held','quoteStageUnscheduled'],name=id=>d.managers.find(m=>m.managerId===id)?.name||id;
+   const overdue=d.items.filter(a=>a.priority==='overdue');
+   host.innerHTML='<p><strong>'+esc(d.today)+' · Miami business date</strong> · Current commitments only; no automatic outbound activity.</p>'+
+    '<div class="table-wrap"><table class="table"><thead><tr><th>Account manager</th><th>Overdue</th><th>Due today</th><th>Upcoming</th><th>Held</th><th>Quote-stage unscheduled</th></tr></thead><tbody>'+d.managers.map(m=>'<tr><td>'+esc(m.name)+'</td>'+cols.map(k=>'<td>'+esc(m[k])+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+
+    '<h4>Overdue · owner review</h4>'+(overdue.length?overdue.slice(0,100).map(a=>'<p>'+esc(a.businessName)+' · '+esc(name(a.managerId))+' · '+esc(a.dueDate)+'</p>').join(''):'<p>No overdue eligible commitments in the returned active portfolios.</p>')+
+    (overdue.length>100?'<p>Showing first 100 overdue accounts, oldest first.</p>':'')+
+    '<details><summary>Held commitments · '+esc(d.counts.held)+'</summary>'+d.held.slice(0,100).map(a=>'<p>'+esc(a.businessName)+' · '+esc(name(a.managerId))+' · '+esc(a.reason)+'</p>').join('')+'</details>'+
+    '<details><summary>Quote-stage accounts lacking a date · '+esc(d.counts.quoteStageUnscheduled)+'</summary><p>CRM stage is not proof of an outstanding quote. Review the actual quote before scheduling a commitment.</p>'+d.unscheduledQuotes.slice(0,100).map(a=>'<p>'+esc(a.businessName)+' · '+esc(name(a.managerId))+'</p>').join('')+'</details>'+
+    '<p>Outside active AM portfolios: '+esc(d.outsideActivePortfolio)+' dated or quote-stage accounts require separate owner review. Completed follow-ups are audited in account history; this panel does not infer historical completion totals.</p>';
+  }catch(e){if(current())host.textContent='Follow-up review unavailable: '+String(e.message||e)+'. Missing evidence is not zero work.';}
+  finally{if(current())btn.disabled=false;}
+ }
+ btn.addEventListener('click',refresh);
+ void refresh();
+}
 function open(accountId){
  if(!owner())return;
  const db=window.state?.data||{},people=(db.users||[]).filter(u=>u.active!==false&&u.role==='account_manager');
@@ -246,6 +270,7 @@ function open(accountId){
    '<label>Number of unassigned accounts<input type="number" name="amount" min="1" max="100" value="50" required></label>'+
    '<p class="mini">Sales batches require matching CRM phones and reviewed research. Existing customers are assigned separately. Assignment does not authorize calling.</p>'+
    '<button class="btn primary" type="submit">Assign & Keep Account Ownership</button><p id="sbcPortfolioBatchStatus" role="status" aria-live="polite">Select a manager and assign eligible unowned prospects.</p></form>'+
+  '<section aria-label="Follow-up Engine 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Follow-up Engine 360 · Owner oversight</h3><button id="sbcOwnerFollowup360Refresh" class="btn" type="button">Refresh follow-up review</button><div id="sbcOwnerFollowup360Results" role="status" aria-live="polite">Reading CRM commitments…</div></section>'+
   '<section aria-label="Employee Feedback 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Employee Feedback 360</h3><p>Review employee suggestions and friction. A fix remains awaiting verification until the reporting employee confirms it. No automated payroll or performance score.</p><button id="sbcOwnerFeedbackRefresh" class="btn" type="button">Refresh feedback</button><p id="sbcOwnerFeedbackStatus" role="status" aria-live="polite">Loading reports…</p><div id="sbcOwnerFeedbackItems"></div></section>'+
   '<section aria-label="Daily Account Manager Report" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Daily Account Manager Report 360</h3><p>Automatically generated when you open this workspace. Select a Miami business day to review recorded calls, outcomes and paid time. Revenue is not inferred.</p><label>Business date (Miami)<input type="date" id="sbcAmDailyReportDate"></label><button type="button" class="btn" id="sbcAmDailyReportRefresh">Refresh daily report</button><div id="sbcAmDailyReportResults" role="status" aria-live="polite">Reading evidence…</div></section>'+
   '<section aria-label="Call Recording and Quality Assurance" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Call Recording &amp; Quality Assurance 360</h3><p>Consent evidence and human coaching. Audio recording and playback are disabled.</p><button type="button" class="btn" id="sbcQaReviewRefresh">Load QA records</button><div id="sbcQaReviewHost" role="status">No QA records loaded.</div></section>'+
@@ -281,6 +306,7 @@ function open(accountId){
  bindDailyCoaching(people);
  bindRecordingQa(people);
  bindDailyManagerReport();
+ bindOwnerFollowup360();
  const allocationButton=document.getElementById('sbcAllocationPreview'),allocationResults=document.getElementById('sbcAllocationResults');
  allocationButton?.addEventListener('click',async()=>{
   if(!owner()||!allocationResults||allocationButton.disabled)return;
