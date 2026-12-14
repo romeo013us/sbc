@@ -82,5 +82,5 @@ test('confirmed normal and Spanish outcome use the same advance receipt and clea
  assert.match(js,/function finishQuickOutcome\(/);
  assert.match(js,/finishQuickOutcome\(account,form,status/);
  assert.match(js,/form\.reset\(\);[\s\S]*?SBCCallCommand\?\.saved\(id\)/);
- assert.match(js,/form\.dataset\.saving='yes'/);
+ assert.match(js,/setQuickSaving\(form,true,account\)/);
 });
