@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {latestSlot, publicationGate}=require('../sbc-social-command-policy-v1.cjs');
-const ready={owner:'native',legacyStopped:true,zeroCostVerified:true,providerAuthorized:true,historyFresh:true,historyComplete:true,confirmedMissing:true,atomicClaim:true,assetApproved:true};
+const ready={incrementalCost:0,state:'NOT_SUBMITTED',owner:'native',legacyStopped:true,zeroCostVerified:true,providerAuthorized:true,historyFresh:true,historyComplete:true,confirmedMissing:true,atomicClaim:true,assetApproved:true};
 test('Miami latest elapsed slot only, including previous day and DST',()=>{
  assert.equal(latestSlot('2026-12-14T23:12:00Z'),'2026-12-14/17:39');
  assert.equal(latestSlot('2026-12-14T05:10:00Z'),'2026-12-13/21:39');
@@ -18,5 +18,5 @@ test('accepted, processing and ambiguous submissions cannot retry',()=>{
  assert.equal(publicationGate({...ready,receiptId:'prior'}).allowed,false);
 });
 test('unknown or positive incremental cost is blocked',()=>{
- assert.equal(publicationGate({...ready,incrementalCost:1}).allowed,false);
+ for(const incrementalCost of [undefined,null,1,-1,'0',NaN]) assert.equal(publicationGate({...ready,incrementalCost}).allowed,false);
 });
