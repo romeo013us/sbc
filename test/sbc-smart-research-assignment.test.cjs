@@ -15,3 +15,15 @@ function exercise(plan,assert){
 
 test('owner backlog prioritizes assigned missing phones while preserving existing tasks and restrictions',()=>exercise(require('../enterprise/sbc-phone-research-handoffs.cjs').planOwnerBacklog,assert));
 test('owner backlog route and UI wired',()=>{const s=fs.readFileSync(path.join(__dirname,'../server.js'),'utf8'),u=fs.readFileSync(path.join(__dirname,'../public/app.js'),'utf8');assert.match(s,/app.post\('\/api\/owner\/phone-research-backlog\/assign',auth,ownerOnly/);assert.match(u,/openPhoneResearchBacklog/);assert.equal(u,fs.readFileSync(path.join(__dirname,'../browser_public/app.js'),'utf8'));});
+
+test('manager-specific research backlog exposes only eligible selected-manager records',()=>{
+ const plan=require('../enterprise/sbc-phone-research-handoffs.cjs').planOwnerBacklog;
+ const rows=[{id:'a',tenant_id:1,business_name:'Alpha',phone:'',assigned_to:'jm',status:'Lead'},{id:'b',tenant_id:1,business_name:'Beta',phone:'',assigned_to:'other',status:'Lead'},{id:'c',tenant_id:1,business_name:'Gamma',phone:'',assigned_to:'jm',status:'Do Not Call'}];
+ const customers=rows.map(r=>({id:r.id,tenantId:1,businessName:r.business_name,phone:r.phone,assignedTo:r.assigned_to,status:r.status}));
+ const x=plan({tenant:1,rows,customers,tasks:[],persistedTasks:[],managerId:'jm'});
+ assert.equal(x.missing,2);assert.equal(x.held,1);assert.deepEqual(x.candidates.map(x=>x.id),['a']);
+ assert.throws(()=>plan({tenant:1,rows,customers,tasks:[],persistedTasks:[],managerId:[]}),/RESEARCH_BACKLOG_UNVERIFIED/);
+ const s=fs.readFileSync(path.join(__dirname,'../server.js'),'utf8'),u=fs.readFileSync(path.join(__dirname,'../public/sbc-account-portfolios-v1.js'),'utf8');
+ assert.match(s,/sbcOwnerPhoneBacklog\(tenant,managerId\)/);
+ assert.match(u,/sbcManagerResearchReview/);assert.match(u,/phone-research-backlog\/assign/);
+});
