@@ -386,7 +386,7 @@ function register(app,{auth,getContext}){
    return res.json({ok:true,durable:true,accountId:id,expiresAt:cert.expiresAt,phone:cert.phone,
     notice:'Documented verification recorded; legal/DNC screening must remain current.'});
   }catch(e){const code=String(e.message||'CALL_AUTHORIZATION_SAVE_FAILED');
-   return fail(res,['ACCOUNT_NOT_ASSIGNED','ACADEMY_CERTIFICATION_REQUIRED','OWNER_REVOCATION_ACTIVE','ACCOUNT_ROUTING_CONTEXT_UNAVAILABLE'].includes(code)?403:['CONTACT_SUPPRESSED','DNC_PHONE_SUPPRESSED','OUTBOUND_PAUSED','PHONE_24H_LIMIT'].includes(code)?409:503,code)}
+   return fail(res,['ACCOUNT_NOT_ASSIGNED','ACADEMY_CERTIFICATION_REQUIRED','OWNER_REVOCATION_ACTIVE','ACCOUNT_ROUTING_CONTEXT_UNAVAILABLE'].includes(code)?403:['CONTACT_SUPPRESSED','DNC_PHONE_SUPPRESSED','OUTBOUND_PAUSED','PHONE_24H_LIMIT','PHONE_VERIFICATION_STALE'].includes(code)?409:503,code)}
  };
  app.post(ROOT+'/:id/call-authorization',auth,saveAccountVerification(false));
  app.post(ROOT+'/:id/call-verification',auth,saveAccountVerification(true));
