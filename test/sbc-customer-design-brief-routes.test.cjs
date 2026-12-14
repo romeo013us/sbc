@@ -133,3 +133,21 @@ test('design request does not issue a bearer link for an unconfirmed insert or m
   }finally{await s.close()}
  }
 });
+
+test('design schema recovery is owner-only and requires explicit backup and published writer',async()=>{
+ const s=await server({designSchemaMissing:true});
+ try{
+  const endpoint='/api/owner/design-briefs/migrate';
+  assert.equal((await s.ask('GET',endpoint,null,'manager')).status,403);
+  assert.equal((await s.ask('POST',endpoint,{confirmation:'CREATE DESIGN REQUEST TABLE',backupConfirmed:true},'manager')).status,403);
+  assert.equal((await s.ask('POST',endpoint,{confirmation:'CREATE DESIGN REQUEST TABLE',backupConfirmed:false},'owner')).status,403);
+  assert.equal(s.db.writes,0);
+ }finally{await s.close()}
+});
+test('schema inspection rejects mismatched existing tables and checks exact indexes',async()=>{
+ const {inspectSchema}=require('../routes/sbc-customer-design-briefs.cjs');
+ const missing={query:async()=>[[]]};
+ assert.deepEqual(await inspectSchema(missing),{exists:false,schemaVerified:false});
+ const mismatched={query:async sql=>[sql.includes('TABLES')?[{ENGINE:'InnoDB',TABLE_COLLATION:'utf8mb4_general_ci'}]:[]]};
+ assert.deepEqual(await inspectSchema(mismatched),{exists:true,schemaVerified:false});
+});
