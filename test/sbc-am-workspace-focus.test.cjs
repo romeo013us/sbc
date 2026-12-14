@@ -62,3 +62,40 @@ test('account page hides both queues, blocks navigation during active calls and 
  `);
  run(assert);
 });
+
+test('call center starts in the contact queue, with separate dialer and research sections',()=>{
+ const h=read('public','sbc-account-manager-v1.html'),j=read('public','sbc-account-manager-v1.js'),c=read('public','sbc-account-manager-v1.css');
+ const call=h.slice(h.indexOf('<section id="view-calls"'),h.indexOf('<section id="view-sales"'));
+ assert.match(call,/data-am-pane="queue"/);
+ for(const p of ['queue','dialer','review'])assert.match(call,new RegExp('data-am-pane-choice="'+p+'"'));
+ assert.match(call,/id="sbcAmDialerPane"/);
+ assert.match(j,/function selectAmPane\(/);
+ assert.match(j,/apexPage\(matches,apexIndex,10\)/);
+ assert.match(c,/#view-calls\[data-am-pane="dialer"\] #sbcAmCallsHost/);
+ assert.match(c,/#view-calls\[data-am-pane="queue"\] #sbcFreeActionsBoard/);
+ assert.match(c,/#view-calls\[data-am-pane="review"\] #accountGrid/);
+ assert.match(c,/#accountGrid \.sbc-am-account-row/);
+});
+test('compact ten-row pagination reaches every account in the verified loaded queue',()=>{
+ const j=read('public','sbc-account-manager-v1.js'),a=j.indexOf(' function apexPage('),b=j.indexOf(' function apexBrief(',a);
+ const page=new Function(j.slice(a,b)+';return apexPage')();
+ const rows=Array.from({length:75},(_,i)=>i);
+ assert.deepEqual(page(rows,0,10).rows,rows.slice(0,10));
+ assert.deepEqual(page(rows,99,10).rows,rows.slice(70));
+ assert.equal(page(rows,99,10).total,8);
+});
+
+test('switching call sections never hides a busy phone, and research only refreshes when selected',()=>{
+ const js=read('public','sbc-account-manager-v1.js'),start=js.indexOf(' function selectAmPane('),end=js.indexOf('\n }',start)+3;
+ assert.ok(start>=0&&end>start);
+ const buttons=['queue','dialer','review'].map(x=>({dataset:{amPaneChoice:x},setAttribute(k,v){this[k]=v}}));
+ const root={id:'view-calls',dataset:{amPane:'queue'},querySelectorAll:()=>buttons};
+ let busy=false,renders=0,reviews=0;
+ const select=new Function('window','message','renderAccountGrid',js.slice(start,end)+';return selectAmPane')(
+  {SBCCallCommandLiveV3:{isBusy:()=>busy},SBC_FREE_ACTIONS_V1:{refresh:()=>reviews++}},()=>{},()=>renders++);
+ assert.equal(select(root,'dialer'),true);assert.equal(root.dataset.amPane,'dialer');
+ busy=true;assert.equal(select(root,'queue'),false);assert.equal(root.dataset.amPane,'dialer');
+ busy=false;assert.equal(select(root,'review'),true);assert.equal(reviews,1);
+ assert.equal(select(root,'queue'),true);assert.equal(renders,1);assert.equal(buttons[0]['aria-pressed'],'true');
+ assert.equal(select(root,'invalid'),false);
+});

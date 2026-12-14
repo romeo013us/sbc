@@ -27,8 +27,10 @@ test('large assigned portfolios stay fast with a bounded set of visible account 
   id:'c'+i,businessName:'Business '+i,status:'Lead',phone:'305-555-'+String(i).padStart(4,'0')
  }));
  const h=harness(accounts);h.render();
- const cardCount=(h.nodes.accountGrid.innerHTML.match(/class="account-card"/g)||[]).length;
- assert(cardCount>0 && cardCount<=80,'keep a small, usable page rather than rendering 180 cards');
+ const cardCount=(h.nodes.accountGrid.innerHTML.match(/<article class="[^"]*\baccount-card\b[^"]*">/g)||[]).length;
+ assert.equal(cardCount,10,'compact page renders exactly ten of 180 accounts');
+ assert.match(h.nodes.accountGrid.innerHTML,/Business 9<\/h3>/);
+ assert.doesNotMatch(h.nodes.accountGrid.innerHTML,/Business 10<\/h3>/);
  assert.match(h.nodes.sbcAccountCount.textContent,/180/);
  assert.match(h.nodes.sbcAccountCount.textContent,/Search|search/);
 });
@@ -96,6 +98,17 @@ test('post-delivery tasks appear only on assigned cards, with escaped evidence a
 test('pagination reaches later assigned records, bounds rendering and resets for a narrow search',()=>{
  const h=harness(Array.from({length:180},(_,i)=>({id:'c'+i,businessName:'Business '+i})));
  h.render();assert.equal(h.nodes.sbcApexAccountPager.hidden,false);assert.equal(h.nodes.sbcApexPrev.disabled,true);
- h.setPage(4);h.render();assert.match(h.nodes.accountGrid.innerHTML,/Business 179/);assert.doesNotMatch(h.nodes.accountGrid.innerHTML,/Business 0<\/h3>/);assert.equal(h.nodes.sbcApexNext.disabled,true);
+ const seen=[];
+ for(let page=0;page<18;page++){
+  h.setPage(page);h.render();
+  const indices=Array.from(h.nodes.accountGrid.innerHTML.matchAll(/<h3>Business (\d+)<\/h3>/g),m=>Number(m[1]));
+  assert.equal(indices.length,10);
+  assert.deepEqual(indices,Array.from({length:10},(_,i)=>page*10+i));
+  assert.equal(h.nodes.sbcApexNext.disabled,page===17);
+  seen.push(...indices);
+ }
+ assert.equal(new Set(seen).size,180,'all assigned accounts reachable without duplicates');
+ assert.match(h.nodes.accountGrid.innerHTML,/Business 179<\/h3>/);
+ assert.doesNotMatch(h.nodes.accountGrid.innerHTML,/Business 0<\/h3>/);
  h.nodes.sbcAccountSearch.value='Business 12';h.setPage(0);h.render();assert.match(h.nodes.accountGrid.innerHTML,/Business 12<\/h3>/);
 });
