@@ -56,3 +56,18 @@ test('provider setup uses owner-only writer, tenant-pinned encrypted vault and s
  assert.match(server,/'SBC_CALL_COMMAND_TWIML_APP_SID',encryptVault\(sid\)/);
  assert.equal(src('public/sbc-call-command-live-v3.js'),src('browser_public/sbc-call-command-live-v3.js'));
 });
+
+test('owner provider setup classifies database, vault and audit exceptions without raw error text',async()=>{
+ const vm=require('node:vm'),route=src('routes/sbc-call-command-live-v3.cjs');
+ const start=route.indexOf("app.post(WEB+'/provider-setup'"),end=route.indexOf('// Owner-only system check',start);
+ const secret='private diagnostic detail';let handler,stage='',stored='';
+ const ctx={callCommandSetupTenant:1,recoveryRequired:()=>false,readCallCommandAppSid:async()=>{if(stage==='read')throw Error(secret);return stored;},readLegacyCallAppSid:async()=>{if(stage==='legacy')throw Error(secret);return '';},saveCallCommandAppSid:async(_conn,sid)=>{if(stage==='write')throw Error(secret);stored=sid;}};
+ const conn={query:async()=>{if(stage==='audit')throw Error(secret);return [{affectedRows:1}]}};
+ const env={app:{post(_p,_a,fn){handler=fn}},WEB:'/api/v6606/crm/call-command',auth(){},selectedContext:()=>({tenant:1,ctx}),getContext:()=>ctx,process:{env:{}},V3:{settings:()=>({origin:'https://sbc.example'}),ensureDedicatedApp:async()=>{if(stage==='network')throw Error('PROVIDER_APP_NETWORK_UNAVAILABLE');return 'AP'+'1'.repeat(32)}},transaction:async(_pool,fn)=>{if(stage==='transaction')throw Error(secret);const v=await fn(conn);if(stage==='commit')throw Error(secret);return v;},appendActivitySql:()=>'',randomUUID:()=> 'test',stamp:()=>'',fail:(res,status,code)=>res.status(status).json({ok:false,code})};
+ vm.runInNewContext(route.slice(start,end),env);
+ async function run(failure){stage=failure;stored='';const res={statusCode:200,setHeader(){},status(n){this.statusCode=n;return this},json(b){this.body=b;return this}};await handler({user:{id:'owner',role:'owner'},body:{confirm:true,webhookUrl:'https://sbc.example/api/v6606/crm/call-command/twiml'}},res);return res;}
+ for(const [failure,code] of Object.entries({transaction:'PROVIDER_DATABASE_TRANSACTION_UNAVAILABLE',read:'PROVIDER_VAULT_READ_UNAVAILABLE',legacy:'PROVIDER_LEGACY_VAULT_READ_UNAVAILABLE',network:'PROVIDER_APP_NETWORK_UNAVAILABLE',write:'PROVIDER_VAULT_WRITE_UNCONFIRMED',audit:'PROVIDER_SETUP_AUDIT_UNCONFIRMED',commit:'PROVIDER_DATABASE_COMMIT_UNCONFIRMED'})){
+  const r=await run(failure);assert.equal(r.statusCode,503);assert.equal(r.body.code,code);assert(!JSON.stringify(r.body).includes(secret));
+ }
+ const r=await run('');assert.equal(r.body.durable,true);assert.equal(r.body.callingAuthorized,false);assert.equal(r.body.liveProviderVerified,false);
+});
