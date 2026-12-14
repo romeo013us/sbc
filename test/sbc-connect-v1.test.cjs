@@ -4,7 +4,7 @@ const people=P.directory([{id:'a',tenantId:1,role:'account_manager'},{id:'b',ten
 test('directory and recipient validation isolate tenants and active roles',()=>{assert.deepEqual(people.map(x=>x.id),['a','b']);const m={id:'a1234567-1234-4234-8234-123456789abc',to:'b',message:'test',priority:'action'};assert.equal(P.validate(m,people[0],people).to,'b');for(const to of ['a','x','z'])assert.throws(()=>P.validate({...m,to},people[0],people));});
 test('exact route allowlist does not grant general access',()=>{assert(P.allowed('GET','/api/sbc/connect/v1/inbox'));assert(P.allowed('POST','/api/sbc/connect/v1/send'));assert(!P.allowed('GET','/api/sbc/connect/v1/send'));assert(!P.allowed('POST','/api/sbc/connect/v1/admin'));});
 test('automatic alerts stay inside assigned work and tenant',()=>{const tasks=[{id:'a1',tenantId:1,assignedTo:'a',dueAt:'2020-01-01'},{id:'b1',tenantId:1,assignedTo:'b',dueAt:'2020-01-01'},{id:'foreign',tenantId:2,assignedTo:'a',dueAt:'2020-01-01'}];assert.deepEqual(P.taskAlerts(tasks,1,people[0],people).map(x=>x.ref),['a1']);});
-test('all five workstations include mirrored Connect UI',()=>{for(const name of ['index.html','lead-research.html','sbc-account-manager-v1.html','hr-workstation.html','sbc-production-workstation.html','sbc-connect-v1.js','sbc-connect-v1.css']){const a=fs.readFileSync('public/'+name,'utf8'),b=fs.readFileSync('browser_public/'+name,'utf8');assert.equal(a,b);if(name.endsWith('.html')){assert.match(a,/id="sbcConnectEntry"/);if(name==='index.html'){assert.match(a,/id="sbc-lazy-connect-360"/);assert.doesNotMatch(a,/<script\b[^>]*src="\/sbc-connect-v1\.js/);assert.equal([...a.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*><\/script>/g)].length,76);assert.equal([...a.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)].length,5);}else assert.match(a,/src="\/sbc-connect-v1\.js\?v=20261211-connect-recovery"/);}}});
+test('all five workstations include mirrored Connect UI',()=>{for(const name of ['index.html','lead-research.html','sbc-account-manager-v1.html','hr-workstation.html','sbc-production-workstation.html','sbc-connect-v1.js','sbc-connect-v1.css']){const a=fs.readFileSync('public/'+name,'utf8'),b=fs.readFileSync('browser_public/'+name,'utf8');assert.equal(a,b);if(name.endsWith('.html')){assert.match(a,/id="sbcConnectEntry"/);if(name==='index.html'){assert.match(a,/id="sbc-lazy-connect-360"/);assert.doesNotMatch(a,/<script\b[^>]*src="\/sbc-connect-v1\.js/);assert.equal([...a.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*><\/script>/g)].length,76);assert.equal([...a.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)].length,5);}else assert.match(a,/src="\/sbc-connect-v1\.js\?v=20261214-connect-phase5"/);}}});
 test('routes mount behind authenticated CRM boundary',()=>{const seen=[],app={get:(...x)=>seen.push(x),post:(...x)=>seen.push(x)},auth=()=>{};require('../routes/sbc-connect-v1.cjs').register(app,{auth,getContext:()=>({}),tenantForRead:()=>1});assert.equal(seen.length,3);assert(seen.every(r=>r[1]===auth));});
 
 test('default CRM route contract unchanged; explicit opt-in mounts precisely three authenticated Connect endpoints',()=>{const register=require('../routes/crm.js'),auth=()=>{},getContext=()=>({}),make=()=>{const seen=[];return {seen,get:(...x)=>seen.push(x),post:(...x)=>seen.push(x)}};const off=make(),on=make();register(off,{auth,getContext,connectEnabled:false});register(on,{auth,getContext,connectEnabled:true});const added=on.seen.filter(x=>x[0].startsWith('/api/sbc/connect/v1/'));assert.equal(off.seen.filter(x=>x[0].startsWith('/api/sbc/connect/v1/')).length,0);assert.deepEqual(added.map(x=>x[0]).sort(),['/api/sbc/connect/v1/inbox','/api/sbc/connect/v1/read','/api/sbc/connect/v1/send']);assert(added.every(x=>x[1]===auth));});
@@ -261,11 +261,11 @@ test('all five workforce desks reference the same updated messaging release, pre
  for(const root of ['public','browser_public']){
   const read=name=>fs.readFileSync(root+'/'+name,'utf8');
   for(const name of ['lead-research.html','sbc-account-manager-v1.html','hr-workstation.html','sbc-production-workstation.html']){
-   const html=read(name);assert.match(html,/src="\/sbc-connect-v1\.js\?v=20261211-connect-recovery"/);
+   const html=read(name);assert.match(html,/src="\/sbc-connect-v1\.js\?v=20261214-connect-phase5"/);
    assert.equal((html.match(/id="sbcConnectEntry"/g)||[]).length,1);
   }
-  assert.match(read('index.html'),/src="\/sbc-workstation-loader-v1\.js\?v=20261211-connect-recovery"/);
-  assert.match(read('sbc-workstation-loader-v1.js'),/'connect-360':Object\.freeze\(\['\/sbc-connect-v1\.js\?v=20261211-connect-recovery'\]\)/);
+  assert.match(read('index.html'),/src="\/sbc-workstation-loader-v1\.js\?v=20261214-connect-phase5"/);
+  assert.match(read('sbc-workstation-loader-v1.js'),/'connect-360':Object\.freeze\(\['\/sbc-connect-v1\.js\?v=20261214-connect-phase5'\]\)/);
  }
 });
 test('every workforce role can use the internal directory without cross-tenant or inactive recipient exposure',()=>{
@@ -352,4 +352,11 @@ test('messaging draft retry guard preserves request identity until confirmed',()
  const p=f(null,{to:'owner',priority:'normal',message:'Help'},id);
  assert.equal(f(p,{to:'owner',priority:'normal',message:'Help'},id).id,p.id);
  assert.throws(()=>f(p,{to:'owner',priority:'normal',message:'Changed'},id),/unconfirmed/i);
+});
+
+test('unreadable activation vault prevents owner migration without disguising the storage state',async()=>{
+ const source=fs.readFileSync('public/sbc-connect-v1.js','utf8'),start=source.indexOf('async function migrationState()'),end=source.indexOf('migrateButton.onclick=',start);
+ const maintenance={},migrateButton={},migrationStatus={};
+ await new Function('maintenance','migrateButton','migrationStatus','dialog','ownerLauncher','ownerAllowed','signingOut','migrationApi',source.slice(start,end)+';return migrationState();')(maintenance,migrateButton,migrationStatus,{open:true},true,()=>true,false,async()=>({exists:true,schemaVerified:true,enabled:false,writerReady:true,activationReadable:false}));
+ assert.equal(migrateButton.hidden,true);assert.equal(migrateButton.disabled,true);assert.match(migrationStatus.textContent,/vault unreadable/i);
 });
