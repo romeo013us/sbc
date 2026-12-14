@@ -181,6 +181,9 @@ function register(app,{auth,getContext}){
     return {id:String(row.id),businessName:String(row.business_name||'').slice(0,220),
      phone:String(row.phone||'').slice(0,80),phoneStatus:!String(row.phone||'').trim()?'missing':SBCVoicePreflightV2.phone(row.phone)?'recorded':'invalid',status:String(row.status||'').slice(0,60),
      managerId:ownerView?String(row.assigned_to||''):uid,followUp:row.follow_up||null,doNotContact,phoneReconciliationStatus:parityById.get(String(row.id))||'CACHE_UNAVAILABLE',
+     preferredContactLanguage:cached?.preferredContactLanguage==='es'?'es':cached?.preferredContactLanguage==='en'?'en':'',
+     salesQueueState:['spanish_callback','callback_assigned'].includes(String(cached?.salesQueueState||''))?cached.salesQueueState:'',
+     spanishCallbackCallable:cached?.salesQueueState==='callback_assigned'&&String(cached?.salesCallbackAssignedTo||'')===uid&&Routing.isSpanishApproved(req.user),
      productionFollowups:req.user.role==='account_manager'?ProductionFollowup.forAccount(x.ctx.db?.tasks,x.tenant,String(row.id),uid):[],
      timeline:[]};
    });
