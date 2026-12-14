@@ -176,7 +176,7 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    if(Number(req.user?.tenantId??req.user?.tenant_id)!==t)throw Object.assign(Error('SALES_COMMAND_TENANT_MISMATCH'),{status:403});
    if(typeof ctx.recoveryRequired!=='function'||ctx.recoveryRequired()!==false)throw Object.assign(Error('RETENTION_RECOVERY_HOLD'),{status:503});
    conn=await ctx.mysqlPool.getConnection();
-   const [renewals]=await conn.query("SELECT id,tenant_id,customer_id,service,DATE_FORMAT(due_date,'%Y-%m-%d') AS due_date,amount,status FROM sbc_renewals WHERE tenant_id=? AND COALESCE(status,'')<>'Deleted' ORDER BY id LIMIT 5001",[t]);
+   const [renewals]=await conn.query("SELECT id,tenant_id,customer_id,service,DATE_FORMAT(due_date,'%Y-%m-%d') AS due_date,amount,status,notes FROM sbc_renewals WHERE tenant_id=? AND COALESCE(status,'')<>'Deleted' ORDER BY id LIMIT 5001",[t]);
    const [orders]=await conn.query("SELECT id,tenant_id,customer_id,customer_name,product,price,status,notes FROM sbc_orders WHERE tenant_id=? ORDER BY id LIMIT 5001",[t]);
    const customers=ctx.db?.customers;
    const result=require('../enterprise/sbc-am-recurring-retention-v1.cjs').review({tenantId:t,customers,renewals,orders});

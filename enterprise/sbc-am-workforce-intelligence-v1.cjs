@@ -1,5 +1,7 @@
 'use strict';
 const {day,bounds}=require('./sbc-am-daily-report-v1.cjs');
+const synthetic=require('./sbc-synthetic-record.cjs');
+const excluded=c=>synthetic(c)||['deleted','archived','duplicate','quarantined'].includes(String(c.status||'').toLowerCase());
 const count=n=>Number.isSafeInteger(n)&&n>=0;
 const scope=(x,t)=>x&&Number(x.tenantId??x.tenant_id)===t&&(x.tenantId==null||x.tenant_id==null||Number(x.tenantId)===Number(x.tenant_id));
 const stamp=x=>typeof x==='string'?Date.parse(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(x)?x.replace(' ','T')+'Z':x):x instanceof Date?+x:NaN;
@@ -12,10 +14,21 @@ function researchCounts(source,t,date,now){
   const ts=stamp(e.created_at);if(!Number.isFinite(ts)||ts>now)throw Error('RESEARCH_TIMESTAMP');
   const m=typeof e.meta_json==='string'?JSON.parse(e.meta_json):e.meta_json;
   if(!m||typeof m.customerId!=='string'||!m.customerId||typeof m.researchComplete!=='boolean')throw Error('RESEARCH_METADATA');
-  const c=customers.get(m.customerId);if(!c||['deleted','archived','duplicate','quarantined'].includes(String(c.status||'').toLowerCase()))continue;
+  const c=customers.get(m.customerId);if(!c||excluded(c))continue;
   const actor=String(e.user_id),prior=claims.get(m.customerId);
   const conflict=String(m.researcherId||'')!==actor||!!prior&&(prior.conflict||prior.actor!==actor||prior.complete!==m.researchComplete);
   if(!prior||ts<prior.ts)claims.set(m.customerId,{actor,ts,complete:m.researchComplete,conflict});else if(conflict)prior.conflict=true;
+ }
+ // Older events inherited tenant 1. Never read another tenant's audit stream to fill a gap.
+ // Check intake markers for this Miami day against locally scoped audit evidence.
+ if(t!==1&&!source.events.length)throw Error('RESEARCH_TENANT_UNVERIFIED');
+ for(const c of customers.values()){
+  if(!c.submitted_by||excluded(c))continue;
+  const created=stamp(c.created_at);
+  if(!Number.isFinite(created))throw Error('RESEARCH_INTAKE_DATE');
+  if(day(created)!==date)continue;
+  const claim=claims.get(c.id);
+  if(!claim||claim.conflict||claim.actor!==String(c.submitted_by))throw Error('RESEARCH_INTAKE_GAP');
  }
  const out=new Map();for(const v of claims.values()){if(v.conflict||day(v.ts)!==date)continue;const r=out.get(v.actor)||{saved:0,complete:0};r.saved++;if(v.complete)r.complete++;out.set(v.actor,r);}return out;
 }
