@@ -271,7 +271,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(repeated.status,200);assert.equal(repeated.data.duplicate,true);
   assert.equal(writes,savedWrites);
   assert.equal((await call('POST',pre+interaction,{...body,note:'A different instruction for the same request id.'},'m2')).status,409);
-  const shortOutcome=await call('POST',pre+interaction,{requestId:'sbc-action-'+'e'.repeat(32),outcome:'NO_ANSWER',note:'No answer'},'m2');
+  const shortOutcome=await call('POST',pre+interaction,{requestId:'sbc-action-'+'1'.repeat(32),outcome:'NO_ANSWER',note:'No answer'},'m2');
   assert.equal(shortOutcome.status,200);assert.equal(shortOutcome.data.durable,true);
   assert.equal(JSON.parse(rows.find(c=>c.id==='c').account_notes_json)[0].note,'No answer');
   const beforeOutcome=JSON.stringify(rows);badAudit=true;
