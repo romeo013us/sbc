@@ -174,7 +174,15 @@
   const target=nextAccountId(current.accounts,id,new Date(),handled);
   if(target){current.onNext(target)}else notice('Outcome saved. No next account is ready for review.');
  }
+ function refreshQueue(){
+  if(!current||typeof window==='undefined')return;
+  const target=nextAccountId(current.accounts,current.account.id,new Date(),handled);
+  const host=window.document.getElementById('sbcCallCommandV1');if(!host)return;
+  const name=host.querySelector('.sbc-cc-next-name');
+  if(name)name.textContent=target?current.accounts.find(a=>String(a.id)===target)?.businessName||target:words[current.lang==='es'?'es':'en'].none;
+  host.querySelectorAll('[data-sbc-cc="next"],[data-sbc-cc="save-next"]').forEach(b=>b.disabled=!target);
+ }
  function failed(id){if(current&&String(current.account.id)===String(id)){coordinator.clear();notice('Save was not confirmed. Stay on this account and retry; no automatic navigation.')}}
  function clear(){window.SBCCallCommandLiveV3?.close();current=null;confirmedAccount='';coordinator.clear();handled.clear();if(typeof window!=='undefined'){const host=window.document.getElementById('sbcCallCommandV1');if(host){host.hidden=true;host.replaceChildren()}}}
- return Object.freeze({cleanPhone,isSuppressed,callEligibility,reviewQueue,nextAccountId,outcomeNavigation,createSaveCoordinator,render,open,saved,failed,clear});
+ return Object.freeze({cleanPhone,isSuppressed,callEligibility,reviewQueue,nextAccountId,outcomeNavigation,createSaveCoordinator,render,open,saved,refreshQueue,failed,clear});
 });
