@@ -649,7 +649,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
     'accountFacts','timeline','detailTitle','sbcAccountRevenuePlays']){
     const node=$(id);if(node)node.replaceChildren();
   }
-  for(const id of ['sbcAccountResearchV4','sbcAccountPlanV5']){
+  for(const id of ['sbcAccountResearchV4','sbcAccountPlanV5','sbcAmPreCallBriefBody','sbcAmPreCallProvider','sbcAmPreCallApprovedResearch']){
     const node=$(id);if(node)node.replaceChildren();
   }
   $('sbcAccountCount').textContent=state.portfolioStatus==='training'?'Training mode · account access unlocks after certification.':'Account list unavailable. Sign in or ask the owner for access.';
@@ -911,16 +911,53 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   return window.SBC_AI_SITE_HANDOFF.open(account,{serviceApi,openModal});
  }
  let apexHistoryEpoch=0;
+ function safePreCallUrl(value){
+  try{const u=new URL(String(value||''));return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password&&u.hostname?u.href:''}catch{return ''}
+ }
+ function renderPreCallBrief(data,account){
+  const host=$('sbcAmPreCallBriefBody');if(!host)return;
+  const p=data.profile||{},r=data.research||{},notes=Array.isArray(data.notes)?data.notes:[];
+  const website=safePreCallUrl(p.website),lookup=safePreCallUrl(r.googleBusinessUrl);
+  const assessment=r.websiteAssessment==='recorded_website'?'Website recorded — verify it is current':
+   r.websiteAssessment==='research_reported_not_found'?'No website found in recorded research — recheck before pitching':'Website not yet verified';
+  const business=String(p.businessName||account.businessName||'').trim(),address=String(p.address||'').trim();
+  const mapSearch=business?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent([business,address].filter(Boolean).join(' ')):'';
+  const external=(url,label)=>url?'<a class="button secondary" href="'+escapeHtml(url)+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(label)+'</a>':'';
+  const noteBlocks=[['Original research notes',r.notes],['Researcher findings',r.sourceNotes],['Verification tasks',r.verificationNotes]].filter(([,v])=>String(v||'').trim());
+  const language=account.preferredContactLanguage==='es'?'Spanish':account.preferredContactLanguage==='en'?'English':'Unknown';
+  const offer=blockedAccount(account)?'Internal review only. Do not contact.':r.websiteAssessment==='research_reported_not_found'?'If reverified and qualified, discuss Starter Website from $199; confirm current scope and price.':'Verify the current website and business needs before recommending a package.';
+  const opener=blockedAccount(account)?'No outreach permitted.':language==='Spanish'&&account.spanishCallbackCallable!==true?'Route to the Spanish Call Station; do not redial from the English queue.':'Hi, this is [your name] with Successful By Choice. Am I speaking with the person who handles your business website? Do you have a quick minute?';
+  host.innerHTML='<div class="sbc-am-pro-grid">'+[['Business',business],['Decision maker / contact',p.contactName||'Not verified'],['Phone',p.phone||'Not recorded'],['Industry',p.industry||'Not recorded'],['Website status',assessment],['Language preference',language],['Research source',r.source||'Not recorded'],['Evidence date',r.evidenceDate||'Not recorded'],['Next follow-up',data.followUp||'Not scheduled']].map(([label,value])=>'<div><strong>'+escapeHtml(label)+'</strong><p>'+escapeHtml(value)+'</p></div>').join('')+'</div>'+
+   '<div class="controls">'+external(lookup,'Open recorded Google business link')+external(mapSearch,'Find business on Google Maps (verify match)')+external(website,'Open recorded website')+'</div>'+
+   (r.recordedWebsiteStatus?'<p class="muted">Imported CRM status: '+escapeHtml(r.recordedWebsiteStatus)+' · not independent verification.</p>':'')+
+   '<h4>Research notes</h4>'+(noteBlocks.length?noteBlocks.map(([label,value])=>'<p><strong>'+escapeHtml(label)+'</strong></p><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHtml(value)+'</p>').join(''):'<p>No original research notes attached to this account.</p>')+
+   '<h4>Last recorded interactions</h4>'+(notes.length?notes.slice(0,5).map(n=>'<div class="timeline-row"><strong>'+escapeHtml(n.outcome||'CRM note')+'</strong><p>'+escapeHtml(n.note)+'</p><small>'+escapeHtml(n.createdAt)+' · '+escapeHtml(n.authorName)+'</small></div>').join(''):'<p>No account interactions recorded yet.</p>')+
+   '<h4>Sales opportunity and opening</h4><p>'+escapeHtml(offer)+'</p><p>'+escapeHtml(opener)+'</p><p class="muted">Recorded details and research do not authorize calling or establish consent. Do not claim a website is missing until verified.</p>';
+ }
+ async function loadPreCallProviderEvidence(id,current){
+  const host=$('sbcAmPreCallProvider');if(!host)return;
+  host.textContent='Checking last provider-confirmed call…';
+  try{
+   const response=await fetch('/api/v6606/crm/account-portfolios/'+encodeURIComponent(id)+'/call-history',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
+   const data=await response.json().catch(()=>({}));
+   if(!current())return;
+   if(!response.ok||data.ok!==true||!Array.isArray(data.history))throw Error('CALL_HISTORY_UNAVAILABLE');
+   const latest=data.history[0];host.textContent=latest?'Last provider call: '+[latest.startedAt,latest.providerStatus||latest.status,Number.isInteger(latest.durationSeconds)?latest.durationSeconds+' seconds':'Duration not verified'].filter(Boolean).join(' · '):'No provider-confirmed call attempts recorded.';
+  }catch{if(current())host.textContent='Provider history unavailable — see Call Console for a retry.';}
+ }
  async function loadAccountHistoryV5(id){
   const epoch=++apexHistoryEpoch,account=state.accounts.find(a=>String(a.id)===String(id));
   const current=()=>epoch===apexHistoryEpoch&&state.portfolioStatus==='verified'&&String(state.selected)===String(id)&&state.accounts.includes(account);
   const initial=$('sbcApexNoteCount');if(initial)initial.textContent='Not loaded';
+  const brief=$('sbcAmPreCallBriefBody');if(brief)brief.textContent='Loading assigned account research and notes…';
+  void loadPreCallProviderEvidence(id,current);
   try{
    const response=await fetch('/api/v6606/crm/account-portfolios/'+encodeURIComponent(id)+'/history',
     {credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
    const data=await response.json().catch(()=>({}));
    if(!current())return;
    if(!response.ok||data.ok!==true||String(data.id)!==String(id)||!Array.isArray(data.notes))throw Error(data.code||'CRM_HISTORY_UNAVAILABLE');
+   renderPreCallBrief(data,account);
    const count=$('sbcApexNoteCount');if(count)count.textContent=String(apexBrief(state.portfolioStatus,account,miamiToday(),data.notes).historyCount)+(data.notes.length===25?' (latest 25)':'');
    const contact=$('sbcAmVerifiedContact');
    if(contact&&data.profile&&String(data.id)===String(id)){
@@ -930,25 +967,27 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
    $('timeline').innerHTML=(data.notes||[]).length?data.notes.map(n=>'<div class="timeline-row"><span class="tag">CRM note</span> '+
     escapeHtml(n.note)+'<div class="muted">'+escapeHtml(n.createdAt)+' · '+escapeHtml(n.authorName)+'</div></div>').join(''):
     '<p class="empty">No CRM account notes yet. All notes are attached to this existing business record.</p>';
-  }catch(error){if(current()){const count=$('sbcApexNoteCount');if(count)count.textContent='Unavailable';$('timeline').textContent='CRM history not confirmed: '+String(error.message||error);const contact=$('sbcAmVerifiedContact');if(contact)contact.textContent='CRM contact details could not be verified. Refresh this account.';}}
+  }catch(error){if(current()){if(brief)brief.textContent='Research and notes could not be verified. Refresh this account.';const count=$('sbcApexNoteCount');if(count)count.textContent='Unavailable';$('timeline').textContent='CRM history not confirmed: '+String(error.message||error);const contact=$('sbcAmVerifiedContact');if(contact)contact.textContent='CRM contact details could not be verified. Refresh this account.';}}
  }
  async function loadAccountResearchV4(id){
   let host=$('sbcAccountResearchV4');
   if(!host){host=document.createElement('section');host.id='sbcAccountResearchV4';host.className='account-card';$('accountDetail').appendChild(host);}
   host.textContent='Loading owner-approved account research…';
+  const summary=$('sbcAmPreCallApprovedResearch');if(summary)summary.textContent='Checking approved research…';
   try{
    const response=await fetch('/api/prospect-intelligence/v4/accounts/'+encodeURIComponent(id)+'/research',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
    const result=await response.json().catch(()=>({}));
-   if(state.selected!==id)return;
+   if(state.selected!==id||state.portfolioStatus!=='verified')return;
    if(!response.ok||result.ok!==true)throw Error(result.code||'RESEARCH_ACCESS_NOT_VERIFIED');
-   const list=result.research||[];
+   const list=Array.isArray(result.research)?result.research:[];
+   if(summary)summary.textContent=list.length?list.slice(0,3).map(x=>String(x.nextAction||'Review approved research')).join(' · '):'No approved V4 findings attached.';
    if(!list.length){host.innerHTML='<h3>Approved Account Research</h3><p>No owner-reviewed V4 findings attached to this account yet.</p>';return}
    host.innerHTML='<h3>Approved Account Research</h3><p class="muted">Evidence-based suggestions; no automatic contact, charge or ranking promise.</p>'+
     list.map(r=>'<article class="timeline-row"><strong>'+escapeHtml(r.business?.businessName||'Business')+'</strong>'+
     '<p>Evidence: '+escapeHtml(r.opportunity?.verification||'unverified')+' · Priority: '+escapeHtml(r.opportunity?.score??'Not verified')+'</p>'+
     '<p>'+escapeHtml(r.nextAction)+'</p><p class="muted">Audit: '+escapeHtml(r.opportunity?.evidenceDate||'Unverified')+
     ' · '+escapeHtml(r.opportunity?.outreach?.action||'VERIFY_PERMISSION')+'</p></article>').join('');
-  }catch(e){if(state.selected===id)host.textContent='Research access not verified. Ask the owner to check assignment. '+String(e.message||e)}
+  }catch(e){if(state.selected===id&&state.portfolioStatus==='verified'){host.textContent='Research access not verified. Ask the owner to check assignment. '+String(e.message||e);if(summary)summary.textContent='Approved research unavailable.';}}
  }
 
  async function loadAccountPlanV5(id){
