@@ -507,4 +507,6 @@ test('daily call coaching renders verified outcomes and distinguishes unknown du
  assert.equal(ui,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-portfolios-v1.js'),'utf8'));
 });
 
+require('./sbc-am-visible-shift-clock.test.cjs');
+
 require('./sbc-owner-portfolio-entry.test.cjs');
