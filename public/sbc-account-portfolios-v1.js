@@ -302,6 +302,7 @@ function open(accountId){
    '<label>Number of unassigned accounts<input type="number" name="amount" min="1" max="100" value="50" required></label>'+
    '<p class="mini">Sales batches require matching CRM phones and reviewed research. Existing customers are assigned separately. Assignment does not authorize calling.</p>'+
    '<button class="btn primary" type="submit">Assign & Keep Account Ownership</button><p id="sbcPortfolioBatchStatus" role="status" aria-live="polite">Select a manager and assign eligible unowned prospects.</p></form>'+
+  '<section aria-label="Research-to-Sales Supply 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Research-to-Sales Supply 360</h3><p>One shared qualified inventory forecast across active managers. Research and phone repairs are separate. No automatic assignments.</p><button id="sbcResearchSupplyRefresh" class="btn" type="button">Refresh research demand</button><div id="sbcResearchSupplyResults" role="status" aria-live="polite">Checking supply…</div></section>'+
   '<section aria-label="Production Readiness 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Production Readiness 360 · Phase 10</h3><p>One owner audit for runtime, workforce, phone, ownership and follow-up evidence. No unverified production certification.</p><button id="sbcProductionReadinessRun" class="btn primary" type="button">Run consolidated readiness audit</button><div id="sbcProductionReadinessResults" role="status" aria-live="polite">Not yet checked.</div></section>'+
   '<section aria-label="Follow-up Engine 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Follow-up Engine 360 · Owner oversight</h3><button id="sbcOwnerFollowup360Refresh" class="btn" type="button">Refresh follow-up review</button><div id="sbcOwnerFollowup360Results" role="status" aria-live="polite">Reading CRM commitments…</div></section>'+
   '<section aria-label="Employee Feedback 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Employee Feedback 360</h3><p>Review employee suggestions and friction. A fix remains awaiting verification until the reporting employee confirms it. No automated payroll or performance score.</p><button id="sbcOwnerFeedbackRefresh" class="btn" type="button">Refresh feedback</button><p id="sbcOwnerFeedbackStatus" role="status" aria-live="polite">Loading reports…</p><div id="sbcOwnerFeedbackItems"></div></section>'+
@@ -341,6 +342,26 @@ function open(accountId){
  bindDailyManagerReport();
  bindOwnerFollowup360();
  bindProductionReadiness360();
+ const supplyButton=document.getElementById('sbcResearchSupplyRefresh'),supplyResults=document.getElementById('sbcResearchSupplyResults');
+ async function loadSupply(){
+  if(!owner()||!supplyButton||!supplyResults||supplyButton.disabled)return;
+  const actor=window.state.me,tenant=String(actor.tenantId??actor.tenant_id??'');
+  const current=()=>supplyResults.isConnected&&owner()&&window.state.me===actor&&String(actor.tenantId??actor.tenant_id??'')===tenant;
+  supplyButton.disabled=true;supplyResults.textContent='Reconciling current lead inventory and research demand…';
+  try{
+   const r=await request('/research-supply'),d=r.data;
+   if(!current())return;
+   if(d?.schema!=='SBC_AM_RESEARCH_SUPPLY_V1'||d.readOnly!==true||d.assignmentAuthorized!==false||d.tasksCreated!==0||!Array.isArray(d.managers))throw Error('SUPPLY_EVIDENCE_UNVERIFIED');
+   const names=new Map(people.map(p=>[String(p.id),p.name]));
+   supplyResults.innerHTML='<p><strong>'+esc(d.newQualifiedLeadGap)+' additional qualified leads needed</strong> · '+esc(d.eligibleUnassigned)+' eligible unassigned · '+esc(d.coveredByInventory)+' demand covered · '+esc(d.capacityBlocked)+' blocked by portfolio capacity.</p>'+
+    '<p>At '+esc(d.researchDailyTarget)+' leads per research day: '+esc(d.researchTargetDays)+' target days of additional research (illustrative, not a deadline).</p>'+
+    '<div class="table-wrap"><table class="table"><thead><tr><th>Manager</th><th>Usable leads</th><th>Refill demand</th><th>Capacity blocked</th></tr></thead><tbody>'+d.managers.map(m=>'<tr><td>'+esc(names.get(m.managerId)||m.managerId)+'</td><td>'+esc(m.usable)+'</td><td>'+esc(m.requested)+'</td><td>'+esc(m.capacityBlocked)+'</td></tr>').join('')+'</tbody></table></div>'+
+    '<p>Phone research backlog: '+(d.phoneRepair?esc(d.phoneRepair.eligible)+' eligible · '+esc(d.phoneRepair.covered)+' prior tasks · '+esc(d.phoneRepair.held)+' held':'Unverified')+'. Use the existing phone research assignment and lead allocation controls after review. No task or contact authorization has been created.</p>';
+  }catch(e){if(current())supplyResults.textContent='Research supply unavailable: '+String(e.message||e)+'. Missing evidence is not zero demand.';}
+  finally{if(current())supplyButton.disabled=false;}
+ }
+ supplyButton?.addEventListener('click',loadSupply);void loadSupply();
+
  const allocationButton=document.getElementById('sbcAllocationPreview'),allocationResults=document.getElementById('sbcAllocationResults');
  allocationButton?.addEventListener('click',async()=>{
   if(!owner()||!allocationResults||allocationButton.disabled)return;
