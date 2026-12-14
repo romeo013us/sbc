@@ -31,11 +31,70 @@ async function customerAccess(ctx,tenant,req,id){
  if(role!=='owner'&&String(rows[0].assigned_to||'')!==String(req.user.id||''))throw Object.assign(Error('CUSTOMER_NOT_ASSIGNED'),{status:403});
  return rows[0];
 }
+// Explicit additive recovery, using the same published writer lease as Connect.
+const DESIGN_MIGRATION='20261119_001_sbc_customer_design_briefs.sql';
+const DESIGN_BLOB_SHA='bfdaae3a828e85c930147574f901591d2cfda2d8';
+const DESIGN_LOCK='sbc:design-briefs:migration:v1';
+const schemaDeny=(status,code)=>Object.assign(Error(code),{status});
+async function inspectSchema(conn){
+ const [tables]=await conn.query('SELECT ENGINE,TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?',[SCHEMA]);
+ if(!tables.length)return {exists:false,schemaVerified:false};
+ const [cols]=await conn.query('SELECT COLUMN_NAME,COLUMN_TYPE,IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? ORDER BY ORDINAL_POSITION',[SCHEMA]);
+ const [idx]=await conn.query('SELECT INDEX_NAME,NON_UNIQUE,SEQ_IN_INDEX,COLUMN_NAME,SUB_PART FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? ORDER BY INDEX_NAME,SEQ_IN_INDEX',[SCHEMA]);
+ const expected=[['id','varchar(80)','NO'],['tenant_id','bigint','NO'],['customer_id','varchar(120)','NO'],['kind','varchar(32)','NO'],['token_hash','char(64)','NO'],['status','varchar(20)','NO'],['requested_by','varchar(120)','NO'],['answers_json','json','YES'],['created_at','datetime(3)','NO'],['expires_at','datetime(3)','NO'],['submitted_at','datetime(3)','YES'],['reviewed_at','datetime(3)','YES']];
+ const indexes=[['PRIMARY',0,1,'tenant_id'],['PRIMARY',0,2,'id'],['uq_sbc_customer_brief_token',0,1,'token_hash'],['ix_sbc_customer_brief_account',1,1,'tenant_id'],['ix_sbc_customer_brief_account',1,2,'customer_id'],['ix_sbc_customer_brief_account',1,3,'created_at'],['ix_sbc_customer_brief_status',1,1,'tenant_id'],['ix_sbc_customer_brief_status',1,2,'status'],['ix_sbc_customer_brief_status',1,3,'expires_at']];
+ const sorted=rows=>rows.map(x=>JSON.stringify(x)).sort();
+ const good=tables.length===1&&tables[0].ENGINE==='InnoDB'&&String(tables[0].TABLE_COLLATION).startsWith('utf8mb4_')&&JSON.stringify(cols.map(x=>[x.COLUMN_NAME,String(x.COLUMN_TYPE).toLowerCase().replace(/^bigint\(\d+\)$/,'bigint'),x.IS_NULLABLE]))===JSON.stringify(expected)&&idx.every(x=>x.SUB_PART===null)&&JSON.stringify(sorted(idx.map(x=>[x.INDEX_NAME,Number(x.NON_UNIQUE),Number(x.SEQ_IN_INDEX),x.COLUMN_NAME])))===JSON.stringify(sorted(indexes));
+ return {exists:true,schemaVerified:good};
+}
+async function migrateSchema(ctx){
+ if(ctx.connectWriterReady?.()!==true||typeof ctx.connectMigrationWriterReady!=='function'||!ctx.mysqlPool?.getConnection)throw schemaDeny(423,'PUBLISHED_WRITER_REQUIRED');
+ const conn=await ctx.mysqlPool.getConnection();let locked=false,broken=false;
+ const writer=async()=>{if(ctx.connectWriterReady()!==true||await ctx.connectMigrationWriterReady(conn)!==true)throw schemaDeny(423,'PUBLISHED_WRITER_REQUIRED');};
+ try{
+  await writer();
+  const [[lock]]=await conn.query('SELECT GET_LOCK(?,0) AS acquired',[DESIGN_LOCK]);if(Number(lock?.acquired)!==1)throw schemaDeny(409,'DESIGN_MIGRATION_BUSY');locked=true;
+  const [[session]]=await conn.query('SELECT @@session.autocommit AS enabled');if(Number(session?.enabled)!==1)throw schemaDeny(423,'AUTOCOMMIT_REQUIRED');
+  const old=await inspectSchema(conn);
+  if(old.exists){if(!old.schemaVerified)throw schemaDeny(409,'DESIGN_SCHEMA_MISMATCH');await writer();return {created:false,schemaVerified:true};}
+  const bytes=fs.readFileSync(path.join(__dirname,'../migrations',DESIGN_MIGRATION));
+  const sha=require('node:crypto').createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+  if(sha!==DESIGN_BLOB_SHA)throw schemaDeny(409,'DESIGN_MIGRATION_CHECKSUM_MISMATCH');
+  const sql=bytes.toString('utf8').split('\n').filter(line=>!line.startsWith('--')).join('\n').trim().replace(/;$/,'');
+  if(!sql.startsWith('CREATE TABLE IF NOT EXISTS '+SCHEMA+' (')||sql.includes(';'))throw schemaDeny(409,'DESIGN_MIGRATION_SQL_INVALID');
+  await writer();await conn.query(sql);await writer();
+  if(!(await inspectSchema(conn)).schemaVerified)throw schemaDeny(409,'DESIGN_SCHEMA_MISMATCH');
+  return {created:true,schemaVerified:true};
+ }catch(e){broken=true;throw e;}finally{if(locked&&!broken)try{const [[r]]=await conn.query('SELECT RELEASE_LOCK(?) AS released',[DESIGN_LOCK]);if(Number(r?.released)!==1)broken=true;}catch{broken=true;}if(broken)conn.destroy();else conn.release();}
+}
 const short=(row)=>({id:row.id,customerId:row.customer_id,kind:row.kind,status:row.status,
  createdAt:row.created_at,expiresAt:row.expires_at,submittedAt:row.submitted_at,reviewedAt:row.reviewed_at,
  answers:row.answers_json?typeof row.answers_json==='string'?JSON.parse(row.answers_json):row.answers_json:null});
 function register(app,{auth,getContext,tenantForRead}={}){
  if(!app||typeof auth!=='function'||typeof getContext!=='function'||typeof tenantForRead!=='function')throw Error('DESIGN_REQUEST_DEPENDENCIES_REQUIRED');
+ // Recovery is never called automatically by startup or customer traffic.
+ const migrationOwner=req=>{
+  if(safeRole(req)!=='owner')throw schemaDeny(403,'OWNER_REQUIRED');
+  const tenant=tenantForRead(req),ctx=getContext();
+  const identity=require('../enterprise/tenant-context.cjs').requireTenantContext();
+  if(identity.role!=='owner'||Number(identity.tenantId)!==Number(tenant)||String(identity.actorId)!==String(req.user.id)||!(ctx.db?.users||[]).some(u=>String(u.id)===String(req.user.id)&&u.active!==false&&u.role==='owner'&&Number(u.tenantId??u.tenant_id)===Number(tenant)))throw schemaDeny(403,'OWNER_REQUIRED');
+  dbReady(ctx);return ctx;
+ };
+ app.get('/api/owner/design-briefs/migrate',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','private, no-store');
+  try{const ctx=migrationOwner(req);return res.json({ok:true,...await inspectSchema(ctx.mysqlPool),writerReady:ctx.connectWriterReady?.()===true&&typeof ctx.connectMigrationWriterReady==='function'});}
+  catch(e){return safeError(res,e);}
+ });
+ app.post('/api/owner/design-briefs/migrate',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','private, no-store');
+  try{
+   if(safeRole(req)!=='owner'||req.headers?.['sec-fetch-site']!=='same-origin'||req.headers?.['x-sbc-design-migration']!=='1'||!/^application\/json(?:;|$)/i.test(req.headers?.['content-type']||''))throw schemaDeny(403,'SAME_ORIGIN_OWNER_REQUIRED');
+   if(req.body?.confirmation!=='CREATE DESIGN REQUEST TABLE'||req.body?.backupConfirmed!==true)throw schemaDeny(422,'BACKUP_CONFIRMATION_REQUIRED');
+   const ctx=migrationOwner(req),result=await migrateSchema(ctx);
+   console.info('[SBC DESIGN SCHEMA MIGRATION]',JSON.stringify({actor:String(req.user.id),tenant:tenantForRead(req),...result}));
+   return res.json({ok:true,...result});
+  }catch(e){return safeError(res,e);}
+ });
  const rate=new Map();
  function permit(req){
   const ip=String(req.ip||req.socket?.remoteAddress||'unknown').slice(0,100),now=Date.now(),key=ip+'|'+req.params.token?.slice(0,12);
@@ -143,4 +202,4 @@ function register(app,{auth,getContext,tenantForRead}={}){
  });
  return {registered:true};
 }
-module.exports={register,short,customerAccess};
+module.exports={register,short,customerAccess,inspectSchema,migrateSchema};
