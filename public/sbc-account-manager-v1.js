@@ -57,6 +57,7 @@
   const id=String(account.id);
   if(String(state.selected)!==id)return;
   pendingQuick=null;
+  account.callQueueEligible=false;
   form.reset();
   setQuickSaving(form,false,account);
   status.dataset.saved='yes';status.textContent=receipt;
@@ -65,6 +66,7 @@
   renderAccountGrid();renderProfessionalWorkspace();
   document.dispatchEvent(new Event('sbc:crm-committed'));
   window.SBCCallCommand?.saved(id);
+  void replenishQualifiedQueue();
   if(String(state.selected)===id)void loadAccountHistoryV5(id);
  }
  let spanishHandoffBusy=false;
@@ -650,6 +652,28 @@
   }catch(_){delete panel.dataset.loadedUser;status.textContent='Could not verify your profile. Retry or use Help Chat to contact the owner.';retry.hidden=false;}
   finally{delete panel.dataset.loading;}
  }
+// Request an owner-opted-in refill without placing calls or changing permissions.
+let replenishInFlight=null;
+async function replenishQualifiedQueue(){
+ if(state.role!=='account_manager'||state.portfolioStatus!=='verified'||window.SBCCallCommandLiveV3?.isBusy())return;
+ if((window.SBCCallCommand?.reviewQueue(state.accounts)||[]).length>=15)return;
+ if(replenishInFlight)return replenishInFlight;
+ const original=state.accounts;
+ replenishInFlight=(async()=>{
+  try{
+   const receipt=await api('/api/v6606/crm/account-portfolios/replenish',{method:'POST',body:{}});
+   if(receipt?.durable!==true||!Number.isInteger(receipt.assigned)||receipt.assigned<0||receipt.contactAuthorized!==false)return;
+   if(!receipt.assigned||state.accounts!==original||state.portfolioStatus!=='verified')return;
+   const p=await api('/api/v6606/crm/account-portfolios/mine');
+   if(state.accounts!==original||state.portfolioStatus!=='verified')return;
+   const confirmed=verifiedPortfolioAccounts(p),existing=new Set(original.map(a=>String(a.id)));
+   for(const a of confirmed)if(!existing.has(String(a.id))){original.push(a);existing.add(String(a.id));}
+   renderAccountGrid();renderProfessionalWorkspace();window.SBCCallCommand?.refreshQueue?.();
+   message('Qualified lead queue replenished from verified CRM inventory. Existing account ownership preserved.');
+  }catch(e){if(!['REPLENISHMENT_NOT_ENABLED','MYSQL_RECOVERY_REQUIRED','AUTOMATION_PAUSED'].includes(e.message)&&state.accounts===original)message('Automatic replenishment unavailable. Existing assigned accounts remain accessible.',true);}
+ })().finally(()=>{replenishInFlight=null;});
+ return replenishInFlight;
+}
 let workspaceLoad=null,handoffRead=0,socialRead=0;
 async function load(){
  if(window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before refreshing the workspace.',true);return;}
@@ -671,7 +695,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   state.handoffs=[];state.handoffStatus='pending';
   $('rolePill').textContent=(state.role==='owner'?'OWNER':'ACCOUNT MANAGER')+' · TENANT '+p.tenantId;
   $('metrics').innerHTML=[['Contacts',state.accounts.length],['Numbers on file',state.accounts.filter(x=>x.phoneStatus==='recorded'||(!x.phoneStatus&&window.SBCCallCommand?.cleanPhone(x.phone))).length],[p.phoneHealth?.status==='OWNER_RECONCILIATION_REQUIRED'?'Phone data · owner review':'Missing or invalid phone fields',state.accounts.filter(x=>x.phoneStatus==='missing'||x.phoneStatus==='invalid'||(!x.phoneStatus&&!window.SBCCallCommand?.cleanPhone(x.phone))).length],['Contact restricted',state.accounts.filter(x=>x.doNotContact).length]].map(([label,v])=>`<div class="metric"><strong>${escapeHtml(v)}</strong><small>${escapeHtml(label)}</small></div>`).join('');
-  renderAccountGrid();void loadRevenueActions();
+  renderAccountGrid();void replenishQualifiedQueue();void loadRevenueActions();
   $('socialCustomer').innerHTML=accountOptions();renderHandoffs();if(state.selected){if(state.accounts.some(a=>String(a.id)===String(state.selected)))openAccount(state.selected);else{state.selected=null;setAccountLocation(null);if(state.view==='account')page(accountOrigin);}}void loadHandoffs();if(state.view==='social')void socialLoad().catch(showSocialUnavailable);
  }catch(e){
   // Access may have expired while this page was open. Clear *every* previously
