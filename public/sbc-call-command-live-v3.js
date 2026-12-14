@@ -198,7 +198,10 @@
   const valid=()=>busy&&epoch===attemptEpoch&&current&&String(current.account.id)===id;
   busy=true;connecting=true;controls();note('Checking microphone before preparing the call…');
   try{
-   await checkMicrophone(W.navigator?.mediaDevices);
+   try{await checkMicrophone(W.navigator?.mediaDevices);}catch(e){
+    if(valid()){cleanupCall();const message=String(e?.message||e);const audio=$('sbcCcV3AudioStatus');if(audio)audio.textContent=message;note(message,true);}
+    return;
+   }
    if(!valid())return;
    note('Preparing a one-use, server-authorized call…');
    if(!requestId)requestId=W.crypto.randomUUID().replace(/-/g,'');
