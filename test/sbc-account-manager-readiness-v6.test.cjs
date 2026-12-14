@@ -65,7 +65,7 @@ test('V6 fails closed on duplicate rows, tenant leakage, incomplete scans, unsup
  ])assert.throws(()=>assess({...config,users:staff,tenantId}),/READINESS_/);
 });
 test('V6 owner-only endpoint uses two tenant-filtered SELECTs; no writes or access grants',async()=>{
- let queries=[],released=0,broken=false,wrongTenant=false;
+ let queries=[],released=0,broken=false,wrongTenant=false,socialFailure='';
  const app=express();app.use((req,res,next)=>{
   const key=req.get('x-test-role')||'owner';
   req.user=key==='owner'?{id:'owner',role:'owner',tenantId:5}:
@@ -83,6 +83,7 @@ test('V6 owner-only endpoint uses two tenant-filtered SELECTs; no writes or acce
    return [[...crmRows.filter(r=>r.tenant_id===params[0]).map(r=>wrongTenant?{...r,tenant_id:9}:r)],[]];
   }
   if(/FROM sbc_account_ownership_v1 /.test(sql)){
+   if(socialFailure)throw Object.assign(Error('test storage unavailable'),{code:socialFailure});
    return [[...socialRows.filter(r=>r.tenant_id===params[0])],[]];
   }
   throw Error('Unexpected query: '+sql);
@@ -114,7 +115,10 @@ test('V6 owner-only endpoint uses two tenant-filtered SELECTs; no writes or acce
   assert(queries.every(q=>q.params[0]===5));
   assert(queries.every(q=>q.params[1]===5001));
   assert.equal(queries.some(q=>/SELECT \*/i.test(q.sql)),false);
-  broken=true;assert.equal((await call('owner')).status,503);
+  for(const [failure,expected] of [['ER_NO_SUCH_TABLE','SOCIAL_SCHEMA_MISSING'],['ER_BAD_FIELD_ERROR','SOCIAL_SCHEMA_MISMATCH'],['ER_TABLEACCESS_DENIED_ERROR','SOCIAL_READ_DENIED'],['ECONNRESET','SOCIAL_READ_UNAVAILABLE']]){
+   socialFailure=failure;const partial=await call('owner');assert.equal(partial.status,200);assert.equal(partial.body.audit.status,'PARTIAL');assert.equal(partial.body.audit.crm.total,7);assert.equal(partial.body.audit.crm.activeAccountManagerAssigned,3);assert.equal(partial.body.audit.social.total,null);assert.equal(partial.body.audit.social.missingForManager,null);assert.equal(partial.body.audit.social.verified,false);assert.equal(partial.body.audit.social.code,expected);assert.equal(partial.body.audit.socialAccessGranted,false);assert.equal(partial.body.audit.productionReady,false);assert.equal(partial.body.writes,0);assert(partial.body.audit.issues.some(x=>x.code==='LEGACY_CALLER_ACCOUNTS'));assert(!partial.body.audit.issues.some(x=>x.code==='SOCIAL_MISSING_FOR_ASSIGNED_MANAGER'));
+  }
+  socialFailure='';broken=true;assert.equal((await call('owner')).status,503);
   broken=false;wrongTenant=true;assert.equal((await call('owner')).status,503);
   assert(released>=4);
  }finally{await new Promise(resolve=>server.close(resolve))}
