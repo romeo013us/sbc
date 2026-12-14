@@ -188,7 +188,7 @@ async function persist(conn, { scope }, { sqlDate, sqlDateTime, now }) {
 
 // Preserve actual call-routing decisions in the existing authoritative snapshot.
 // Never infer language, disposition, ownership, or permission from a missing field.
-const ROUTE_TEXT=['sbcInboundAt','sbcInboundKey','sbcInboundSignature','sbcInboundAction','salesQueueState','salesDisposition','salesLastRoutedCallLogId','salesLastRoutedOutcome','salesCadenceAttemptIds','salesCadenceLastAt','salesCadenceState','salesLastAttemptAt','salesNextAttemptAt','salesCallbackAssignedTo','salesCallbackRequestedAt','salesCallbackPreviousAssignedTo','salesSpanishCallbackNote','salesSpanishCallbackReviewedAt','salesSpanishCallbackReviewedBy','preferredContactLanguage'];
+const ROUTE_TEXT=['sbcInboundAt','sbcInboundKey','sbcInboundSignature','sbcInboundAction','salesQueueState','salesDisposition','salesLastRoutedCallLogId','salesLastRoutedOutcome','salesCadenceAttemptIds','salesCadenceLastAt','salesCadenceState','salesLastAttemptAt','salesNextAttemptAt','salesCallbackAssignedTo','salesCallbackRequestedAt','salesCallbackPreviousAssignedTo','salesSpanishCallbackNote','salesSpanishCallbackReviewedAt','salesSpanishCallbackReviewedBy','preferredContactLanguage','salesLanguageEvidenceKind','salesLanguageEvidenceNote','salesLanguageEvidenceUrl','salesLanguageConfirmedBy','salesLanguageConfirmedAt'];
 const ROUTE_BOOL=['sbcOwnerApprovalRequired','sbcSmsOptOut','smsOptOut','doNotContact','doNotCall','salesSuppressed','isSuppressed'];
 function callIdentity(row){
  const v=row?.tenantId??row?.tenant_id;
