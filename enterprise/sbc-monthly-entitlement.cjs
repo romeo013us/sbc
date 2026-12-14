@@ -124,7 +124,7 @@ async function syncOrder(row,dep){
  requireProof(ack.ok&&ack.accepted&&ack.eventId===event.eventId&&ack.status===event.status&&ack.plan===event.plan,'ENTITLEMENT_RECEIPT_MISMATCH');
  await update(local=>{
   requireProof(local.monthlyEntitlementPending?.event.eventId===event.eventId,'ENTITLEMENT_RECEIPT_SUPERSEDED');
-  local.monthlyEntitlement={snapshot,subscriptionId:event.subscriptionId,status:event.status,verifiedAt:event.verifiedAt,eventId:event.eventId,revenueEvidence:evidence};
+  local.monthlyEntitlement={snapshot,subscriptionId:event.subscriptionId,status:event.status,verifiedAt:event.verifiedAt,eventId:event.eventId,revenueEvidence:receiptEvidence(proof,intent,dep.service.now())};
   delete local.monthlyEntitlementPending;
  });
  return 'acknowledged';
