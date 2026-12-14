@@ -33,7 +33,7 @@
   const seen=new Set();
   return accounts.filter(a=>{
    const id=String(a?.id||'');
-   if(!id||seen.has(id)||isSuppressed(a)||!cleanPhone(a.phone))return false;
+   if(!id||seen.has(id)||isSuppressed(a)||!cleanPhone(a.phone)||a.callQueueEligible===false)return false;
    if((a.preferredContactLanguage==='es'||['spanish_callback','callback_assigned'].includes(a.salesQueueState))&&a.spanishCallbackCallable!==true)return false;
    seen.add(id);return true;
   }).sort((a,b)=>{
@@ -167,6 +167,8 @@
  function saved(id){
   if(!current||String(current.account.id)!==String(id))return;
   confirmedAccount=String(id);
+  handled.add(String(id));
+  current.account.callQueueEligible=false;
   if(!coordinator.confirm(id)){notice('Outcome saved in CRM. Next Account is ready — no need to enter it again.');return}
   handled.add(String(id));
   const target=nextAccountId(current.accounts,id,new Date(),handled);
