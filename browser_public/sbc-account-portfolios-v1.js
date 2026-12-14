@@ -107,7 +107,7 @@ function open(accountId){
    '<div id="sbcManagerReadinessResults"></div>'+
   '</section>'+
 
-  '<section aria-label="Workstation Integrity 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Workstation Integrity 360</h3><p>Compare an employee\'s assigned database records with the owner CRM application data. Comparison is read-only. Confirmed blank fields may be restored separately; no calling permissions are granted.</p><label>Account manager<select id="sbcParityManager">'+options+'</select></label><button id="sbcParityRun" type="button" class="btn">Compare owner vs. employee CRM</button><button id="sbcCallSystemCheck" type="button" class="btn">Check phone service</button><div id="sbcCallSystemResults" role="status" aria-live="polite">Phone service not checked.</div><div id="sbcParityResults" role="status" aria-live="polite">Not checked.</div><button id="sbcPhoneQueueHistory" class="btn" type="button">Refresh repair queue history</button><div id="sbcPhoneQueueResults" role="status" aria-live="polite">Queue not loaded.</div></section>'+ 
+  '<section aria-label="Workstation Integrity 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Workstation Integrity 360</h3><p>Compare an employee\'s assigned database records with the owner CRM application data. Comparison is read-only. Confirmed blank fields may be restored separately; no calling permissions are granted.</p><label>Account manager<select id="sbcParityManager">'+options+'</select></label><button id="sbcParityRun" type="button" class="btn">Compare owner vs. employee CRM</button><button id="sbcCallSystemCheck" type="button" class="btn">Check phone service</button><div id="sbcCallSystemResults" role="status" aria-live="polite">Phone service not checked.</div><button id="sbcCallProviderSetup" type="button" class="btn" disabled>Configure phone service</button><div id="sbcCallProviderResult" role="status" aria-live="polite">Check phone service first. No calls are placed during setup.</div><div id="sbcParityResults" role="status" aria-live="polite">Not checked.</div><button id="sbcPhoneQueueHistory" class="btn" type="button">Refresh repair queue history</button><div id="sbcPhoneQueueResults" role="status" aria-live="polite">Queue not loaded.</div></section>'+ 
   '<section aria-label="Intelligent allocation preview" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Intelligent allocation preview</h3><p>Review verified unowned opportunities and relative workload. Spanish callbacks stay in their dedicated workflow.</p><label>Maximum suggestions<input id="sbcAllocationLimit" type="number" min="1" max="100" value="25"></label><button id="sbcAllocationPreview" type="button" class="btn">Prepare allocation plan</button><div id="sbcAllocationResults" aria-live="polite">No preview prepared.</div></section>'+
   '<form id="sbcPortfolioBatch" style="padding:15px;border:1px solid #d7e1ea;border-radius:12px;margin:18px 0">'+
    '<h3>Assign a batch of business accounts</h3>'+
@@ -147,13 +147,35 @@ function open(accountId){
   finally{allocationButton.disabled=false;}
  });
  const serviceButton=document.getElementById('sbcCallSystemCheck'),serviceResults=document.getElementById('sbcCallSystemResults');
+ const setupButton=document.getElementById('sbcCallProviderSetup'),setupResult=document.getElementById('sbcCallProviderResult');
+ let verifiedWebhook='';
+ function resetProviderSetup(){verifiedWebhook='';if(setupButton)setupButton.disabled=true;}
+ setupButton?.addEventListener('click',async()=>{
+  if(!owner()||!setupResult?.isConnected||setupButton.disabled||!verifiedWebhook)return;
+  const actor=String(window.state.me.id||''),webhookUrl=verifiedWebhook;
+  if(!window.confirm('Configure the dedicated SBC phone service?\n\n'+webhookUrl+'\n\nNo calls will be placed.'))return;
+  resetProviderSetup();if(serviceButton)serviceButton.disabled=true;setupResult.textContent='Configuring dedicated phone service…';
+  try{
+   const response=await fetch('/api/v6606/crm/call-command/provider-setup',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({confirm:true,webhookUrl})});
+   const j=await response.json().catch(()=>({}));
+   if(!owner()||String(window.state.me.id||'')!==actor||!setupResult.isConnected)return;
+   if(!response.ok||j.ok!==true||j.durable!==true||j.configured!==true||j.callingAuthorized!==false||j.liveProviderVerified!==false)throw Error(j.code||j.error||'PROVIDER_SETUP_UNCONFIRMED');
+   setupResult.textContent='Dedicated phone configuration saved. Check readiness again. Live call testing remains required.';
+  }catch(e){if(setupResult.isConnected)setupResult.textContent='Phone setup not confirmed: '+String(e.message||e);}
+  finally{if(serviceButton)serviceButton.disabled=false;}
+  if(owner()&&String(window.state.me.id||'')===actor&&serviceResults?.isConnected)serviceButton?.click();
+ });
  serviceButton?.addEventListener('click',async()=>{
   if(!owner()||!serviceResults||serviceButton.disabled)return;
-  const actor=String(window.state.me.id||'');serviceButton.disabled=true;serviceResults.textContent='Checking phone infrastructure…';
+  const actor=String(window.state.me.id||'');resetProviderSetup();serviceButton.disabled=true;serviceResults.textContent='Checking phone infrastructure…';
   try{
    const r=await request('/call-system-readiness'),d=r.data;
    if(!owner()||String(window.state.me.id||'')!==actor||!serviceResults.isConnected)return;
    if(d?.readOnly!==true||d.callingAuthorized!==false||d.liveProviderVerified!==false||!Array.isArray(d.holds)||!Array.isArray(d.missingSettings))throw Error('PHONE_SYSTEM_RECEIPT_INVALID');
+   const canSetup=d.missingSettings.length===1&&d.missingSettings[0]==='SBC_CALL_COMMAND_TWIML_APP_SID'&&d.activationState==='PROVIDER_SETUP_REQUIRED'&&d.databaseReady===true&&d.loggingReady===true&&d.sdkReady===true;
+   if(canSetup&&setupButton){
+    try{const url=new URL(d.webhookUrl);if(url.protocol==='https:'&&!url.username&&!url.password&&!url.search&&!url.hash&&url.pathname==='/api/v6606/crm/call-command/twiml'){verifiedWebhook=url.href;setupButton.disabled=false;if(setupResult)setupResult.textContent='Ready to configure: '+verifiedWebhook;}}catch{}
+   }else if(setupResult&&d.activationState==='CONFIGURED')setupResult.textContent='Phone configuration is present. Verify live calling separately.';
    serviceResults.innerHTML='<p><strong>'+esc(d.status==='CONFIGURATION_READY'?'Configuration checks passed':'Calling infrastructure blocked')+'</strong></p><p>Database query: '+(d.databaseReady?'passed':'not verified')+' · Voice SDK: '+(d.sdkReady?'loaded':'unavailable')+' · Recovery gate: '+(d.loggingReady?'open':'not ready')+'</p>'+d.holds.map(h=>'<p>'+esc(h)+'</p>').join('')+(d.missingSettings.length?'<p>Missing or invalid settings: '+d.missingSettings.map(esc).join(', ')+'</p>':'')+'<p>Configuration only. Live provider connectivity and individual calling authorization still require verification.</p>';
   }catch(e){if(serviceResults.isConnected)serviceResults.textContent='Phone infrastructure check unavailable: '+String(e.message||e);}
   finally{serviceButton.disabled=false;}

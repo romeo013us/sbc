@@ -579,9 +579,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   state.role=identity.user.role;
   void loadAmOnboarding(identity.user);
   try{globalThis.SBCWorkforceTheme?.attach(identity.user.role,identity.user.id);}catch(_){/* Optional visual preference must never block account loading. */}
-  const p=state.role==='account_manager'?
-   await api('/api/v6606/crm/account-portfolios/mine'):
-   await api('/api/account-social/v1/portfolio');
+  const p=await api('/api/v6606/crm/account-portfolios/mine');
   closingCatalog=[];
   state.accounts=verifiedPortfolioAccounts(p);state.portfolioStatus='verified';renderApexStart();renderProfessionalWorkspace();$('guidedLessonHost').hidden=false;if(new URLSearchParams(location.search).get('classroomHelp')==='1')setTimeout(()=>window.SBCConnect360?.open(),0);
   // Social Studio maintains separate permissions; its queue cannot hide valid CRM accounts.

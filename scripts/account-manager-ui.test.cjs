@@ -8,7 +8,9 @@ test('manager workstation is standalone, session-driven, bilingual, and contains
  assert(html.includes('name="robots" content="noindex,nofollow"'));
  assert(js.includes("credentials:'same-origin'"));assert(js.includes('escapeHtml'));assert(!/localStorage|sessionStorage/.test(js),'no CRM data stored in browser');
  assert(js.includes('Mis cuentas'),'bilingual workspace labels');
- assert(js.includes('/api/account-social/v1/portfolio'));assert(js.includes('/api/account-social/v1/research/queue'));
+ assert(js.includes("api('/api/v6606/crm/account-portfolios/mine')"),'CRM portfolio must use the canonical authenticated route for both roles');
+ assert(!js.includes('/api/account-social/v1/portfolio'),'optional Social Studio must not block CRM');
+ assert(js.includes('/api/account-social/v1/research/queue'));
  assert(js.includes('/api/account-social/v1/posts'));assert(!js.includes('example.com/customer'));
 });
 test('Lorna extension is optional and never replaces her original workspace',()=>{
