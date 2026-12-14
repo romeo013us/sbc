@@ -55,6 +55,7 @@ const expected = [
   'POST /api/v6606/crm/call-command/status',
   'GET /api/v6606/crm/account-portfolios/:id/call-history',
   'GET /api/v6606/crm/call-command/supervisor',
+  'GET /api/v6606/crm/call-command/owner/daily-review',
   'GET /api/v566/crm/customer-360/:id',
   'GET /api/v566/crm/customer-360-relational/:id',
   'GET /api/v6519/crm/leads',
@@ -93,6 +94,16 @@ async function main() {
   await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>allocationRoute({user:{role:'account_manager',tenantId:1},query:{}},staffDenied));
   assert.equal(staffDenied.statusCode,403,'allocation preview is owner only');
   assert.equal(recoveryConnections,0,'unauthorized preview must never connect to SQL');
+
+  const reviewRoute=bootApp.routes.find(r=>r.method==='GET'&&r.path==='/api/v6606/crm/call-command/owner/daily-review');
+  assert.equal(reviewRoute.handlers.length,2,'daily review must mount authentication and handler');
+  const deniedReview=mockResponse();
+  await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>reviewRoute.handlers.at(-1)({user:{role:'account_manager',active:true,tenantId:1},query:{}},deniedReview));
+  assert.equal(deniedReview.statusCode,403,'daily coaching review is owner only');
+  const unscopedReview=mockResponse();
+  await reviewRoute.handlers.at(-1)({user:{role:'owner',active:true,tenantId:1},query:{}},unscopedReview);
+  assert.equal(unscopedReview.statusCode,403,'daily review requires tenant context');
+  assert.equal(recoveryConnections,0,'unauthorized daily review never reaches SQL');
 
   // Dedicated provider setup is an explicit owner-only write, not a public
   // webhook or staff operation. Keep the exact route inventory strict.

@@ -219,7 +219,10 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   cached.salesQueueState='callback_assigned';
   cached.salesCallbackAssignedTo='m1';
   rejected=await request('GET',url+'/call-readiness');
-  assert.equal(rejected.data.liveCallAvailable,true,'already assigned callback needs no additional approval');
+  assert.equal(rejected.data.liveCallAvailable,false,'Spanish callback requires an owner-approved bilingual AM, not individual call approval');
+  cached.salesQueueState='spanish_callback';cached.salesCallbackAssignedTo='';
+  assert.equal((await request('GET',url+'/call-readiness')).data.liveCallAvailable,false,'unclaimed Spanish handoff must not remain callable by English AM');
+  cached.salesQueueState='callback_assigned';cached.salesCallbackAssignedTo='m1';
   cached.salesCallbackAssignedTo='another-rep';
   assert.equal((await request('GET',url+'/call-readiness')).data.liveCallAvailable,false);
   cached.salesCallbackAssignedTo='m1';
@@ -295,12 +298,27 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   assert.equal((await request('POST',url+'/call-start',{requestId:'c'.repeat(32)})).status,409,
    'an already-dialing live call must stay locked even when its preparation TTL expires');
   const cb='/api/v6606/crm/call-command/status?attempt='+prepared.data.attemptId;
-  const completed=await twilioPost(cb,{AccountSid:sid,CallSid:'CA'+'5'.repeat(32),CallStatus:'completed'});
+  const childSid='CA'+'5'.repeat(32);
+  assert.equal((await twilioPost(cb,{AccountSid:sid,CallSid:childSid,CallStatus:'in-progress',SequenceNumber:'2',Timestamp:'Mon, 30 Nov 2026 17:00:05 GMT'})).status,200);
+  assert.equal((await twilioPost(cb,{AccountSid:sid,CallSid:childSid,CallStatus:'ringing',SequenceNumber:'1',Timestamp:'Mon, 30 Nov 2026 17:00:02 GMT'})).status,200);
+  const completed=await twilioPost(cb,{AccountSid:sid,CallSid:childSid,CallStatus:'completed',SequenceNumber:'3',Timestamp:'Mon, 30 Nov 2026 17:00:17 GMT',CallDuration:'12',SipResponseCode:'200'});
   assert.equal(completed.status,200,completed.text);
   const history=await request('GET',url+'/call-history');
   assert.equal(history.status,200);
   assert.equal(history.data.history[0].status,'COMPLETED');
   assert.equal(history.data.history[0].callSid,'CA'+'5'.repeat(32));
+  assert.equal(history.data.history[0].answeredAt,'2026-11-30T17:00:05.000Z');
+  assert.equal(history.data.history[0].ringingAt,'2026-11-30T17:00:02.000Z');
+  assert.equal(history.data.history[0].durationSeconds,12);
+  assert.equal(history.data.history[0].sipResponseCode,200);
+  assert.equal(history.data.history[0].disconnectParty,'unknown');
+  assert.equal(history.data.history[0].outcome,'connected_completed');
+  assert.equal((await request('GET',provider+'owner/daily-review?date=2026-11-30','', 'manager')).status,403);
+  const daily=await request('GET',provider+'owner/daily-review?date=2026-11-30',null,'owner');
+  assert.equal(daily.status,200);
+  assert.equal(daily.data.managers.find(m=>m.actorId==='m1').connected,1);
+  assert.equal(daily.data.managers.find(m=>m.actorId==='m1').knownDurationSeconds,12);
+
   env.SBC_CALL_COMMAND_V3_ENABLED='0';
   assert.equal((await twilioPost(cb,{AccountSid:sid,CallSid:'CA'+'5'.repeat(32),CallStatus:'completed'})).status,200,
    'signed provider completion remains recordable after an emergency disable');
