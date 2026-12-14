@@ -92,6 +92,7 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   if(st==='customer'){hold('EXISTING_CUSTOMER_REVIEW');continue;}
   if(STATUS_BLOCKED.has(st)||['opt-out','closed','not qualified'].includes(st)||Routing.hasDnc(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||Revenue.isQaCustomer(c)||Date.parse(c.websiteSalesBadNumberUntil||'')>now){hold('CONTACT_RESTRICTED');continue;}
   if(String(c.preferredContactLanguage||'').toLowerCase()==='es'||['spanish_callback','callback_assigned'].includes(String(c.salesQueueState||''))){hold('SPANISH_QUEUE');continue;}
+  if(c.salesLanguageReviewPending===true){hold('LANGUAGE_UNCONFIRMED');continue;}
   if(String(c.preferredContactLanguage||'').toLowerCase()!=='en'){
    hold('LANGUAGE_UNCONFIRMED');
    if(['','unknown'].includes(String(c.preferredContactLanguage||'').trim().toLowerCase())&&['lead','prospect','contacted'].includes(st)&&Routing.eligibleForEnglish(c,callLogs,tid,new Date(now))){
