@@ -6592,7 +6592,43 @@ app.post('/api/sales/spanish-callbacks/agents/:userId/approval',auth,ownerOnly,a
  catch(e){u.spanishCallingApprovedByOwner=before;res.status(503).json({ok:false,error:'APPROVAL_SAVE_FAILED'})}
 });
 app.post('/api/sales/spanish-callbacks/:id/move',auth,async(req,res)=>{
- const actor=req.user||{};if(!['owner','manager','caller'].includes(String(actor.role||'')))return res.status(403).json({ok:false,error:'SALES_ROLE_REQUIRED'});
+ const actor=req.user||{};
+ if(actor.role==='account_manager'){
+  if(req.body?.managerReportedLanguage!==true||req.body?.ownerConfirmedLanguage===true)return res.status(403).json({ok:false,error:'MANAGER_LANGUAGE_REPORT_REQUIRED'});
+  const tenant=requireRequestTenant(req),id=String(req.params.id||''),reason=String(req.body?.reason||'').trim();
+  if(!/^[A-Za-z0-9_.:-]{1,80}$/.test(id)||reason.length<12||reason.length>1000)return res.status(400).json({ok:false,error:'LANGUAGE_HANDOFF_REASON_REQUIRED'});
+  return sbcTaskSerialize(async()=>{
+   if(!sbcTaskWriterReady())return res.status(423).json({ok:false,error:'PUBLISHED_WRITER_REQUIRED'});
+   let c,before,saved=false,writeStarted=false;
+   const auditBefore=(db.auditLog||[]).length,activityBefore=(db.activities||[]).length;
+   try{
+    const worker=(db.users||[]).find(u=>String(u.id)===String(actor.id)&&Number(u.tenantId??u.tenant_id)===Number(tenant)&&u.role==='account_manager'&&u.active!==false);
+    const matches=(db.customers||[]).filter(x=>String(x.id)===id&&Number(x.tenantId??x.tenant_id)===Number(tenant));
+    if(!worker||actor.active===false||matches.length!==1)return res.status(403).json({ok:false,error:'ACCOUNT_NOT_ASSIGNED'});
+    c=matches[0];
+    const [rows]=await mysqlPool.query('SELECT id,assigned_to,status,tenant_id FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 2',[tenant,id]);
+    if(rows?.length!==1||Number(rows[0].tenant_id)!==Number(tenant)||String(rows[0].assigned_to)!==String(worker.id)||String(rows[0].status)!==String(c.status)||SBC_CALL_ROUTING.hasDnc(rows[0]))return res.status(409).json({ok:false,error:'LANGUAGE_HANDOFF_SOURCE_CHANGED'});
+    before=JSON.parse(JSON.stringify(c));
+    const result=SBC_CALL_ROUTING.reportLanguageBarrier(c,worker,Number(tenant),now());
+    if(!result.changed&&!result.alreadyQueued)return res.status(409).json({ok:false,error:result.reason||'LANGUAGE_HANDOFF_NOT_ELIGIBLE'});
+    if(result.changed){
+     audit(actor,'spanish_manager_language_report','Assigned manager reported language barrier; no provider call outcome changed',{customerId:id,reason});
+     addActivity('call','Spanish-language callback requested by assigned manager',{customerId:id,source:'manager_language_report',reason});
+     if(!sbcTaskWriterReady())throw Error('PUBLISHED_WRITER_REQUIRED');
+     writeStarted=true;
+     const persisted=await saveData();if(persisted?.skipped===true||persisted?.ok===false||persisted?.persisted===false)throw Error('SPANISH_HANDOFF_SAVE_UNCONFIRMED');
+     saved=true;
+    }
+    const [proof]=await mysqlPool.query("SELECT JSON_CONTAINS(payload,JSON_OBJECT('id',?,'tenantId',?,'fields',JSON_OBJECT('salesQueueState',?,'preferredContactLanguage','es')),'$.callRoutingStateV1.customers') AS confirmed FROM sbc_workspace WHERE id=1",[id,Number(tenant),String(c.salesQueueState)]);
+    if(Number(proof?.[0]?.confirmed)!==1)throw Error('SPANISH_HANDOFF_READBACK_UNCONFIRMED');
+    return res.json({ok:true,durable:true,alreadyQueued:!!result.alreadyQueued,customerId:id,queueState:c.salesQueueState,preferredContactLanguage:'es',source:'manager_language_report'});
+   }catch(error){
+    if(!writeStarted&&before&&c){SBC_CALL_ROUTING.restoreSnapshot(c,before);db.auditLog=(db.auditLog||[]).slice(0,auditBefore);db.activities=(db.activities||[]).slice(0,activityBefore);}
+    return res.status(503).json({ok:false,error:saved||writeStarted?'SPANISH_HANDOFF_READBACK_UNCONFIRMED':'SPANISH_HANDOFF_SAVE_FAILED'});
+   }
+  });
+ }
+ if(!['owner','manager','caller'].includes(String(actor.role||'')))return res.status(403).json({ok:false,error:'SALES_ROLE_REQUIRED'});
  const tenant=requireRequestTenant(req);
  const c=(db.customers||[]).find(x=>String(x.id)===String(req.params.id)&&Number(x.tenantId??x.tenant_id)===Number(tenant));
  if(!c)return res.status(404).json({ok:false,error:'LEAD_NOT_FOUND'});
