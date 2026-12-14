@@ -39,3 +39,26 @@ test('dedicated account navigation preserves the originating queue and blocks le
  assert.match(js,/accountOrigin/);
  assert.match(js,/onNext:openAccount/);
 });
+
+test('account page hides both queues, blocks navigation during active calls and restores queue position',()=>{
+ const js=read('public','sbc-account-manager-v1.js');
+ const start=js.indexOf(' function setAccountLocation(id)'),end=js.indexOf('\n }',js.indexOf(' function page(view)'))+3;
+ assert.ok(start>=0&&end>start);
+ const run=new Function('assert',`
+ const state={view:'calls',selected:'a',portfolioStatus:'verified'};let accountOrigin='calls',accountQueueScroll=384,pendingQuick={},apexIndex=1,busy=false,clears=0,scroll=0;
+ const nodes=Object.fromEntries(['view-calls','view-accounts','view-account','sbcAmPortfolioContent','sbcAmCallsHost','sbcAmPortfolioHome','metrics','accountDetail','detailTitle','pageTitle','accountGrid'].map(id=>[id,{id,hidden:false,children:[],textContent:id==='detailTitle'?'Example business':'',querySelectorAll:()=>[],appendChild(n){n.parentElement=this;}}]));
+ nodes.sbcAmPortfolioContent.parentElement=nodes.sbcAmCallsHost;
+ const $=id=>nodes[id],document={getElementById:$,body:{dataset:{}},querySelectorAll:q=>q==='main .view'?[nodes['view-calls'],nodes['view-accounts'],nodes['view-account']]:[],querySelector:()=>null};
+ const window={SBCCallCommandLiveV3:{isBusy:()=>busy,close(){}},SBCCallCommand:{clear(){clears++}},scrollTo(x,y){scroll=y},history:{replaceState(){},state:null}};
+ const location={href:'https://sbc.test/am'},message=()=>{},renderAccountGrid=()=>{},renderProfessionalWorkspace=()=>{};
+ `+js.slice(start,end)+`
+ page('account');
+ assert.ok(nodes['view-calls'].hidden&&nodes['view-accounts'].hidden&&!nodes['view-account'].hidden);
+ assert.equal(nodes.sbcAmPortfolioContent.parentElement,nodes.sbcAmCallsHost);
+ busy=true;returnToAccountQueue();assert.equal(state.view,'account');assert.equal(state.selected,'a');
+ busy=false;returnToAccountQueue();assert.equal(state.view,'calls');assert.equal(state.selected,null);
+ assert.ok(nodes['view-account'].hidden&&!nodes['view-calls'].hidden);
+ assert.equal(apexIndex,1);assert.equal(scroll,384);assert.equal(clears,1);
+ `);
+ run(assert);
+});
