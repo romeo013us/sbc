@@ -229,34 +229,42 @@ function register(app,{auth,getContext}){
    typeof x.ctx.readLegacyCallAppSid!=='function')return fail(res,503,'PROVIDER_VAULT_UNAVAILABLE');
   if(String(process.env.SBC_CALL_COMMAND_TWIML_APP_SID||'').trim())
    return fail(res,409,'PROVIDER_APP_ENVIRONMENT_MANAGED');
+  let stage='PROVIDER_DATABASE_TRANSACTION_UNAVAILABLE';
   try{
    const result=await transaction(x.ctx.mysqlPool,async conn=>{
+    stage='PROVIDER_VAULT_READ_UNAVAILABLE';
     const prior=String(await x.ctx.readCallCommandAppSid(conn)||'').trim();
+    stage='PROVIDER_LEGACY_VAULT_READ_UNAVAILABLE';
     const legacy=await x.ctx.readLegacyCallAppSid(conn);
     if(prior){
      const cfg=await V3.runtimeSettings(()=>prior);
      if(!cfg.configured||[legacy,process.env.TWILIO_TWIML_APP_SID].some(s=>s&&String(s).toLowerCase()===prior.toLowerCase()))
       throw Error('PROVIDER_VAULT_APP_REVIEW_REQUIRED');
+     stage='PROVIDER_DATABASE_COMMIT_UNCONFIRMED';
      return {configured:true,alreadyConfigured:true,providerAppVerified:false};
     }
     const writerCheck=()=>{if(x.ctx.recoveryRequired())throw Error('CALL_COMMAND_RECOVERY_LOCKED')};
     writerCheck();
     const cfg=V3.settings();
+    stage='PROVIDER_APP_REQUEST_FAILED';
     const sid=await V3.ensureDedicatedApp(cfg,{legacySid:[legacy,process.env.TWILIO_TWIML_APP_SID],beforeCreate:writerCheck});
     writerCheck();
+    stage='PROVIDER_VAULT_WRITE_UNCONFIRMED';
     await x.ctx.saveCallCommandAppSid(conn,sid);
     if(await x.ctx.readCallCommandAppSid(conn)!==sid)throw Error('PROVIDER_VAULT_WRITE_UNCONFIRMED');
+    stage='PROVIDER_SETUP_AUDIT_UNCONFIRMED';
     const [saved]=await conn.query(appendActivitySql(),['act_'+randomUUID().replace(/-/g,''),'sbc_call_provider_configured',
      'Owner configured dedicated Call Command TwiML application',JSON.stringify({actorId:String(req.user.id),at:new Date().toISOString(),providerAppVerified:true}),stamp(),x.tenant]);
     if(saved?.affectedRows!==1)throw Error('PROVIDER_SETUP_AUDIT_UNCONFIRMED');
     writerCheck();
+    stage='PROVIDER_DATABASE_COMMIT_UNCONFIRMED';
     return {configured:true,alreadyConfigured:false,providerAppVerified:true};
    },'sbc-call-command-v3-app-setup');
    return res.json({ok:true,...result,durable:true,liveProviderVerified:false,callingAuthorized:false});
   }catch(e){
    const code=String(e?.message||'');
-   const allowed=new Set(['PROVIDER_CREDENTIALS_REQUIRED','PROVIDER_APP_REQUEST_FAILED','PROVIDER_APP_COVERAGE_UNVERIFIED','PROVIDER_APP_CONFLICT','PROVIDER_APP_CREATION_UNVERIFIED','PROVIDER_VAULT_APP_REVIEW_REQUIRED','CALL_COMMAND_RECOVERY_LOCKED','ANOTHER_CALL_SESSION_ACTIVE','PROVIDER_VAULT_WRITE_UNCONFIRMED','PROVIDER_SETUP_AUDIT_UNCONFIRMED']);
-   return fail(res,503,allowed.has(code)?code:'PROVIDER_SETUP_UNCONFIRMED');
+   const allowed=new Set(['PROVIDER_CREDENTIALS_REQUIRED','PROVIDER_APP_REQUEST_FAILED','PROVIDER_APP_COVERAGE_UNVERIFIED','PROVIDER_APP_CONFLICT','PROVIDER_APP_CREATION_UNVERIFIED','PROVIDER_VAULT_APP_REVIEW_REQUIRED','CALL_COMMAND_RECOVERY_LOCKED','ANOTHER_CALL_SESSION_ACTIVE','PROVIDER_VAULT_WRITE_UNCONFIRMED','PROVIDER_SETUP_AUDIT_UNCONFIRMED','PROVIDER_APP_NETWORK_UNAVAILABLE','PROVIDER_APP_AUTH_REJECTED','PROVIDER_APP_RATE_LIMITED','PROVIDER_APP_RESPONSE_INVALID','CALL_SESSION_LOCK_UNAVAILABLE']);
+   return fail(res,503,allowed.has(code)?code:stage);
   }
  });
  // Owner-only system check, independent of individual contact authorization.

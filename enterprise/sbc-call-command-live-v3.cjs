@@ -112,11 +112,18 @@ async function ensureDedicatedApp(cfg,{request=fetch,legacySid='',beforeCreate=(
   a.voice_caller_id_lookup===false&&a.public_application_connect_enabled===false&&!a.voice_fallback_url&&
   ![].concat(legacySid).some(s=>s&&String(a.sid).toLowerCase()===String(s).toLowerCase());
  const json=async(url,method,body)=>{
-  const response=await request(url,{method,redirect:'error',signal:AbortSignal.timeout(8000),
+  let response;
+  try{response=await request(url,{method,redirect:'error',signal:AbortSignal.timeout(8000),
    headers:{Authorization:'Basic '+Buffer.from(cfg.accountSid+':'+cfg.authToken).toString('base64'),Accept:'application/json',
-    ...(body?{'Content-Type':'application/x-www-form-urlencoded'}:{})},...(body?{body}:{})});
-  if(!response.ok)throw Error('PROVIDER_APP_REQUEST_FAILED');
-  return response.json();
+    ...(body?{'Content-Type':'application/x-www-form-urlencoded'}:{})},...(body?{body}:{})});}
+  catch{throw Error('PROVIDER_APP_NETWORK_UNAVAILABLE');}
+  if(!response||typeof response.ok!=='boolean')throw Error('PROVIDER_APP_RESPONSE_INVALID');
+  if(!response.ok){
+   if([401,403].includes(response.status))throw Error('PROVIDER_APP_AUTH_REJECTED');
+   if(response.status===429)throw Error('PROVIDER_APP_RATE_LIMITED');
+   throw Error('PROVIDER_APP_REQUEST_FAILED');
+  }
+  try{return await response.json();}catch{throw Error('PROVIDER_APP_RESPONSE_INVALID');}
  };
  const list=await json(endpoint+'?'+new URLSearchParams({FriendlyName:friendly,PageSize:'50'}),'GET');
  if(!Array.isArray(list?.applications)||list.next_page_uri!==null)throw Error('PROVIDER_APP_COVERAGE_UNVERIFIED');
