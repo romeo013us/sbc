@@ -371,6 +371,31 @@ function register(app,{auth,getContext}){
   const data={...V3.systemReadiness({cfg,databaseReady,loggingReady,sdkReady:typeof sdk?.jwt?.AccessToken==='function'&&typeof sdk?.validateRequest==='function'}),webhookUrl:configPublic(cfg).webhookUrl};
   return res.json({ok:true,data,checkedAt:new Date().toISOString()});
  });
+ // Phase 10: consolidate evidence; configuration and prior activity never certify live readiness.
+ app.get(WEB+'/owner/production-readiness',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  if(req.user?.role!=='owner'||req.user.active===false)return fail(res,403,'OWNER_REQUIRED');
+  const x=selectedContext(req,res,getContext);if(!x)return;
+  let conn;try{
+   conn=await x.ctx.mysqlPool.getConnection();
+   const now=Date.now(),staff=x.ctx.db?.users,shifts=x.ctx.db?.settings?.v9?.timeEntries;
+   if(!Array.isArray(staff)||!Array.isArray(shifts))throw Error('READINESS_SOURCE_UNAVAILABLE');
+   const people=staff.filter(u=>Number(u.tenantId??u.tenant_id)===x.tenant&&u.role==='account_manager'&&u.active!==false);
+   if(people.length>100)throw Error('READINESS_STAFF_LIMIT');
+   const [accounts]=await conn.query('SELECT id,business_name,assigned_to,status,phone,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=? ORDER BY id ASC LIMIT 5001',[x.tenant]);
+   const cutoff=new Date(now-8*86400000).toISOString().slice(0,19).replace('T',' ');
+   const [records]=await conn.query('SELECT id,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND created_at>=? ORDER BY created_at DESC LIMIT 5001',[x.tenant,TYPE,cutoff]);
+   if(!Array.isArray(records)||records.length>5000||!Array.isArray(accounts)||accounts.length>5000)throw Error('READINESS_COVERAGE_UNVERIFIED');
+   const calls=records.map(r=>{const m=parseAttempt(r);if(!m||Number(r.tenant_id)!==x.tenant||Number(m.tenantId)!==x.tenant)throw Error('READINESS_CALL_SCOPE');return {...m,id:r.id};});
+   const academy=Object.create(null);
+   for(const u of people){try{academy[String(u.id)]=typeof x.ctx.academyCleared==='function'?(await x.ctx.academyCleared(u,conn))===true:null;}catch{academy[String(u.id)]=null;}}
+   const writerReady=typeof x.ctx.recoveryRequired==='function'&&x.ctx.recoveryRequired()===false;
+   let phone=null;try{const cfg=await runtimeSettings(x.ctx,conn),sdk=getTwilio();phone=V3.systemReadiness({cfg,databaseReady:true,loggingReady:writerReady,sdkReady:typeof sdk?.jwt?.AccessToken==='function'&&typeof sdk?.validateRequest==='function'});}catch{}
+   let followupStatus='UNAVAILABLE';try{require('../enterprise/sbc-am-followup-v1.cjs').build({rows:accounts,customers:x.ctx.db?.customers,users:staff,tenantId:x.tenant,now});followupStatus='AVAILABLE';}catch{}
+   const data=require('../enterprise/sbc-am-production-readiness-v1.cjs').assess({tenantId:x.tenant,now,staff,accounts,calls,shifts,academy,writerReady,automationEnabled:x.ctx.db?.settings?.automationEnabled===true,refillScope:process.env.SBC_RUNTIME_ROLE==='writer'?String(process.env.SBC_AM_AUTO_REPLENISH_SCOPE||'').split(',').map(s=>s.trim()):[],phone,followupStatus});
+   return res.json({ok:true,data});
+  }catch{return fail(res,503,'PRODUCTION_READINESS_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
+ });
  // Supervisor 360 phase 1: read-only owner status from existing durable attempts.
  // No new provider calls or audio access. Provider lookup is read-only and bounded.
  app.get(WEB+'/supervisor',auth,async(req,res)=>{

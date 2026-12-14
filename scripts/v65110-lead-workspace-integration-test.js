@@ -59,6 +59,7 @@ const expected = [
   'POST /api/v6606/crm/call-command/qa/:attemptId/consent',
   'POST /api/v6606/crm/call-command/qa/:attemptId/review',
   'GET /api/v6606/crm/call-command/owner/qa',
+  'GET /api/v6606/crm/call-command/owner/production-readiness',
   'POST /api/v6606/crm/call-command/twiml',
   'POST /api/v6606/crm/call-command/status',
   'GET /api/v6606/crm/account-portfolios/:id/call-history',
@@ -114,6 +115,14 @@ async function main() {
   assert.equal(unscopedReview.statusCode,403,'daily review requires tenant context');
   assert.equal(recoveryConnections,0,'unauthorized daily review never reaches SQL');
 
+  const productionOwner=findHandler(bootApp,'GET','/api/v6606/crm/call-command/owner/production-readiness');
+  const productionDenied=mockResponse();
+  await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>productionOwner({user:{role:'account_manager',active:true,tenantId:1}},productionDenied));
+  assert.equal(productionDenied.statusCode,403,'production readiness is owner only');
+  const productionUnscoped=mockResponse();
+  await productionOwner({user:{role:'owner',active:true,tenantId:1}},productionUnscoped);
+  assert.equal(productionUnscoped.statusCode,403,'production readiness requires tenant scope');
+  assert.equal(recoveryConnections,0,'denied production readiness cannot reach SQL');
   const qaOwner=findHandler(bootApp,'GET','/api/v6606/crm/call-command/owner/qa');
   const qaDenied=mockResponse();
   await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>qaOwner({user:{role:'account_manager',active:true,tenantId:1}},qaDenied));
