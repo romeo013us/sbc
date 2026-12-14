@@ -362,12 +362,12 @@ function open(accountId){
     'CRM accounts: '+Number(data.crm.total||0)+' · Active manager-owned: '+Number(data.crm.activeAccountManagerAssigned||0)+
     ' · Unassigned: '+Number(data.crm.unassigned||0)+' · Legacy caller-owned: '+Number(data.crm.legacyCallerAssigned||0)+
     ' · Invalid assignees: '+Number(data.crm.invalidAssignee||0)+
-    ' · Social ownership records: '+Number(data.social.total||0);
+    ' · Social ownership records: '+(data.social.verified===false?'Unavailable — not counted':Number(data.social.total||0));
    target.appendChild(h);
    const items=document.createElement('ul');
    for(const issue of data.issues||[]){
     const row=document.createElement('li');
-    row.textContent=String(issue.code||'REVIEW')+' · '+Number(issue.count||0)+': '+
+    row.textContent=String(issue.code||'REVIEW')+' · '+(issue.count===null?'Unknown':Number(issue.count||0))+': '+
      String(issue.description||'Requires owner review');
     items.appendChild(row);
    }
