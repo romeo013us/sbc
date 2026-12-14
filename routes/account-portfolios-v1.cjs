@@ -57,6 +57,16 @@ async function withTx(ctx,callback){
   throw error;
  }finally{try{conn.release()}catch(_){}}
 }
+// Index once per census. Preserve tenant-scoped per-account provider history.
+function indexAllocationLogs(callLogs,tenantId){
+ const logs=new Map();
+ for(const l of callLogs){
+  if(!l||typeof l!=='object')throw Error('ALLOCATION_SCOPE');
+  if(Number(l.tenantId??l.tenant_id)!==Number(tenantId))continue;
+  const id=String(l.customerId||'');if(!logs.has(id))logs.set(id,[]);logs.get(id).push(l);
+ }
+ return logs;
+}
 // Read-only allocation suggestions: authoritative SQL ownership plus matching
 // tenant CRM evidence. Never transfer, assign, grant social access or contact.
 function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Date.now()}){
@@ -71,6 +81,7 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
  const phone=x=>{let p=String(x||'').trim().replace(/[\s().-]/g,'');if(/^\d{10}$/.test(p))p='+1'+p;else if(/^1\d{10}$/.test(p))p='+'+p;return /^\+[1-9]\d{7,14}$/.test(p)?p:'';};
  const today=new Date(now).toISOString().slice(0,10);
  for(const [id,u] of staff)if(u?.role==='account_manager'&&u.active!==false)managers.set(id,{id,name:String(u.name||u.username||id).slice(0,130),currentAccounts:0,overdue:0,projectedAccounts:0,accountIds:[],spanishApproved:Routing.isSpanishApproved(u)});
+ const history=indexAllocationLogs(callLogs,tid);
  const candidates=[],languageReview=[];
  const coverage={total:rows.length,excluded:0,active:0,assigned:0,unassigned:0,assignedPhoneMissing:0,assignedPhoneInvalid:0,assignedPhoneConflict:0,assignedCacheUnresolved:0,assignedPhoneAligned:0,held:0,eligible:0};
  for(const r of rows){
@@ -95,7 +106,7 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   if(c.salesLanguageReviewPending===true){hold('LANGUAGE_UNCONFIRMED');continue;}
   if(String(c.preferredContactLanguage||'').toLowerCase()!=='en'){
    hold('LANGUAGE_UNCONFIRMED');
-   if(['','unknown'].includes(String(c.preferredContactLanguage||'').trim().toLowerCase())&&['lead','prospect','contacted'].includes(st)&&Routing.eligibleForEnglish(c,callLogs,tid,new Date(now))){
+   if(['','unknown'].includes(String(c.preferredContactLanguage||'').trim().toLowerCase())&&['lead','prospect','contacted'].includes(st)&&Routing.eligibleForEnglish(c,history.get(r.id)||[],tid,new Date(now))){
     const revision=createHash('sha256').update(JSON.stringify([tid,r.id,st,r.assigned_to||'',r.phone||'',String(c.businessName||''),c.preferredContactLanguage||'',c.salesQueueState||'',c.verificationStatus||'',c.phone||'',c.updatedAt||''])).digest('hex');
     languageReview.push({id:r.id,businessName:String(c.businessName||r.id).slice(0,220),language:'unknown',revision,phoneAligned:Boolean(phone(r.phone)&&phone(r.phone)===phone(c.phone)),researchVerified:['Verified','Sales Ready'].includes(String(c.verificationStatus||''))&&c.researchRejected!==true});
    }
@@ -104,7 +115,7 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   if(!String(r.phone??'').trim()){hold('PHONE_MISSING');continue;}
   if(!phone(r.phone)){hold('PHONE_INVALID');continue;}
   if(phone(r.phone)!==phone(c.phone)){hold('PHONE_CONFLICT');continue;}
-  if(!['lead','prospect','contacted'].includes(st)||!Routing.eligibleForEnglish(c,callLogs,tid,new Date(now))){hold('CONTACT_RESTRICTED');continue;}
+  if(!['lead','prospect','contacted'].includes(st)||!Routing.eligibleForEnglish(c,history.get(r.id)||[],tid,new Date(now))){hold('CONTACT_RESTRICTED');continue;}
   if(!['Verified','Sales Ready'].includes(String(c.verificationStatus||''))||c.researchRejected===true){hold('RESEARCH_UNVERIFIED');continue;}
   const brief=c.leadIntelligence?.researchBrief;
   candidates.push({id:r.id,gap:brief?.websitePresence==='not_found'&&brief?.googleBusinessPresence==='found'});
@@ -179,12 +190,12 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   if(!Array.isArray(callLogs)||callLogs.length>100000||!Array.isArray(customers)||customers.length>50000||!Array.isArray(users)||users.length>1000)throw Error('ALLOCATION_SCOPE');
   const baseline=planAllocation({rows,customers,users,callLogs,tenantId,limit:100,now});
   if(baseline.managers.length>50)throw Error('RESEARCH_SUPPLY_STAFF_LIMIT');
-  const tid=Number(tenantId),cache=new Map(),logs=new Map(),staff=new Map();
+  const tid=Number(tenantId),cache=new Map(),logs=indexAllocationLogs(callLogs,tenantId),staff=new Map();
   for(const v of customers){
    if(Number(v?.tenantId??v?.tenant_id)!==tid||v.tenantId!=null&&v.tenant_id!=null&&Number(v.tenantId)!==Number(v.tenant_id))continue;
    const id=String(v.id);cache.set(id,cache.has(id)?null:v);
   }
-  for(const l of callLogs){if(Number(l?.tenantId??l?.tenant_id)!==tid)continue;const id=String(l.customerId||'');if(!logs.has(id))logs.set(id,[]);logs.get(id).push(l);}
+
   for(const m of baseline.managers)staff.set(m.id,{managerId:m.id,usable:0,lowWater,target,assigned:0});
   const fresh=[];
   for(const r of rows){
