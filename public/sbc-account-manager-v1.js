@@ -758,7 +758,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   showRevenuePlays(a);
   void loadCloseDesk(a);
   window.SBCCallCommand?.open({account:a,accounts:state.accounts,role:state.role,lang:state.lang,onNext:openAccount});
-  if(window.SBC_MANAGER_DESIGN_BRIEFS?.open)window.SBC_MANAGER_DESIGN_BRIEFS.open(a.id,a.businessName);
+  if(window.SBC_MANAGER_DESIGN_BRIEFS?.open)window.SBC_MANAGER_DESIGN_BRIEFS.open(a.id,a.businessName,state.role);
   $('detailTitle').focus?.({preventScroll:true});window.scrollTo?.(0,0);
   void loadAccountAppointments(id);
   void loadAccountHistoryV5(id);if(state.role==='account_manager'){void loadAccountResearchV4(id);void loadAccountPlanV5(id);}
