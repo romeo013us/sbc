@@ -62,3 +62,25 @@ test('account page hides both queues, blocks navigation during active calls and 
  `);
  run(assert);
 });
+
+test('call center starts in the contact queue, with separate dialer and research sections',()=>{
+ const h=read('public','sbc-account-manager-v1.html'),j=read('public','sbc-account-manager-v1.js'),c=read('public','sbc-account-manager-v1.css');
+ const call=h.slice(h.indexOf('<section id="view-calls"'),h.indexOf('<section id="view-sales"'));
+ assert.match(call,/data-am-pane="queue"/);
+ for(const p of ['queue','dialer','review'])assert.match(call,new RegExp('data-am-pane-choice="'+p+'"'));
+ assert.match(call,/id="sbcAmDialerPane"/);
+ assert.match(j,/function selectAmPane\(/);
+ assert.match(j,/apexPage\(matches,apexIndex,10\)/);
+ assert.match(c,/#view-calls\[data-am-pane="dialer"\] #sbcAmCallsHost/);
+ assert.match(c,/#view-calls\[data-am-pane="queue"\] #sbcFreeActionsBoard/);
+ assert.match(c,/#view-calls\[data-am-pane="review"\] #accountGrid/);
+ assert.match(c,/#accountGrid \.sbc-am-account-row/);
+});
+test('compact ten-row pagination reaches every account in the verified loaded queue',()=>{
+ const j=read('public','sbc-account-manager-v1.js'),a=j.indexOf(' function apexPage('),b=j.indexOf(' function apexBrief(',a);
+ const page=new Function(j.slice(a,b)+';return apexPage')();
+ const rows=Array.from({length:75},(_,i)=>i);
+ assert.deepEqual(page(rows,0,10).rows,rows.slice(0,10));
+ assert.deepEqual(page(rows,99,10).rows,rows.slice(70));
+ assert.equal(page(rows,99,10).total,8);
+});
