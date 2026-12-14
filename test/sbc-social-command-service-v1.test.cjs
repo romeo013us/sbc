@@ -19,3 +19,13 @@ test('expired activation approval cannot acquire a database lock',async()=>{
  const service=createSocialCommandService({now:()=>now,loadContent:async()=>contentEvidence,loadAuthority:async()=>({validUntil:now}),pool:{getConnection:async()=>assert.fail('no database')}});
  assert.equal((await service.run({execute:true})).status,'BLOCKED');
 });
+test('hosted workstation is wired to existing authentication, owner and tenant guards',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const server=fs.readFileSync(path.join(__dirname,'../server.js'),'utf8');
+ const start=server.indexOf("app.get('/owner/social-command-360',auth,ownerOnly,");
+ assert.ok(start>=0);const block=server.slice(start,server.indexOf('// V54.0.4',start));
+ assert.match(block,/requireRequestTenant\(req\)/);assert.match(block,/sbcMarketSiteTenant\(tenantId\)/);
+ assert.match(block,/SELECT slot_key,channel,account_id,state,receipt_id/);
+ assert.doesNotMatch(block,/\b(INSERT|UPDATE|DELETE|CREATE TABLE)\b/);
+ assert.doesNotMatch(block,/execute:\s*true|service\.run\(/);
+});
