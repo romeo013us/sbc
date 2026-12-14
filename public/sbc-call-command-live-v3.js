@@ -182,7 +182,13 @@
    if(!d.history?.length){target.textContent='No verified Twilio call attempts for this account yet.';return}
    for(const item of d.history){
     const div=W.document.createElement('div');div.className='sbc-cc-v3-history-row';
-    div.textContent=[item.startedAt,item.status,item.providerStatus,item.callSid?'Provider ID: '+item.callSid:'Pending provider confirmation'].filter(Boolean).join(' · ');
+    const outcomeLabels={connected_completed:'Connected · call ended (party unknown)',connected_in_progress:'Connected',no_answer:'No answer',busy:'Busy',provider_failed:'Provider reported failure',canceled:'Canceled',pending:'Pending provider confirmation',unknown:'Outcome unknown'};
+    div.textContent=[item.startedAt,outcomeLabels[item.outcome]||item.providerStatus||item.status,
+     item.answeredAt?'Answered: '+item.answeredAt:'',
+     Number.isInteger(item.durationSeconds)?'Provider duration: '+item.durationSeconds+'s':'Duration unverified',
+     Number.isInteger(item.sipResponseCode)?'SIP '+item.sipResponseCode:'',
+     Number.isInteger(item.providerErrorCode)?'Provider error '+item.providerErrorCode:'',
+     item.callSid?'Provider ID: '+item.callSid:'Pending provider confirmation'].filter(Boolean).join(' · ');
     target.appendChild(div);
    }
   }catch(e){if(current&&String(current.account.id)===id)target.textContent='Call history unverified: '+e.message}
