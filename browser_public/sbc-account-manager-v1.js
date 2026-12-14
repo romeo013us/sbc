@@ -469,7 +469,7 @@ function bindFollowup360(){
   document.querySelectorAll('main .view').forEach(el=>el.hidden=el.id!==`view-${view}`);
   $('pageTitle').textContent=view==='account'?($('detailTitle').textContent||'Account workspace'):(document.querySelector(`[data-view="${view}"] span`)?.textContent||view);
   const guide=$('sbcPolicyGuide');if(guide){if(view==='resources')guide.open=true;else guide.open=false;}
-  if(view==='social'&&state.portfolioStatus==='verified')socialLoad().catch(showSocialUnavailable);if(view==='handoffs'&&state.portfolioStatus==='verified')void loadHandoffs();if(['today','pipeline','followups'].includes(view))renderProfessionalWorkspace();if(view==='followups')void refreshFollowup360?.();if(view==='playbook')renderProductPlaybook();
+  if(view==='social'&&state.portfolioStatus==='verified')socialLoad().catch(showSocialUnavailable);if(view==='handoffs'&&state.portfolioStatus==='verified')void loadHandoffs();if(['today','pipeline','followups'].includes(view))renderProfessionalWorkspace();if(view==='followups'&&state.portfolioStatus==='verified'&&state.role==='account_manager')void refreshFollowup360?.();if(view==='playbook')renderProductPlaybook();
  }
  function accountOptions(){return state.accounts.map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(a.businessName)}</option>`).join('');}
  async function salesJson(path,options={}){
