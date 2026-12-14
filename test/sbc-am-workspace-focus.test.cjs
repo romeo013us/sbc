@@ -130,6 +130,22 @@ test('sales workflow provides direct existing account actions and durable intern
  assert.throws(()=>build({kind:'payment',customerId:'cust-1',note:'Customer requested payment.'}));
 });
 
+test('outcome and navigation are together; lead contact identity is visible without inventing ownership',()=>{
+ const h=read('public','sbc-account-manager-v1.html'),j=read('public','sbc-account-manager-v1.js');
+ const form=h.slice(h.indexOf('id="sbcManagerOutcomeForm"'),h.indexOf('</form>',h.indexOf('id="sbcManagerOutcomeForm"')));
+ assert.match(form,/id="sbcQuickSaveNext"/);assert.match(form,/id="sbcQuickNext"/);
+ assert.doesNotMatch(form,/minlength="12"/);
+ assert.match(j,/Business owner \/ contact/);assert.match(j,/Owner not confirmed/);
+});
+test('local call-start sound volume is bounded and independent of call audio',()=>{
+ const j=read('public','sbc-call-command-live-v3.js'),a=j.indexOf(' function clampRingVolume('),b=j.indexOf('\n function readRingVolume(',a);
+ assert.ok(a>=0&&b>a);
+ const clamp=new Function(j.slice(a,b)+';return clampRingVolume')();
+ assert.equal(clamp(-10),0);assert.equal(clamp(150),100);assert.equal(clamp('25'),25);assert.equal(clamp('bad'),20);
+ assert.match(j,/id="sbcCcV3RingVolume"/);assert.match(j,/\.audio\?\.outgoing\?\.\(false\)/);
+ assert.doesNotMatch(j,/setInputVolume|setOutputVolume|\.getRemoteStream\(/);
+});
+
 test('employee feedback validates input, separates owner resolution from employee verification',()=>{
  const s=read('.','server.js'),h=read('public','sbc-account-manager-v1.html'),j=read('public','sbc-account-manager-v1.js'),o=read('public','sbc-account-portfolios-v1.js');
  const a=s.indexOf('function sbcFeedbackInput('),b=s.indexOf('function sbcFeedbackActor(',a);

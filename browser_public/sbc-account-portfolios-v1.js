@@ -179,6 +179,13 @@ function open(accountId){
   '<h2>SBC Account Manager Portfolios</h2>'+
   '<p>Account Manager first: all new assignments go to active Account Managers. Historical caller assignments remain intact until an owner-authorized transfer. No prior CRM history is removed.</p>'+
   '<div id="sbcPortfolioSummary" role="status">Loading authoritative portfolio counts…</div>'+
+  '<form id="sbcPortfolioBatch" style="padding:15px;border:1px solid #d7e1ea;border-radius:12px;margin:18px 0">'+
+   '<h3>Assign a batch of business accounts</h3>'+
+   '<label>Account manager<select name="managerId" required><option value="">Select account manager</option>'+options+'</select></label>'+
+   '<label>Assignment type<select name="purpose" required><option value="sales">Sales prospects only</option><option value="relationships">Existing customers only</option></select></label>'+
+   '<label>Number of unassigned accounts<input type="number" name="amount" min="1" max="100" value="50" required></label>'+
+   '<p class="mini">Sales batches require matching CRM phones and reviewed research. Existing customers are assigned separately. Assignment does not authorize calling.</p>'+
+   '<button class="btn primary" type="submit">Assign & Keep Account Ownership</button><p id="sbcPortfolioBatchStatus" role="status" aria-live="polite">Select a manager and assign eligible unowned prospects.</p></form>'+
   '<section aria-label="Employee Feedback 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Employee Feedback 360</h3><p>Review employee suggestions and friction. A fix remains awaiting verification until the reporting employee confirms it. No automated payroll or performance score.</p><button id="sbcOwnerFeedbackRefresh" class="btn" type="button">Refresh feedback</button><p id="sbcOwnerFeedbackStatus" role="status" aria-live="polite">Loading reports…</p><div id="sbcOwnerFeedbackItems"></div></section>'+
   '<section aria-label="Daily call performance and coaching" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Call Evidence &amp; Coaching 360</h3><p>Review factual call activity and coach the relationship, not the script. Owner-only, read-only, no paid AI.</p><label>Reporting date (UTC)<input type="date" id="sbcDailyCoachingDate"></label><button id="sbcDailyCoachingRun" type="button" class="btn">Run daily call review</button><div id="sbcDailyCoachingResult" role="status" aria-live="polite">No review loaded. Select a date and run review.</div></section>'+
 
@@ -192,13 +199,6 @@ function open(accountId){
 
   '<section aria-label="Workstation Integrity 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Workstation Integrity 360</h3><p>Compare an employee\'s assigned database records with the owner CRM application data. Comparison is read-only. Confirmed blank fields may be restored separately; no calling permissions are granted.</p><label>Account manager<select id="sbcParityManager">'+options+'</select></label><button id="sbcParityRun" type="button" class="btn">Compare owner vs. employee CRM</button><button id="sbcCallSystemCheck" type="button" class="btn">Check phone service</button><div id="sbcCallSystemResults" role="status" aria-live="polite">Phone service not checked.</div><button id="sbcCallProviderSetup" type="button" class="btn" disabled>Configure phone service</button><div id="sbcCallProviderResult" role="status" aria-live="polite">Check phone service first. No calls are placed during setup.</div><div id="sbcParityResults" role="status" aria-live="polite">Not checked.</div><h4>Account manager launch readiness</h4><button id="sbcManagerLaunchReview" class="btn" type="button">Check certification &amp; compensation</button><div id="sbcManagerLaunchResult" role="status" aria-live="polite">Select a manager first.</div><button id="sbcManagerResearchReview" class="btn" type="button">Review missing-phone research</button><div id="sbcManagerResearchResult" role="status" aria-live="polite">No research review loaded.</div><button id="sbcPhoneQueueHistory" class="btn" type="button">Refresh repair queue history</button><div id="sbcPhoneQueueResults" role="status" aria-live="polite">Queue not loaded.</div></section>'+ 
   '<section aria-label="Intelligent allocation preview" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Intelligent allocation preview</h3><p>Review verified unowned opportunities and relative workload. Spanish callbacks stay in their dedicated workflow.</p><label>Maximum suggestions<input id="sbcAllocationLimit" type="number" min="1" max="100" value="25"></label><button id="sbcAllocationPreview" type="button" class="btn">Prepare allocation plan</button><div id="sbcAllocationResults" aria-live="polite">No preview prepared.</div></section>'+
-  '<form id="sbcPortfolioBatch" style="padding:15px;border:1px solid #d7e1ea;border-radius:12px;margin:18px 0">'+
-   '<h3>Assign a batch of business accounts</h3>'+
-   '<label>Account manager<select name="managerId" required>'+options+'</select></label>'+
-   '<label>Assignment type<select name="purpose" required><option value="sales">Sales prospects only</option><option value="relationships">Existing customers only</option></select></label>'+
-   '<label>Number of unassigned accounts<input type="number" name="amount" min="1" max="100" value="25" required></label>'+
-   '<p class="mini">Sales batches require matching CRM phones and reviewed research. Existing customers are assigned separately. Assignment does not authorize calling.</p>'+
-   '<button class="btn primary" type="submit">Assign & Keep Account Ownership</button></form>'+
   (id?'<form id="sbcPortfolioTransfer" style="padding:15px;border:1px solid #d7e1ea;border-radius:12px">'+
    '<h3>Transfer the current business account</h3>'+
    '<p><strong>'+esc(account.businessName||account.contactName||id)+'</strong> · Current manager: '+esc(people.find(u=>String(u.id)===prior)?.name||prior||'Unassigned')+'</p>'+
@@ -385,17 +385,19 @@ function open(accountId){
   finally{parityButton.disabled=false;}
  });
  const batch=document.getElementById('sbcPortfolioBatch');
+ const batchStatus=msg=>{const el=document.getElementById('sbcPortfolioBatchStatus');if(el)el.textContent=msg;status(msg);};
  batch?.addEventListener('submit',async event=>{
   event.preventDefault();
   if(!owner())return;
-  const b=batch.querySelector('button[type=submit]');b.disabled=true;status('Assigning only currently unowned CRM accounts…');
+  const b=batch.querySelector('button[type=submit]');b.disabled=true;batchStatus('Assigning only currently unowned CRM accounts…');
   try{
    const data=new FormData(batch),managerId=String(data.get('managerId')||''),amount=Number(data.get('amount'));
+   if(!people.some(p=>String(p.id)===managerId))throw Error('Select an active account manager.');
    if(!Number.isInteger(amount)||amount<1||amount>100)throw Error('Choose 1–100 accounts.');
    const result=await request('/assign-batch',{method:'POST',body:JSON.stringify({managerId,amount,purpose:data.get('purpose')})});
-   status(result.assigned+' of '+result.requested+' assigned to '+result.managerName+'. '+(result.shortfall?result.shortfall+' unfilled. Review the allocation preview for holds.':'No shortfall.'));
+   batchStatus(result.assigned+' of '+result.requested+' assigned to '+result.managerName+'. '+(result.shortfall?result.shortfall+' unfilled. Review the allocation preview for holds.':'No shortfall.'));
    await refreshSummary();
-  }catch(e){status('Assignment not completed: '+String(e.message||e))}
+  }catch(e){batchStatus('Assignment not completed: '+String(e.message||e))}
   finally{b.disabled=false}
  });
  const transfer=document.getElementById('sbcPortfolioTransfer');
