@@ -10,7 +10,7 @@
 })(typeof window!=='undefined'?window:{},function(){
  'use strict';
  let W=null,host=null,current=null,call=null,device=null,busy=false,connecting=false,muted=false,providerSetupBusy=false,audioCheckBusy=false,
-  timer=null,startedAt=0,requestId='',readiness=null,attemptEpoch=0,readinessEpoch=0;
+  timer=null,startedAt=0,requestId='',prepared=null,readiness=null,attemptEpoch=0,readinessEpoch=0;
  const $=id=>W?.document?.getElementById(id);
  const escapeHtml=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  function note(s,error=false){const n=$('sbcCcV3Status');if(n){n.textContent=String(s);n.dataset.error=String(Boolean(error));}}
@@ -18,7 +18,7 @@
  function controls(){
   const allowed=readiness?.liveCallAvailable===true;
   for(const [id,disabled] of [['sbcCcV3Call',busy||audioCheckBusy||!allowed],['sbcCcV3End',!busy],
-   ['sbcCcV3Mute',!call],['sbcCcV3History',busy],['sbcCcV3ProviderSetup',busy||providerSetupBusy],['sbcCcV3AudioCheck',busy||audioCheckBusy]]){
+   ['sbcCcV3Mute',!call],['sbcCcV3History',busy],['sbcCcV3Recheck',busy||audioCheckBusy],['sbcCcV3ProviderSetup',busy||providerSetupBusy],['sbcCcV3AudioCheck',busy||audioCheckBusy]]){
    const el=$(id);if(el)el.disabled=disabled;
   }
   const active=$('sbcCcV3Active');if(active)active.hidden=!busy;
@@ -36,17 +36,26 @@
   ACCOUNT_MANAGER_NOT_ACTIVE:'Your Account Manager access is not active.',
   ACADEMY_CERTIFICATION_REQUIRED:'Complete Academy 360 certification before calling.',
   ACCOUNT_ROUTING_CONTEXT_UNAVAILABLE:'Refresh this account before calling.',
-  BILINGUAL_ACCOUNT_MANAGER_APPROVAL_REQUIRED:'This Spanish callback needs an owner-approved bilingual Account Manager.',
+  CRM_PHONE_CHANGED:'This phone number changed. Reopen the account to use the current number.',
+  CRM_PHONE_LOOKUP_UNAVAILABLE:'Could not load matching CRM numbers. Retry the check.',
+  OPT_OUT_LOOKUP_UNAVAILABLE:'Could not read the opt-out list. Retry the check.',
+  CHANNEL_LOOKUP_UNAVAILABLE:'Could not check phone restrictions. Retry the check.',
+  CALL_SCHEMA_UNAVAILABLE:'The phone database could not confirm which records are installed.',
+  CALL_HISTORY_UNAVAILABLE:'Could not load recent calls. Retry the check.',
+  OUTBOUND_SETTINGS_UNAVAILABLE:'Could not read the outbound call settings. Retry the check.',
+  ANOTHER_CALL_SESSION_ACTIVE:'A previous call is still active or connecting. End it before starting another.',
+  CALL_PREPARE_FAILED:'The phone service could not prepare the call. Retry the check.',
+  MANUAL_PERMISSION_UNAVAILABLE:'The saved number restrictions could not be read.',
   SPANISH_CALLBACK_NOT_DUE:'This Spanish callback is scheduled for a later time.',
   CONTACT_SUPPRESSED:'This account is suppressed and must not be called.',
   OWNER_REVOCATION_ACTIVE:'The owner revoked permission. Do not call or reauthorize this account.',
   CALL_AUTHORIZATION_REQUIRED:'Document contact calling verification.',
   CALL_AUTHORIZATION_EXPIRED:'Contact calling verification has expired.',
-  OUTSIDE_CALLING_HOURS:'Wait until the approved local calling window.',
-  PHONE_INVALID:'Add and verify a valid business phone number.',
+  OUTSIDE_CALL_WINDOW:'Outside local business calling hours. Try again during the calling window.',
+  PHONE_INVALID:'Enter a valid business phone number.',
   USE_EXISTING_CONTACT:'Use the existing assigned contact for this number.',
   DNC_PHONE_SUPPRESSED:'This number is on the do-not-call list.',
-  DNC_PHONE_CHECK_INCOMPLETE:'Calling is on hold until contact records can be checked.',
+  DNC_PHONE_CHECK_INCOMPLETE:'The contact lookup did not finish. Retry the check.',
   OUTBOUND_PAUSED:'An owner has paused outbound sales calls.',
   PHONE_24H_LIMIT:'This number has reached two calls in the last 24 hours. Wait for the next available window.',
   CALL_COMMAND_NOT_ENABLED:'Calling is not enabled for this mode.',
@@ -58,7 +67,7 @@
  function readableReason(value){const key=String(value||'').trim();return reasonHelp[key]||key.toLowerCase().replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());}
  function statusText(payload,role){
   if(!payload?.ok)return 'Calling readiness could not be verified.';
-  if(payload.liveCallAvailable===true)return 'Ready for an approved manual call. Press Call Now when you are ready.';
+  if(payload.liveCallAvailable===true)return 'Ready. Press Call Now to dial.';
   const reasons=[...new Set(Array.isArray(payload.reasons)?payload.reasons:[])],parts=[];
   const system=new Set(['VOICE_PROVIDER_NOT_READY','CALL_COMMAND_NOT_ENABLED','CALL_LOG_NOT_READY','CALL_COMMAND_RECOVERY_LOCKED']);
   const contact=new Set(['PHONE_INVALID','PHONE_NOT_VERIFIED','DNC_SCREENING_REQUIRED','OUTREACH_AUTHORIZATION_REQUIRED','CALLING_BASIS_UNVERIFIED','PROSPECT_TIME_ZONE_UNVERIFIED','CALL_AUTHORIZATION_REQUIRED','CALL_AUTHORIZATION_EXPIRED']);
@@ -74,7 +83,7 @@
   const review=reasons.filter(x=>contact.has(x));
   if(review.length)parts.push('Contact review: '+review.map(readableReason).map(sentence).join(' '));
   const other=reasons.filter(x=>!system.has(x)&&!contact.has(x));
-  if(other.length)parts.push('Other holds: '+other.map(readableReason).map(sentence).join(' '));
+  if(other.length)parts.push(other.map(readableReason).map(sentence).join(' '));
   return 'Calling is unavailable: '+(parts.join(' ')||'Refresh call readiness.');
  }
  async function checkMicrophone(mediaDevices){
@@ -108,7 +117,7 @@
   const phone=escapeHtml(account.phone||'Phone pending verification');
   return '<section class="sbc-cc-v3" aria-label="SBC live calling">'+
    '<div class="sbc-cc-v3-focus"><span>FOCUS MODE</span><strong>'+name+'</strong><small>'+phone+'</small></div>'+
-   '<div class="sbc-cc-v3-head"><div><p class="sbc-cc-v3-kicker">SBC CALL COMMAND / '+(manual?'VERIFIED MANUAL DIALER':'ASSIGNED ACCOUNT CALLING')+'</p>'+
+   '<div class="sbc-cc-v3-head"><div><p class="sbc-cc-v3-kicker">SBC CALL COMMAND / '+(manual?'MANUAL DIALER':'ASSIGNED ACCOUNT CALLING')+'</p>'+
    '<h4>'+(es?'Consola de llamada':'Call Console')+'</h4>'+
    '<p>'+(es?'Una cuenta, una conversación y un próximo paso claro.':'One conversation, one clear next step.')+'</p></div>'+
    '<span class="sbc-cc-v3-pill" id="sbcCcV3Pill">CHECKING</span></div>'+
@@ -121,7 +130,7 @@
    '<div id="sbcCcV3Digits"><p>Dialpad · tones enabled during a connected call</p><div class="sbc-cc-v3-keys">'+
     ['1','2','3','4','5','6','7','8','9','*','0','#'].map(n=>'<button type="button" data-sbc-v3-digit="'+n+'" disabled aria-label="Send '+n+' tone">'+n+'</button>').join('')+
    '</div></div>'+
-   '<div class="sbc-cc-v3-guidance"><span aria-hidden="true">✓</span><p id="sbcCcV3Status" role="status" aria-live="polite">Checking the authenticated CRM record…</p></div>'+
+   '<div class="sbc-cc-v3-guidance"><span aria-hidden="true">✓</span><p id="sbcCcV3Status" role="status" aria-live="polite">Checking phone service and contact restrictions…</p><button type="button" id="sbcCcV3Recheck" hidden>Retry check</button></div>'+
    '<p class="sbc-cc-v3-disclaimer">No automated dialing or recording. Twilio charges apply only if a permitted call is placed. Follow applicable calling, DNC and recording rules.</p>'+
    '<div id="sbcCcV3Active" hidden><span class="sbc-cc-v3-live-dot"></span><div><strong>Live call in progress</strong><p>Stay on this account. Listen first, take factual notes, then save one clear outcome below.</p></div></div>'+
    (role==='owner'?'<details class="sbc-cc-v3-owner" id="sbcCcV3ProviderPanel" hidden><summary>Owner: phone service setup</summary><p>Configure the dedicated Call Command V3 TwiML application using the existing Twilio credentials. The identifier is stored in the encrypted vault; no extra GoDaddy secret or test call is required.</p><p>Configured webhook: <code id="sbcCcV3ProviderWebhook">Checking…</code></p><button type="button" id="sbcCcV3ProviderSetup">Configure phone service</button><p id="sbcCcV3ProviderResult" role="status" aria-live="polite"></p></details>':'')+
@@ -133,7 +142,10 @@
   const res=await W.fetch(url,{credentials:'same-origin',cache:'no-store',
    headers:{Accept:'application/json',...(init.body?{'Content-Type':'application/json'}:{})},...init});
   const data=await res.json().catch(()=>({}));
-  if(!res.ok||data.ok!==true)throw Error(String(data.code||data.error||'SERVER_NOT_CONFIRMED'));
+  if(!res.ok||data.ok!==true){
+   const message=Array.isArray(data.reasons)&&data.reasons.length?data.reasons.map(readableReason).join(' '):readableReason(data.code||data.error||'SERVER_NOT_CONFIRMED');
+   throw Error(message);
+  }
   return data;
  }
  function callApi(action,body={}){
@@ -141,20 +153,23 @@
   const endpoint={readiness:'call-readiness',history:'call-history',start:'call-start',authorization:current?.role==='account_manager'?'call-verification':'call-authorization',revoke:'call-revoke'}[action];
   return api('/api/v6606/crm/account-portfolios/'+encodeURIComponent(current.account.id)+'/'+endpoint,['readiness','history'].includes(action)?{}:{method:'POST',body:JSON.stringify(body)});
  }
- async function refresh(){
-  if(!current)return;
+ async function refresh(previousError=''){
+  if(!current||busy)return;
   const id=String(current.account.id),epoch=++readinessEpoch;
   const valid=()=>epoch===readinessEpoch&&current&&String(current.account.id)===id;
   readiness=null;controls();
-  const pill=$('sbcCcV3Pill');if(pill)pill.textContent='CHECKING';
+  const retry=$('sbcCcV3Recheck');if(retry)retry.hidden=true;
+  const pill=$('sbcCcV3Pill');if(pill){pill.textContent='CHECKING';pill.dataset.ready='false';}
   try{
    const d=await callApi('readiness');
    if(!valid())return;
-   readiness=d;note(statusText(d,current.role),!d.liveCallAvailable);
+   readiness=d;
+   if(retry)retry.hidden=!!d.liveCallAvailable&&!previousError;
+   note(previousError&&d.liveCallAvailable?previousError:statusText(d,current.role),!!previousError||!d.liveCallAvailable);
    const setupPanel=$('sbcCcV3ProviderPanel');if(setupPanel){setupPanel.hidden=!(d.missingSettings||[]).includes('SBC_CALL_COMMAND_TWIML_APP_SID');if(!setupPanel.hidden)setupPanel.open=true;const webhook=$('sbcCcV3ProviderWebhook');if(webhook)webhook.textContent=d.webhookUrl||'Public URL not configured';}
-   if(pill){pill.textContent=d.liveCallAvailable?'READY':d.reasons?.includes('OUTSIDE_CALL_WINDOW')?'AFTER HOURS':'CALL ON HOLD';pill.dataset.ready=String(Boolean(d.liveCallAvailable));}
+   if(pill){pill.textContent=d.liveCallAvailable?'READY':d.reasons?.includes('OUTSIDE_CALL_WINDOW')?'AFTER HOURS':'UNAVAILABLE';pill.dataset.ready=String(Boolean(d.liveCallAvailable));}
    controls();
-  }catch(e){if(valid()){note('Cannot verify call readiness: '+e.message,true);if(pill)pill.textContent='BLOCKED';controls();}}
+  }catch(e){if(valid()){if(retry)retry.hidden=false;note('Cannot verify call readiness: '+e.message,true);if(pill)pill.textContent='BLOCKED';controls();}}
  }
  async function history(){
   if(!current)return;
@@ -172,9 +187,14 @@
    }
   }catch(e){if(current&&String(current.account.id)===id)target.textContent='Call history unverified: '+e.message}
  }
+ function cancelPrepared(p){
+  if(!p?.attemptId||!p.requestId)return;
+  api('/api/v6606/crm/call-command/cancel-prepared',{method:'POST',keepalive:true,body:JSON.stringify(p)}).catch(()=>{});
+ }
  function cleanupCall(){
   ++attemptEpoch;clearTimer();const oldCall=call,oldDevice=device;
   call=null;device=null;busy=false;connecting=false;muted=false;
+  const pending=prepared;prepared=null;cancelPrepared(pending);
   try{oldCall?.disconnect?.()}catch{}
   try{oldDevice?.destroy?.()}catch{}
   controls();
@@ -193,12 +213,21 @@
     return;
    }
    if(!valid())return;
-   note('Preparing a one-use, server-authorized call…');
+   note('Preparing your call…');
    if(!requestId)requestId=W.crypto.randomUUID().replace(/-/g,'');
-   const d=await callApi('start',{requestId});
-   if(!valid())return;
+   const sentId=requestId;
+   const d=await callApi('start',{requestId:sentId,...(!current.manual&&current.account.phone?{expectedPhone:current.account.phone}:{})});
+   const permit={attemptId:d.attemptId,requestId:sentId};
+   if(!valid()){cancelPrepared(permit);return;}
+   prepared=permit;
    note('Connecting to Twilio. Allow microphone access when prompted.');
    const attemptDevice=device=new W.Twilio.Device(d.token,{logLevel:'warn'});
+   const failed=error=>{
+    if(!valid()||device!==attemptDevice)return;
+    readiness=null;cleanupCall();requestId='';
+    refresh('Phone service error. '+String(error?.message||'Check the connection and try again.')).catch(()=>{});
+   };
+   attemptDevice.on?.('error',failed);
    const active=await attemptDevice.connect({params:{AttemptId:d.attemptId}});
    if(!valid()){try{active?.disconnect?.()}catch{}return;}
    call=active;connecting=false;startedAt=Date.now();muted=false;
@@ -208,9 +237,14 @@
     el.textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
    },1000);
    call.on?.('accept',()=>{if(!valid()||call!==active)return;connecting=false;controls();note('Connected. Listen first, confirm the need, and agree on one next step. Save the outcome below when finished.');});
-   call.on?.('disconnect',()=>{if(!valid()||call!==active)return;readiness=null;cleanupCall();requestId='';note('Call ended locally. Refreshing call eligibility and provider history.');refresh().catch(()=>{});history().catch(()=>{})});
-   call.on?.('error',e=>{if(!valid()||call!==active)return;readiness=null;cleanupCall();requestId='';note('Twilio call error: '+String(e?.message||'Unknown error'),true);refresh().catch(()=>{});history().catch(()=>{})});
-  }catch(e){if(!valid())return;readiness=null;cleanupCall();requestId='';note('Call was not established: '+String(e?.message||e)+'. The server may hold this attempt briefly to prevent duplicate calling.',true);refresh().catch(()=>{})}
+   const ended=()=>{if(!valid()||call!==active)return;readiness=null;cleanupCall();requestId='';refresh().catch(()=>{});history().catch(()=>{});};
+   for(const event of ['disconnect','cancel','reject'])call.on?.(event,ended);
+   call.on?.('error',failed);
+  }catch(e){
+   if(!valid())return;
+   readiness=null;cleanupCall();requestId='';
+   refresh('Call did not connect. '+String(e?.message||e)).catch(()=>{});
+  }
  }
  function end(){if(!busy)return;note('Ending the call…');readiness=null;cleanupCall();requestId='';refresh().catch(()=>{});history().catch(()=>{})}
  function mute(){if(!call)return;muted=!muted;try{call.mute(muted);controls();note(muted?'Microphone muted.':'Microphone active.')}catch{muted=!muted;note('Mute not available.',true)}}
@@ -224,7 +258,7 @@
   try{
    const d=await api('/api/v6606/crm/call-command/provider-setup',{method:'POST',body:JSON.stringify({confirm:true,webhookUrl})});
    if(!d.durable||!d.configured)throw Error('PROVIDER_SETUP_UNCONFIRMED');
-   if(result)result.textContent='Configuration saved. Live calling still requires contact verification and a controlled test.';
+   if(result)result.textContent='Configuration saved. Use a controlled test call to confirm audio.';
    await refresh();
    if(current)note(statusText(readiness,current.role),!readiness?.liveCallAvailable);
   }catch(e){if(result)result.textContent='Phone service setup not confirmed: '+e.message;}
@@ -232,6 +266,7 @@
  }
  function onClick(e){
   const el=e.target.closest('button');if(!el||!host?.contains(el))return;
+  if(el.id==='sbcCcV3Recheck')return void refresh();
   if(el.id==='sbcCcV3AudioCheck')return void runAudioCheck();
   if(el.id==='sbcCcV3ProviderSetup')return void setupProvider();
   if(el.id==='sbcCcV3Call')return void start();

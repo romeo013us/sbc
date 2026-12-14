@@ -74,6 +74,14 @@ function dialXml({phone:destination,from,statusUrl}={}){
 }
 const allowedWebhooks=new Set(['/api/v6606/crm/call-command/twiml',
  '/api/v6606/crm/call-command/status']);
+// Twilio's two provider POSTs do not carry an employee browser session.
+// This only dispatches the form to the route, which MUST verify the signature
+// over the exact URL + body and bind the durable attempt before any effect.
+function isVoiceWebhookRequest(req){
+ return req?.method==='POST'&&allowedWebhooks.has(req.path)&&
+  /^application\/x-www-form-urlencoded(?:\s*;|$)/i.test(String(req.headers?.['content-type']||''))&&
+  typeof req.headers?.['x-twilio-signature']==='string'&&!!req.headers['x-twilio-signature'].trim();
+}
 function verifyTwilioForm(req,{authToken,origins,validateRequest}={}){
  const url=String(req?.originalUrl||req?.url||'');
  let pathname;try{pathname=new URL(url,'https://example.invalid').pathname}catch{return false}
@@ -181,7 +189,7 @@ function voiceToken(cfg,identity,twilio=require('twilio')){
  return jwt.toJwt();
 }
 function parseNotes(row){
- try{const x=row?.account_notes_json?JSON.parse(row.account_notes_json):[];return Array.isArray(x)?x:null}
+ try{const value=row?.account_notes_json;const x=Array.isArray(value)?value:value?JSON.parse(value):[];return Array.isArray(x)?x:null}
  catch{return null}
 }
 function isSuppressed(row,cached){
@@ -198,5 +206,5 @@ function validateActor(user,row,tenant,staff){
     Number(s.tenantId??s.tenant_id)===Number(tenant)&&s.role==='account_manager'&&s.active!==false);
 }
 module.exports=Object.freeze({authorizationRecord,evaluate,callBinding,identityFor,dialXml,
- verifyTwilioForm,settings,runtimeSettings,ensureDedicatedApp,systemReadiness,voiceToken,parseNotes,isSuppressed,validateActor,phone,
+ isVoiceWebhookRequest,verifyTwilioForm,settings,runtimeSettings,ensureDedicatedApp,systemReadiness,voiceToken,parseNotes,isSuppressed,validateActor,phone,
  authKind,revokedKind});

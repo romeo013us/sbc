@@ -80,7 +80,16 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
  }};
  const cached={id:'cust-1',tenantId:7,assignedTo:'m1',salesQueueState:'available',phone:'3055550147'};
  const ctx={db:{users,customers:[cached]},mysqlPool:pool,recoveryRequired:()=>false,academyCleared:()=>true};
- const app=express();app.use(express.urlencoded({extended:false}));app.use(express.json());
+ const app=express();
+ // Include the actual production session boundary. Provider calls have no
+ // employee cookies, while all CRM requests still require a session.
+ const serverSource=require('node:fs').readFileSync(require('node:path').join(__dirname,'../server.js'),'utf8');
+ const start=serverSource.indexOf('const ZERO_TRUST_PUBLIC_API_ALLOWLIST=');
+ const edge=serverSource.slice(start,serverSource.indexOf('\n',serverSource.indexOf('app.use(',start)));
+ assert.ok(start>0&&edge.includes('Zero-trust edge'));
+ require('node:vm').runInNewContext(edge,{app,process:{env:{}},SBC_VOICE_EDGE:V3,SBC_PRIVATE_PREVIEW_EDGE:{isPreviewAssetRequest:()=>false},
+  sessionCookieToken:req=>req.get('x-test-signed-in')==='yes'});
+ app.use(express.urlencoded({extended:false}));app.use(express.json());
  app.use((req,res,next)=>{
   if(['/api/v6606/crm/call-command/twiml','/api/v6606/crm/call-command/status'].includes(req.path))return next();
   const who=req.get('x-person')||'manager';
@@ -94,15 +103,31 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s))});
   const origin='http://127.0.0.1:'+server.address().port;
   async function request(method,path,body,who='manager'){
-   const r=await fetch(origin+path,{method,headers:{'Content-Type':'application/json','x-person':who},
+   const r=await fetch(origin+path,{method,headers:{'Content-Type':'application/json','x-person':who,'x-test-signed-in':'yes'},
     ...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json()};
   }
   const url='/api/v6606/crm/account-portfolios/cust-1';
   const manual='/api/v6606/crm/call-command/manual',number='+12025550123';
+  const provider='/api/v6606/crm/call-command/';
+  const providerHeaders={'content-type':'application/x-www-form-urlencoded','x-twilio-signature':'invalid'};
+  for(const path of [provider+'twiml',provider+'status']){
+   assert.equal((await fetch(origin+path,{method:'POST'})).status,401);
+   assert.equal((await fetch(origin+path,{headers:providerHeaders})).status,401);
+   assert.equal((await fetch(origin+path,{method:'POST',headers:providerHeaders,body:'AttemptId=x'})).status,403);
+  }
+  for(const path of [provider+'manual/start',provider+'twiml/extra',provider+'provider-setup',url+'/call-start',provider+'cancel-prepared']){
+   assert.equal((await fetch(origin+path,{method:'POST',headers:providerHeaders})).status,401);
+  }
   const manualApproval={phone:number,phoneVerified:true,dncChecked:true,callingAuthorized:true,
    consentOrLegalBasisVerified:true,policyReviewed:true,prospectTimeZone:goodZone(),
    evidence:'Owner checked lawful calling basis and current suppression evidence for synthetic internal test destination.'};
-  assert.equal((await request('POST',manual+'/readiness',{phone:number})).data.liveCallAvailable,false);
+  const direct=await request('POST',manual+'/readiness',{phone:number});
+  assert.equal(direct.data.liveCallAvailable,true,'AM enters a new number without approval or verification');
+  assert.deepEqual(direct.data.reasons,[]);
+  assert.equal(state.events.length,0,'readiness cannot manufacture verification or a call');
+  assert.equal((await request('POST',manual+'/readiness',{phone:number},'owner')).data.liveCallAvailable,false,'policy change is AM-only');
+  assert.equal((await request('POST',manual+'/readiness',{phone:'(305) 555-0147'})).data.liveCallAvailable,true,'assigned match routes through CRM');
+  assert.equal((await request('POST',manual+'/readiness',{phone:'3055550147'},'outsider')).data.liveCallAvailable,false,'no crossing portfolios via keypad');
   assert.equal((await request('POST',manual+'/authorization',manualApproval)).status,403);
   assert.equal((await request('POST',manual+'/authorization',manualApproval,'owner')).status,200);
   assert.equal((await request('POST',manual+'/readiness',{phone:number})).data.liveCallAvailable,true);
@@ -121,7 +146,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   assert.equal((await request('POST',manual+'/readiness',{phone:number})).data.liveCallAvailable,false,'training clearance still required for independent calling');
   ctx.academyCleared=()=>true;
   assert.equal(state.customers.length,1,'manual permission never creates a CRM record');
-  assert.equal((await request('POST',manual+'/start',{phone:'+12025550124',requestId:'8'.repeat(32)})).status,403);
+  assert.equal((await request('POST',manual+'/start',{phone:'+12025550124',requestId:'8'.repeat(32)},'owner')).status,403,'owner surface is unchanged');
   assert.equal((await request('POST',manual+'/revoke',{phone:number},'owner')).status,200);
   assert.equal((await request('POST',manual+'/readiness',{phone:number})).data.liveCallAvailable,false);
 
@@ -182,13 +207,16 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   cached.salesQueueState='callback_assigned';
   cached.salesCallbackAssignedTo='m1';
   rejected=await request('GET',url+'/call-readiness');
-  assert.equal(rejected.data.liveCallAvailable,false,'Spanish callback cannot be called without owner-approved bilingual rep');
-  assert(rejected.data.reasons.includes('BILINGUAL_ACCOUNT_MANAGER_APPROVAL_REQUIRED'));
+  assert.equal(rejected.data.liveCallAvailable,true,'already assigned callback needs no additional approval');
+  cached.salesCallbackAssignedTo='another-rep';
+  assert.equal((await request('GET',url+'/call-readiness')).data.liveCallAvailable,false);
+  cached.salesCallbackAssignedTo='m1';
   users[0].spanishCallingApprovedByOwner=true;
   ready=await request('GET',url+'/call-readiness');
   assert.equal(ready.data.liveCallAvailable,true,'certified bilingual AM can see owner-attested assigned callback');
 
   assert.equal((await request('GET',url+'/call-readiness',null,'outsider')).status,403);
+  assert.equal((await request('POST',url+'/call-start',{expectedPhone:'+17865550199',requestId:'d'.repeat(32)})).data.code,'CRM_PHONE_CHANGED');
   const requestId='a'.repeat(32);
   denyLock=true;
   const locked=await request('POST',url+'/call-start',{requestId});
@@ -246,6 +274,8 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   assert(connection.text.includes('+13055550147'),'Dial must use authoritative CRM phone');
   assert(!connection.text.includes('+19998887777'),'browser-supplied To must be ignored');
   assert.equal((await twilioPost(web,params)).status,403,'attempt can only be spent once');
+  const cancel=provider+'cancel-prepared';
+  assert.equal((await request('POST',cancel,{attemptId:prepared.data.attemptId,requestId})).data.canceled,false,'cannot release a provider-started call');
   const currentSession=state.events.find(e=>e.id===prepared.data.attemptId);
   const currentMeta=JSON.parse(currentSession.meta_json);
   currentMeta.expiresAt=new Date(Date.now()-5000).toISOString();
@@ -278,21 +308,31 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   paused=false;priorDials=2;
   assert((await request('POST',manual+'/readiness',{phone:number})).data.reasons.includes('PHONE_24H_LIMIT'));
   priorDials=0;
-  const free=await request('POST',manual+'/start',{phone:number,requestId:'6'.repeat(32)});
+  // A different number with no legacy permission record must reach the signed dial.
+  const numberDirect='+17865550132';
+  const free=await request('POST',manual+'/start',{phone:numberDirect,requestId:'6'.repeat(32)});
   assert.equal(free.status,200,JSON.stringify(free.data));
   assert.equal(state.customers.length,2,'manual call has not created a customer');
   const freeParams={AttemptId:free.data.attemptId,From:'client:'+V3.identityFor(7,'m1'),AccountSid:sid,CallSid:'CA'+'6'.repeat(32),To:'+19998887777'};
-  state.customers.push({id:'manual-dnc',tenant_id:7,phone:number,status:'DNC'});
+  state.customers.push({id:'manual-dnc',tenant_id:7,phone:numberDirect,status:'DNC'});
   assert.equal((await twilioPost(web,freeParams)).status,403,'new suppression blocks an already prepared manual call');
   state.customers.pop();
   const freeDial=await twilioPost(web,freeParams);
-  assert.equal(freeDial.status,200,freeDial.text);assert(freeDial.text.includes(number));assert(!freeDial.text.includes(freeParams.To));
+  assert.equal(freeDial.status,200,freeDial.text);assert(freeDial.text.includes(numberDirect));assert(!freeDial.text.includes(freeParams.To));
   assert.equal((await twilioPost(web,freeParams)).status,403);
   const freeStatus='/api/v6606/crm/call-command/status?attempt='+free.data.attemptId;
   assert.equal((await twilioPost(freeStatus,{AccountSid:sid,CallSid:'CA'+'7'.repeat(32),CallStatus:'completed'})).status,200);
-  const freeHistory=await request('POST',manual+'/history',{phone:number});
+  const freeHistory=await request('POST',manual+'/history',{phone:numberDirect});
   assert.equal(freeHistory.data.history[0].status,'COMPLETED');
-  assert.equal((await request('POST',manual+'/history',{phone:number},'outsider')).data.history.length,0);
+  assert.equal((await request('POST',manual+'/history',{phone:numberDirect},'outsider')).data.history.length,0);
+  const matched=await request('POST',manual+'/start',{phone:'(305) 555-0147',requestId:'c'.repeat(32)});
+  assert.equal(matched.status,403,'suppression and revocation still apply to typed CRM numbers');
+  const canceled=await request('POST',manual+'/start',{phone:numberDirect,requestId:'d'.repeat(32)});
+  const cancelBody={attemptId:canceled.data.attemptId,requestId:'d'.repeat(32)};
+  assert.equal((await request('POST',cancel,cancelBody,'outsider')).status,404);
+  assert.equal((await request('POST',cancel,{...cancelBody,requestId:'3'.repeat(32)})).status,404);
+  assert.equal((await request('POST',cancel,cancelBody)).data.canceled,true);
+  assert.equal((await twilioPost(web,{...freeParams,AttemptId:cancelBody.attemptId})).status,403,'canceled preparation cannot dial');
   const secondManual=await request('POST',manual+'/start',{phone:number,requestId:'5'.repeat(32)});
   assert.equal(secondManual.status,200);
   assert.equal((await request('POST',manual+'/revoke',{phone:number},'owner')).status,200);

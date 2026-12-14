@@ -194,10 +194,10 @@
   const exploring=state.portfolioStatus==='training',live=state.portfolioStatus==='verified';
   if($('guidedTrainingNav'))$('guidedTrainingNav').hidden=true;
   if($('sbcAmExplorationNotice'))$('sbcAmExplorationNotice').hidden=!exploring;
-  for(const id of ['sbcAmManualReview','sbcAmManualRequest'])if($(id))$(id).disabled=!live;
+  if($('sbcAmManualReview'))$('sbcAmManualReview').disabled=!live;
   const draft=$('socialForm')?.querySelector('button[type="submit"]');if(draft)draft.disabled=!live;
   if(exploring){
-   $('sbcAmManualStatus').textContent='Explore the keypad without placing a call. Live console and number verification unlock after certification.';
+   $('sbcAmManualStatus').textContent='Explore the keypad without placing a call. The live console opens after certification.';
    $('socialList').textContent='Exploration only: try writing a sample caption here. No draft is saved or sent before certification.';
    $('handoffList').textContent='Explore this screen: reviewed leads appear here for assignment or return to research after clearance. No live handoffs are loaded.';
   }
@@ -988,7 +988,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
  const manualNumber=$('sbcAmManualNumber'),manualStatus=$('sbcAmManualStatus');
  const manualSay=s=>{if(manualStatus)manualStatus.textContent=s;};
  if(manualNumber&&manualStatus){
-  function invalidateManualReview(){if($('sbcAmIndependentPhoneHost')?.children.length&&!window.SBCCallCommandLiveV3?.isBusy()){window.SBCCallCommandLiveV3?.close();manualSay('Number changed. Review it before calling.');}}
+  function invalidateManualReview(){if($('sbcAmIndependentPhoneHost')?.children.length&&!window.SBCCallCommandLiveV3?.isBusy()){window.SBCCallCommandLiveV3?.close();manualSay('Number changed. Open the console for this number.');}}
   manualNumber.addEventListener('input',invalidateManualReview);
   $('sbcAmManualKeys').addEventListener('click',e=>{
    const b=e.target.closest('[data-am-dial-key]');if(!b)return;
@@ -1003,20 +1003,22 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
    if(!['account_manager','owner'].includes(state.role))return manualSay('Complete training and verify your session first.');
    const phone=window.SBCCallCommand?.cleanPhone(manualNumber.value);
    if(!phone)return manualSay('Enter a valid phone number, including country code when needed.');
-   const matches=state.accounts.filter(a=>window.SBCCallCommand?.cleanPhone(a.phone)===phone&&!blockedAccount(a));
+   if(!window.SBCCallCommandLiveV3?.openManual)return manualSay('Phone console did not load. Refresh the page.');
+   const matches=state.accounts.filter(a=>window.SBCCallCommand?.cleanPhone(a.phone)===phone);
+   if(matches.some(blockedAccount))return manualSay('This number is restricted. Do not call it.');
    if(matches.length>1)return manualSay('Multiple matching accounts. Choose the correct contact.');
-   if(matches.length===0){window.SBCCallCommand?.clear();state.selected=null;$('accountDetail').hidden=true;window.SBCCallCommandLiveV3?.openManual({phone,role:state.role,lang:state.lang});return manualSay('No match in your loaded assigned accounts. Server will check whether this number belongs to an existing CRM record before any independent call is permitted.');}
+   if(matches.length===0){
+    window.SBCCallCommand?.clear();state.selected=null;$('accountDetail').hidden=true;
+    window.SBCCallCommandLiveV3.openManual({phone,role:state.role,lang:state.lang});
+    $('sbcAmIndependentPhoneHost')?.scrollIntoView?.({block:'nearest'});
+    return manualSay('Console open for '+phone+'. Press Call Now to dial.');
+   }
    openAccount(matches[0].id);
-   manualSay('Matched '+String(matches[0].businessName||'assigned account')+'. Review server call readiness below and press Call Now when permitted.');
+   manualSay('Matched '+String(matches[0].businessName||'assigned account')+'. Press Call Now in the console.');
   };
-  $('sbcAmManualRequest').onclick=async()=>{
-   const phone=window.SBCCallCommand?.cleanPhone(manualNumber.value);
-   if(!phone)return manualSay('Enter a valid callback number first.');
-   if(!['account_manager','owner'].includes(state.role))return manualSay('Verify your employee session first.');
-   const selected=state.accounts.find(a=>a.id===state.selected);
-   const msg='Alternate callback number verification requested: '+phone+(selected?' · account '+String(selected.businessName||selected.id):' · account not yet selected')+'. Please confirm customer identity, contact permission and number before authorizing.';
-   let copied=false;try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(msg);copied=true;}}catch{}manualSay(copied?'Verification request copied. Open Messaging 360, choose the owner and paste it. Nothing has been sent.':msg);if(copied)window.SBCConnect360?.open();
-  };
+  manualNumber.addEventListener('keydown',event=>{
+   if(event.key==='Enter'){event.preventDefault();$('sbcAmManualReview').click();}
+  });
  }
  $('sbcAmWorkspaceSearch').addEventListener('input',renderWorkspaceFinder);
  document.querySelectorAll('.tab[data-view]').forEach(b=>b.addEventListener('click',()=>page(b.dataset.view)));
