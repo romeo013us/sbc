@@ -211,7 +211,7 @@
    $('promotionReview').disabled=false;$('coachingReview').disabled=false;
    try{
     const a=await api('/api/owner/sales-command/workforce/academy?managerId='+encodeURIComponent(managerId));
-    if(seq===profileRequest){const r=a.academy;$('workstationAcademy').textContent='Academy: '+r.completedModules+'/'+r.totalModules+' modules · '+(r.certified?'Certified':'Not certified')+' · '+r.trainingMinutes+' training minutes'+(r.ownerReviewRequired?' · Owner review required':'');}
+    if(seq===profileRequest){const r=a.academy;$('workstationAcademy').textContent='Academy: '+r.completedModules+'/'+r.totalModules+' modules · '+(r.certified?'Certified':'Not certified')+' · '+r.trainingMinutes+' training minutes'+((r.trainingAllowanceReviewRequired??r.ownerReviewRequired)?' · Training allowance review required':'')+' · '+(r.salesClearanceActive===true?'Sales clearance active':'Sales clearance not confirmed');}
    }catch(err){if(seq===profileRequest)$('workstationAcademy').textContent='Academy readiness unavailable: '+err.message;}
 
   }catch(e){if(seq===profileRequest)status.textContent='Profile unavailable: '+e.message+' · Check the approved workstation schema and owner access.';}
