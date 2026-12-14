@@ -1,0 +1,15 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {review}=require('../enterprise/sbc-am-fulfillment-review-v1.cjs');
+const now=Date.parse('2026-12-14T22:00:00Z'),at='2026-12-14T20:00:00Z';
+const keys=['intake','build','qa','approval','release','delivery'];
+const order={id:'o',tenantId:1,customerId:'c'};
+const plan={version:1,revision:1,playbook:'website',status:'Needs information',steps:keys.map(key=>({key,completed:false}))};
+const task={id:'t',tenantId:1,customerId:'c',journeyTaskKey:'delivery:o',status:'Open',assignedTo:'worker'};
+const base={order,tenantId:1,paid:true,qa:false,plan,tasks:[task],now};
+test('unpaid or QA orders do not enter fulfillment review',()=>{assert.equal(review({...base,paid:false}).status,'PAYMENT_HOLD');assert.equal(review({...base,qa:true}).status,'QA_EXCLUDED');});
+test('intake incomplete remains onboarding; sent notice does not prove intake',()=>{const r=review({...base,intakeNotice:'DELIVERED'});assert.equal(r.nextStep,'intake');assert.equal(r.status,'ONBOARDING');assert.equal(r.deliveryAuthorized,false);});
+test('missing, duplicate, unassigned or wrong customer work cannot appear ready',()=>{for(const tasks of [[],[task,task],[{...task,assignedTo:''}],[{...task,customerId:'other'}]])assert.equal(review({...base,tasks}).status,'HANDOFF_REVIEW');});
+test('invalid step ordering or future completion cannot advance workflow',()=>{for(const steps of [plan.steps.map((s,i)=>i===1?{...s,completed:true,at}:s),plan.steps.map((s,i)=>i===0?{...s,completed:true,at:'2027-01-01T00:00:00Z'}:s)])assert.equal(review({...base,plan:{...plan,steps}}).status,'CHECKLIST_REVIEW');});
+test('recorded delivery remains separate from acceptance and retention review',()=>{const delivered={...plan,status:'Delivered',deliveryUrl:'https://example.com/result',steps:keys.map(key=>({key,completed:true,at}))};const r=review({...base,plan:delivered,tasks:[{...task,status:'Completed'}]});assert.equal(r.status,'DELIVERY_EVIDENCE_REVIEW');assert.equal(r.deliveryCertified,false);assert.equal(r.followupStatus,'MISSING');});
+test('tenant conflicts fail closed and unrelated tasks never count',()=>{assert.equal(review({...base,tenantId:2}).status,'SCOPE_HOLD');assert.equal(review({...base,tasks:[{...task,tenantId:2}]}).status,'HANDOFF_REVIEW');});

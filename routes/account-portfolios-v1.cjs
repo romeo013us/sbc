@@ -185,6 +185,34 @@ function register(app,{auth,getContext}){
   return {ctx,tenant};
  };
 
+ // Phase 14: shared qualified inventory forecast; no assignment or research task creation.
+ app.get('/api/v6606/crm/account-portfolios/research-supply',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const x=context(req,res);if(x.denied)return;
+  if(req.user.role!=='owner'||Number(req.user.tenantId??req.user.tenant_id)!==x.tenant)return fail(res,403,'OWNER_REQUIRED');
+  if(typeof x.ctx.recoveryRequired!=='function'||x.ctx.recoveryRequired())return fail(res,503,'RESEARCH_SUPPLY_UNAVAILABLE');
+  let conn;
+  try{
+   conn=await x.ctx.mysqlPool.getConnection();
+   const [rows]=await conn.query('SELECT id,business_name,assigned_to,status,phone,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=? ORDER BY id ASC LIMIT 5001',[x.tenant]);
+   const db=x.ctx.db,now=Date.now(),args={rows,customers:db.customers,users:db.users,callLogs:db.callLogs,tenantId:x.tenant,now};
+   const baseline=planAllocation({...args,limit:100});
+   if(baseline.managers.length>50)throw Error('RESEARCH_SUPPLY_STAFF_LIMIT');
+   const cache=new Map();for(const v of db.customers){if(Number(v?.tenantId??v?.tenant_id)!==x.tenant)continue;cache.set(String(v.id),cache.has(String(v.id))?null:v);}
+   const fresh=rows.filter(r=>!String(r.assigned_to||'')&&queueEvidence(r,cache.get(String(r.id)),db.callLogs,x.tenant,now).eligible);
+   const stock=planAllocation({...args,rows:fresh,limit:100}).totalEligible;
+   const plans=baseline.managers.map(m=>{const p=replenishmentPlan({...args,managerId:m.id});return {managerId:m.id,usable:p.usable,lowWater:p.lowWater,target:p.target,capacity:p.capacity};});
+   let phoneBacklog=null;
+   try{
+    const [stored]=await conn.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");
+    if(stored.length!==1)throw Error('TASK_EVIDENCE_UNAVAILABLE');
+    const persistedTasks=typeof stored[0].tasks==='string'?JSON.parse(stored[0].tasks):stored[0].tasks;
+    phoneBacklog=require('../enterprise/sbc-phone-research-handoffs.cjs').planOwnerBacklog({tenant:x.tenant,rows,customers:db.customers,tasks:db.tasks,persistedTasks});
+   }catch{}
+   const result=require('../enterprise/sbc-am-research-supply-v1.cjs').forecast({plans,eligibleUnassigned:stock,phoneBacklog,researchDailyTarget:16});
+   return res.json({ok:true,data:{...result,observedAt:new Date(now).toISOString()}});
+  }catch{return fail(res,503,'RESEARCH_SUPPLY_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
+ });
  // Owner-only diagnostic; never modifies CRM or grants calling rights.
  app.get('/api/v6606/crm/account-portfolios/workstation-parity/:managerId',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
