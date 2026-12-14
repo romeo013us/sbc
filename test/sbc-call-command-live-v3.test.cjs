@@ -72,7 +72,10 @@ test('call console translates backend gates into staff actions',()=>{
  const ui=require('../public/sbc-call-command-live-v3.js');
  assert.equal(ui.readableReason('ACADEMY_CERTIFICATION_REQUIRED'),'Complete Academy 360 certification before calling.');
  assert.equal(ui.readableReason('SPANISH_CALLBACK_NOT_DUE'),'This Spanish callback is scheduled for a later time.');
- assert.match(ui.statusText({ok:true,liveCallAvailable:false,reasons:['PHONE_INVALID']}),/Add and verify a valid business phone number/);
+ assert.match(ui.statusText({ok:true,liveCallAvailable:false,reasons:['PHONE_INVALID']}),/Enter a valid business phone number/);
+ assert.doesNotMatch(ui.statusText({ok:true,liveCallAvailable:true}),/approv|verif/i);
+ assert.match(ui.statusText({ok:true,liveCallAvailable:false,reasons:['OPT_OUT_LOOKUP_UNAVAILABLE']}),/opt-out list/);
+ assert.match(ui.render({account,role:'account_manager',manual:true}),/Retry check/);
 });
 
 test('call console is a focused four-step workflow with safe shortcuts',()=>{
@@ -200,3 +203,50 @@ test('delegated verification remains bound to the current assigned manager',()=>
 
 // Run database compatibility and fail-closed policy cases in the existing V3 CI gate.
 require('./sbc-voice-dial-policy-compat.test.cjs');
+
+test('assigned account console and keypad enable Call Now without approval UI and release unused attempts on SDK failure',async()=>{
+ const {JSDOM}=require('jsdom'),fs=require('node:fs'),path=require('node:path');
+ const read=name=>fs.readFileSync(path.join(__dirname,'../public',name),'utf8');
+ const html=read('sbc-account-manager-v1.html');
+ assert.doesNotMatch(html,/sbcAmManualRequest|Request alternate-number verification/);
+ const dom=new JSDOM(html,{runScripts:'outside-only',url:'https://sbc.test/sbc-account-manager-v1.html'});
+ const w=dom.window,byId=id=>w.document.getElementById(id),requests=[];
+ const tick=()=>new Promise(resolve=>setImmediate(resolve));
+ try{
+  Object.defineProperty(w,'isSecureContext',{value:true});
+  Object.defineProperty(w.navigator,'mediaDevices',{value:{getUserMedia:async()=>({getAudioTracks:()=>[{readyState:'live',enabled:true}],getTracks:()=>[]})}});
+  w.fetch=async(url,opts)=>{
+   requests.push({url,body:opts.body?JSON.parse(opts.body):{}});
+   return {ok:true,json:async()=>({ok:true,liveCallAvailable:true,attemptId:'ccv3_'+'b'.repeat(32),token:'offline'})};
+  };
+  let connects=0;
+  w.Twilio={Device:class{on(){} destroy(){} async connect({params}){
+   assert.equal(params.AttemptId,'ccv3_'+'b'.repeat(32));connects++;throw Error('offline device');
+  }}};
+  for(const file of ['sbc-call-command-live-v3.js','sbc-call-command-v1.js'])w.eval(read(file));
+  const a={id:'cust-1',phone:'+1 786-555-0147',status:'Lead',businessName:'Fixture Shop'};
+  byId('accountDetail').hidden=false;
+  w.SBCCallCommand.open({account:a,accounts:[a],role:'account_manager',onNext(){}});
+  await tick();
+  assert.match(byId('sbcCallCommandLiveV3').textContent,/ASSIGNED ACCOUNT CALLING/);
+  assert.equal(byId('sbcCcV3Call').disabled,false);
+  assert.equal(connects,0);
+  byId('sbcCcV3Call').click();await tick();
+  assert.equal(connects,1);
+  assert.ok(requests[0].url.endsWith('/cust-1/call-readiness'));
+  assert.ok(requests[1].url.endsWith('/cust-1/call-start'));
+  assert.equal(requests[1].body.expectedPhone,a.phone);
+  assert.ok(requests[2].url.endsWith('/cancel-prepared'));
+  assert.equal(requests[2].body.requestId,requests[1].body.requestId);
+  assert.equal(w.SBCCallCommandLiveV3.isBusy(),false);
+  assert.match(byId('sbcCcV3Status').textContent,/offline device/);
+  w.SBCCallCommandLiveV3.openManual({phone:'+13055550130',role:'account_manager'});
+  await tick();
+  assert.equal(byId('sbcCcV3Call').disabled,false);
+  assert.ok(requests.at(-1).url.endsWith('/manual/readiness'));
+  byId('sbcCcV3Call').click();await tick();
+  assert.equal(connects,2);
+  assert.equal(requests.find(r=>r.url.endsWith('/manual/start')).body.phone,'+13055550130');
+  assert.equal(requests.some(r=>/verification|authorization/.test(r.url)),false);
+ }finally{dom.window.close();}
+});

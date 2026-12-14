@@ -42,23 +42,31 @@ function currentEvidence(ctx,row){
  const cert=V3.authorizationRecord(notes,row);
  return {notes,cert};
 }
-async function checkCurrentPhoneSuppression(conn,ctx,row,tenant,phone){
- const canonical='REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone,\' \' ,\'\'),\'-\',\'\'),\'(\',\'\'),\')\',\'\'),\'+\',\'\'),\'.\',\'\')';
- const digits=phone.replace(/\D/g,'');
- const candidates=[digits,digits.slice(-10)];
- const sql='SELECT id,phone,status,assigned_to,account_notes_json,tenant_id FROM sbc_customers '+
-     'WHERE tenant_id=? AND id<>? AND '+canonical+' IN (?,?) LIMIT 501';
- const [matches]=await policy.queryStage(conn,'CRM_DUPLICATE_SUPPRESSION',sql,[tenant,row.id,...candidates]);
-    if(!Array.isArray(matches)||matches.length>500)throw Error('DNC_PHONE_CHECK_INCOMPLETE');
-    if(matches.some(other=>V3.phone(other.phone)===phone&&V3.isSuppressed(other,cachedAccount(ctx,other))))
-      throw Error('DNC_PHONE_SUPPRESSED');
-
+function phoneContext(ctx,lock=false){
+ return {lock,getCached:other=>cachedAccount(ctx,other)};
+}
+function policyReason(e){
+ const known=['PHONE_24H_LIMIT','OUTBOUND_PAUSED','DNC_PHONE_SUPPRESSED','USE_EXISTING_CONTACT',
+  'ACCOUNT_NOT_ASSIGNED','CRM_PHONE_CHANGED','CALL_HISTORY_UNAVAILABLE','MANUAL_PERMISSION_UNAVAILABLE'];
+ if(known.includes(e?.message))return e.message;
+ const stage=e?.voiceStage;
+ if(['CRM_PHONE_MATCH','CRM_PHONE_FALLBACK'].includes(stage))return 'CRM_PHONE_LOOKUP_UNAVAILABLE';
+ if(['CONSENT_REGISTRY','CONSENT_PHONE_FALLBACK','CONSENT_CONTACT_FALLBACK'].includes(stage))return 'OPT_OUT_LOOKUP_UNAVAILABLE';
+ if(['CALL_HISTORY','CALL_HISTORY_FALLBACK'].includes(stage))return 'CALL_HISTORY_UNAVAILABLE';
+ if(stage==='CHANNEL_SUPPRESSION')return 'CHANNEL_LOOKUP_UNAVAILABLE';
+ if(stage==='OUTBOUND_CONTROL')return 'OUTBOUND_SETTINGS_UNAVAILABLE';
+ if(stage==='VOICE_SCHEMA_EVIDENCE')return 'CALL_SCHEMA_UNAVAILABLE';
+ return 'DNC_PHONE_CHECK_INCOMPLETE';
+}
+function phoneTimeZone(phone,cache){
+ if(cache?.prospectTimeZone)return cache.prospectTimeZone;
+ if(/(?:\bMiami\b|\bFlorida\b|\bFL\b)/i.test(String(cache?.address||cache?.city||''))||
+    /^\+1(202|305|786|645|954|754|561|728|772|407|321|689|813|727|941|239|386|904|352)\d{7}$/.test(phone))
+  return 'America/New_York';
 }
 async function authorize(ctx,row,user,tenant,cfg,queryable=ctx.mysqlPool,dialing=false){
  const cache=cachedAccount(ctx,row),ev=currentEvidence(ctx,row);
- const area=V3.phone(row.phone).match(/^\+1(305|786|645|954|754)\d{7}$/);
- const prospectTimeZone=cache?.prospectTimeZone||
-  (/(?:\bMiami\b|\bFlorida\b|\bFL\b)/i.test(String(cache?.address||cache?.city||''))||area?'America/New_York':undefined);
+ const prospectTimeZone=phoneTimeZone(V3.phone(row.phone),cache);
  const latest=ev.notes?.filter(n=>n&&(n.kind===V3.authKind||n.kind===V3.revokedKind))
   .sort((a,b)=>Date.parse(b.authorizedAt||0)-Date.parse(a.authorizedAt||0))[0];
  const scoped=V3.evaluate({account:row,user,tenantId:tenant,
@@ -67,15 +75,9 @@ async function authorize(ctx,row,user,tenant,cfg,queryable=ctx.mysqlPool,dialing
   revoked:latest?.kind===V3.revokedKind,prospectTimeZone});
  const reasons=[...(scoped.reasons||[])];
  if(!ev.notes)reasons.push('ACCOUNT_NOTES_UNREADABLE');
- // Recheck the current authoritative tenant CRM even after owner attestation.
- if(scoped.allowed){try{await checkCurrentPhoneSuppression(queryable,ctx,row,tenant,V3.phone(row.phone));}catch(e){reasons.push(e?.message==='DNC_PHONE_SUPPRESSED'?'DNC_PHONE_SUPPRESSED':'DNC_PHONE_CHECK_INCOMPLETE');}}
-
- // Every Account Manager dial rechecks the current employee's training clearance
- // and tenant-scoped CRM language state, including signed Twilio webhooks. A
- // missing/partially loaded CRM cache must fail closed rather than bypass approval.
+ // Read helpfully cached flags as well as the live tenant phone matches. A
+ // verification note is optional and cannot clear a suppression or a revocation.
  if(user?.role==='account_manager'){
-  const openShifts=(ctx.db?.settings?.v9?.timeEntries||[]).filter(e=>String(e.userId)===String(user.id)&&!e.clockOut);
-  if(openShifts.some(e=>Boolean(e.activeBreak)))reasons.push('ACCOUNT_MANAGER_ON_BREAK');
   const worker=(ctx.db?.users||[]).find(u=>String(u.id)===String(user.id)&&
    Number(u.tenantId??u.tenant_id)===Number(tenant)&&u.role==='account_manager'&&u.active!==false);
   if(!worker)reasons.push('ACCOUNT_MANAGER_NOT_ACTIVE');
@@ -84,19 +86,19 @@ async function authorize(ctx,row,user,tenant,cfg,queryable=ctx.mysqlPool,dialing
   if(!cleared)reasons.push('ACADEMY_CERTIFICATION_REQUIRED');
   if(!cache)reasons.push('ACCOUNT_ROUTING_CONTEXT_UNAVAILABLE');
   if(cache&&['spanish_callback','callback_assigned'].includes(String(cache.salesQueueState||''))){
-   if(String(cache.salesCallbackAssignedTo||'')!==String(user.id)||
-    worker?.spanishCallingApprovedByOwner!==true)
-    reasons.push('BILINGUAL_ACCOUNT_MANAGER_APPROVAL_REQUIRED');
+   if(cache.salesCallbackAssignedTo&&String(cache.salesCallbackAssignedTo)!==String(user.id))
+    reasons.push('ACCOUNT_NOT_ASSIGNED');
    const due=Date.parse(String(cache.salesNextAttemptAt||''));
    if(Number.isFinite(due)&&due>Date.now())reasons.push('SPANISH_CALLBACK_NOT_DUE');
   }
  }
  if(!reasons.length){
-  try{await policy.check(queryable,tenant,V3.phone(row.phone),{customerId:row.id,lock:dialing});}
-  catch(e){reasons.push(['PHONE_24H_LIMIT','OUTBOUND_PAUSED','DNC_PHONE_SUPPRESSED'].includes(e.message)?e.message:'DNC_PHONE_CHECK_INCOMPLETE');}
+  try{
+   await policy.check(queryable,tenant,V3.phone(row.phone),{customerId:row.id,...phoneContext(ctx,dialing),interactive:user.role==='account_manager'});
+  }catch(e){reasons.push(policyReason(e));}
  }
  const result=Object.freeze({...scoped,allowed:reasons.length===0,reasons});
- return {result,cert:{id:V3.callBinding(row)},notes:ev.notes};
+ return {result,cert:result.allowed?{id:V3.callBinding(row)}:null,notes:ev.notes};
 }
 function selectedContext(req,res,getContext,write=false){
  if(!req.user||!['owner','account_manager'].includes(req.user.role)||req.user.active===false){
@@ -116,7 +118,7 @@ function configPublic(cfg){return {enabled:cfg.enabled,configured:cfg.configured
   activationState:cfg.activationState,missingSettings:cfg.missingSettings,
   webhookUrl:cfg.origin?cfg.origin+WEB+'/twiml':'',ownerSetupRequired:!cfg.configured}};
 function parseAttempt(row){
- try{const m=JSON.parse(row.meta_json);return m&&typeof m==='object'?m:null}catch{return null}
+ try{const v=row.meta_json,m=typeof v==='string'?JSON.parse(v):v;return m&&typeof m==='object'&&!Array.isArray(m)?m:null}catch{return null}
 }
 function validAttemptId(x){return /^ccv3_[a-f0-9]{32}$/.test(String(x||''));}
 function signed(req,cfg){
@@ -126,10 +128,8 @@ function signed(req,cfg){
 function appendActivitySql(){return 'INSERT INTO sbc_activities (id,activity_type,message,meta_json,created_at,tenant_id) VALUES (?,?,?,?,?,?)'}
 // Independent number permissions are tenant-scoped activity records, not customer records.
 const MANUAL_TYPE='sbc_manual_number_permission_v1';
-// Independent human-click calls share the configured provider and all existing
-// owner-approved number, Academy, suppression and daily limit gates. Missing
-// optional mode setting must not consume a 51st secret; explicit stops and
-// malformed settings still fail closed.
+// An AM can dial a new business number directly. Existing revocations still
+// apply. The owner and other voice surfaces retain their existing policy.
 const manualEnabled=()=>{const flag=String(process.env.SBC_CALL_COMMAND_MANUAL_ENABLED??'').trim();return flag===''||flag==='1';};
 const manualId=(tenant,phone)=>'manual_'+createHash('sha256').update(String(tenant)+':'+phone).digest('hex').slice(0,40);
 async function manualRecord(conn,tenant,phone,lock=false){
@@ -141,42 +141,54 @@ async function manualRecord(conn,tenant,phone,lock=false){
  if(!m||Number(rows[0].tenant_id)!==tenant||Number(m.tenantId)!==tenant||m.phone!==phone||rows[0].id!==id)throw Error('MANUAL_PERMISSION_UNAVAILABLE');
  return m;
 }
-async function checkManualNumber(conn,ctx,tenant,phone){
- const canonical="REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone,' ',''),'-',''),'(',''),')',''),'+',''),'.','')";
- const digits=phone.replace(/\D/g,'');
- const [rows]=await policy.queryStage(conn,'MANUAL_DUPLICATE_SUPPRESSION','SELECT id,phone,status,assigned_to,account_notes_json,tenant_id FROM sbc_customers WHERE tenant_id=? AND id<>? AND '+canonical+' IN (?,?) LIMIT 501',[tenant,'',digits,digits.slice(-10)]);
- if(!Array.isArray(rows)||rows.length>500)throw Error('DNC_PHONE_CHECK_INCOMPLETE');
- const matches=rows.filter(r=>V3.phone(r.phone)===phone);
- if(matches.some(r=>V3.isSuppressed(r,cachedAccount(ctx,r))))throw Error('DNC_PHONE_SUPPRESSED');
- if(matches.length)throw Error('USE_EXISTING_CONTACT');
-}
 async function manualAuthorize(ctx,conn,user,tenant,phone,cfg,dialing=false){
- const m=await manualRecord(conn,tenant,phone,true);
+ const am=user?.role==='account_manager';
+ const m=await manualRecord(conn,tenant,phone,dialing);
  const row={tenant_id:tenant,assigned_to:String(user?.id||''),phone,status:'Lead'};
  const cert=m?.revoked===false?m.cert:null;
- const scoped=V3.evaluate({account:row,user,tenantId:tenant,cert,requiresPermission:true,providerReady:cfg.configured,loggingReady:typeof ctx.recoveryRequired==='function'&&ctx.recoveryRequired()===false,enabled:cfg.enabled&&manualEnabled(),now:new Date()});
- const reasons=[...scoped.reasons];
+ const enabled=cfg.enabled&&manualEnabled();
  const expiry=user?.expiresAt;
- if(expiry&&(!Number.isFinite(Date.parse(expiry))||Date.parse(expiry)<=Date.now()))reasons.push('CALLER_NOT_AUTHORIZED');
- if(user?.role==='account_manager'){
+ if(expiry&&(!Number.isFinite(Date.parse(expiry))||Date.parse(expiry)<=Date.now()))
+  return {allowed:false,reasons:['CALLER_NOT_AUTHORIZED']};
+ if(m?.revoked===true)return {allowed:false,reasons:['OWNER_REVOCATION_ACTIVE']};
+ // A keypad match may be outside the loaded page. Route it through the same
+ // account policy without creating a contact or relying on the browser's list.
+ if(am){
+  try{
+   const matches=await policy.matchingAccounts(conn,tenant,phone,phoneContext(ctx,dialing));
+   if(matches.length){
+    const mine=matches.filter(a=>String(a.assigned_to)===String(user.id)&&V3.phone(a.phone)===phone);
+    if(mine.length!==1)return {allowed:false,reasons:[mine.length?'USE_EXISTING_CONTACT':'ACCOUNT_NOT_ASSIGNED']};
+    const existing=await account(conn,tenant,mine[0].id,dialing);
+    if(!existing||V3.phone(existing.phone)!==phone)return {allowed:false,reasons:['CRM_PHONE_CHANGED']};
+    const a=await authorize(ctx,existing,user,tenant,{...cfg,enabled},conn,dialing);
+    return {...a.result,binding:a.cert?.id,customerId:String(existing.id)};
+   }
+  }catch(e){return {allowed:false,reasons:[policyReason(e)]};}
+ }
+ const scoped=V3.evaluate({account:row,user,tenantId:tenant,cert,requiresPermission:!am,
+  prospectTimeZone:cert?.prospectTimeZone||phoneTimeZone(phone),
+  providerReady:cfg.configured,loggingReady:typeof ctx.recoveryRequired==='function'&&ctx.recoveryRequired()===false,
+  enabled,now:new Date()});
+ const reasons=[...scoped.reasons];
+ if(am){
   const worker=(ctx.db?.users||[]).find(u=>String(u.id)===String(user.id)&&Number(u.tenantId??u.tenant_id)===tenant&&u.role==='account_manager'&&u.active!==false);
   if(!worker)reasons.push('ACCOUNT_MANAGER_NOT_ACTIVE');
   let cleared=false;try{cleared=!!worker&&typeof ctx.academyCleared==='function'&&(await ctx.academyCleared(worker,conn))===true}catch{}
   if(!cleared)reasons.push('ACADEMY_CERTIFICATION_REQUIRED');
-  if((ctx.db?.settings?.v9?.timeEntries||[]).some(e=>String(e.userId)===String(user.id)&&!e.clockOut&&e.activeBreak))reasons.push('ACCOUNT_MANAGER_ON_BREAK');
  }
- try{await checkManualNumber(conn,ctx,tenant,phone)}catch(e){reasons.push(e.message==='USE_EXISTING_CONTACT'||e.message==='DNC_PHONE_SUPPRESSED'?e.message:'DNC_PHONE_CHECK_INCOMPLETE')}
  if(!reasons.length){
-  try{await policy.check(conn,tenant,phone,{lock:dialing});}
-  catch(e){reasons.push(['PHONE_24H_LIMIT','OUTBOUND_PAUSED','DNC_PHONE_SUPPRESSED'].includes(e.message)?e.message:'DNC_PHONE_CHECK_INCOMPLETE');}
+  try{await policy.check(conn,tenant,phone,{...phoneContext(ctx,dialing),interactive:am,independent:true});}
+  catch(e){reasons.push(policyReason(e));}
  }
- return {allowed:reasons.length===0,reasons,cert};
+ // A stable, scoped binding is not evidence of consent or phone verification.
+ return {allowed:reasons.length===0,reasons,customerId:null,binding:am?manualId(tenant,phone):cert?.id};
 }
 async function writeManualPermission(ctx,tenant,phone,record){
  return transaction(ctx.mysqlPool,async conn=>{
   const prior=await manualRecord(conn,tenant,phone,true);
   const id=manualId(tenant,phone);
-  if(!record.revoked)await checkManualNumber(conn,ctx,tenant,phone);
+  if(!record.revoked&&(await policy.matchingAccounts(conn,tenant,phone,phoneContext(ctx,true))).length)throw Error('USE_EXISTING_CONTACT');
   if(prior){
    const [out]=await conn.query('UPDATE sbc_activities SET meta_json=? WHERE tenant_id=? AND id=?',[JSON.stringify(record),tenant,id]);
    if(out?.affectedRows!==1)throw Error('MANUAL_PERMISSION_NOT_DURABLE');
@@ -196,7 +208,21 @@ async function prepareAttempt(conn,x,user,identity,requestId,id,phone,authorizat
     const field=k=>"JSON_UNQUOTE(JSON_EXTRACT("+json+", '$."+k+"'))";
     const now=Date.now(),expiry=field('expiresAt'),status=field('status');
     const utcPattern='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$';
-    const [recent]=await conn.query("SELECT id,meta_json FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND "+field('actorId')+"=? AND ("+status+"='DIALING' OR ("+status+"='PREPARED' AND ("+expiry+" IS NULL OR "+expiry+">? OR "+expiry+" NOT REGEXP ?))) ORDER BY created_at DESC LIMIT 251 FOR UPDATE",[x.tenant,TYPE,String(user.id),new Date(now).toISOString(),utcPattern]);
+    let recent;
+    try{
+     [recent]=await conn.query("SELECT id,meta_json FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND "+field('actorId')+"=? AND ("+status+"='DIALING' OR ("+status+"='PREPARED' AND ("+expiry+" IS NULL OR "+expiry+">? OR "+expiry+" NOT REGEXP ?))) ORDER BY created_at DESC LIMIT 251 FOR UPDATE",[x.tenant,TYPE,String(user.id),new Date(now).toISOString(),utcPattern]);
+    }catch(error){
+     if(!policy.unsupportedExpression(error))throw error;
+     // Older hosts may lack JSON extraction or reject mixed collations.
+     // Never time-limit a DIALING attempt or silently truncate the search.
+     const [rows]=await conn.query('SELECT id,meta_json FROM sbc_activities WHERE tenant_id=? AND activity_type=? ORDER BY created_at DESC LIMIT 10001 FOR UPDATE',[x.tenant,TYPE]);
+     if(!Array.isArray(rows)||rows.length>10000)throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
+     recent=rows.filter(item=>{
+      const m=parseAttempt(item);
+      if(!m||!m.actorId)throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
+      return m.actorId===String(user.id)&&(m.status==='DIALING'||(m.status==='PREPARED'&&!(Date.parse(m.expiresAt)<=now)));
+     });
+    }
     if(!Array.isArray(recent)||recent.length>250)throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
     let replay=null;
     for(const item of recent){
@@ -213,10 +239,17 @@ async function prepareAttempt(conn,x,user,identity,requestId,id,phone,authorizat
     const meta={customerId:id,tenantId:x.tenant,actorId:String(user.id),identity,
      requestId,phone,authorizationId,manual,
      createdAt,expiresAt:new Date(Date.now()+120000).toISOString(),status:'PREPARED'};
-    await conn.query(appendActivitySql(),[attemptId,TYPE,'SBC Call Command manual outbound attempt',
+    const [inserted]=await conn.query(appendActivitySql(),[attemptId,TYPE,'SBC Call Command manual outbound attempt',
      JSON.stringify(meta),stamp(),x.tenant]);
+    if(inserted?.affectedRows!==1||x.ctx.recoveryRequired())throw Error('ATTEMPT_NOT_DURABLE');
     return {attemptId,identity,duplicate:false};
 
+}
+function prepareFailure(res,error){
+ if(error.message==='CALL_PREFLIGHT_DENIED')return res.status(403).json({ok:false,code:error.message,reasons:error.reasons});
+ if(error.message==='ANOTHER_CALL_SESSION_ACTIVE')return fail(res,409,error.message);
+ if(['ACCOUNT_NOT_ASSIGNED','ACCOUNT_NOT_FOUND','INVALID_ACCOUNT_ID','CRM_PHONE_CHANGED'].includes(error.message))return fail(res,403,error.message);
+ return fail(res,503,'CALL_PREPARE_FAILED');
 }
 function register(app,{auth,getContext}){
  const runtimeSettings=(ctx=getContext(),conn)=>V3.runtimeSettings(
@@ -366,8 +399,7 @@ function register(app,{auth,getContext}){
     if(delegated&&V3.phone(b.expectedPhone)!==phone)throw Error('PHONE_VERIFICATION_STALE');
     // Cross-account suppression must be checked against durable tenant CRM,
     // not just the current customer or an optionally hydrated memory cache.
-    // Normalize common telephone punctuation inside MySQL for matching.
-    await checkCurrentPhoneSuppression(conn,x.ctx,row,x.tenant,phone);
+    await policy.matchingAccounts(conn,x.tenant,phone,phoneContext(x.ctx,true));
     const notes=V3.parseNotes(row);if(!notes)throw Error('ACCOUNT_NOTES_UNREADABLE');
     if(delegated){
      const latest=notes.filter(n=>n&&(n.kind===V3.authKind||n.kind===V3.revokedKind)).sort((a,b)=>Date.parse(b.authorizedAt||0)-Date.parse(a.authorizedAt||0))[0];
@@ -429,8 +461,9 @@ function register(app,{auth,getContext}){
     const row=await account(conn,x.tenant,id,true);
     if(!row)throw Error('ACCOUNT_NOT_FOUND');
     if(!userAllowed(x.ctx,req,row,x.tenant))throw Error('ACCOUNT_NOT_ASSIGNED');
+    if(req.body.expectedPhone!==undefined&&V3.phone(req.body.expectedPhone)!==V3.phone(row.phone))throw Error('CRM_PHONE_CHANGED');
     const evaluation=await authorize(x.ctx,row,req.user,x.tenant,cfg,conn);
-    if(!evaluation.result.allowed)throw Error('CALL_PREFLIGHT_DENIED');
+    if(!evaluation.result.allowed)throw Object.assign(Error('CALL_PREFLIGHT_DENIED'),{reasons:evaluation.result.reasons});
     return prepareAttempt(conn,x,req.user,identity,requestId,id,V3.phone(row.phone),evaluation.cert.id);
    },identity);
    // Token returned only AFTER the one-use server record committed.
@@ -438,8 +471,7 @@ function register(app,{auth,getContext}){
    res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,durable:true,attemptId:result.attemptId,token,expiresIn:300,
     duplicate:result.duplicate,manualOnly:true});
-  }catch(e){const code=String(e.message||'CALL_PREPARE_FAILED');
-   return fail(res,code==='CALL_PREFLIGHT_DENIED'?403:code==='ANOTHER_CALL_SESSION_ACTIVE'?409:503,code)}
+  }catch(e){return prepareFailure(res,e)}
  });
  // Number-only calling has no dependency on account assignment or CRM creation.
  app.post(WEB+'/manual/readiness',auth,async(req,res)=>{
@@ -475,12 +507,12 @@ function register(app,{auth,getContext}){
   try{
    const result=await transaction(x.ctx.mysqlPool,async conn=>{
     const a=await manualAuthorize(x.ctx,conn,req.user,x.tenant,phone,cfg);
-    if(!a.allowed)throw Error('CALL_PREFLIGHT_DENIED');
-    return prepareAttempt(conn,x,req.user,identity,requestId,null,phone,a.cert.id,true);
+    if(!a.allowed)throw Object.assign(Error('CALL_PREFLIGHT_DENIED'),{reasons:a.reasons});
+    return prepareAttempt(conn,x,req.user,identity,requestId,a.customerId,phone,a.binding,true);
    },identity);
    const token=V3.voiceToken(cfg,result.identity);res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,durable:true,attemptId:result.attemptId,token,expiresIn:300,duplicate:result.duplicate,manualOnly:true});
-  }catch(e){return fail(res,e.message==='CALL_PREFLIGHT_DENIED'?403:e.message==='ANOTHER_CALL_SESSION_ACTIVE'?409:503,e.message)}
+  }catch(e){return prepareFailure(res,e)}
  });
  app.post(WEB+'/manual/history',auth,async(req,res)=>{
   const x=selectedContext(req,res,getContext);if(!x)return;
@@ -490,6 +522,28 @@ function register(app,{auth,getContext}){
    const history=(events||[]).map(e=>({id:e.id,...parseAttempt(e)})).filter(m=>m.manual===true&&m.phone===phone&&Number(m.tenantId)===x.tenant&&(req.user.role==='owner'||m.actorId===String(req.user.id))).slice(0,25).map(m=>({attemptId:m.id,status:m.status,providerStatus:m.providerStatus||'',callSid:m.childCallSid||'',startedAt:m.startedAt||m.createdAt,endedAt:m.endedAt||''}));
    res.setHeader('Cache-Control','no-store');return res.json({ok:true,history,source:'SIGNED_TWILIO_AND_MYSQL'});
   }catch{return fail(res,503,'CALL_HISTORY_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
+ });
+ // Release only a caller's own unused preparation. A row lock serializes
+ // cancellation with the signed webhook. A connected call cannot be cleared here.
+ app.post(WEB+'/cancel-prepared',auth,async(req,res)=>{
+  const x=selectedContext(req,res,getContext,true);if(!x)return;
+  const {attemptId,requestId}=req.body||{};
+  if(!validAttemptId(attemptId)||!/^[a-f0-9]{32}$/.test(String(requestId||'')))return fail(res,400,'INVALID_CANCEL_REQUEST');
+  const identity=V3.identityFor(x.tenant,req.user.id);
+  try{
+   const canceled=await transaction(x.ctx.mysqlPool,async conn=>{
+    const [rows]=await conn.query('SELECT id,meta_json,tenant_id FROM sbc_activities WHERE id=? AND activity_type=? LIMIT 1 FOR UPDATE',[attemptId,TYPE]);
+    const meta=rows?.length===1&&parseAttempt(rows[0]);
+    if(!meta||Number(rows[0].tenant_id)!==x.tenant||meta.tenantId!==x.tenant||meta.actorId!==String(req.user.id)||
+       meta.identity!==identity||meta.requestId!==requestId)throw Error('ATTEMPT_NOT_FOUND');
+    if(meta.status!=='PREPARED'||meta.parentCallSid||meta.childCallSid||meta.startedAt)return false;
+    meta.status='CANCELED';meta.endedAt=new Date().toISOString();
+    const [out]=await conn.query('UPDATE sbc_activities SET meta_json=? WHERE tenant_id=? AND id=?',[JSON.stringify(meta),x.tenant,attemptId]);
+    if(out?.affectedRows!==1||x.ctx.recoveryRequired())throw Error('CANCEL_NOT_DURABLE');
+    return true;
+   },identity);
+   return res.json({ok:true,canceled});
+  }catch(e){return e.message==='ATTEMPT_NOT_FOUND'?fail(res,404,'ATTEMPT_NOT_FOUND'):fail(res,503,'CANCEL_UNAVAILABLE');}
  });
  // Twilio signs every callback. This is the ONLY place that may return Dial.
  app.post(WEB+'/twiml',async(req,res)=>{
@@ -518,9 +572,9 @@ function register(app,{auth,getContext}){
       Number(u.tenantId??u.tenant_id)===Number(meta.tenantId));
     if(!user||user.active===false||!['owner','account_manager'].includes(user.role))throw Error('ACCOUNT_ROLE_CHANGED');
     if(meta.manual===true){
-     if(meta.customerId!==null||!V3.phone(meta.phone))throw Error('CALL_PERMISSION_CHANGED');
+     if(!V3.phone(meta.phone))throw Error('CALL_PERMISSION_CHANGED');
      const a=await manualAuthorize(ctx,conn,user,Number(meta.tenantId),meta.phone,cfg,true);
-     if(!a.allowed||a.cert?.id!==meta.authorizationId)throw Error('CALL_PERMISSION_CHANGED');
+     if(!a.allowed||a.customerId!==meta.customerId||!a.binding||a.binding!==meta.authorizationId)throw Error('CALL_PERMISSION_CHANGED');
     }else{
      const row=await account(conn,meta.tenantId,meta.customerId,true);
      if(!row||!V3.validateActor(user,row,meta.tenantId,ctx.db?.users||[]))throw Error('ACCOUNT_ROLE_CHANGED');
@@ -561,16 +615,28 @@ function register(app,{auth,getContext}){
     if(!meta||Number(meta.tenantId)!==Number(r[0].tenant_id)||!['DIALING','COMPLETED'].includes(meta.status))throw Error('ATTEMPT_NOT_ACTIVE');
     if(req.body?.ParentCallSid&&meta.parentCallSid!==req.body.ParentCallSid)throw Error('CALL_ID_MISMATCH');
     if(meta.childCallSid&&meta.childCallSid!==callSid)throw Error('CALL_ID_MISMATCH');
-    if(meta.status==='COMPLETED')return;
-    meta.childCallSid=callSid;meta.providerStatus=providerStatus;
-    meta.lastProviderEventAt=new Date().toISOString();
-    if(['completed','busy','failed','no-answer','canceled'].includes(providerStatus)){
-     meta.status='COMPLETED';meta.endedAt=meta.lastProviderEventAt;
+    if(meta.status==='COMPLETED'&&!meta.handoffPending)return;
+    if(meta.status!=='COMPLETED'){
+     meta.childCallSid=callSid;meta.providerStatus=providerStatus;
+     meta.lastProviderEventAt=new Date().toISOString();
+     if(['completed','busy','failed','no-answer','canceled'].includes(providerStatus)){
+      meta.status='COMPLETED';meta.endedAt=meta.lastProviderEventAt;
+     }
+    }
+    // A missing optional outbox must not roll back a signed end of call and
+    // leave the AM locked in DIALING. A replay can retry the handoff.
+    if(meta.status==='COMPLETED'){
+     try{
+      await handoffs.append(conn,Number(meta.tenantId),'call.completed',attemptId);
+      delete meta.handoffPending;
+     }catch(error){
+      if(!['ER_NO_SUCH_TABLE','ER_BAD_FIELD_ERROR'].includes(error?.code))throw error;
+      meta.handoffPending=true;
+     }
     }
     const [updated]=await conn.query('UPDATE sbc_activities SET meta_json=? WHERE tenant_id=? AND id=?',
       [JSON.stringify(meta),meta.tenantId,attemptId]);
     if(updated?.affectedRows!==1||ctx.recoveryRequired())throw Error('CALL_STATUS_NOT_DURABLE');
-    if(meta.status==='COMPLETED')await handoffs.append(conn,Number(meta.tenantId),'call.completed',attemptId);
    });
    return res.status(200).send('OK');
   }catch{return fail(res,503,'VOICE_STATUS_SAVE_UNCONFIRMED')}

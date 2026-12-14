@@ -34,9 +34,11 @@
        '<button type="submit" class="button secondary">Save Account Outcome</button></form>':'')+
     '</article>').join(''):'<p>No Spanish-language handoffs are waiting.</p>');
   }catch(e){
-   const denied=/APPROVAL|CERTIFICATION|WORKSPACE_ONLY|403/i.test(String(e.message||e));
+   // Access to the shared queue is separate from dialing an assigned account.
+   if(e.message==='SPANISH_REP_APPROVAL_REQUIRED'){node.replaceChildren();return;}
+   const denied=/CERTIFICATION|WORKSPACE_ONLY|403/i.test(String(e.message||e));
    node.innerHTML='<h3>🇪🇸 Spanish Callback Queue</h3><p>'+
-    (denied?'This section requires Academy clearance and the owner’s explicit bilingual-calling approval.':'Unable to load the Spanish callback queue: '+esc(String(e.message||e)))+'</p>'+
+    (denied?'Shared callbacks are unavailable for this session. Your assigned calls are listed under My Accounts.':'Unable to load the Spanish callback queue: '+esc(String(e.message||e)))+'</p>'+
     '<button type="button" class="button secondary" id="sbcSpanishAmRefresh">Retry</button>';
   }
  }

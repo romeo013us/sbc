@@ -2,9 +2,8 @@
 const {createHash}=require('node:crypto');
 const voice=require('./sbc-call-command-live-v3.cjs');
 const digest=x=>createHash('sha256').update(x).digest('hex');
-const normalized="REGEXP_REPLACE(phone,'[^0-9]','')";
-// Only fall back for a missing SQL function, not for storage, permission,
-// connection, or other query failures. Every fallback remains tenant-scoped
+const normalized="REGEXP_REPLACE(CONVERT(phone USING utf8mb4),'[^0-9]','')";
+// Normalize locally only for unsupported SQL expressions. Every fallback remains tenant-scoped
 // and fails closed if the result cannot be checked in full.
 const FALLBACK_MAX=10000;
 const warningTimes=new Map();
@@ -21,10 +20,43 @@ function diagnostic(stage,error){
 }
 async function queryStage(conn,stage,sql,params){
  try{return await conn.query(sql,params);}
- catch(error){diagnostic(stage,error);throw error;}
+ catch(error){
+  diagnostic(stage,error);
+  // Only a server-selected stage is safe to echo. Never send the SQL or its values.
+  if(error&&typeof error==='object'&&Object.isExtensible(error))error.voiceStage=stage;
+  throw error;
+ }
 }
-function missingFunction(error){
- return error?.code==='ER_SP_DOES_NOT_EXIST'||error?.errno===1305;
+function unsupportedExpression(error){
+ return ['ER_SP_DOES_NOT_EXIST','ER_CANT_AGGREGATE_2COLLATIONS','ER_CANT_AGGREGATE_NCOLLATIONS',
+  'ER_CHARACTER_SET_MISMATCH','ER_REGEXP_ERROR','ER_REGEXP_MISMATCHED_PAREN'].includes(error?.code)||
+  [1267,1270,1271,1305,3995].includes(error?.errno);
+}
+// Some existing-schema installations have never enabled the optional revenue
+// modules. Only a confirmed missing table AND a matching foundation ledger with
+// no such migration can identify that case. An outage, permission failure,
+// missing ledger, or missing table after installation is never an empty result.
+const revenueMigration='20261006_001_v570_revenue_os_god_tier.sql';
+const modules=Object.freeze({
+ OUTBOUND_CONTROL:['sbc_revenue_control',revenueMigration],
+ CHANNEL_SUPPRESSION:['sbc_revenue_touch_suppression',revenueMigration],
+ CONSENT_REGISTRY:['sbc_lead_consent_registry','20261006_002_v570_money_machine_2.sql','20261006_006_v581_agent_os_completion.sql']
+});
+async function uninstalled(conn,stage,error){
+ if(error?.code!=='ER_NO_SUCH_TABLE'&&error?.errno!==1146)return false;
+ const [table,...versions]=modules[stage];
+ const [proof]=await queryStage(conn,'VOICE_SCHEMA_EVIDENCE',`SELECT
+  EXISTS(SELECT 1 FROM sbc_schema_migrations WHERE version='30.4.0-enterprise-foundation') AS foundation,
+  EXISTS(SELECT 1 FROM sbc_schema_migrations WHERE version IN (?)) AS installed,
+  EXISTS(SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?) AS present`,[versions,table]);
+ return Array.isArray(proof)&&proof.length===1&&proof[0].foundation===1&&proof[0].installed===0&&proof[0].present===0;
+}
+async function optionalRows(conn,stage,interactive,read){
+ try{return await read();}
+ catch(error){
+  if(interactive===true&&await uninstalled(conn,stage,error))return [];
+  throw error;
+ }
 }
 function completeRows(rows){
  if(!Array.isArray(rows)||rows.length>FALLBACK_MAX)throw Error('DNC_PHONE_CHECK_INCOMPLETE');
@@ -38,7 +70,7 @@ async function phoneAccounts(conn,tenant,digits,local,suffix){
    ' WHERE tenant_id=? AND '+normalized+' IN (?,?) LIMIT 501'+suffix,[tenant,digits,local]);
   return rows;
  }catch(error){
-  if(!missingFunction(error))throw error;
+  if(!unsupportedExpression(error))throw error;
   const [rows]=await queryStage(conn,'CRM_PHONE_FALLBACK',select+
    ' WHERE tenant_id=? LIMIT '+(FALLBACK_MAX+1)+suffix,[tenant]);
   return completeRows(rows).filter(a=>[digits,local].includes(onlyDigits(a.phone)));
@@ -46,15 +78,15 @@ async function phoneAccounts(conn,tenant,digits,local,suffix){
 }
 async function consentOptouts(conn,tenant,refs,digits,local,suffix){
  try{
-  const [rows]=await queryStage(conn,'CONSENT_REGISTRY','SELECT id FROM sbc_lead_consent_registry WHERE tenant_id=? AND suppressed<>0'+
+  const [rows]=await queryStage(conn,'CONSENT_REGISTRY','SELECT 1 AS hit FROM sbc_lead_consent_registry WHERE tenant_id=? AND suppressed<>0'+
    ' AND (contact_id IN (?) OR '+normalized+' IN (?,?)) LIMIT 1'+suffix,[tenant,refs,digits,local]);
   return rows;
  }catch(error){
-  if(!missingFunction(error))throw error;
-  const [ids]=await queryStage(conn,'CONSENT_CONTACT_FALLBACK','SELECT id FROM sbc_lead_consent_registry WHERE tenant_id=? AND suppressed<>0 AND contact_id IN (?) LIMIT 1'+suffix,[tenant,refs]);
+  if(!unsupportedExpression(error))throw error;
+  const [ids]=await queryStage(conn,'CONSENT_CONTACT_FALLBACK','SELECT 1 AS hit FROM sbc_lead_consent_registry WHERE tenant_id=? AND suppressed<>0 AND contact_id IN (?) LIMIT 1'+suffix,[tenant,refs]);
   if(!Array.isArray(ids))throw Error('DNC_PHONE_CHECK_INCOMPLETE');
   if(ids.length)return ids;
-  const [rows]=await queryStage(conn,'CONSENT_PHONE_FALLBACK','SELECT id,phone FROM sbc_lead_consent_registry WHERE tenant_id=? AND suppressed<>0 LIMIT '+(FALLBACK_MAX+1)+suffix,[tenant]);
+  const [rows]=await queryStage(conn,'CONSENT_PHONE_FALLBACK','SELECT phone FROM sbc_lead_consent_registry WHERE tenant_id=? AND suppressed<>0 LIMIT '+(FALLBACK_MAX+1)+suffix,[tenant]);
   return completeRows(rows).filter(a=>[digits,local].includes(onlyDigits(a.phone)));
  }
 }
@@ -93,27 +125,17 @@ async function withLock(pool,fn,lock=null){
   if(discard)conn.destroy?.();else conn.release();
  }
 }
-async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null}={}){
+async function matchingAccounts(conn,tenant,phone,{lock=false,getCached}={}){
  lockName(tenant,phone);
  const digits=phone.slice(1),local=/^1\d{10}$/.test(digits)?digits.slice(1):digits;
- const suffix=lock?' FOR UPDATE':'';
- const [controls]=await queryStage(conn,'OUTBOUND_CONTROL','SELECT global_kill,outbound_kill,sales_kill FROM sbc_revenue_control WHERE tenant_id=? LIMIT 1'+suffix,[tenant]);
- if(!Array.isArray(controls)||controls.length>1||controls.some(c=>[c.global_kill,c.outbound_kill,c.sales_kill].some(v=>v!==0)))throw Error('OUTBOUND_PAUSED');
- const accounts=await phoneAccounts(conn,tenant,digits,local,suffix);
+ const accounts=await phoneAccounts(conn,tenant,digits,local,lock?' FOR UPDATE':'');
  if(!Array.isArray(accounts)||accounts.length>500)throw Error('DNC_PHONE_CHECK_INCOMPLETE');
- if(accounts.some(a=>Number(a.tenant_id)!==tenant||!a.id||voice.isSuppressed(a)))throw Error('DNC_PHONE_SUPPRESSED');
- if(customerId&&!accounts.some(a=>String(a.id)===String(customerId)&&voice.phone(a.phone)===phone))
-  throw Error('DNC_PHONE_CHECK_INCOMPLETE');
- if(callerId&&!accounts.some(a=>String(a.assigned_to)===String(callerId)&&voice.phone(a.phone)===phone))
-  throw Error('ACCOUNT_NOT_ASSIGNED');
- const refs=accounts.map(a=>String(a.id)).concat([phone,digits,local]);
- const optouts=await consentOptouts(conn,tenant,refs,digits,local,suffix);
- const [blocked]=await queryStage(conn,'CHANNEL_SUPPRESSION',`SELECT id FROM sbc_revenue_touch_suppression WHERE tenant_id=? AND contact_id IN (?)
-  AND suppressed<>0 AND LOWER(channel) IN ('voice','phone','call','calls','all','*') LIMIT 1`+suffix,[tenant,refs]);
- if(!Array.isArray(blocked)||!Array.isArray(optouts))throw Error('DNC_PHONE_CHECK_INCOMPLETE');
- if(blocked.length||optouts.length)throw Error('DNC_PHONE_SUPPRESSED');
- // Only the server's spent permits count. Abandoned token preparations do not.
- const [recent]=await queryStage(conn,'CALL_HISTORY',`SELECT id AS dial_id FROM sbc_activities
+ if(accounts.some(a=>Number(a.tenant_id)!==tenant||!a.id||voice.isSuppressed(a,getCached?.(a))))throw Error('DNC_PHONE_SUPPRESSED');
+ return accounts;
+}
+async function recentDials(conn,tenant,phone){
+ try{
+  const [recent]=await queryStage(conn,'CALL_HISTORY',`SELECT id AS dial_id FROM sbc_activities
   WHERE tenant_id=? AND activity_type IN ('sbc_call_command_v3','sbc_legacy_voice_permit')
    AND created_at>=DATE_SUB(UTC_TIMESTAMP(), INTERVAL 25 HOUR)
    AND (NOT JSON_VALID(COALESCE(meta_json,'')) OR (
@@ -122,6 +144,50 @@ async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null
     AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(meta_json),meta_json,'{}'),'$.startedAt')),'9999')>
      DATE_FORMAT(DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 24 HOUR),'%Y-%m-%dT%H:%i:%s.%fZ')))
    LIMIT 2`,[tenant,phone]);
+  return recent;
+ }catch(error){
+  if(!unsupportedExpression(error))throw error;
+  // Use the database clock even on older engines without JSON functions.
+  const [rows]=await queryStage(conn,'CALL_HISTORY_FALLBACK',`SELECT meta_json,
+   UNIX_TIMESTAMP() AS epoch
+   FROM sbc_activities WHERE tenant_id=? AND activity_type IN ('sbc_call_command_v3','sbc_legacy_voice_permit')
+   AND created_at>=DATE_SUB(UTC_TIMESTAMP(), INTERVAL 25 HOUR) LIMIT `+(FALLBACK_MAX+1),[tenant]);
+  return completeRows(rows).filter(row=>{
+   let meta;try{meta=JSON.parse(row.meta_json);}catch{return true;}
+   if(meta?.phone!==phone||!['DIALING','COMPLETED','DIALED'].includes(meta.status))return false;
+   const start=Date.parse(meta.startedAt),now=Number(row.epoch)*1000;
+   return !Number.isFinite(start)||!Number.isFinite(now)||start>now-86400000;
+  });
+ }
+}
+async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null,getCached,interactive=false,independent=false}={}){
+ lockName(tenant,phone);
+ const digits=phone.slice(1),local=/^1\d{10}$/.test(digits)?digits.slice(1):digits;
+ const suffix=lock?' FOR UPDATE':'';
+ const controls=await optionalRows(conn,'OUTBOUND_CONTROL',interactive,async()=>{
+  const [rows]=await queryStage(conn,'OUTBOUND_CONTROL','SELECT global_kill,outbound_kill,sales_kill FROM sbc_revenue_control WHERE tenant_id=? LIMIT 1'+suffix,[tenant]);
+  return rows;
+ });
+ if(!Array.isArray(controls)||controls.length>1||controls.some(c=>[c.global_kill,c.outbound_kill,c.sales_kill].some(v=>v!==0)))throw Error('OUTBOUND_PAUSED');
+ const accounts=await matchingAccounts(conn,tenant,phone,{lock,getCached});
+ if(independent&&accounts.length)throw Error('USE_EXISTING_CONTACT');
+ if(customerId&&!accounts.some(a=>String(a.id)===String(customerId)&&voice.phone(a.phone)===phone))
+  throw Error('CRM_PHONE_CHANGED');
+ if(callerId&&!accounts.some(a=>String(a.assigned_to)===String(callerId)&&voice.phone(a.phone)===phone))
+  throw Error('ACCOUNT_NOT_ASSIGNED');
+ const refs=accounts.map(a=>String(a.id)).concat([phone,digits,local]);
+ const optouts=await optionalRows(conn,'CONSENT_REGISTRY',interactive,()=>consentOptouts(conn,tenant,refs,digits,local,suffix));
+ if(!Array.isArray(optouts))throw Error('DNC_PHONE_CHECK_INCOMPLETE');
+ if(optouts.length)throw Error('DNC_PHONE_SUPPRESSED');
+ const blocked=await optionalRows(conn,'CHANNEL_SUPPRESSION',interactive,async()=>{
+  const [rows]=await queryStage(conn,'CHANNEL_SUPPRESSION',`SELECT 1 AS hit FROM sbc_revenue_touch_suppression WHERE tenant_id=? AND contact_id IN (?)
+   AND suppressed<>0 AND LOWER(channel) IN ('voice','phone','call','calls','all','*') LIMIT 1`+suffix,[tenant,refs]);
+  return rows;
+ });
+ if(!Array.isArray(blocked))throw Error('DNC_PHONE_CHECK_INCOMPLETE');
+ if(blocked.length)throw Error('DNC_PHONE_SUPPRESSED');
+ // Only the server's spent permits count. Abandoned token preparations do not.
+ const recent=await recentDials(conn,tenant,phone);
  if(!Array.isArray(recent))throw Error('CALL_HISTORY_UNAVAILABLE');
  if(recent.length>=2)throw Error('PHONE_24H_LIMIT');
 }
@@ -138,4 +204,4 @@ async function reserveLegacy({pool,writerReady,verdict,callSid}){
   if(saved.affectedRows!==1||writerReady()!==true)throw Error('VOICE_WRITE_UNCONFIRMED');
  },lockName(tenantId,to));
 }
-module.exports={check,lockName,withLock,reserveLegacy,queryStage};
+module.exports={check,lockName,withLock,reserveLegacy,queryStage,matchingAccounts,unsupportedExpression};
