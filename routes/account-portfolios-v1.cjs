@@ -172,6 +172,38 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   return {usable,lowWater,target,requested,accountIds,shortfall:requested-accountIds.length,held,allocationHolds:baseline.holds,capacity};
  }
 
+
+ // One tenant census for the shared owner dashboards. No reservation or write.
+ function portfolioSupply({rows,customers,users,callLogs,tenantId,now=Date.now(),lowWater=15,target=50}){
+  if(!Number.isInteger(lowWater)||!Number.isInteger(target)||lowWater<1||target<lowWater||target>100)throw Error('REPLENISHMENT_POLICY_INVALID');
+  if(!Array.isArray(callLogs)||callLogs.length>100000||!Array.isArray(customers)||customers.length>50000||!Array.isArray(users)||users.length>1000)throw Error('ALLOCATION_SCOPE');
+  const baseline=planAllocation({rows,customers,users,callLogs,tenantId,limit:100,now});
+  if(baseline.managers.length>50)throw Error('RESEARCH_SUPPLY_STAFF_LIMIT');
+  const tid=Number(tenantId),cache=new Map(),logs=new Map(),staff=new Map();
+  for(const v of customers){
+   if(Number(v?.tenantId??v?.tenant_id)!==tid||v.tenantId!=null&&v.tenant_id!=null&&Number(v.tenantId)!==Number(v.tenant_id))continue;
+   const id=String(v.id);cache.set(id,cache.has(id)?null:v);
+  }
+  for(const l of callLogs){if(Number(l?.tenantId??l?.tenant_id)!==tid)continue;const id=String(l.customerId||'');if(!logs.has(id))logs.set(id,[]);logs.get(id).push(l);}
+  for(const m of baseline.managers)staff.set(m.id,{managerId:m.id,usable:0,lowWater,target,assigned:0});
+  const fresh=[];
+  for(const r of rows){
+   const assigned=String(r.assigned_to||''),p=staff.get(assigned);
+   if(assigned&&!p)continue;
+   if(p)p.assigned++;
+   const e=queueEvidence(r,cache.get(String(r.id)),logs.get(String(r.id))||[],tid,now);
+   if(!e.eligible)continue;
+   if(p)p.usable++;else fresh.push(r);
+  }
+  // Preserve the narrower canonical allocation eligibility, including language and research guards.
+  const eligibleUnassigned=planAllocation({rows:fresh,customers,users,callLogs,tenantId,limit:100,now}).totalEligible;
+  const plans=[...staff.values()].map(p=>{
+   const capacity=Math.max(0,450-p.assigned),requested=p.usable<lowWater?Math.max(0,target-p.usable):0;
+   return {managerId:p.managerId,usable:p.usable,lowWater,target,capacity,requested,shortfall:Math.max(0,requested-Math.min(requested,capacity,eligibleUnassigned))};
+  });
+  return {plans,eligibleUnassigned,readOnly:true,assignmentAuthorized:false};
+ }
+
 function register(app,{auth,getContext}){
  const context=(req,res,write=false)=>{
   const ctx=getContext();
@@ -196,12 +228,7 @@ function register(app,{auth,getContext}){
    conn=await x.ctx.mysqlPool.getConnection();
    const [rows]=await conn.query('SELECT id,business_name,assigned_to,status,phone,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=? ORDER BY id ASC LIMIT 5001',[x.tenant]);
    const db=x.ctx.db,now=Date.now(),args={rows,customers:db.customers,users:db.users,callLogs:db.callLogs,tenantId:x.tenant,now};
-   const baseline=planAllocation({...args,limit:100});
-   if(baseline.managers.length>50)throw Error('RESEARCH_SUPPLY_STAFF_LIMIT');
-   const cache=new Map();for(const v of db.customers){if(Number(v?.tenantId??v?.tenant_id)!==x.tenant)continue;cache.set(String(v.id),cache.has(String(v.id))?null:v);}
-   const fresh=rows.filter(r=>!String(r.assigned_to||'')&&queueEvidence(r,cache.get(String(r.id)),db.callLogs,x.tenant,now).eligible);
-   const stock=planAllocation({...args,rows:fresh,limit:100}).totalEligible;
-   const plans=baseline.managers.map(m=>{const p=replenishmentPlan({...args,managerId:m.id});return {managerId:m.id,usable:p.usable,lowWater:p.lowWater,target:p.target,capacity:p.capacity};});
+   const supply=portfolioSupply(args),stock=supply.eligibleUnassigned,plans=supply.plans;
    let phoneBacklog=null;
    try{
     const [stored]=await conn.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");
@@ -828,3 +855,4 @@ module.exports=register;
 module.exports.planAllocation=planAllocation;
 module.exports.queueEvidence=queueEvidence;
 module.exports.replenishmentPlan=replenishmentPlan;
+module.exports.portfolioSupply=portfolioSupply;
