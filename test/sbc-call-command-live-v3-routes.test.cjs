@@ -16,7 +16,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
  // Pin the offline fixture to a known permitted local time; real policy remains unchanged.
  t.mock.timers.enable({apis:['Date'],now:new Date('2026-11-30T17:00:00Z')});
  const env=process.env,snapshot={};
- for(const name of ['SBC_CALL_COMMAND_V3_ENABLED','SBC_CALL_COMMAND_MANUAL_ENABLED','SBC_PUBLIC_URL','SBC_APP_URL','TWILIO_ACCOUNT_SID',
+ for(const name of ['SBC_CALL_COMMAND_V3_ENABLED','SBC_CALL_COMMAND_MANUAL_ENABLED','SBC_CALL_COMMAND_INTERNAL_TEST_PHONE','SBC_CALL_COMMAND_INTERNAL_TEST_TENANT_ID','SBC_PUBLIC_URL','SBC_APP_URL','TWILIO_ACCOUNT_SID',
   'TWILIO_API_KEY_SID','TWILIO_API_KEY_SECRET','SBC_CALL_COMMAND_TWIML_APP_SID',
   'TWILIO_PHONE_NUMBER','TWILIO_AUTH_TOKEN'])snapshot[name]=env[name];
  Object.assign(env,{SBC_CALL_COMMAND_V3_ENABLED:'1',SBC_CALL_COMMAND_MANUAL_ENABLED:'1',SBC_PUBLIC_URL:'https://sbc.test',
@@ -128,6 +128,18 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   assert.equal((await request('POST',manual+'/readiness',{phone:number},'owner')).data.liveCallAvailable,false,'policy change is AM-only');
   assert.equal((await request('POST',manual+'/readiness',{phone:'(305) 555-0147'})).data.liveCallAvailable,true,'assigned match routes through CRM');
   assert.equal((await request('POST',manual+'/readiness',{phone:'3055550147'},'outsider')).data.liveCallAvailable,false,'no crossing portfolios via keypad');
+  // A designated internal test destination is not a CRM sales account.
+  env.SBC_CALL_COMMAND_INTERNAL_TEST_PHONE='+13055550188';
+  env.SBC_CALL_COMMAND_INTERNAL_TEST_TENANT_ID='7';
+  state.customers.push({id:'internal-test',tenant_id:7,assigned_to:'other',phone:'3055550188',status:'Lead'});
+  assert.equal((await request('POST',manual+'/readiness',{phone:'3055550188'})).data.liveCallAvailable,true,'internal test number works despite unrelated CRM assignment');
+  registryBlocked=true;
+  assert.equal((await request('POST',manual+'/readiness',{phone:'3055550188'})).data.liveCallAvailable,false,'internal test retains suppression checks');
+  registryBlocked=false;
+  state.customers.pop();
+  delete env.SBC_CALL_COMMAND_INTERNAL_TEST_PHONE;
+  delete env.SBC_CALL_COMMAND_INTERNAL_TEST_TENANT_ID;
+
   assert.equal((await request('POST',manual+'/authorization',manualApproval)).status,403);
   assert.equal((await request('POST',manual+'/authorization',manualApproval,'owner')).status,200);
   assert.equal((await request('POST',manual+'/readiness',{phone:number})).data.liveCallAvailable,true);
