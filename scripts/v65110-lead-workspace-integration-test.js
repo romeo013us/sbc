@@ -57,7 +57,7 @@ const expected = [
   'POST /api/v6606/crm/call-command/status',
   'GET /api/v6606/crm/account-portfolios/:id/call-history',
   'GET /api/v6606/crm/call-command/supervisor',
-  'GET /api/v6606/crm/call-command/owner/daily-review',
+  'GET /api/v6606/crm/call-command/owner/daily-report','GET /api/v6606/crm/call-command/owner/daily-review',
   'GET /api/v566/crm/customer-360/:id',
   'GET /api/v566/crm/customer-360-relational/:id',
   'GET /api/v6519/crm/leads',
