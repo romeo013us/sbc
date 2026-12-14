@@ -32,31 +32,87 @@ function unsupportedExpression(error){
   'ER_CHARACTER_SET_MISMATCH','ER_REGEXP_ERROR','ER_REGEXP_MISMATCHED_PAREN'].includes(error?.code)||
   [1267,1270,1271,1305,3995].includes(error?.errno);
 }
-// Some existing-schema installations have never enabled the optional revenue
-// modules. Only a confirmed missing table AND a matching foundation ledger with
-// no such migration can identify that case. An outage, permission failure,
-// missing ledger, or missing table after installation is never an empty result.
+// The published CRM also runs on pre-migration databases. Detect optional
+// modules on this connection only. Never create tables, store "verified" flags,
+// or reuse an earlier readiness decision for a provider callback.
 const revenueMigration='20261006_001_v570_revenue_os_god_tier.sql';
 const modules=Object.freeze({
- OUTBOUND_CONTROL:['sbc_revenue_control',revenueMigration],
- CHANNEL_SUPPRESSION:['sbc_revenue_touch_suppression',revenueMigration],
- CONSENT_REGISTRY:['sbc_lead_consent_registry','20261006_002_v570_money_machine_2.sql','20261006_006_v581_agent_os_completion.sql']
+ OUTBOUND_CONTROL:{table:'sbc_revenue_control',versions:[revenueMigration],peers:['sbc_revenue_touch_suppression','sbc_revenue_lead_scores']},
+ CHANNEL_SUPPRESSION:{table:'sbc_revenue_touch_suppression',versions:[revenueMigration],peers:['sbc_revenue_control','sbc_revenue_lead_scores']},
+ CONSENT_REGISTRY:{table:'sbc_lead_consent_registry',versions:['20261006_002_v570_money_machine_2.sql','20261006_006_v581_agent_os_completion.sql'],peers:['sbc_call_state_history','sbc_global_settings']}
 });
-async function uninstalled(conn,stage,error){
- if(error?.code!=='ER_NO_SUCH_TABLE'&&error?.errno!==1146)return false;
- const [table,...versions]=modules[stage];
- const [proof]=await queryStage(conn,'VOICE_SCHEMA_EVIDENCE',`SELECT
-  EXISTS(SELECT 1 FROM sbc_schema_migrations WHERE version='30.4.0-enterprise-foundation') AS foundation,
-  EXISTS(SELECT 1 FROM sbc_schema_migrations WHERE version IN (?)) AS installed,
-  EXISTS(SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?) AS present`,[versions,table]);
- return Array.isArray(proof)&&proof.length===1&&proof[0].foundation===1&&proof[0].installed===0&&proof[0].present===0;
+function missingTable(error){
+ return error?.code==='ER_NO_SUCH_TABLE'||error?.errno===1146;
 }
-async function optionalRows(conn,stage,interactive,read){
- try{return await read();}
- catch(error){
-  if(interactive===true&&await uninstalled(conn,stage,error))return [];
-  throw error;
+// Only names in the server-side module list reach this probe. A successful
+// read, even with zero rows, means the table exists. Access errors propagate.
+async function absent(conn,table){
+ try{await conn.query('SELECT 1 FROM '+table+' LIMIT 0');return false;}
+ catch(error){if(missingTable(error))return true;throw error;}
+}
+async function migrationEvidence(conn){
+ // mysql2 exposes the column names even on an empty result. Older installs
+ // used migration_id and an interrupted upgrade may contain both columns.
+ let fields;
+ try{[,fields]=await conn.query('SELECT * FROM sbc_schema_migrations LIMIT 0');}
+ catch(error){if(missingTable(error))return new Set();throw error;}
+ const keys=['version','migration_id'].filter(key=>fields?.some(f=>f.name===key));
+ if(!keys.length)throw Error('UNKNOWN_MIGRATION_LAYOUT');
+ const [rows]=await conn.query('SELECT '+keys.join(',')+' FROM sbc_schema_migrations LIMIT 4097');
+ if(!Array.isArray(rows)||rows.length>4096)throw Error('INCOMPLETE_MIGRATION_HISTORY');
+ const versions=new Set();
+ for(const row of rows){
+  const ids=keys.map(key=>String(row?.[key]??'').trim().toLowerCase()).filter(Boolean);
+  if(!ids.length)throw Error('INCOMPLETE_MIGRATION_HISTORY');
+  for(const id of ids)versions.add(id.replace(/^.*\//,'').replace(/\.sql$/,''));
  }
+ return versions;
+}
+async function legacyCore(conn,tenant){
+ const [rows]=await conn.query('SELECT tenant_id FROM sbc_customers WHERE tenant_id=? LIMIT 1',[tenant]);
+ if(!Array.isArray(rows)||rows.length!==1||Number(rows[0].tenant_id)!==tenant)return false;
+ await conn.query('SELECT id,tenant_id,activity_type,meta_json,created_at FROM sbc_activities LIMIT 0');
+ return true;
+}
+function optionalReader(conn,tenant,interactive){
+ let history,core;
+ return async function readModule(stage,read,whenAbsent=()=>[]){
+  try{return await read();}
+  catch(error){
+   if(interactive!==true||!missingTable(error))throw error;
+   const {table,versions,peers}=modules[stage];
+   try{
+    if(!await absent(conn,table))throw error;
+    history??=await migrationEvidence(conn);
+    if(versions.some(v=>history.has(v.replace(/\.sql$/,''))))throw error;
+    if(!history.has('30.4.0-enterprise-foundation')){
+     // Core-only installation: verify the active tenant and call log plus
+     // absence of companion tables from each migration. A partially missing
+     // installed module is not a clean CRM-only installation.
+     core??=await legacyCore(conn,tenant);
+     if(!core)throw error;
+     for(const peer of peers)if(!await absent(conn,peer))throw error;
+    }
+    return await whenAbsent();
+   }catch(problem){
+    diagnostic('VOICE_SCHEMA_'+stage,problem);
+    // Preserve the specific failed check for the console, never SQL or IDs.
+    throw error;
+   }
+  }
+ };
+}
+async function legacyOptouts(conn,tenant,refs,suffix){
+ // Earlier SBC deployments stored explicit revocations in the consent ledger.
+ // Keep them effective when the newer phone registry was never installed.
+ try{
+  const [rows]=await conn.query(`SELECT 1 AS hit FROM sbc_consent_ledger
+   WHERE tenant_id=? AND contact_id IN (?) AND LOWER(channel) IN ('voice','phone','call','calls','all','*')
+   AND UPPER(REPLACE(REPLACE(TRIM(status),' ','_'),'-','_')) IN
+    ('DNC','DO_NOT_CALL','DO_NOT_CONTACT','OPT_OUT','OPTED_OUT','REVOKED','DENIED','DECLINED','WITHDRAWN','SUPPRESSED','BLOCKED','UNSUBSCRIBED')
+   LIMIT 1`+suffix,[tenant,refs]);
+  return rows;
+ }catch(error){if(missingTable(error)&&await absent(conn,'sbc_consent_ledger'))return [];throw error;}
 }
 function completeRows(rows){
  if(!Array.isArray(rows)||rows.length>FALLBACK_MAX)throw Error('DNC_PHONE_CHECK_INCOMPLETE');
@@ -164,7 +220,8 @@ async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null
  lockName(tenant,phone);
  const digits=phone.slice(1),local=/^1\d{10}$/.test(digits)?digits.slice(1):digits;
  const suffix=lock?' FOR UPDATE':'';
- const controls=await optionalRows(conn,'OUTBOUND_CONTROL',interactive,async()=>{
+ const readModule=optionalReader(conn,tenant,interactive);
+ const controls=await readModule('OUTBOUND_CONTROL',async()=>{
   const [rows]=await queryStage(conn,'OUTBOUND_CONTROL','SELECT global_kill,outbound_kill,sales_kill FROM sbc_revenue_control WHERE tenant_id=? LIMIT 1'+suffix,[tenant]);
   return rows;
  });
@@ -176,10 +233,11 @@ async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null
  if(callerId&&!accounts.some(a=>String(a.assigned_to)===String(callerId)&&voice.phone(a.phone)===phone))
   throw Error('ACCOUNT_NOT_ASSIGNED');
  const refs=accounts.map(a=>String(a.id)).concat([phone,digits,local]);
- const optouts=await optionalRows(conn,'CONSENT_REGISTRY',interactive,()=>consentOptouts(conn,tenant,refs,digits,local,suffix));
+ const optouts=await readModule('CONSENT_REGISTRY',()=>consentOptouts(conn,tenant,refs,digits,local,suffix),
+  ()=>legacyOptouts(conn,tenant,refs,suffix));
  if(!Array.isArray(optouts))throw Error('DNC_PHONE_CHECK_INCOMPLETE');
  if(optouts.length)throw Error('DNC_PHONE_SUPPRESSED');
- const blocked=await optionalRows(conn,'CHANNEL_SUPPRESSION',interactive,async()=>{
+ const blocked=await readModule('CHANNEL_SUPPRESSION',async()=>{
   const [rows]=await queryStage(conn,'CHANNEL_SUPPRESSION',`SELECT 1 AS hit FROM sbc_revenue_touch_suppression WHERE tenant_id=? AND contact_id IN (?)
    AND suppressed<>0 AND LOWER(channel) IN ('voice','phone','call','calls','all','*') LIMIT 1`+suffix,[tenant,refs]);
   return rows;

@@ -35,25 +35,73 @@ test('missing consent storage fails closed rather than assuming no opt-out',asyn
 test('normal supported database still honors phone suppression',async()=>{
  await assert.rejects(policy.check(fixture({blocked:true}),tenant,target,{customerId:'a1'}),/DNC_PHONE_SUPPRESSED/);
 });
-test('only an AM with evidence of a never-installed module can use the core CRM layout',async()=>{
+const foundation='30.4.0-enterprise-foundation';
+const registryMigration='20261006_002_v570_money_machine_2.sql';
+const am={customerId:'a1',interactive:true};
+function layout({history=[{version:foundation}],missingLedger=false,peer=false,denied=false,legacyOptout=false,
+                 coreTenant=tenant,returned=false,allMissing=false}={}){
  const base=fixture({missing:true});
- const proof={foundation:1,installed:0,present:0};
- const conn={async query(sql,args){
-  if(sql.includes('AS foundation')){
-   assert.equal(args[1],'sbc_lead_consent_registry');
-   assert.equal(args[0].length,2);
-   return [[proof]];
+ const missing=()=>{throw Object.assign(Error('unavailable'),{code:'ER_NO_SUCH_TABLE',errno:1146});};
+ let ledgerReads=0;
+ return {get reads(){return ledgerReads;},async query(sql,args){
+  assert.match(sql,/^SELECT /);
+  assert.doesNotMatch(sql,/information_schema/i);
+  if(sql.includes('FROM sbc_schema_migrations')){
+   if(denied)throw Object.assign(Error('access denied'),{code:'ER_TABLEACCESS_DENIED_ERROR'});
+   if(missingLedger)return missing();
+   if(sql.endsWith('LIMIT 0'))return [[],Object.keys(history[0]||{version:null}).map(name=>({name}))];
+   ledgerReads++;
+   return [history];
   }
+  if(sql.startsWith('SELECT 1 FROM ')){
+   if(returned&&sql.includes('sbc_lead_consent_registry'))return [[]];
+   if(peer&&sql.includes('sbc_call_state_history'))return [[]];
+   return missing();
+  }
+  if(sql.startsWith('SELECT tenant_id FROM sbc_customers')){
+   assert.deepEqual(args,[tenant]);return [[{tenant_id:coreTenant}]];
+  }
+  if(sql.includes('FROM sbc_consent_ledger')){
+   assert.equal(args[0],tenant);assert.ok(args[1].includes(target));if(legacyOptout)assert.ok(args[1].includes('a1'));
+   return [legacyOptout?[{hit:1}]:[]];
+  }
+  if(allMissing&&/FROM sbc_revenue_(control|touch_suppression)/.test(sql))return missing();
   return base.query(sql,args);
  }};
- const opts={customerId:'a1',interactive:true};
- await policy.check(conn,tenant,target,opts);
- await assert.rejects(policy.check(conn,tenant,target,{customerId:'a1'}),/unavailable/);
- for(const flag of ['foundation','installed','present']){
-  proof[flag]^=1;
-  await assert.rejects(policy.check(conn,tenant,target,opts),/unavailable/);
-  proof[flag]^=1;
+}
+test('AM reads current, migration_id and mixed histories without catalog access',async()=>{
+ for(const history of [[{version:foundation}],[{migration_id:foundation}],[{version:null,migration_id:foundation}]]){
+  const conn=layout({history,allMissing:true});
+  await policy.check(conn,tenant,target,am);
+  assert.equal(conn.reads,1,'one ledger read per check');
+  await policy.check(conn,tenant,target,{...am,lock:true});
+  assert.equal(conn.reads,2,'no stale decisions between readiness and dialing');
+  await assert.rejects(policy.check(conn,tenant,target,{customerId:'a1'}),/unavailable/);
  }
+});
+test('pre-migration CRM supports assigned and keypad checks with complete tenant and activity evidence',async()=>{
+ for(const config of [{history:[]},{missingLedger:true},{history:[{migration_id:'legacy-v1'}]}]){
+  const conn=layout({...config,allMissing:true});
+  await policy.check(conn,tenant,target,am);
+  const manual={query:(sql,p)=>sql.startsWith('SELECT id,phone,')?[[]]:conn.query(sql,p)};
+  await policy.check(manual,tenant,target,{interactive:true,independent:true});
+  await assert.rejects(policy.check(layout({...config,coreTenant:8}),tenant,target,am),/unavailable/);
+  await assert.rejects(policy.check(layout({...config,peer:true}),tenant,target,am),/unavailable/);
+ }
+});
+test('missing installed table, unreadable history or reappearing registry cannot clear a hold',async()=>{
+ for(const config of [
+  {denied:true},{returned:true},{history:[{other:'unsupported'}]},{history:[{migration_id:null}]},
+  {history:Array(4097).fill({version:foundation})},
+  {history:[{version:foundation},{version:registryMigration}]},
+  {history:[{version:foundation,migration_id:'migrations/20261006_006_v581_agent_os_completion.sql'}]},
+  {history:[{migration_id:registryMigration.slice(0,-4)}]},
+  {allMissing:true,history:[{version:'20261006_001_v570_revenue_os_god_tier.sql'}]}
+ ])await assert.rejects(policy.check(layout(config),tenant,target,am),/unavailable/);
+});
+test('earlier consent ledger revocations and saved CRM restrictions still stop direct AM calls',async()=>{
+ await assert.rejects(policy.check(layout({legacyOptout:true}),tenant,target,am),/DNC_PHONE_SUPPRESSED/);
+ await assert.rejects(policy.check(layout({missingLedger:true}),tenant,target,{...am,getCached:()=>({doNotCall:true})}),/DNC_PHONE_SUPPRESSED/);
 });
 test('optional module handling cannot hide a permission error, cached opt-out or partial coverage',async()=>{
  const base=fixture(),opts={customerId:'a1',interactive:true};
