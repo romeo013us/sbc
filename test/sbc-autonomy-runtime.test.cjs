@@ -124,3 +124,32 @@ test('scheduled backup producer remains gated and cannot claim a production rest
  const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>allowed,receiptStore:()=>({cycle:async()=>({observedSlots:0,outcomes:[]})}),assignments:async()=>({processed:0,outcomes:{}}),backupProducer:async()=>{calls++;return {created:1,eligible:1,held:1,remaining:0,status:'LOCAL_BACKUP_CREATED',localIntegrityVerified:true,restoreVerified:false,offsiteVerified:false,externalCalls:0};}});
  await runtime.tick();assert.equal(runtime.status().lanes.backupProducer.localIntegrityVerified,true);assert.equal(runtime.status().lanes.backupProducer.restoreVerified,false);assert.equal(runtime.status().businessOutcome,'review_required');allowed=false;await runtime.tick();assert.equal(calls,1);assert.equal(runtime.status().lanes.backupProducer.status,'blocked');
 });
+
+
+test('stop and immediate restart cannot revive the in-flight automation generation',async()=>{
+ const pool={};let resume,gate;const calls=[];
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,schedule:()=>1,cancel:()=>{},
+  receiptStore:(_,opts)=>({cycle:async()=>{calls.push('receipt');gate=opts.canWrite;if(calls.length===1)await new Promise(r=>resume=r);return {observedSlots:24,outcomes:[]};}}),
+  assignments:async()=>{calls.push('assignment');return {processed:0,outcomes:{}};},
+  inquiries:async()=>{calls.push('inquiry');return {created:0,eligible:0,held:0,remaining:0};}});
+ runtime.start();const first=runtime.tick();assert.equal(gate(),true);
+ runtime.stop();assert.equal(gate(),false);runtime.start();assert.equal(gate(),false);
+ resume();await first;
+ assert.deepEqual(calls,['receipt']);assert.equal(runtime.status().lanes.assignments.reason,'AUTOMATION_STOPPED');
+ assert.equal(runtime.status().lanes.inquiries.reason,'AUTOMATION_STOPPED');
+ await runtime.tick();assert.deepEqual(calls,['receipt','receipt','receipt','assignment','inquiry']);
+ assert.equal(runtime.status().lastOutcome,'completed');runtime.stop();
+ await runtime.tick();assert.equal(calls.length,5);
+});
+test('a cancelled timer callback cannot clear or start a restarted scheduler',async()=>{
+ const pool={},callbacks=new Map();let id=0,receipts=0;
+ const runtime=createRuntime({tenant:1,getPool:()=>pool,canWrite:()=>true,
+  schedule:fn=>{callbacks.set(++id,fn);return id;},cancel:key=>callbacks.delete(key),
+  receiptStore:()=>({cycle:async()=>{receipts++;return {observedSlots:24,outcomes:[]};}}),
+  assignments:async()=>({processed:0,outcomes:{}})});
+ runtime.start();const stale=callbacks.get(1);runtime.stop();runtime.start();
+ const pending=runtime.status().nextRunAt;await stale();
+ assert.equal(receipts,0);assert.equal(runtime.status().nextRunAt,pending);assert.deepEqual([...callbacks.keys()],[2]);
+ const current=callbacks.get(2);callbacks.delete(2);await current();
+ assert.equal(receipts,2);assert.deepEqual([...callbacks.keys()],[3]);runtime.stop();assert.equal(callbacks.size,0);
+});
