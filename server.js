@@ -2559,9 +2559,9 @@ function decryptVault(blob){
   const [v,ivS,tagS,dataS]=String(blob||'').split('.');if(v!=='v1')throw new Error('Unsupported vault format');
   const decipher=crypto.createDecipheriv('aes-256-gcm',vaultKey(),Buffer.from(ivS,'base64url'));decipher.setAuthTag(Buffer.from(tagS,'base64url'));return Buffer.concat([decipher.update(Buffer.from(dataS,'base64url')),decipher.final()]).toString('utf8');
 }
-async function vaultSecret(name,tenantId=TENANT_DEFAULT_ID){
-  if(!mysqlPool)return '';
-  const [rows]=await mysqlPool.query('SELECT secret_ciphertext FROM sbc_secret_vault WHERE tenant_id=? AND secret_name=? ORDER BY updated_at DESC LIMIT 1',[tenantId,String(name)]);
+async function vaultSecret(name,tenantId=TENANT_DEFAULT_ID,queryable=mysqlPool){
+  if(!queryable)return '';
+  const [rows]=await queryable.query('SELECT secret_ciphertext FROM sbc_secret_vault WHERE tenant_id=? AND secret_name=? ORDER BY updated_at DESC LIMIT 1',[tenantId,String(name)]);
   if(!rows[0]?.secret_ciphertext)return '';
   return decryptVault(rows[0].secret_ciphertext);
 }
@@ -2573,7 +2573,7 @@ async function credentialSecret(name,envNames=[]){
 
 
 const secretCache=new Map();
-async function loadVaultSecrets(){if(!mysqlPool)return;try{const [rows]=await mysqlPool.query('SELECT secret_name,secret_ciphertext FROM sbc_secret_vault WHERE tenant_id=? AND secret_name <> ?',[TENANT_DEFAULT_ID,SBC_SEARCH_CONSOLE.CREDENTIAL]);for(const r of rows){try{secretCache.set(r.secret_name,decryptVault(r.secret_ciphertext))}catch(e){console.warn('[SBC VAULT] decrypt failed for',r.secret_name)}}}catch(e){console.warn('[SBC VAULT] load:',e.message)}}
+async function loadVaultSecrets(){if(!mysqlPool)return;try{const [rows]=await mysqlPool.query('SELECT secret_name,secret_ciphertext FROM sbc_secret_vault WHERE tenant_id=? AND secret_name NOT IN (?,?)',[TENANT_DEFAULT_ID,SBC_SEARCH_CONSOLE.CREDENTIAL,'SBC_CALL_COMMAND_TWIML_APP_SID']);for(const r of rows){try{secretCache.set(r.secret_name,decryptVault(r.secret_ciphertext))}catch(e){console.warn('[SBC VAULT] decrypt failed for',r.secret_name)}}}catch(e){console.warn('[SBC VAULT] load:',e.message)}}
 function secretValue(name,...fallbackNames){if(secretCache.has(name))return secretCache.get(name);for(const n of fallbackNames){if(process.env[n])return process.env[n]}return ''}
 async function vaultBootstrapFromEnvironment(){
   if(!mysqlPool||process.env.SBC_VAULT_BOOTSTRAP!=='true')return;
@@ -7482,6 +7482,16 @@ require('./routes/sbc-call-command-live-v3.cjs').register(app,{
  getContext:()=>({
   db,mysqlPool,
   recoveryRequired:()=>!sbcTaskWriterReady(),
+  callCommandSetupTenant:TENANT_DEFAULT_ID,
+  // Dedicated account-wide V3 application, never resolved from the legacy
+  // Twilio app or the shared in-memory credential cache. Preview cannot write.
+  readCallCommandAppSid:(queryable)=>vaultSecret('SBC_CALL_COMMAND_TWIML_APP_SID',TENANT_DEFAULT_ID,queryable||mysqlPool),
+  readLegacyCallAppSid:(queryable)=>vaultSecret('TWILIO_TWIML_APP_SID',TENANT_DEFAULT_ID,queryable||mysqlPool),
+  saveCallCommandAppSid:async(conn,sid)=>{
+   if(!sbcTaskWriterReady()||!/^AP[0-9a-f]{32}$/i.test(sid))throw Error('PROVIDER_VAULT_WRITE_UNCONFIRMED');
+   const [saved]=await conn.query("INSERT INTO sbc_secret_vault(id,tenant_id,secret_name,secret_ciphertext,created_at,updated_at) VALUES (?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE secret_ciphertext=VALUES(secret_ciphertext),updated_at=UTC_TIMESTAMP()",[id('vault'),TENANT_DEFAULT_ID,'SBC_CALL_COMMAND_TWIML_APP_SID',encryptVault(sid)]);
+   if(![1,2].includes(saved?.affectedRows))throw Error('PROVIDER_VAULT_WRITE_UNCONFIRMED');
+  },
   academyCleared:(u,queryable)=>u?SBC_AM_ACADEMY_GATES.hasCurrentClearance(db,u.id,queryable||mysqlPool):false
  })
 });
