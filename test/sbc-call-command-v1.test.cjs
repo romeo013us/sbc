@@ -116,3 +116,31 @@ test('navigation wires draft preservation to explicit Next, and never acknowledg
  assert.match(am,/quickDrafts\?\.clear\(\)/);
  assert.match(am,/Unsaved draft/);
 });
+
+test('next account uses the assigned portfolio even when the strict review queue is empty',()=>{
+ const a={id:'a',businessName:'Miami Artificial Grass',phone:'3055550101',callQueueEligible:false,callQueueReason:'ALREADY_WORKED_TODAY'};
+ const b={id:'b',businessName:'Next assigned business',phone:'3055550102',callQueueEligible:false,callQueueReason:'LANGUAGE_REVIEW'};
+ const c={id:'c',phone:'3055550103',callQueueEligible:false,callQueueReason:'RESEARCH_UNVERIFIED'};
+ const rows=[a,b,c];
+ assert.deepEqual(command.reviewQueue(rows,now),[]);
+ assert.equal(command.nextAssignedAccountId(rows,'a',now,new Set(['a'])),'b');
+ assert.equal(command.nextAssignedAccountId(rows,'b',now,new Set(['a','b'])),'c');
+ assert.equal(command.nextAssignedAccountId(rows,'c',now,new Set(['a','b','c'])),'');
+ const html=command.render(a,rows,'en',now,new Set(['a']));
+ assert.match(html,/Next assigned account/);
+ assert.match(html,/Next assigned business/);
+ assert.doesNotMatch(html,/data-sbc-cc="next" disabled/);
+});
+test('assigned navigation does not recycle handled, restricted, Spanish, deferred, future or invalid-phone records',()=>{
+ const base={phone:'3055550101',callQueueEligible:false,callQueueReason:'LANGUAGE_REVIEW'};
+ const rows=[{...base,id:'a'},{...base,id:'blocked',doNotContact:true},{...base,id:'spanish',preferredContactLanguage:'es'},{...base,id:'draft',outcomeDraftPending:true},{...base,id:'future',callQueueReason:'FUTURE_FOLLOWUP'},{...base,id:'worked',callQueueReason:'ALREADY_WORKED_TODAY'},{...base,id:'bad',phone:'bad'},{...base,id:'b'}];
+ assert.equal(command.nextAssignedAccountId(rows,'a',now),'b');
+ assert.equal(command.nextAssignedAccountId(rows,'b',now,['a']),'');
+ assert.deepEqual(command.reviewQueue(rows,now),[]);
+});
+test('saved callback uses assigned navigation and never opens another account before durable confirmation',()=>{
+ const code=read('public/sbc-call-command-v1.js');
+ const start=code.indexOf(' function saved(id)'),end=code.indexOf(' function refreshQueue()',start);
+ assert.match(code.slice(start,end),/nextAssignedAccountId\(current\.accounts,id/);
+ assert.match(code.slice(start,end),/if\(!coordinator\.confirm\(id\)\)/);
+});
