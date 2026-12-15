@@ -166,3 +166,10 @@ test('both next buttons navigate assigned accounts despite zero review-ready rec
  C.saved('b');assert.equal(nextButton.disabled,false);click('next');assert.deepEqual(calls,['submit','b','c']);
  click('next');assert.deepEqual(calls,['submit','b','c']);assert.match(notices.textContent,/No more unworked assigned accounts/);
 });
+
+test('callback details survive switching accounts before a durable save',()=>{
+ const make=()=>({dataset:{},elements:Object.fromEntries(['outcome','note','dueDate','callbackTime','callbackContact','callbackRole','callbackResponsibility','callbackProduct','callbackNextAction','callbackCorrection'].map(k=>[k,{value:''}]))});
+ const first=make();first.elements.outcome.value='FOLLOW_UP_REQUESTED';first.elements.dueDate.value='2026-12-15';first.elements.callbackTime.value='17:30';first.elements.callbackResponsibility.value='owner_help';first.elements.callbackNextAction.value='Ask for owner';
+ const store=command.createOutcomeDraftStore();assert.equal(store.capture('a',first,null),true);
+ const second=make();store.restore('a',second);assert.equal(second.elements.callbackTime.value,'17:30');assert.equal(second.elements.callbackResponsibility.value,'owner_help');assert.equal(second.elements.callbackNextAction.value,'Ask for owner');
+});
