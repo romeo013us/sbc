@@ -599,15 +599,34 @@ function bindFollowup360(){
   const spanish=state.lang==='es',label=spanish?'Revisión de satisfacción y crecimiento después de la entrega':'Post-delivery satisfaction & growth review';
   return reviews.map(x=>'<div class="meta"><strong>'+escapeHtml(label)+'</strong> · '+escapeHtml(spanish?'Fecha límite':'Due')+': '+escapeHtml(String(x.dueAt||'').slice(0,10))+' · '+escapeHtml(x.orderId||'')+'<br>'+escapeHtml(account.doNotContact?(spanish?'Contacto bloqueado; consulte al propietario.':'Contact suppressed; refer to owner.'):(spanish?'Revisar la satisfacción y las oportunidades; no autoriza contacto.':'Review satisfaction and service opportunities; this is not contact permission.'))+'</div>').join('');
  }
+ const recoveryLabels={ready:'Ready for call review',scheduled:'Future callbacks',worked:'Worked today',spanish:'Spanish-language handoffs',phone:'Phone research needed',language:'Language review',research:'Research verification needed',restricted:'Restricted · do not contact',review:'Other internal review'};
+ let recoveryFilter='ready';
+ function renderCallQueueRecovery(queueView){
+  const grid=$('accountGrid');if(!grid)return null;
+  let host=$('sbcCallQueueRecovery360');
+  const visible=queueView==='calls'&&state.role==='account_manager'&&state.portfolioStatus==='verified';
+  if(!visible){if(host){host.hidden=true;host.replaceChildren();}return null;}
+  if(!host){host=document.createElement('section');host.id='sbcCallQueueRecovery360';host.className='panel';host.setAttribute('aria-label','Call Queue Recovery 360');grid.before(host);}
+  host.hidden=false;
+  const report=window.SBCCallCommand?.queueRecovery?.(state.accounts);
+  if(!report){host.textContent='Call queue diagnostics unavailable. Refresh the verified workspace.';return null;}
+  host.innerHTML='<h3>Call Queue Recovery 360</h3><p>'+report.total+' assigned records · '+report.groups.ready.length+' ready for review. Review eligibility is not permission to place a call. No restricted account is released.</p>'+
+   '<label for="sbcCallRecoveryFilter">Choose a work queue</label><select id="sbcCallRecoveryFilter">'+Object.entries(recoveryLabels).map(([k,label])=>'<option value="'+k+'"'+(recoveryFilter===k?' selected':'')+'>'+escapeHtml(label)+' · '+report.groups[k].length+'</option>').join('')+'</select>'+
+   '<p class="muted">'+(recoveryFilter==='ready'?'Open a call console to verify live readiness.':'Internal review only. Correct or escalate evidence through existing account workflows; do not call from a held queue.')+'</p>';
+  $('sbcCallRecoveryFilter').onchange=e=>{if(window.SBCCallCommandLiveV3?.isBusy()){e.target.value=recoveryFilter;return;}if(!Object.hasOwn(recoveryLabels,e.target.value))return;recoveryFilter=e.target.value;apexIndex=0;renderAccountGrid();$('sbcCallRecoveryFilter')?.focus();};
+  return report;
+ }
  function renderAccountGrid(){
   const pager=$('sbcApexAccountPager');if(pager)pager.hidden=true;
+  if(state.portfolioStatus!=='verified'){const host=$('sbcCallQueueRecovery360');if(host){host.hidden=true;host.replaceChildren();}}
   if(state.portfolioStatus==='training'){
    $('sbcAccountCount').textContent='Exploration mode · live records are not loaded.';
    $('accountGrid').innerHTML='<article class="account-card"><h3>Example workflow · no customer record</h3><p>After clearance, select an assigned account to review its contact, conversation history, next action, quotation and delivery. You can practice those steps in Academy 360.</p></article>';return;
   }
   const term=String($('sbcAccountSearch')?.value||'').trim().toLowerCase();
   const queueView=state.view==='account'?accountOrigin:state.view;
-  const source=queueView==='calls'?(window.SBCCallCommand?.reviewQueue(state.accounts)||[]):state.accounts;
+  const recovery=renderCallQueueRecovery(queueView),heldQueue=Boolean(recovery&&recoveryFilter!=='ready');
+  const source=queueView==='calls'?(recovery?recovery.groups[recoveryFilter]:(window.SBCCallCommand?.reviewQueue(state.accounts)||[])):state.accounts;
   const matches=source.filter(a=>!term||
    [a.businessName,a.contactName,a.phone,a.id,a.city].some(v=>String(v??'').toLowerCase().includes(term)));
   const page=apexPage(matches,apexIndex,10),shown=page.rows,count=matches.length,spanish=state.lang==='es';apexIndex=page.index;
@@ -623,7 +642,7 @@ function bindFollowup360(){
     (spanish?'Mostrando '+shown.length+' de '+count+' cuentas. Busque para encontrar otra empresa.':'Showing '+shown.length+' of '+count+' accounts. Search to find another business.'):
     (spanish?count+' cuentas asignadas.':count+' assigned accounts.'));
   if(!shown.length){
-   if(queueView==='calls'&&!term){$('sbcAccountCount').textContent='No assigned leads with usable phone numbers for review.';$('accountGrid').innerHTML='<p class="empty">No usable numbers in this queue. Open Contacts to review or request research.</p>';return;}
+   if(queueView==='calls'&&!term){$('sbcAccountCount').textContent=heldQueue?'No assigned accounts in this review category.':'No assigned accounts ready for call review.';$('accountGrid').innerHTML='<p class="empty">'+(heldQueue?'Choose another work queue.':'Choose another work queue above to see why assigned accounts are held and what needs review.')+'</p>';return;}
    $('accountGrid').innerHTML='<p class="empty">'+(spanish?
     'No se encontraron cuentas asignadas con esa búsqueda.':'No matching assigned accounts. Try a business name, phone or CRM ID.')+'</p>';
    return;
@@ -632,7 +651,8 @@ function bindFollowup360(){
    '<article class="account-card sbc-am-account-row"><div class="sbc-am-row-business"><h3>'+escapeHtml(a.businessName||'Business name not recorded')+'</h3>'+productionReview(a)+'</div>'+
    '<div class="meta sbc-am-row-phone">'+escapeHtml(a.phoneStatus==='invalid'?'Invalid phone · needs research':a.phone||'Phone not recorded')+'</div>'+
    '<span class="status">'+escapeHtml(a.status||'Account')+'</span>'+
-   '<button class="button secondary" data-action="open-account" data-id="'+escapeHtml(a.id)+'" aria-label="'+escapeHtml((queueView==='calls'?'Open call console for ':'Open account for ')+(a.businessName||'business'))+'">'+(queueView==='calls'?'Open call console':'Open account')+'</button></article>'
+   (heldQueue?'<p class="muted">'+escapeHtml(recoveryLabels[recoveryFilter])+' · '+escapeHtml(a.callQueueReason||'Evidence review required')+'</p>':'')+
+   '<button class="button secondary" data-action="'+(heldQueue?'review-held-account':'open-account')+'" data-id="'+escapeHtml(a.id)+'" aria-label="'+escapeHtml((heldQueue?'Review account internally: ':queueView==='calls'?'Open call console for ':'Open account for ')+(a.businessName||'business'))+'">'+(heldQueue?'Review account internally':queueView==='calls'?'Open call console':'Open account')+'</button></article>'
   ).join('');
  }
  async function signOut(){
@@ -1188,7 +1208,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   $('socialList').innerHTML=state.posts.length?state.posts.map(p=>`<article class="post-row"><div><span class="tag">${escapeHtml(p.platform)} · ${escapeHtml(p.status)}</span><p>${escapeHtml(p.body)}</p><p class="muted">Created ${escapeHtml(p.createdAt||'')} · Approval ${escapeHtml(p.approvedBy||'Required')}</p></div><div class="controls">${p.status==='DRAFT'?`<button class="button secondary" data-action="submit" data-id="${escapeHtml(p.id)}">Submit for approval</button>`:''}${p.status==='PENDING_APPROVAL'&&state.role==='owner'?`<button class="button secondary" data-action="approve" data-id="${escapeHtml(p.id)}">Owner approve</button>`:''}${p.status==='APPROVED'&&state.role==='owner'?`<button class="button" data-action="schedule" data-id="${escapeHtml(p.id)}">Schedule</button>`:''}</div></article>`).join(''):'<p class="empty">No posts for this customer. Create a draft only after you have verified the business details.</p>';
  }
  async function action(name,id){if(state.portfolioStatus!=='verified'){message('Exploration only · live actions require certification.',true);return;}try{state.busy=true;message('');
-  if(['approve','schedule','assign'].includes(name)&&state.role!=='owner')throw Error('OWNER_APPROVAL_REQUIRED');if(name==='open-revenue-account'){openWorkspaceAccount(id);return;}if(name==='open-account'){openAccount(id);return;}if(name==='generate-website'){await openAccountWebsite(id);return;}
+  if(['approve','schedule','assign'].includes(name)&&state.role!=='owner')throw Error('OWNER_APPROVAL_REQUIRED');if(name==='open-revenue-account'){openWorkspaceAccount(id);return;}if(name==='review-held-account'){if(window.SBCCallCommandLiveV3?.isBusy())return;page('accounts');openAccount(id);return;}if(name==='open-account'){openAccount(id);return;}if(name==='generate-website'){await openAccountWebsite(id);return;}
   if(name==='refresh-revenue-actions'){await loadRevenueActions();return;}
   if(name==='book-zoom'){await openBookingEditor(id);return;}
   if(name==='reschedule-zoom'){await openBookingEditor(state.selected,id);return;}

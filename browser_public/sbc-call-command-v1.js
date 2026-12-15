@@ -43,6 +43,27 @@
    return String(a.businessName||'').localeCompare(String(b.businessName||''))||String(a.id).localeCompare(String(b.id));
   });
  }
+ // Classifies only already assigned CRM records. No contact permission or provider action.
+ function queueRecovery(accounts,now=new Date()){
+  const rows=Array.isArray(accounts)?accounts:[],ready=reviewQueue(rows,now);
+  const readySet=new Set(ready);
+  const groups={ready,scheduled:[],worked:[],spanish:[],phone:[],language:[],research:[],restricted:[],review:[]};
+  for(const a of rows){
+   if(readySet.has(a))continue;
+   const reason=a?.callQueueReason;
+   let group='review';
+   if(isSuppressed(a))group='restricted';
+   else if(reason==='CRM_RECONCILIATION_REQUIRED'||reason==='INTERACTION_EVIDENCE_UNREADABLE')group='review';
+   else if(!cleanPhone(a?.phone)||reason==='PHONE_RESEARCH_REQUIRED')group='phone';
+   else if(reason==='SPANISH_HANDOFF'||(a?.preferredContactLanguage==='es'||['spanish_callback','callback_assigned'].includes(a?.salesQueueState))&&a?.spanishCallbackCallable!==true)group='spanish';
+   else if(reason==='LANGUAGE_REVIEW')group='language';
+   else if(reason==='RESEARCH_UNVERIFIED')group='research';
+   else if(reason==='FUTURE_FOLLOWUP')group='scheduled';
+   else if(reason==='ALREADY_WORKED_TODAY')group='worked';
+   groups[group].push(a);
+  }
+  return {total:rows.length,groups,contactAuthorized:false};
+ }
  function nextAccountId(accounts,currentId,now=new Date(),handled=[]){
   const rows=reviewQueue(accounts,now),done=new Set(Array.from(handled,x=>String(x)));
   const idx=rows.findIndex(x=>String(x.id)===String(currentId));
@@ -184,5 +205,5 @@
  }
  function failed(id){if(current&&String(current.account.id)===String(id)){coordinator.clear();notice('Save was not confirmed. Stay on this account and retry; no automatic navigation.')}}
  function clear(){window.SBCCallCommandLiveV3?.close();current=null;confirmedAccount='';coordinator.clear();handled.clear();if(typeof window!=='undefined'){const host=window.document.getElementById('sbcCallCommandV1');if(host){host.hidden=true;host.replaceChildren()}}}
- return Object.freeze({cleanPhone,isSuppressed,callEligibility,reviewQueue,nextAccountId,outcomeNavigation,createSaveCoordinator,render,open,saved,refreshQueue,failed,clear});
+ return Object.freeze({cleanPhone,isSuppressed,callEligibility,reviewQueue,queueRecovery,nextAccountId,outcomeNavigation,createSaveCoordinator,render,open,saved,refreshQueue,failed,clear});
 });

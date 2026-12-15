@@ -28,3 +28,48 @@ test('replenishment counts usable work, preserves ownership, excludes unverified
  const full=replenishmentPlan({rows,customers,users:[user],callLogs:[],tenantId,managerId:'m',now,lowWater:1,target:3});
  assert.deepEqual(full.accountIds,[]);
 });
+
+test('Call Queue Recovery accounts for every assigned record without granting contact authorization',()=>{
+ const cases=[
+  {id:'ready',phone:'2025550101',callQueueEligible:true,callQueueReason:'READY'},
+  {id:'due',phone:'2025550102',callQueueEligible:true,callQueueReason:'FOLLOWUP_DUE'},
+  {id:'language',phone:'2025550103',callQueueEligible:false,callQueueReason:'LANGUAGE_REVIEW'},
+  {id:'research',phone:'2025550104',callQueueEligible:false,callQueueReason:'RESEARCH_UNVERIFIED'},
+  {id:'missing',phone:'',callQueueEligible:false,callQueueReason:'PHONE_RESEARCH_REQUIRED'},
+  {id:'later',phone:'2025550106',callQueueEligible:false,callQueueReason:'FUTURE_FOLLOWUP'},
+  {id:'worked',phone:'2025550107',callQueueEligible:false,callQueueReason:'ALREADY_WORKED_TODAY'},
+  {id:'blocked',phone:'2025550108',status:'Bad Number',callQueueEligible:true},
+  {id:'spanish',phone:'2025550109',preferredContactLanguage:'es',callQueueEligible:false,callQueueReason:'SPANISH_HANDOFF'},
+  {id:'unknown',phone:'2025550110',callQueueEligible:false},
+  {id:'customer',status:'Customer',phone:'2025550111',callQueueEligible:false,callQueueReason:'CONTACT_RESTRICTED'},
+ ];
+ const report=ui.queueRecovery(cases,new Date(now));
+ assert.equal(report.total,11);
+ assert.equal(report.contactAuthorized,false);
+ assert.equal(report.groups.ready.length,2);
+ assert.equal(report.groups.language.length,1);
+ assert.equal(report.groups.research.length,1);
+ assert.equal(report.groups.phone.length,1);
+ assert.equal(report.groups.scheduled.length,1);
+ assert.equal(report.groups.worked.length,1);
+ assert.equal(report.groups.restricted.length,1);
+ assert.equal(report.groups.spanish.length,1);
+ assert.equal(report.groups.review.length,2);
+ assert.deepEqual(report.groups.ready.map(a=>a.id),ui.reviewQueue(cases,new Date(now)).map(a=>a.id));
+ assert.equal(Object.values(report.groups).flat().length,report.total);
+ assert.equal(ui.queueRecovery([{id:'x',phone:'2025550101',callQueueEligible:false,callQueueReason:'CRM_RECONCILIATION_REQUIRED'}]).groups.review.length,1);
+});
+
+test('recovery workstation exposes server reasons without replacing call readiness or hiding the assigned CRM',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+ const route=read('routes/account-portfolios-v1.cjs'),manager=read('public/sbc-account-manager-v1.js');
+ assert.match(route,/callQueueReason:queue\?/);
+ assert.match(route,/callQueueEligible:queue&&!spanishAssigned\?queue\.eligible:undefined/);
+ assert.match(manager,/Call Queue Recovery 360/);
+ assert.match(manager,/Review eligibility is not permission to place a call/);
+ assert.match(manager,/heldQueue\?'review-held-account':'open-account'/);
+ assert.match(manager,/name==='review-held-account'[\s\S]{0,180}page\('accounts'\);openAccount\(id\)/);
+ assert.equal(manager,read('browser_public/sbc-account-manager-v1.js'));
+ assert.equal(read('public/sbc-call-command-v1.js'),read('browser_public/sbc-call-command-v1.js'));
+});
