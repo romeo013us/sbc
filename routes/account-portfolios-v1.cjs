@@ -295,13 +295,17 @@ function register(app,{auth,getContext}){
      Number(c.tenantId??c.tenant_id)===x.tenant);
     const doNotContact=STATUS_BLOCKED.has(String(row.status||'').trim().toLowerCase())||
      cached?.doNotContact===true||cached?.doNotCall===true||cached?.salesSuppressed===true;
+    const spanishAssigned=cached?.salesQueueState==='callback_assigned'&&String(cached?.salesCallbackAssignedTo||'')===uid&&Routing.isSpanishApproved(req.user);
+    const queue=req.user.role==='account_manager'?queueEvidence(row,cached,x.ctx.db?.callLogs||[],x.tenant):null;
+    const spanishHeld=queue&&!spanishAssigned&&(cached?.preferredContactLanguage==='es'||['spanish_callback','callback_assigned'].includes(String(cached?.salesQueueState||'')));
     return {id:String(row.id),businessName:String(row.business_name||'').slice(0,220),
      phone:String(row.phone||'').slice(0,80),phoneStatus:!String(row.phone||'').trim()?'missing':SBCVoicePreflightV2.phone(row.phone)?'recorded':'invalid',status:String(row.status||'').slice(0,60),
      managerId:ownerView?String(row.assigned_to||''):uid,followUp:row.follow_up||null,doNotContact,phoneReconciliationStatus:parityById.get(String(row.id))||'CACHE_UNAVAILABLE',
      preferredContactLanguage:cached?.preferredContactLanguage==='es'?'es':cached?.preferredContactLanguage==='en'?'en':'',
      salesQueueState:['spanish_callback','callback_assigned'].includes(String(cached?.salesQueueState||''))?cached.salesQueueState:'',
      spanishCallbackCallable:cached?.salesQueueState==='callback_assigned'&&String(cached?.salesCallbackAssignedTo||'')===uid&&Routing.isSpanishApproved(req.user),
-     callQueueEligible:req.user.role==='account_manager'?(cached?.salesQueueState==='callback_assigned'&&String(cached?.salesCallbackAssignedTo||'')===uid&&Routing.isSpanishApproved(req.user)?undefined:queueEvidence(row,cached,x.ctx.db?.callLogs||[],x.tenant).eligible):undefined,
+     callQueueEligible:queue&&!spanishAssigned?queue.eligible:undefined,
+     callQueueReason:queue?(spanishAssigned?'SPANISH_ASSIGNED':spanishHeld&&!['CONTACT_RESTRICTED','CRM_RECONCILIATION_REQUIRED','PHONE_RESEARCH_REQUIRED'].includes(queue.reason)?'SPANISH_HANDOFF':queue.reason):undefined,
      productionFollowups:req.user.role==='account_manager'?ProductionFollowup.forAccount(x.ctx.db?.tasks,x.tenant,String(row.id),uid):[],
      timeline:[]};
    });
