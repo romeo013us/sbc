@@ -304,7 +304,29 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(JSON.parse(rows.find(c=>c.id==='c').account_notes_json)[0].outcome,'FOLLOW_UP_REQUESTED');
   const note=JSON.parse(rows.find(c=>c.id==='c').account_notes_json)[0];
   assert.equal(note.callbackBrief.time,'17:30');assert.equal(note.callbackBrief.timeZone,'America/New_York');assert.equal(note.callbackBrief.responsibility,'owner_help');
-  const ownerQueue=await call('GET',pre+'/followup-queue',null,'owner');assert.equal(ownerQueue.status,200);assert.equal(ownerQueue.data.data.items.find(x=>x.id==='c').callbackBrief.time,'17:30');
+  // The earlier Phase 9 fixture deliberately removed c from the reconciled cache.
+  // A persisted callback must remain held until the CRM relationship is reconciled.
+  const heldOwnerQueue=await call('GET',pre+'/followup-queue',null,'owner');
+  assert.equal(heldOwnerQueue.status,200);
+  assert.equal(heldOwnerQueue.data.data.items.some(x=>x.id==='c'),false);
+  const heldCallback=heldOwnerQueue.data.data.held.find(x=>x.id==='c');
+  assert.ok(heldCallback,'unreconciled callback is visible in the owner hold queue');
+  assert.equal(heldCallback.reason,'CRM_RECONCILIATION_REQUIRED');
+  assert.equal(heldCallback.callbackBrief.time,'17:30');
+  cachedCustomers.push({id:'c',tenantId:5,assignedTo:'m2',status:'Customer',followUp:followUpDay,accountNotes:JSON.parse(rows.find(x=>x.id==='c').account_notes_json)});
+  const ownerQueue=await call('GET',pre+'/followup-queue',null,'owner');
+  assert.equal(ownerQueue.status,200);
+  const ownerCallback=ownerQueue.data.data.items.find(x=>x.id==='c');
+  assert.ok(ownerCallback,'reconciled callback appears in the owner active queue');
+  assert.equal(ownerCallback.callbackBrief.time,'17:30');
+  assert.equal(ownerCallback.managerId,'m2');
+  assert.equal(ownerQueue.data.data.contactAuthorized,false);
+  const managerQueue=await call('GET',pre+'/followup-queue',null,'m2');
+  assert.equal(managerQueue.status,200);
+  assert.equal(managerQueue.data.data.items.find(x=>x.id==='c').callbackBrief.time,'17:30');
+  const previousManagerQueue=await call('GET',pre+'/followup-queue',null,'m1');
+  assert.equal(previousManagerQueue.status,200);
+  assert.equal([...previousManagerQueue.data.data.items,...previousManagerQueue.data.data.held].some(x=>x.id==='c'),false);
   assert.equal((await call('POST',pre+interaction,{...body,callbackBrief:{...body.callbackBrief,time:'17:00'}},'m2')).status,409);
   const savedWrites=writes;
   const repeated=await call('POST',pre+interaction,body,'m2');
