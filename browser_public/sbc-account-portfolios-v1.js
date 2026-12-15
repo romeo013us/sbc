@@ -11,6 +11,12 @@ async function request(endpoint,options){
  if(!r.ok||j.ok!==true)throw Error(j.code||'SBC did not verify the portfolio change.');
  return j;
 }
+function formatBatchReceipt(result,managerId,amount){
+ if(result?.ok!==true||result.durable!==true||String(result.managerId)!==String(managerId)||result.requested!==amount||!Number.isInteger(result.assigned)||result.assigned<0||result.assigned>amount||result.shortfall!==amount-result.assigned||!Array.isArray(result.accountIds)||result.accountIds.length!==result.assigned||new Set(result.accountIds).size!==result.assigned)throw Error('ASSIGNMENT_RECEIPT_UNCONFIRMED');
+ const labels={PHONE_MISSING:'Missing phone',PHONE_INVALID:'Invalid phone',PHONE_CONFLICT:'Phone mismatch',SPANISH_QUEUE:'Spanish callback queue',LANGUAGE_UNCONFIRMED:'Language not confirmed',LANGUAGE_REVIEW:'Language review',RESEARCH_UNVERIFIED:'Research not verified',CONTACT_RESTRICTED:'Contact restricted',CRM_RECONCILIATION_REQUIRED:'CRM reconciliation required',ALREADY_WORKED_TODAY:'Already worked today',FUTURE_FOLLOWUP:'Future follow-up',PHONE_RESEARCH_REQUIRED:'Phone research required',INTERACTION_EVIDENCE_UNREADABLE:'Interaction evidence unreadable',RELATIONSHIP_REVIEW:'Relationship review',ROUTING_HOLD:'Routing hold'};
+ const holds=Object.entries(result.holds||{}).filter(([,v])=>Number.isSafeInteger(v)&&v>0).sort((a,b)=>b[1]-a[1]).map(([k,v])=>(labels[k]||k)+': '+v);
+ return result.assigned+' of '+amount+' assigned to '+String(result.managerName||managerId)+'. '+(result.shortfall?result.shortfall+' unfilled. '+(holds.length?'Eligibility holds: '+holds.join('; ')+'. ':'')+'No held account was assigned.':'All requested accounts assigned and confirmed.');
+}
 function status(msg){
  const x=document.getElementById('sbcPortfolioStatus');
  if(x)x.textContent=String(msg);
@@ -167,7 +173,7 @@ function bindEmployeeFeedback(){
   if(note===null||(action==='resolve'&&!note.trim()))return;
   void run(async()=>{const d=await api('/api/owner/workforce/feedback/'+encodeURIComponent(t.id)+'/action',{action,revision:t.revision,note});if(d.durable!==true)throw Error('Review not confirmed');await refresh();});
  });
- void run(refresh);
+ // Feedback is loaded on demand to keep assignment responsive.
 }
 function bindDailyManagerReport(){
  const host=document.getElementById('sbcAmDailyReportResults'),date=document.getElementById('sbcAmDailyReportDate'),btn=document.getElementById('sbcAmDailyReportRefresh');if(!host||!date||!btn)return;
@@ -208,7 +214,7 @@ function bindDailyManagerReport(){
    }else host.insertAdjacentHTML('beforeend','<p>Employee exception evidence unavailable.</p>');
   }catch(e){if(current())host.textContent='Report unavailable: '+String(e.message||e)+'. Missing evidence is not zero activity.';}finally{if(current())btn.disabled=false;}
  }
- date.addEventListener('change',refresh);btn.addEventListener('click',refresh);void refresh();
+ date.addEventListener('change',refresh);btn.addEventListener('click',refresh);
 }
 function bindRecordingQa(people){
  const host=document.getElementById('sbcQaReviewHost'),btn=document.getElementById('sbcQaReviewRefresh');if(!host||!btn)return;
@@ -268,7 +274,7 @@ function bindOwnerFollowup360(){
   finally{if(current())btn.disabled=false;}
  }
  btn.addEventListener('click',refresh);
- void refresh();
+ // Follow-up review is loaded on demand.
 }
 function bindProductionReadiness360(){
  const host=document.getElementById('sbcProductionReadinessResults'),btn=document.getElementById('sbcProductionReadinessRun');if(!host||!btn)return;
@@ -312,12 +318,12 @@ function open(accountId){
    '<label>Number of unassigned accounts<input type="number" name="amount" min="1" max="100" value="50" required></label>'+
    '<p class="mini">Sales batches require matching CRM phones and reviewed research. Existing customers are assigned separately. Assignment does not authorize calling.</p>'+
    '<button class="btn primary" type="submit">Assign & Keep Account Ownership</button><p id="sbcPortfolioBatchStatus" role="status" aria-live="polite">Select a manager and assign eligible unowned prospects.</p></form>'+
-  '<section aria-label="Recurring Revenue and Retention 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Recurring Revenue &amp; Retention 360</h3><p>Renewal schedules and recorded Office Box checkout evidence. No automatic billing or outreach.</p><button id="sbcRetentionRefresh" class="btn" type="button">Refresh renewal review</button><div id="sbcRetentionResults" role="status" aria-live="polite">Reading renewal evidence…</div></section>'+
-  '<section aria-label="Research-to-Sales Supply 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Research-to-Sales Supply 360</h3><p>One shared qualified inventory forecast across active managers. Research and phone repairs are separate. No automatic assignments.</p><button id="sbcResearchSupplyRefresh" class="btn" type="button">Refresh research demand</button><div id="sbcResearchSupplyResults" role="status" aria-live="polite">Checking supply…</div></section>'+
+  '<section aria-label="Recurring Revenue and Retention 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Recurring Revenue &amp; Retention 360</h3><p>Renewal schedules and recorded Office Box checkout evidence. No automatic billing or outreach.</p><button id="sbcRetentionRefresh" class="btn" type="button">Refresh renewal review</button><div id="sbcRetentionResults" role="status" aria-live="polite">Select Refresh renewal review to load.</div></section>'+
+  '<section aria-label="Research-to-Sales Supply 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Research-to-Sales Supply 360</h3><p>One shared qualified inventory forecast across active managers. Research and phone repairs are separate. No automatic assignments.</p><button id="sbcResearchSupplyRefresh" class="btn" type="button">Refresh research demand</button><div id="sbcResearchSupplyResults" role="status" aria-live="polite">Select Refresh research demand to load.</div></section>'+
   '<section aria-label="Production Readiness 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Production Readiness 360 · Phase 10</h3><p>One owner audit for runtime, workforce, phone, ownership and follow-up evidence. No unverified production certification.</p><button id="sbcProductionReadinessRun" class="btn primary" type="button">Run consolidated readiness audit</button><div id="sbcProductionReadinessResults" role="status" aria-live="polite">Not yet checked.</div></section>'+
-  '<section aria-label="Follow-up Engine 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Follow-up Engine 360 · Owner oversight</h3><button id="sbcOwnerFollowup360Refresh" class="btn" type="button">Refresh follow-up review</button><div id="sbcOwnerFollowup360Results" role="status" aria-live="polite">Reading CRM commitments…</div></section>'+
-  '<section aria-label="Employee Feedback 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Employee Feedback 360</h3><p>Review employee suggestions and friction. A fix remains awaiting verification until the reporting employee confirms it. No automated payroll or performance score.</p><button id="sbcOwnerFeedbackRefresh" class="btn" type="button">Refresh feedback</button><p id="sbcOwnerFeedbackStatus" role="status" aria-live="polite">Loading reports…</p><div id="sbcOwnerFeedbackItems"></div></section>'+
-  '<section aria-label="Daily Account Manager Report" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Daily Account Manager Report 360</h3><p>Automatically generated when you open this workspace. Select a Miami business day to review recorded calls, outcomes and paid time. Revenue is not inferred.</p><label>Business date (Miami)<input type="date" id="sbcAmDailyReportDate"></label><button type="button" class="btn" id="sbcAmDailyReportRefresh">Refresh daily report</button><div id="sbcAmDailyReportResults" role="status" aria-live="polite">Reading evidence…</div></section>'+
+  '<section aria-label="Follow-up Engine 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Follow-up Engine 360 · Owner oversight</h3><button id="sbcOwnerFollowup360Refresh" class="btn" type="button">Refresh follow-up review</button><div id="sbcOwnerFollowup360Results" role="status" aria-live="polite">Select Refresh follow-up review to load.</div></section>'+
+  '<section aria-label="Employee Feedback 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Employee Feedback 360</h3><p>Review employee suggestions and friction. A fix remains awaiting verification until the reporting employee confirms it. No automated payroll or performance score.</p><button id="sbcOwnerFeedbackRefresh" class="btn" type="button">Refresh feedback</button><p id="sbcOwnerFeedbackStatus" role="status" aria-live="polite">Select Refresh feedback to load.</p><div id="sbcOwnerFeedbackItems"></div></section>'+
+  '<section aria-label="Daily Account Manager Report" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Daily Account Manager Report 360</h3><p>Generated on demand to keep account assignments responsive. Select a Miami business day to review recorded calls, outcomes and paid time. Revenue is not inferred.</p><label>Business date (Miami)<input type="date" id="sbcAmDailyReportDate"></label><button type="button" class="btn" id="sbcAmDailyReportRefresh">Refresh daily report</button><div id="sbcAmDailyReportResults" role="status" aria-live="polite">Select Refresh daily report to load.</div></section>'+
   '<section aria-label="Call Recording and Quality Assurance" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Call Recording &amp; Quality Assurance 360</h3><p>Consent evidence and human coaching. Audio recording and playback are disabled.</p><button type="button" class="btn" id="sbcQaReviewRefresh">Load QA records</button><div id="sbcQaReviewHost" role="status">No QA records loaded.</div></section>'+
   '<section aria-label="Daily call performance and coaching" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Call Evidence &amp; Coaching 360</h3><p>Review factual call activity and coach the relationship, not the script. Owner-only, read-only, no paid AI.</p><label>Reporting date (UTC)<input type="date" id="sbcDailyCoachingDate"></label><button id="sbcDailyCoachingRun" type="button" class="btn">Run daily call review</button><div id="sbcDailyCoachingResult" role="status" aria-live="polite">No review loaded. Select a date and run review.</div></section>'+
 
@@ -371,7 +377,7 @@ function open(accountId){
   }catch(e){if(current())supplyResults.textContent='Research supply unavailable: '+String(e.message||e)+'. Missing evidence is not zero demand.';}
   finally{if(current())supplyButton.disabled=false;}
  }
- supplyButton?.addEventListener('click',loadSupply);void loadSupply();
+ supplyButton?.addEventListener('click',loadSupply);
  const retentionButton=document.getElementById('sbcRetentionRefresh'),retentionResults=document.getElementById('sbcRetentionResults');
  async function loadRetention(){
   if(!owner()||!retentionButton||!retentionResults||retentionButton.disabled)return;
@@ -392,7 +398,7 @@ function open(accountId){
   }catch(e){if(current())retentionResults.textContent='Retention review unavailable. Missing evidence is not zero recurring revenue.';}
   finally{if(current())retentionButton.disabled=false;}
  }
- retentionButton?.addEventListener('click',loadRetention);void loadRetention();
+ retentionButton?.addEventListener('click',loadRetention);
 
 
  const allocationButton=document.getElementById('sbcAllocationPreview'),allocationResults=document.getElementById('sbcAllocationResults');
@@ -563,19 +569,19 @@ function open(accountId){
   finally{parityButton.disabled=false;}
  });
  const batch=document.getElementById('sbcPortfolioBatch');
- const batchStatus=msg=>{const el=document.getElementById('sbcPortfolioBatchStatus');if(el)el.textContent=msg;status(msg);};
+ const batchStatus=msg=>{if(!batch?.isConnected)return;const el=document.getElementById('sbcPortfolioBatchStatus');if(el)el.textContent=msg;status(msg);};
  batch?.addEventListener('submit',async event=>{
   event.preventDefault();
   if(!owner())return;
-  const b=batch.querySelector('button[type=submit]');b.disabled=true;batchStatus('Assigning only currently unowned CRM accounts…');
+  const b=batch.querySelector('button[type=submit]');if(!b||b.disabled)return;b.disabled=true;batchStatus('Assigning only currently unowned CRM accounts…');
   try{
    const data=new FormData(batch),managerId=String(data.get('managerId')||''),amount=Number(data.get('amount'));
    if(!people.some(p=>String(p.id)===managerId))throw Error('Select an active account manager.');
    if(!Number.isInteger(amount)||amount<1||amount>100)throw Error('Choose 1–100 accounts.');
    const result=await request('/assign-batch',{method:'POST',body:JSON.stringify({managerId,amount,purpose:data.get('purpose')})});
-   batchStatus(result.assigned+' of '+result.requested+' assigned to '+result.managerName+'. '+(result.shortfall?result.shortfall+' unfilled. Review the allocation preview for holds.':'No shortfall.'));
-   await refreshSummary();
-  }catch(e){batchStatus('Assignment not completed: '+String(e.message||e))}
+   batchStatus(formatBatchReceipt(result,managerId,amount));
+   if(batch.isConnected)void refreshSummary();
+  }catch(e){batchStatus('Assignment not confirmed: '+String(e.message||e)+'. Refresh the portfolio before retrying. If the database is recovering, do not repeat the write until it is ready.');}
   finally{b.disabled=false}
  });
  const transfer=document.getElementById('sbcPortfolioTransfer');
