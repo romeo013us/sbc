@@ -785,7 +785,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   const p=await api('/api/v6606/crm/account-portfolios/mine');
   closingCatalog=[];
   const scope=[identity.user.role,identity.user.id,p.tenantId].map(String).join(':');
-  if(quickDraftOwner&&quickDraftOwner!==scope){quickDrafts?.clear();pendingQuick=null;state.selected=null;$('sbcManagerOutcomeForm')?.reset();}
+  if(quickDraftOwner&&quickDraftOwner!==scope){quickDrafts?.clear();pendingQuick=null;state.selected=null;$('sbcManagerOutcomeForm')?.reset();if(state.view==='account')page(accountOrigin);}
   quickDraftOwner=scope;
   state.accounts=verifiedPortfolioAccounts(p);
   draftStore()?.retain(state.accounts.map(a=>a.id));
