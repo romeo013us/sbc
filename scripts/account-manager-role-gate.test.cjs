@@ -145,3 +145,24 @@ test('independent number dialer allows employees to review and call, never appro
  for(const op of ['authorization','revoke','unknown'])assert.equal(allowAccountManager(user,'POST',base+op),false);
  assert.equal(allowAccountManager({...user,active:false},'POST',base+'start'),false);
 });
+
+test('certified assigned manager can reach Spanish language report route without gaining owner approval routes',()=>{
+ const {allowed,allowAccountManager}=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
+ const actor={id:'am1',role:'account_manager',active:true};
+ const path='/api/sales/spanish-callbacks/cust_123/move';
+ assert.equal(allowAccountManager(actor,'POST',path),true);
+ assert.equal(allowed('GET',path),false);
+ assert.equal(allowed('POST','/api/sales/spanish-callbacks/agents/am1/approval'),false);
+ assert.equal(allowed('POST','/api/sales/spanish-callbacks/cust_123/move/extra'),false);
+ assert.equal(allowed('POST','/api/sales/spanish-callbacks/%2e%2e/move'),false);
+ assert.equal(allowAccountManager({...actor,active:false},'POST',path),false);
+ assert.equal(allowAccountManager({...actor,expiresAt:'2020-01-01T00:00:00Z'},'POST',path),false);
+ assert.equal(allowAccountManager({...actor,role:'caller'},'POST',path),false);
+ const academy=require('../enterprise/sbc-am-academy-gates-v1.cjs');
+ assert.equal(academy.isTrainingSafeRoute('POST',path),false);
+ const source=read('server.js');
+ const start=source.indexOf("app.post('/api/sales/spanish-callbacks/:id/move',auth");
+ assert.ok(start>=0);
+ const handler=source.slice(start,source.indexOf("if(!['owner','manager','caller'].includes",start));
+ for(const safeguard of ['managerReportedLanguage','ownerConfirmedLanguage','assigned_to','tenant_id','hasDnc','reportLanguageBarrier','SPANISH_HANDOFF_READBACK_UNCONFIRMED']) assert.ok(handler.includes(safeguard),safeguard);
+});
