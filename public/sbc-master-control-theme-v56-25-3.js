@@ -112,7 +112,12 @@
     panel.innerHTML='<div class="sbc-system-copy"><div class="sbc-system-icon">⚡</div><div><div class="sbc-system-title">SBC Automation Master Control</div><div id="sbcSystemMasterStatus" class="sbc-system-note">Checking authoritative recovery state…</div><button type="button" class="sbc-recovery-link" onclick="window.sbcNavigate?.(\'notifications\')">Open Notifications & Recovery Actions →</button></div></div><button id="sbcSystemMasterSwitch" class="sbc-switch" type="button" role="switch" aria-label="Toggle SBC automation" aria-checked="false" data-on="false" onclick="sbcToggleAutomationMaster()"></button>';
     content.prepend(panel);replayMasterUI();window.sbcRefreshMasterControl();
   }
-  function boot(){applyTheme(theme());mountTopButton();setTimeout(injectDashboardPanel,500);setInterval(function(){mountTopButton();injectDashboardPanel()},2000);setInterval(()=>window.sbcRefreshMasterControl(),30000)}
+  function ownerVisible(){return document.visibilityState!=='hidden'&&window.state?.me?.role==='owner';}
+  function pollMaster(){if(ownerVisible())return window.sbcRefreshMasterControl();}
+  function syncOwnerControls(){if(!ownerVisible())return;mountTopButton();injectDashboardPanel();}
+  function boot(){applyTheme(theme());syncOwnerControls();setTimeout(syncOwnerControls,500);setInterval(syncOwnerControls,2000);setInterval(pollMaster,30000);}
+  document.addEventListener('visibilitychange',()=>{if(ownerVisible()){syncOwnerControls();return pollMaster();}});
+  window.addEventListener('sbc:authenticated',()=>{syncOwnerControls();return pollMaster();});
   document.addEventListener('DOMContentLoaded',boot);
-  window.addEventListener('sbc:view-rendered',function(){setTimeout(injectDashboardPanel,50)});
+  window.addEventListener('sbc:view-rendered',function(){setTimeout(syncOwnerControls,50)});
 })();
