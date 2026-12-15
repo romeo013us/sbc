@@ -11,3 +11,28 @@ test('unauthenticated reads retain the public limit',async()=>{const h=harness()
 test('session-store failures cannot grant elevated read allowance',async()=>{let publicHits=0;const gate=P.create({publicLimit:(_q,_s,n)=>{publicHits++;n()},precheckLimit:(_q,_s,n)=>n(),sessionUser:async()=>{throw Error('SESSION_STORE_UNAVAILABLE')},hasCredential:()=>true});const req={method:'GET',originalUrl:'/api/bootstrap'};await new Promise((resolve,reject)=>gate.middleware(req,{},e=>e?reject(e):resolve()));assert.equal(publicHits,1);assert.equal(gate.consume(req),null);});
 
 test('HR and Academy roster reads use verified quota but writes and other HR routes retain original protection',async()=>{const h=harness();for(const url of ['/api/hr/overview','/api/hr/sales-compensation?month=2026-12','/api/hr/drafts','/api/v9/onboarding','/api/hr/employees/user_123','/api/sbc/academy-am/v1/owner/roster?lang=en']){assert(P.eligible({method:'GET',originalUrl:url}),url);assert(!P.eligible({method:'POST',originalUrl:url}),url);}assert(!P.eligible({method:'GET',originalUrl:'/api/hr/employees/user_123/profile'}));assert(!P.eligible({method:'GET',originalUrl:'/api/hr/employees/%2e%2e'}));const r=await h.request('a','/api/hr/overview');assert.equal(h.gate.consume(r.req).id,'a');await h.request('forged','/api/hr/employees/user_123');assert.deepEqual(h.stats(),[1,2,2]);});
+
+test('assigned-account read workflows use bounded authenticated allowance without relaxing writes',async()=>{
+ const h=harness();
+ for(const url of ['/api/v6606/crm/account-portfolios/mine','/api/v6606/crm/account-portfolios/followup-queue','/api/v6606/crm/account-portfolios/lead_123/history','/api/v6606/crm/account-portfolios/lead_123/call-history','/api/v6606/crm/account-portfolios/lead_123/call-readiness','/api/v6606/crm/account-portfolios/lead_123/call-preflight']){
+  assert(P.eligible({method:'GET',originalUrl:url}),url);
+  assert(!P.eligible({method:'POST',originalUrl:url}),url);
+ }
+ assert(!P.eligible({method:'GET',originalUrl:'/api/v6606/crm/account-portfolios/a%2Fb/history'}));
+ assert(!P.eligible({method:'GET',originalUrl:'/api/v6606/crm/account-portfolios/a/transfer'}));
+ for(const url of ['/api/v6606/crm/account-portfolios/mine','/api/v6606/crm/account-portfolios/lead_123/history']){
+  const r=await h.request('b',url);assert.equal(h.gate.consume(r.req).id,'b');
+ }
+ assert.equal((await h.request('b','/api/v6606/crm/account-portfolios/mine')).code,429);
+ assert.equal((await h.request('a','/api/v6606/crm/account-portfolios/mine')).code,200);
+});
+test('Miami business day drives AM follow-up dates even when employee is overseas',()=>{
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+ const source=fs.readFileSync(path.join(__dirname,'../public/sbc-account-manager-v1.js'),'utf8');
+ const start=source.indexOf(' const localToday='),end=source.indexOf('\n let pendingQuick=',start);
+ const miami=source.indexOf(' function miamiToday('),miamiEnd=source.indexOf('\n const amProducts=',miami);
+ const FakeDate=class extends Date{constructor(...a){super(...(a.length?a:['2026-12-15T22:30:00Z']));}getFullYear(){return 2026}getMonth(){return 11}getDate(){return 16}};
+ const today=vm.runInNewContext(source.slice(miami,miamiEnd)+source.slice(start,end)+'\nlocalToday',{Intl,Date:FakeDate});
+ assert.equal(today(),'2026-12-15');
+ assert.equal(source,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-manager-v1.js'),'utf8'));
+});
