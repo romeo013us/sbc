@@ -19,14 +19,14 @@
   if(form.dataset.saving==='yes')return false;
   if(state.portfolioStatus!=='verified'||!account)return false;
   const store=draftStore();
-  if(!store)return !['outcome','note','dueDate'].some(k=>String(form.elements[k]?.value||'').trim());
+  if(!store)return !['outcome','note','dueDate','callbackTime','callbackContact','callbackRole','callbackResponsibility','callbackProduct','callbackNextAction','callbackCorrection'].some(k=>String(form.elements[k]?.value||'').trim());
   if(!store.capture(account.id,form,pendingQuick))return false;
   account.outcomeDraftPending=store.has(account.id);
   return true;
  }
  function hasUnsavedQuickDraft(){
   const form=$('sbcManagerOutcomeForm');
-  return Boolean(quickDrafts?.count()||(state.view==='account'&&state.selected&&form&&!$('sbcManagerQuickActions')?.hidden&&['outcome','note','dueDate'].some(k=>String(form.elements[k]?.value||'').trim())));
+  return Boolean(quickDrafts?.count()||(state.view==='account'&&state.selected&&form&&!$('sbcManagerQuickActions')?.hidden&&['outcome','note','dueDate','callbackTime','callbackContact','callbackRole','callbackResponsibility','callbackProduct','callbackNextAction','callbackCorrection'].some(k=>String(form.elements[k]?.value||'').trim())));
  }
  window.addEventListener('beforeunload',event=>{if(state.portfolioStatus==='verified'&&hasUnsavedQuickDraft()){event.preventDefault();event.returnValue='';}});
  function updateQuickForm(){
@@ -38,6 +38,7 @@
   dateField.hidden=!['CONNECTED','FOLLOW_UP_REQUESTED'].includes(outcome);
   date.required=outcome==='FOLLOW_UP_REQUESTED';
   date.min=localToday();
+  const callbackFields=$('sbcCallbackBriefFields');if(callbackFields)callbackFields.hidden=outcome!=='FOLLOW_UP_REQUESTED';
   if(dateField.hidden)date.value='';
   const status=$('sbcQuickStatus');
   if(status&&status.dataset.saved!=='yes')status.textContent=outcome==='DO_NOT_CONTACT'?
@@ -122,6 +123,7 @@
   if(body.outcome==='SPANISH_CALLBACK'){await reportSpanishBarrier(account.id);return;}
   const due=String(form.elements.dueDate.value||'');
   if(due&&['CONNECTED','FOLLOW_UP_REQUESTED'].includes(body.outcome))body.dueDate=due;
+  if(body.outcome==='FOLLOW_UP_REQUESTED')body.callbackBrief=Object.fromEntries(Object.entries({time:'callbackTime',contactName:'callbackContact',contactRole:'callbackRole',responsibility:'callbackResponsibility',product:'callbackProduct',nextAction:'callbackNextAction',businessCorrection:'callbackCorrection'}).map(([key,field])=>[key,String(form.elements[field]?.value||'').trim()]));
   if(!['CONNECTED','NO_ANSWER','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(body.outcome)||
    !body.note.length||body.note.length>1000||revenuePlays.some(([title])=>body.note===title+':')||(body.outcome==='FOLLOW_UP_REQUESTED'&&!body.dueDate)){
    window.SBCCallCommand?.failed(String(account.id));status.textContent='Choose an outcome, write a clear account note, and supply the required date.';
@@ -174,16 +176,29 @@ function bindFollowup360(){
  const host=$('sbcAmFollowup360Results'),refreshBtn=$('sbcAmFollowup360Refresh');if(!host||!refreshBtn)return;
  let epoch=0,loading=false;
  async function refresh(){
-  const n=++epoch;if(state.portfolioStatus!=='verified'||state.role!=='account_manager'){host.textContent='Verified Account Manager portfolio required.';return;}
+  const n=++epoch;if(state.portfolioStatus!=='verified'||!['owner','account_manager'].includes(state.role)){host.textContent='Verified owner or Account Manager portfolio required.';return;}
+  const role=state.role;
   loading=true;refreshBtn.disabled=true;host.textContent='Reading current CRM commitments…';
-  const original=state.accounts,current=()=>n===epoch&&host.isConnected&&state.accounts===original&&state.portfolioStatus==='verified'&&state.role==='account_manager';
+  const original=state.accounts,current=()=>n===epoch&&host.isConnected&&state.accounts===original&&state.portfolioStatus==='verified'&&state.role===role;
   try{
    const d=await api('/api/v6606/crm/account-portfolios/followup-queue');
    if(!current())return;
    if(d?.schema!=='SBC_AM_FOLLOWUP_V1'||d.readOnly!==true||d.contactAuthorized!==false||!Array.isArray(d.items)||!Array.isArray(d.held)||!Array.isArray(d.unscheduledQuotes)||!d.counts)throw Error('FOLLOWUP_EVIDENCE_UNVERIFIED');
-   const owned=new Set(state.accounts.map(a=>String(a.id))),rows=d.items.filter(a=>owned.has(String(a.id))),quote=d.unscheduledQuotes.filter(a=>owned.has(String(a.id))),held=d.held.filter(a=>owned.has(String(a.id)));
+   const owned=new Set(state.accounts.map(a=>String(a.id))),inScope=a=>role==='owner'||owned.has(String(a.id)),rows=d.items.filter(inScope),quote=d.unscheduledQuotes.filter(inScope),held=d.held.filter(inScope);
    const label={overdue:'Overdue · owner review',dueToday:'Due today',upcoming:'Upcoming'};
-   const card=a=>'<article class="account-card"><strong>'+escapeHtml(a.businessName)+'</strong><p>'+escapeHtml(label[a.priority]||'Quote-stage review')+' · '+escapeHtml(a.dueDate||'No commitment date')+' · '+escapeHtml(a.stage)+'</p><button type="button" class="button secondary" data-am-open="'+escapeHtml(a.id)+'">Open account</button>'+(a.dueDate?'<button type="button" class="button secondary" data-followup-complete="'+escapeHtml(a.id)+'" data-expected-date="'+escapeHtml(a.dueDate)+'">Mark resolved</button>':'')+'</article>';
+   const names=new Map((d.managers||[]).map(m=>[String(m.managerId),String(m.name||m.managerId)]));
+   const card=a=>{
+    const brief=a.callbackBrief&&typeof a.callbackBrief==='object'?a.callbackBrief:null;
+    const detail=brief?'<p><strong>Last recorded callback:</strong> '+escapeHtml(brief.time?brief.time+' ET':'Time unconfirmed')+' · '+escapeHtml(brief.responsibility==='owner_help'?'Owner assistance requested — not yet accepted':'Account Manager responsibility')+'</p>'+
+     '<p><strong>Contact:</strong> '+escapeHtml(brief.contactName||'Unknown')+' · '+escapeHtml(brief.contactRole||'unknown')+'</p>'+
+     '<p><strong>Conversation:</strong> '+escapeHtml(brief.summary||'Not recorded')+'</p>'+
+     '<p><strong>Product / need:</strong> '+escapeHtml(brief.product||'Not yet established')+'</p>'+
+     (brief.businessCorrection?'<p><strong>Reported correction (verify):</strong> '+escapeHtml(brief.businessCorrection)+'</p>':'')+
+     '<p><strong>Next action:</strong> '+escapeHtml(brief.nextAction||'Confirm decision-maker and discovery')+'</p><p class="muted">Recorded by '+escapeHtml(brief.recordedBy||'SBC team')+' · callback request, not a confirmed appointment.</p>':'<p class="muted">No structured callback brief recorded for this commitment.</p>';
+    return '<article class="account-card"><strong>'+escapeHtml(a.businessName)+'</strong><p>'+escapeHtml(label[a.priority]||'Quote-stage review')+' · '+escapeHtml(a.dueDate||'No commitment date')+' · '+escapeHtml(a.stage)+' · '+escapeHtml(names.get(String(a.managerId))||'Assigned manager')+'</p>'+detail+
+     (owned.has(String(a.id))?'<button type="button" class="button secondary" data-am-open="'+escapeHtml(a.id)+'">Open account</button>':'<p class="muted">Open this business from the owner CRM; it is outside the loaded account list.</p>')+
+     (role==='account_manager'&&a.dueDate?'<button type="button" class="button secondary" data-followup-complete="'+escapeHtml(a.id)+'" data-expected-date="'+escapeHtml(a.dueDate)+'">Mark resolved</button>':'')+'</article>';
+   };
    const due=rows.filter(a=>a.priority!=='upcoming'),upcoming=rows.filter(a=>a.priority==='upcoming');
    host.innerHTML='<p><strong>'+escapeHtml(d.today)+' · Miami business date</strong> · '+escapeHtml(d.counts.overdue)+' overdue · '+escapeHtml(d.counts.dueToday)+' due today · '+escapeHtml(d.counts.upcoming)+' upcoming · '+escapeHtml(d.counts.held)+' held</p>'+
     '<h4>Due commitments</h4>'+(due.length?due.map(card).join(''):'<p>No due commitments in your loaded accounts.</p>')+
@@ -490,7 +505,7 @@ function bindFollowup360(){
   document.querySelectorAll('main .view').forEach(el=>el.hidden=el.id!==`view-${view}`);
   $('pageTitle').textContent=view==='account'?($('detailTitle').textContent||'Account workspace'):(document.querySelector(`[data-view="${view}"] span`)?.textContent||view);
   const guide=$('sbcPolicyGuide');if(guide){if(view==='resources')guide.open=true;else guide.open=false;}
-  if(view==='social'&&state.portfolioStatus==='verified')socialLoad().catch(showSocialUnavailable);if(view==='handoffs'&&state.portfolioStatus==='verified')void loadHandoffs();if(['today','pipeline','followups'].includes(view))renderProfessionalWorkspace();if(view==='followups'&&state.portfolioStatus==='verified'&&state.role==='account_manager')void refreshFollowup360?.();if(view==='playbook')renderProductPlaybook();
+  if(view==='social'&&state.portfolioStatus==='verified')socialLoad().catch(showSocialUnavailable);if(view==='handoffs'&&state.portfolioStatus==='verified')void loadHandoffs();if(['today','pipeline','followups'].includes(view))renderProfessionalWorkspace();if(view==='followups'&&state.portfolioStatus==='verified'&&['owner','account_manager'].includes(state.role))void refreshFollowup360?.();if(view==='playbook')renderProductPlaybook();
  }
  function accountOptions(){return state.accounts.map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(a.businessName)}</option>`).join('');}
  async function salesJson(path,options={}){
