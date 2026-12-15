@@ -20,3 +20,20 @@ test('closed shift counts paid lunch but never authorizes payroll',()=>{
  const r=build({date,tenantId,users,calls:[],outcomes:[],shifts:[{id:'s',tenantId:5,userId:'m',clockIn:'2026-12-14T15:00:00Z',clockOut:'2026-12-14T21:00:00Z',breaks:[{kind:'paid_lunch',paid:true,start:'2026-12-14T18:00:00Z',end:'2026-12-14T18:30:00Z'}]}],now});
  assert.equal(r.managers[0].shift.paidMinutes,360);assert.equal(r.managers[0].shift.workMinutes,330);assert.equal(r.payrollAuthorized,false);
 });
+
+
+test('daily execution report does not count future events within the current Miami day',()=>{
+ const future='2026-12-15T04:00:00Z';
+ assert.equal(day(future),date);
+ const r=build({date,tenantId,users,calls:[call,{...call,id:'future-call',createdAt:future}],outcomes:[outcome,{...outcome,recordId:'future-manual',createdAt:future}],shifts:[],now});
+ assert.equal(r.managers[0].calls.attempts,1);
+ assert.equal(r.managers[0].manual.total,1);
+ assert.deepEqual(r.evidenceHolds,{futureCalls:1,futureManualOutcomes:1});
+ assert.equal(r.managers[0].collectedCents,null);
+});
+test('contradictory tenant metadata is rejected rather than credited to another manager',()=>{
+ for(const item of [{...outcome,tenantId:7},{...outcome,tenant_id:7},{...outcome,tenantId:5,tenant_id:7}]){
+  assert.throws(()=>build({date,tenantId,users,calls:[],outcomes:[item],shifts:[],now}),/INVALID_MANUAL_EVIDENCE/);
+ }
+ assert.throws(()=>build({date,tenantId,users,calls:[{...call,tenant_id:7}],outcomes:[],shifts:[],now}),/INVALID_CALL_TENANT/);
+});
