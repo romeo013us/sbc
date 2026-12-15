@@ -144,3 +144,25 @@ test('saved callback uses assigned navigation and never opens another account be
  assert.match(code.slice(start,end),/nextAssignedAccountId\(current\.accounts,id/);
  assert.match(code.slice(start,end),/if\(!coordinator\.confirm\(id\)\)/);
 });
+
+test('both next buttons navigate assigned accounts despite zero review-ready records, after save confirmation where required',()=>{
+ const source=read('public/sbc-call-command-v1.js'),vm=require('node:vm');
+ const calls=[],notices={textContent:''},handlers={};
+ const form={dataset:{},elements:{outcome:{value:''},note:{value:''},dueDate:{value:''}},closest:()=>null,reportValidity:()=>true,requestSubmit(){calls.push('submit')}};
+ const nextName={textContent:''},nextButton={disabled:false};
+ const host={hidden:false,innerHTML:'',className:'',setAttribute(){},addEventListener(n,fn){handlers[n]=fn},querySelector:()=>nextName,querySelectorAll:()=>[nextButton],replaceChildren(){}};
+ const nodes={accountDetail:{insertBefore(){}},sbcManagerOutcomeForm:form,sbcCallCommandStatus:notices};
+ const window={document:{getElementById:id=>nodes[id]||null,createElement(){nodes.sbcCallCommandV1=host;return host;}},SBCCallCommandLiveV3:{isBusy:()=>false,open(){},close(){}}};
+ vm.runInNewContext(source,{window});
+ const C=window.SBCCallCommand;
+ const rows=['a','b','c'].map(id=>({id,businessName:id,phone:'3055550101',callQueueEligible:false,callQueueReason:'RESEARCH_UNVERIFIED'}));
+ const open=id=>C.open({account:rows.find(a=>a.id===id),accounts:rows,role:'account_manager',onNext:next=>{calls.push(next);open(next)},onDefer:()=>true});
+ const click=action=>handlers.click({target:{closest:()=>({dataset:{sbcCc:action}})}});
+ open('a');form.elements.outcome.value='NO_ANSWER';form.elements.note.value='No answer';
+ click('save-next');assert.deepEqual(calls,['submit']);
+ C.saved('wrong');assert.deepEqual(calls,['submit']);
+ form.elements.outcome.value='';form.elements.note.value='';
+ C.saved('a');assert.deepEqual(calls,['submit','b']);
+ C.saved('b');assert.equal(nextButton.disabled,false);click('next');assert.deepEqual(calls,['submit','b','c']);
+ click('next');assert.deepEqual(calls,['submit','b','c']);assert.match(notices.textContent,/No more unworked assigned accounts/);
+});
