@@ -24,14 +24,18 @@ function examine({tenantId,customerId='',quoteId='',clientRequestId='',total,quo
  if(requestId&&!ID_RE.test(requestId))return fail(422,'SALES_ORDER_REQUEST_ID_INVALID');
  if(qid&&(qid.length>100||!/^[-A-Za-z0-9_]+$/.test(qid)))return fail(422,'QUOTE_ID_INVALID');
  if(cid){
-  const customer=customers.find(c=>norm(c.id)===cid&&Number(c.tenantId)===tenant);
+  const matches=customers.filter(c=>norm(c.id)===cid&&Number(c.tenantId)===tenant);
+  if(matches.length>1)return fail(409,'CUSTOMER_IDENTITY_CONFLICT');
+  const customer=matches[0];
   if(!customer)return fail(404,'CUSTOMER_NOT_FOUND_IN_TENANT');
   // A salesperson must not silently replace another customer's contact identity.
   if(buyer&&norm(customer.email).toLowerCase()&&buyer!==norm(customer.email).toLowerCase())
    return fail(409,'CUSTOMER_EMAIL_MISMATCH');
  }
  if(qid){
-  const quote=quotes.find(q=>norm(q.id)===qid&&Number(q.tenantId)===tenant);
+  const matches=quotes.filter(q=>norm(q.id)===qid&&Number(q.tenantId)===tenant);
+  if(matches.length>1)return fail(409,'QUOTE_IDENTITY_CONFLICT');
+  const quote=matches[0];
   if(!quote)return fail(404,'QUOTE_NOT_FOUND_IN_TENANT');
   if(!cid||!norm(quote.customerId)||norm(quote.customerId)!==cid)
    return fail(409,'QUOTE_CUSTOMER_LINK_REQUIRED');
@@ -39,8 +43,11 @@ function examine({tenantId,customerId='',quoteId='',clientRequestId='',total,quo
   if(cents(quote.total)!==amount)return fail(409,'QUOTE_ORDER_AMOUNT_MISMATCH');
  }
  const tenantOrders=orders.filter(o=>Number(o.tenantId)===tenant);
- const byQuote=qid?tenantOrders.find(o=>norm(o.quoteId)===qid):null;
- const byRequest=requestId?tenantOrders.find(o=>savedRequestId(o)===requestId):null;
+ const quoteMatches=qid?tenantOrders.filter(o=>norm(o.quoteId)===qid):[];
+ const requestMatches=requestId?tenantOrders.filter(o=>savedRequestId(o)===requestId):[];
+ if(quoteMatches.length>1||requestMatches.length>1)return fail(409,'ORDER_REFERENCE_CONFLICT');
+ const byQuote=quoteMatches[0]||null;
+ const byRequest=requestMatches[0]||null;
  if(byQuote&&byRequest&&byQuote.id!==byRequest.id)return fail(409,'ORDER_REFERENCE_CONFLICT');
  const existing=byQuote||byRequest;
  if(existing){
@@ -49,7 +56,9 @@ function examine({tenantId,customerId='',quoteId='',clientRequestId='',total,quo
   if(requestId&&savedRequestId(existing)&&savedRequestId(existing)!==requestId)
    return fail(409,'ORDER_IDEMPOTENCY_CONFLICT');
   if(cents(existing.price)!==amount)return fail(409,'ORDER_IDEMPOTENCY_CONFLICT');
-  const linkedCustomer=customers.find(c=>norm(c.id)===norm(existing.customerId)&&Number(c.tenantId)===tenant);
+  const linked=customers.filter(c=>norm(c.id)===norm(existing.customerId)&&Number(c.tenantId)===tenant);
+  if(linked.length>1)return fail(409,'CUSTOMER_IDENTITY_CONFLICT');
+  const linkedCustomer=linked[0];
   if(!linkedCustomer||buyer&&norm(linkedCustomer.email).toLowerCase()!==buyer)
    return fail(409,'ORDER_IDEMPOTENCY_CONFLICT');
   return Object.freeze({ok:true,existing});
