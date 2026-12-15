@@ -24,8 +24,11 @@
     return false;
   }finally{sbcAgentOSInFlight=false}}
   window.sbcAgentOSRefresh=load;
-  document.addEventListener('DOMContentLoaded',()=>setTimeout(load,1200));
-  setInterval(()=>{if(document.visibilityState==='visible'&&window.state?.me)load()},60000);
+  function autoRead(){if(document.visibilityState!=='visible'||window.state?.me?.role!=='owner'||document.documentElement?.dataset?.sbcFocusMode==='focus')return;return load();}
+  document.addEventListener('DOMContentLoaded',()=>setTimeout(autoRead,1200));
+  window.addEventListener('sbc:authenticated',autoRead);
+  document.addEventListener('visibilitychange',autoRead);
+  setInterval(autoRead,60000);
 })();
 
 // SBC_V6639_PUBLISHED_READ_POLL_GUARD
