@@ -596,7 +596,7 @@ function register(app,{auth,getContext}){
   const uid=actor.role==='owner'?null:String(actor.id);
   let conn;try{
    conn=await x.ctx.mysqlPool.getConnection();
-   const [rows]=await conn.query('SELECT id,business_name,status,assigned_to,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=?'+(uid===null?'':' AND assigned_to=?')+' ORDER BY id ASC LIMIT 5001',uid===null?[x.tenant]:[x.tenant,uid]);
+   const [rows]=await conn.query('SELECT id,business_name,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=?'+(uid===null?'':' AND assigned_to=?')+' ORDER BY id ASC LIMIT 5001',uid===null?[x.tenant]:[x.tenant,uid]);
    const data=Followup.build({rows,customers:x.ctx.db?.customers,users:x.ctx.db?.users,tenantId:x.tenant,managerId:uid});
    return res.json({ok:true,data});
   }catch{return fail(res,503,'FOLLOWUP_QUEUE_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
@@ -693,7 +693,7 @@ function register(app,{auth,getContext}){
    }
    res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,id,assignedTo:String(c.assigned_to||''),status:String(c.status||''),
-    followUp:c.follow_up||null,...research,
+    followUp:c.follow_up||null,...(['owner','account_manager'].includes(req.user.role)?{callbackBrief:Followup.lastCallbackBrief(c,Followup.dueDate(c.follow_up))}:{}),...research,
     ...(['owner','account_manager'].includes(req.user.role)?{profile:{businessName:String(c.business_name||'').slice(0,220),contactName:String(c.contact_name||'').slice(0,200),email:String(c.email||'').slice(0,320),phone:String(c.phone||'').slice(0,80),website:String(c.website||'').slice(0,500),industry:String(c.industry||'').slice(0,160),address:String(c.address||'').slice(0,500)}}:{}),
     notes:notes.filter(n=>n&&typeof n==='object').slice(0,25).map(n=>({
       id:String(n.id||''),authorName:String(n.authorName||'SBC team').slice(0,160),
@@ -793,7 +793,7 @@ function register(app,{auth,getContext}){
   const x=context(req,res,true);if(x.denied)return;
   if(!['owner','account_manager'].includes(req.user.role)||req.user.active===false)
    return fail(res,403,'ACCOUNT_MANAGER_ROLE_REQUIRED');
-  let id,requestId,outcome,note,dueDate=null,fingerprint;
+  let id,requestId,outcome,note,dueDate=null,fingerprint,callbackBrief=null;
   try{
    id=safeId(req.params.id);
    requestId=String(req.body?.requestId||'');
@@ -810,7 +810,8 @@ function register(app,{auth,getContext}){
     dueDate=validateDueDate(req.body.dueDate);
    }
    if(outcome==='FOLLOW_UP_REQUESTED'&&!dueDate)throw Error('ACCOUNT_FOLLOW_UP_DATE_REQUIRED');
-   fingerprint=createHash('sha256').update(JSON.stringify([outcome,note,dueDate])).digest('hex');
+   if(req.body.callbackBrief!=null){if(outcome!=='FOLLOW_UP_REQUESTED'||!dueDate)throw Error('CALLBACK_BRIEF_INVALID');callbackBrief=Followup.callbackBrief(req.body.callbackBrief,dueDate);}
+   fingerprint=createHash('sha256').update(JSON.stringify(callbackBrief?[outcome,note,dueDate,callbackBrief]:[outcome,note,dueDate])).digest('hex');
   }catch(error){return fail(res,400,String(error.message||error))}
   try{
    const result=await withTx(x.ctx,async conn=>{
@@ -848,7 +849,7 @@ function register(app,{auth,getContext}){
     const record={id:'anote_'+randomUUID().replace(/-/g,''),customerId:id,
      requestId,fingerprint,outcome,createdAt,authorId:actor,
      authorName:String(req.user.name||req.user.username||'SBC Account Manager').slice(0,160),
-     note,followUp:dueDate,retryNotBefore,source:'MANUAL_MANAGER_REPORTED'};
+     note,followUp:dueDate,retryNotBefore,...(callbackBrief?{callbackBrief}:{}),source:'MANUAL_MANAGER_REPORTED'};
     const notes=[record,...previous].slice(0,100),at=stamp();
     const [saved]=await conn.query(
      'UPDATE sbc_customers SET account_notes_json=?,status=?,follow_up=?,updated_at=? WHERE tenant_id=? AND id=? AND assigned_to=?',
@@ -856,7 +857,7 @@ function register(app,{auth,getContext}){
     if(saved?.affectedRows!==1)throw Error('ACCOUNT_INTERACTION_NOT_PERSISTED');
     const activity=eventData(id,'account_manual_interaction','Account Manager manually recorded interaction outcome',
      {requestId,recordId:record.id,outcome,followUp:dueDate,assignedTo:assigned,
-      actorId:actor,createdAt,retryNotBefore,manualEntry:true,contactSent:false,phoneCallPlaced:false},
+      actorId:actor,createdAt,retryNotBefore,...(callbackBrief?{callbackBrief}:{}),manualEntry:true,contactSent:false,phoneCallPlaced:false},
      x.tenant);
     await conn.query(activity.sql,activity.params);
     return {status:200,duplicate:false,record,notes,outcome,accountStatus:nextStatus,
