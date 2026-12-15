@@ -47,3 +47,17 @@ test('matching open research assignment can receive worksheet evidence without c
  }
  assert.notEqual(plan(tsv([line('c1')]),{tasks:[task],persistedTasks:[]}).items[0].state,'READY_FOR_EXISTING_ASSIGNMENT');
 });
+
+test('legacy intelligence uses recorded capture evidence and never counts unpaid/test orders as fulfillment',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
+ const s=read('server.js'),a=s.indexOf("app.get('/api/intelligence',auth"),b=s.indexOf('// SBC_OWNER_CRM_EXPORT_SCOPE',a),route=s.slice(a,b);
+ assert.match(route,/TRUTH\.paidSummary/);
+ assert.match(route,/grossContribution=null/);
+ assert.match(route,/fulfillmentAging=paidOrders\.filter/);
+ assert.match(route,/healthList=customers\.filter/);
+ const bi=read('public/bi.js');
+ assert.equal(bi,read('browser_public/bi.js'));
+ assert.match(bi,/Verified paid orders/);
+ assert.match(bi,/Unverified/);
+});
