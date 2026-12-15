@@ -1,0 +1,63 @@
+'use strict';
+// Review-only import of Lorna's Phone research worksheet. No CRM writes or outreach.
+const {createHash}=require('node:crypto');
+const Evidence=require('./sbc-phone-research-evidence.cjs');
+const Phone=require('./sbc-call-command-voice-preflight-v2.cjs');
+const H=require('./sbc-phone-recovery-v66137.cjs');
+const HEAD=['#','Action','Business','City and ZIP','Status','Verified phone','Public source URL','Checked on','Find listing','CRM ID','Industry','Possible phone • unverified','Source or caution','Research notes'];
+const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+const text=x=>String(x??'').trim();
+const name=x=>text(x).replace(/\s+/g,' ').toLowerCase();
+const scope=(x,t)=>x&&Number(x.tenantId??x.tenant_id)===t&&!(x.tenantId!=null&&x.tenant_id!=null&&Number(x.tenantId)!==Number(x.tenant_id));
+function parse(input){
+ if(typeof input!=='string'||!input.length||input.length>750000)throw Error('RESEARCH_INPUT_LIMIT');
+ const rows=[];let row=[],cell='',quoted=false,closed=false;
+ const end=()=>{row.push(cell);cell='';closed=false;};
+ const next=()=>{end();if(row.some(x=>text(x)))rows.push(row);row=[];};
+ for(let i=0;i<input.length;i++){const c=input[i];
+  if(quoted){if(c==='"'){if(input[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}}else cell+=c;continue;}
+  if(c==='\t'){end();continue;}
+  if(c==='\n'||c==='\r'){if(c==='\r'&&input[i+1]==='\n')i++;next();continue;}
+  if(closed)throw Error('RESEARCH_TSV_INVALID');
+  if(c==='"'&&!cell){quoted=true;continue;}
+  cell+=c;
+ }
+ if(quoted)throw Error('RESEARCH_TSV_INVALID');next();
+ if(rows.length<2||rows.length>501||JSON.stringify(rows[0].map(text))!==JSON.stringify(HEAD)||rows.slice(1).some(r=>r.length!==14))throw Error('RESEARCH_HEADER_OR_ROW_INVALID');
+ return rows.slice(1);
+}
+function date(v){const s=text(v);if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s;
+ if(!/^[A-Za-z]{3,9} \d{1,2}, \d{4}$/.test(s))throw Error('RESEARCH_DATE_INVALID');
+ const d=new Date(s+' UTC');if(!Number.isFinite(+d))throw Error('RESEARCH_DATE_INVALID');return d.toISOString().slice(0,10);}
+function plan({input,tenant,customers,rows,tasks,stamp}){
+ if(!Number.isSafeInteger(tenant)||tenant<1||!Array.isArray(customers)||!Array.isArray(rows)||rows.length>5000||rows.some(r=>!scope(r,tenant))||!Array.isArray(tasks))throw Error('RESEARCH_SCOPE_UNVERIFIED');
+ const records=parse(input),ids=new Map(),phones=new Map();
+ for(const r of records){const id=text(r[9]),p=Phone.phone(text(r[5]));ids.set(id,(ids.get(id)||0)+1);if(p&&r[4]==='Verified')phones.set(p,(phones.get(p)||0)+1);}
+ const matches=(list,id)=>list.filter(x=>scope(x,tenant)&&String(x.id)===id);
+ const items=records.map(r=>{
+  const id=text(r[9]),business=text(r[2]),result=text(r[4]),p=Phone.phone(text(r[5]));
+  const item={customerId:id,businessName:business,reportedStatus:result,state:'REPORTED_EXCEPTION',contactAuthorized:false};
+  const hold=state=>({...item,state});
+  if(!/^[A-Za-z0-9_.:-]{1,80}$/.test(id)||!business||ids.get(id)!==1)return hold('DUPLICATE_OR_INVALID_ID');
+  if(result==='Open')return hold('NOT_RESEARCHED');
+  if(result!=='Verified')return item;
+  if(!p||phones.get(p)!==1)return hold('INVALID_OR_DUPLICATE_PHONE');
+  const cr=matches(customers,id),rr=matches(rows,id);
+  if(cr.length!==1||rr.length!==1)return hold('CRM_MATCH_REQUIRED');
+  const c=cr[0],row=rr[0];
+  if(name(c.businessName)!==name(business)||name(row.business_name)!==name(business)||text(c.assignedTo??c.assigned_to)!==text(row.assigned_to)||name(c.status)!==name(row.status)||text(c.phone)!==text(row.phone)||c._recoveryProjection)return hold('CRM_RECONCILIATION_REQUIRED');
+  if(c.doNotContact||c.doNotCall||c.salesSuppressed||c.optedOut||c.emailOptOut||c.smsOptOut||c.sbcSmsOptOut||c.test||c.isTestRecord||H.isHeld(c)||!['new','lead','prospect','qualified','contacted','customer'].includes(name(c.status)))return hold('RESTRICTED');
+  if(text(c.phone))return hold(Phone.phone(c.phone)===p?'ALREADY_MATCHES':'EXISTING_PHONE_REVIEW');
+  if(rows.some(x=>String(x.id)!==id&&Phone.phone(x.phone)===p)||customers.some(x=>scope(x,tenant)&&String(x.id)!==id&&Phone.phone(x.phone)===p))return hold('DUPLICATE_CRM_PHONE');
+  if(tasks.some(t=>scope(t,tenant)&&String(t.customerId)===id&&t.phoneResearchHandoff===true))return hold('EXISTING_RESEARCH_TASK');
+  try{
+   const url=new URL(text(r[6]));url.hash='';
+   const notes=('Researcher-reported worksheet result. Listed location: '+text(r[3])+'. '+text(r[13])).replace(/\t/g,' ').slice(0,1000);
+   const evidence=Evidence.validate({outcome:'FOUND',phone:p,sourceUrl:url.href,checkedDate:date(r[7]),notes,businessName:business},stamp);
+   return {...item,state:'READY_FOR_OWNER_REVIEW',managerId:text(row.assigned_to),evidence};
+  }catch{return hold('EVIDENCE_REVIEW_REQUIRED');}
+ });
+ const counts={};for(const i of items)counts[i.state]=(counts[i.state]||0)+1;
+ return {items,counts,revision:hash([tenant,items]),contactAuthorized:false};
+}
+module.exports={parse,plan};
