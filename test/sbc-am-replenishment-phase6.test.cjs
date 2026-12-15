@@ -114,3 +114,32 @@ test('refill requires durable assignment and audit readback before updating the 
   if(priorScope===undefined)delete process.env.SBC_AM_AUTO_REPLENISH_SCOPE;else process.env.SBC_AM_AUTO_REPLENISH_SCOPE=priorScope;
  }
 });
+
+
+test('owner allocation preview and automatic refill agree on fresh sales-ready work across Miami midnight',()=>{
+ const {planAllocation}=require('../routes/account-portfolios-v1.cjs');
+ const at=Date.parse('2026-12-15T02:00:00Z'); // still December 14 in Miami
+ const rows=[
+  row('fresh'),row('worked','',{account_notes_json:note('NO_ANSWER','2026-12-14T22:00:00Z')}),
+  row('future','',{follow_up:'2026-12-15'}),row('broken','',{account_notes_json:'{invalid'}),
+  row('relationship','',{account_notes_json:note('CONNECTED','2026-12-12T18:00:00Z')}),
+  row('wrong-number','',{account_notes_json:note('BAD_NUMBER','2026-12-12T18:00:00Z')}),
+  row('due','',{follow_up:'2026-12-14'}),row('assigned','m',{follow_up:'2026-12-14'})
+ ];
+ const customers=rows.map(r=>customer(r.id,r.assigned_to));
+ const users=[{id:'m',tenantId:1,role:'account_manager',active:true}];
+ const args={rows,customers,users,callLogs:[],tenantId,now:at};
+ const preview=planAllocation({...args,limit:100});
+ const refill=replenishmentPlan({...args,managerId:'m',lowWater:2,target:10});
+ assert.deepEqual(preview.managers[0].accountIds,['due','fresh']);
+ assert.deepEqual(refill.accountIds,preview.managers[0].accountIds);
+ assert.equal(preview.totalEligible,2);
+ assert.equal(preview.managers[0].overdue,0,'today is not overdue in Miami');
+ assert.equal(preview.holds.ALREADY_WORKED_TODAY,1);
+ assert.equal(preview.holds.FUTURE_FOLLOWUP,1);
+ assert.equal(preview.holds.INTERACTION_EVIDENCE_UNREADABLE,1);
+ assert.equal(preview.holds.RELATIONSHIP_REVIEW,1);
+ assert.equal(preview.holds.CONTACT_RESTRICTED,1);
+ assert.equal(preview.coverage.held,5);
+ assert.equal(preview.executionAllowed,false);
+});
