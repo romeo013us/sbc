@@ -34,7 +34,9 @@ function validateDueDate(value){
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))throw Error('FOLLOW_UP_DATE_INVALID');
  const t=Date.parse(value+'T00:00:00.000Z');
  if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==value)throw Error('FOLLOW_UP_DATE_INVALID');
- if(t<Date.now()-86400000||t>Date.now()+366*86400000*3)throw Error('FOLLOW_UP_DATE_INVALID');
+ const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+ const day=['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');
+ if(value<day||t>Date.parse(day+'T00:00:00.000Z')+366*86400000*3)throw Error('FOLLOW_UP_DATE_INVALID');
  return value;
 }
 const stamp=()=>new Date().toISOString().slice(0,19).replace('T',' ');
