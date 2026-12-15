@@ -34,3 +34,16 @@ test('quoted tabs, multiline notes, and exact header accepted; malformed inputs 
  assert.throws(()=>plan('not a sheet'));
  assert.throws(()=>plan(tsv([line('c1')]).replace('CRM ID','Unknown ID')));
 });
+
+test('matching open research assignment can receive worksheet evidence without creating a duplicate',()=>{
+ const task={id:'t1',tenantId:1,customerId:'c1',assignedTo:'r1',phoneResearchHandoff:true,contactAuthorized:false,status:'Open'};
+ const p=plan(tsv([line('c1')]),{tasks:[task],persistedTasks:[{...task}]});
+ assert.equal(p.items[0].state,'READY_FOR_EXISTING_ASSIGNMENT');
+ assert.equal(p.items[0].taskId,'t1');
+ assert.equal(p.items[0].researcherId,'r1');
+ assert.equal(task.status,'Open');
+ for(const changed of [{...task,status:'In Progress'},{...task,assignedTo:'r2'},{...task,researchDecision:{decision:'RECORD_NO_CHANGE'}}]){
+  assert.notEqual(plan(tsv([line('c1')]),{tasks:[task],persistedTasks:[changed]}).items[0].state,'READY_FOR_EXISTING_ASSIGNMENT');
+ }
+ assert.notEqual(plan(tsv([line('c1')]),{tasks:[task],persistedTasks:[]}).items[0].state,'READY_FOR_EXISTING_ASSIGNMENT');
+});
