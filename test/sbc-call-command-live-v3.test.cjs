@@ -71,6 +71,7 @@ test('configured human-click calling is operational by default; explicit stop st
 test('call console translates backend gates into staff actions',()=>{
  const ui=require('../public/sbc-call-command-live-v3.js');
  assert.equal(ui.readableReason('ACADEMY_CERTIFICATION_REQUIRED'),'Complete Academy 360 certification before calling.');
+ assert.match(ui.readableReason('SPANISH_HANDOFF_REQUIRED'),/Spanish Call Station/);
  assert.equal(ui.readableReason('SPANISH_CALLBACK_NOT_DUE'),'This Spanish callback is scheduled for a later time.');
  assert.match(ui.statusText({ok:true,liveCallAvailable:false,reasons:['PHONE_INVALID']}),/Enter a valid business phone number/);
  assert.doesNotMatch(ui.statusText({ok:true,liveCallAvailable:true}),/approv|verif/i);
