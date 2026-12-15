@@ -97,3 +97,31 @@ test('owner-imported report holds one slot while the next missing number is assi
  imported.researchEvidence.contactAuthorized=true;
  await assert.rejects(run(),/RESEARCH_TASK_CONFLICT/);assert.equal(writes,2);
 });
+
+
+test('autonomous phone research respects existing manual and imported handoffs by customer, not only canonical task ID',async()=>{
+ const db=portfolio(4,3);
+ const legacy=(id,customerId,extra={})=>({id,tenantId:1,customerId,type:'Research',phoneResearchHandoff:true,contactAuthorized:false,status:'Open',assignedTo:'lorna',createdBy:'owner',...extra});
+ const manual=legacy('manual-a','acct0'),imported=legacy('imported-b','acct1',{status:'Completed'}),foreign=legacy('foreign','acct2',{tenantId:2});
+ db.tasks=[manual,imported,foreign];
+ let durable=structuredClone(db.tasks),writes=0;
+ const pool={query:async sql=>sql.includes('sbc_customers')?[db.rows]:[[{tasks:durable}]]};
+ const run=()=>R.cycle({pool,tenant:1,getDb:()=>db,canWrite:()=>true,serialize:fn=>fn(),save:async()=>{writes++;durable=structuredClone(db.tasks);}});
+ const result=await run();
+ assert.equal(result.created,1);
+ assert.equal(result.held,2);
+ assert.equal(db.tasks[0].customerId,'acct2','a foreign tenant task does not block this tenant');
+ assert.equal(db.tasks.filter(t=>t.tenantId===1&&t.customerId==='acct0').length,1);
+ assert.equal(db.tasks.filter(t=>t.tenantId===1&&t.customerId==='acct1').length,1);
+ assert.equal(writes,1);
+ assert.equal(manual.status,'Open');assert.equal(imported.status,'Completed');
+ assert.ok(db.tasks.every(t=>t.contactAuthorized===false));
+});
+test('a durable-only manual handoff holds the whole creation batch rather than overwriting an uncertain task snapshot',async()=>{
+ const db=portfolio(3,2);
+ const durable=[{id:'manual-a',tenantId:1,customerId:'acct0',type:'Research',phoneResearchHandoff:true,contactAuthorized:false,status:'Open',assignedTo:'lorna',createdBy:'owner'}];
+ let writes=0;
+ const pool={query:async sql=>sql.includes('sbc_customers')?[db.rows]:[[{tasks:durable}]]};
+ await assert.rejects(R.cycle({pool,tenant:1,getDb:()=>db,canWrite:()=>true,serialize:fn=>fn(),save:async()=>{writes++;}}),/RESEARCH_TASK_CONFLICT/);
+ assert.equal(writes,0);assert.equal(db.tasks.length,0);assert.equal(durable.length,1);
+});
