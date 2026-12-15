@@ -264,7 +264,7 @@ test('all five workforce desks reference the same updated messaging release, pre
    const html=read(name);assert.match(html,/src="\/sbc-connect-v1\.js\?v=20261214-connect-phase5"/);
    assert.equal((html.match(/id="sbcConnectEntry"/g)||[]).length,1);
   }
-  assert.match(read('index.html'),/src="\/sbc-workstation-loader-v1\.js\?v=20261214-connect-phase5"/);
+  assert.match(read('index.html'),/src="\/sbc-workstation-loader-v1\.js\?v=20261215-portfolio-recovery"/);
   assert.match(read('sbc-workstation-loader-v1.js'),/'connect-360':Object\.freeze\(\['\/sbc-connect-v1\.js\?v=20261214-connect-phase5'\]\)/);
  }
 });
