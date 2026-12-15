@@ -73,3 +73,44 @@ test('recovery workstation exposes server reasons without replacing call readine
  assert.equal(manager,read('browser_public/sbc-account-manager-v1.js'));
  assert.equal(read('public/sbc-call-command-v1.js'),read('browser_public/sbc-call-command-v1.js'));
 });
+
+
+test('refill requires durable assignment and audit readback before updating the cache',async()=>{
+ const register=require('../routes/account-portfolios-v1.cjs');
+ const {runWithTenantContext}=require('../enterprise/tenant-context.cjs');
+ const priorRole=process.env.SBC_RUNTIME_ROLE,priorScope=process.env.SBC_AM_AUTO_REPLENISH_SCOPE;
+ process.env.SBC_RUNTIME_ROLE='writer';process.env.SBC_AM_AUTO_REPLENISH_SCOPE='1:m';
+ try{
+  for(const mode of ['wrong-owner','wrong-tenant','missing-row','audit-no-write','writer-hold','ok']){
+   const user={id:'m',tenantId:1,role:'account_manager',active:true};
+   const db={users:[user],customers:[customer('fresh')],callLogs:[],settings:{automationEnabled:true}};
+   let handler,committed=0,rolledBack=0,readback=0,assigned='',audit=0,held=false;
+   const conn={
+    async beginTransaction(){},
+    async query(sql,params){
+     if(sql.includes('ORDER BY id ASC LIMIT'))return [[row('fresh')]];
+     if(sql.startsWith('UPDATE sbc_customers SET assigned_to=')){assigned=params[0];return [{affectedRows:1}];}
+     if(sql.startsWith('INSERT INTO sbc_activities')){audit++;return [{affectedRows:mode==='audit-no-write'?0:1}];}
+     if(sql.startsWith('SELECT id,assigned_to,tenant_id FROM sbc_customers')){
+      readback++;assert.deepEqual(params,[1,'fresh']);if(mode==='writer-hold')held=true;
+      return [mode==='missing-row'?[]:[{id:'fresh',assigned_to:mode==='wrong-owner'?'other':assigned,tenant_id:mode==='wrong-tenant'?2:1}]];
+     }
+     throw Error('unexpected SQL '+sql);
+    },
+    async commit(){committed++;},async rollback(){rolledBack++;assigned='';},release(){}
+   };
+   register({get(){},post(path,_auth,fn){if(path.endsWith('/replenish'))handler=fn;}},{auth(){},getContext:()=>({db,mysqlPool:{getConnection:async()=>conn},recoveryRequired:()=>held})});
+   const res={code:200,setHeader(){},status(n){this.code=n;return this},json(v){this.body=v;return this}};
+   await runWithTenantContext({tenantId:1,actorId:'m'},()=>handler({user,body:{}},res));
+   assert.equal(audit,1,mode);
+   assert.equal(res.code,mode==='ok'?200:503,mode);
+   assert.equal(committed,mode==='ok'?1:0,mode);
+   assert.equal(rolledBack,mode==='ok'?0:1,mode);
+   assert.equal(db.customers[0].assignedTo,mode==='ok'?'m':'',mode);
+   if(mode==='ok'){assert.equal(readback,1);assert.equal(res.body.data.durable,true);assert.equal(res.body.data.contactAuthorized,false);}
+  }
+ }finally{
+  if(priorRole===undefined)delete process.env.SBC_RUNTIME_ROLE;else process.env.SBC_RUNTIME_ROLE=priorRole;
+  if(priorScope===undefined)delete process.env.SBC_AM_AUTO_REPLENISH_SCOPE;else process.env.SBC_AM_AUTO_REPLENISH_SCOPE=priorScope;
+ }
+});
