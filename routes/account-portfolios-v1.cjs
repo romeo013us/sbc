@@ -640,24 +640,27 @@ function register(app,{auth,getContext}){
   }catch(e){return fail(res,400,String(e.message||e))}
   try{
    const result=await withTx(x.ctx,async conn=>{
-    const [rows]=await conn.query('SELECT id,assigned_to,status,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1 FOR UPDATE',[x.tenant,id]);
+    const [rows]=await conn.query('SELECT id,assigned_to,status,follow_up,account_notes_json,tenant_id FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1 FOR UPDATE',[x.tenant,id]);
     if(!Array.isArray(rows)||rows.length!==1)return {status:404,code:'ACCOUNT_NOT_FOUND'};
     const c=rows[0],assigned=String(c.assigned_to||'');
     if(req.user.role!=='owner'&&assigned!==String(req.user.id||''))return {status:403,code:'ACCOUNT_NOT_ASSIGNED'};
     if(STATUS_BLOCKED.has(String(c.status||'').toLowerCase()))return {status:409,code:'ACCOUNT_CONTACT_SUPPRESSED'};
     const cached=(x.ctx.db?.customers||[]).find(z=>String(z.id)===id&&Number(z.tenantId??z.tenant_id)===x.tenant);
     if(cached&&(cached.doNotContact||cached.salesSuppressed||cached.doNotCall))return {status:409,code:'ACCOUNT_CONTACT_SUPPRESSED'};
-    const at=stamp();
-    const [updated]=await conn.query('UPDATE sbc_customers SET follow_up=?,updated_at=? WHERE tenant_id=? AND id=? AND assigned_to=?',[dueDate,at,x.tenant,id,assigned]);
+    let previous;try{previous=typeof c.account_notes_json==='string'?JSON.parse(c.account_notes_json):c.account_notes_json||[];}catch{return {status:503,code:'ACCOUNT_NOTES_UNREADABLE'};}
+    if(!Array.isArray(previous)||previous.some(n=>!n||typeof n!=='object'))return {status:503,code:'ACCOUNT_NOTES_UNREADABLE'};
+    const at=stamp(),record={id:'anote_'+randomUUID().replace(/-/g,''),customerId:id,authorId:String(req.user.id||''),authorName:String(req.user.name||req.user.username||'SBC team').slice(0,160),createdAt:new Date().toISOString(),note:purpose,followUp:dueDate,source:'FOLLOWUP_SCHEDULE',outcome:'FOLLOW_UP_SCHEDULED'};
+    const notes=[record,...previous].slice(0,100);
+    const [updated]=await conn.query('UPDATE sbc_customers SET account_notes_json=?,status=?,follow_up=?,updated_at=? WHERE tenant_id=? AND id=? AND assigned_to=?',[JSON.stringify(notes),c.status,dueDate,at,x.tenant,id,assigned]);
     if(updated?.affectedRows!==1)throw Error('FOLLOW_UP_SAVE_FAILED');
     const event=eventData(id,'account_follow_up_scheduled','Account manager scheduled a follow-up',
       {dueDate,purpose,assignedTo:assigned,actorId:String(req.user.id||''),scheduledAt:at},x.tenant);
     await conn.query(event.sql,event.params);
-    return {status:200,assignedTo:assigned};
+    return {status:200,assignedTo:assigned,notes};
    });
    if(result.status!==200)return fail(res,result.status,result.code);
    const c=(x.ctx.db?.customers||[]).find(z=>String(z.id)===id&&Number(z.tenantId??z.tenant_id)===x.tenant);
-   if(c){c.followUp=dueDate;c.followUpAt=dueDate}
+   if(c){c.followUp=dueDate;c.followUpAt=dueDate;c.accountNotes=result.notes}
    return res.json({ok:true,durable:true,id,followUp:dueDate,purpose,assignedTo:result.assignedTo,contactSent:false});
   }catch(_){return fail(res,503,'FOLLOW_UP_SAVE_FAILED')}
  });
