@@ -13,6 +13,25 @@ function dueDate(v){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==s)return null;
  return s;
 }
+
+function callbackBrief(value,date){
+ if(value==null)return null;
+ if(typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['time','contactName','contactRole','responsibility','product','nextAction','businessCorrection'].includes(k))||!dueDate(date))throw Error('CALLBACK_BRIEF_INVALID');
+ const field=(k,max)=>{const v=value[k]??'';if(typeof v!=='string'||v.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(v))throw Error('CALLBACK_BRIEF_INVALID');return v.trim();};
+ const time=field('time',5),contactName=field('contactName',160),contactRole=field('contactRole',24)||'unknown',responsibility=field('responsibility',24)||'manager',product=field('product',80),nextAction=field('nextAction',500),businessCorrection=field('businessCorrection',300);
+ if(time&&!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)||!['unknown','owner','manager','employee','other'].includes(contactRole)||!['manager','owner_help'].includes(responsibility))throw Error('CALLBACK_BRIEF_INVALID');
+ return {date,time,timeZone:time?'America/New_York':null,contactName,contactRole,responsibility,product,nextAction,businessCorrection};
+}
+function lastCallbackBrief(row,due){
+ if(!due)return null;
+ let notes;try{notes=typeof row.account_notes_json==='string'?JSON.parse(row.account_notes_json):row.account_notes_json;}catch{return null;}
+ if(!Array.isArray(notes))return null;
+ const n=notes.find(n=>n&&(n.followUp||n.outcome==='FOLLOW_UP_COMPLETED'));
+ if(!n||n.followUp!==due||!n.callbackBrief||n.callbackBrief.date!==due||n.outcome!=='FOLLOW_UP_REQUESTED')return null;
+ const {time,contactName,contactRole,responsibility,product,nextAction,businessCorrection}=n.callbackBrief;
+ try{return {...callbackBrief({time,contactName,contactRole,responsibility,product,nextAction,businessCorrection},due),summary:String(n.note||'').slice(0,1000),recordedBy:String(n.authorName||n.authorId||'').slice(0,160),recordedAt:String(n.createdAt||'').slice(0,45)};}catch{return null;}
+}
+
 const assigned=r=>String(r?.assigned_to||'');
 const tenantOf=c=>Number(c?.tenantId??c?.tenant_id);
 function hold(r,c,tenant,now){
@@ -38,14 +57,14 @@ function build({rows,customers,users,tenantId,managerId=null,now=Date.now()}){
   const manager=byManager.get(assigned(r)),due=dueDate(r.follow_up),quote=quoteStage.test(status(r.status));
   if(!manager){if(r.follow_up||quote)outsideActivePortfolio++;continue;}
   if(!r.follow_up&&!quote)continue;
-  const base={id,businessName:String(r.business_name||id).slice(0,220),managerId:assigned(r),dueDate:due,stage:String(r.status||'').slice(0,60),quoteStage:quote};
+  const base={id,businessName:String(r.business_name||id).slice(0,220),managerId:assigned(r),dueDate:due,stage:String(r.status||'').slice(0,60),quoteStage:quote,callbackBrief:lastCallbackBrief(r,due)};
   const reason=hold(r,cache.get(id),tenant,now)||(r.follow_up&&!due?'INVALID_FOLLOWUP_DATE':'');
   const inc=k=>{counts[k]++;manager[k]++;};
   if(reason){inc('held');held.push({...base,reason});continue;}
   if(!due){inc('quoteStageUnscheduled');unscheduledQuotes.push(base);continue;}
   const key=due<today?'overdue':due===today?'dueToday':'upcoming';inc(key);items.push({...base,priority:key,ownerReview:key==='overdue'});
  }
- items.sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.id.localeCompare(b.id));
+ items.sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||(a.callbackBrief?.time||'99:99').localeCompare(b.callbackBrief?.time||'99:99')||a.id.localeCompare(b.id));
  return {schema:'SBC_AM_FOLLOWUP_V1',today,timeZone:'America/New_York',counts,managers:[...byManager.values()],items,held,unscheduledQuotes,outsideActivePortfolio,readOnly:true,contactAuthorized:false,contactSent:false,aiCostCents:0};
 }
 function completion({row,customer,actor,tenantId,body,now=Date.now()}){
@@ -59,4 +78,4 @@ function completion({row,customer,actor,tenantId,body,now=Date.now()}){
  if(hold(row,customer,tenant,now))throw Error('FOLLOWUP_INTERNAL_REVIEW_REQUIRED');
  return {previousDate:due,note,actorId:String(actor.id),managerId:assigned(row),completedAt:new Date(now).toISOString(),contactSent:false,phoneCallPlaced:false};
 }
-module.exports={build,completion,day,dueDate};
+module.exports={build,completion,day,dueDate,callbackBrief,lastCallbackBrief};
