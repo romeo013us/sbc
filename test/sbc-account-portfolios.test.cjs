@@ -180,6 +180,14 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(second.status,200);assert.equal(second.data.assigned,1);assert.equal(second.data.shortfall,1);
   assert.equal(rows.find(x=>x.id==='f').assigned_to,'m2');
   for(const id of ['unverified-phone','conflicting-phone','cache-missing-phone','spanish-phone'])assert.equal(rows.find(x=>x.id===id).assigned_to,'','automatic allocation must hold '+id);
+  const review=await call('POST',pre+'/assign-batch',{managerId:'m2',amount:25,purpose:'prospect_review'});
+  assert.equal(review.status,200);assert.equal(review.data.assigned,1);assert.equal(review.data.shortfall,24);
+  assert.deepEqual(review.data.accountIds,['unverified-phone']);
+  assert.equal(review.data.contactAuthorized,false);
+  assert.equal(cachedCustomers.find(x=>x.id==='unverified-phone').verificationStatus,'Unverified');
+  assert.equal(rows.find(x=>x.id==='conflicting-phone').assigned_to,'');
+  assert.equal(rows.find(x=>x.id==='spanish-phone').assigned_to,'');
+  assert(events.some(x=>x.customerId==='unverified-phone'&&x.purpose==='prospect_review'));
   const explicitResearch=await call('POST',pre+'/assign-batch',{managerId:'m2',accountIds:['missing-phone']});
   assert.equal(explicitResearch.status,200);assert.equal(rows.find(x=>x.id==='missing-phone').assigned_to,'m2','explicit owner assignment remains possible');
   assert.equal((await call('POST',pre+'/assign-batch',{managerId:'m2',accountIds:['a']})).status,409,'no silent account stealing');
@@ -558,4 +566,17 @@ test('owner allocation plans exactly 25 qualified unowned leads without using he
  assert.equal(plan.managers[0].accountIds.length,25);
  assert.equal(new Set(plan.managers[0].accountIds).size,25);
  for(const n of [26,27,28,29])assert(!plan.managers[0].accountIds.includes('batch'+n));
+});
+
+test('owner prospect review allocation can assign 25 existing records without fabricating verified language or research',()=>{
+ const rows=Array.from({length:29},(_,i)=>({id:'review'+String(i).padStart(2,'0'),tenant_id:5,assigned_to:i===28?'m1':'',status:'Lead',phone:'+1202555'+String(1000+i),follow_up:null}));
+ const customers=rows.map((r,i)=>({id:r.id,tenantId:5,assignedTo:r.assigned_to,status:'Lead',phone:r.phone,preferredContactLanguage:i===26?'es':'',verificationStatus:'Unverified',doNotContact:i===27}));
+ const args={rows,customers,users:[{id:'m1',role:'account_manager',tenantId:5}],callLogs:[],tenantId:5,limit:25,now:Date.parse('2026-12-15T15:00:00Z')};
+ assert.equal(register.planAllocation(args).totalProposed,0);
+ const p=register.planAllocation({...args,purpose:'prospect_review'});
+ assert.equal(p.totalProposed,25);assert.equal(p.totalEligible,26);
+ assert(p.managers[0].accountIds.every(id=>!['review26','review27','review28'].includes(id)));
+ assert(customers.every(c=>c.verificationStatus==='Unverified'));
+ assert.equal(p.executionAllowed,false);
+ assert.equal(register.queueEvidence(rows[0],customers[0],[],5,args.now).eligible,false);
 });

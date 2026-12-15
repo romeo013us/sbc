@@ -69,7 +69,8 @@ function indexAllocationLogs(callLogs,tenantId){
 }
 // Read-only allocation suggestions: authoritative SQL ownership plus matching
 // tenant CRM evidence. Never transfer, assign, grant social access or contact.
-function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Date.now()}){
+function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Date.now(),purpose='sales'}){
+ const ownershipReview=purpose==='prospect_review';if(!['sales','prospect_review'].includes(purpose))throw Error('ALLOCATION_PURPOSE');
  const tid=Number(tenantId),validId=x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(x);
  if(!Number.isSafeInteger(tid)||tid<1||!Number.isInteger(limit)||limit<1||limit>100||!Number.isFinite(now)||!Array.isArray(rows)||rows.length>5000||!Array.isArray(customers)||!Array.isArray(users)||!Array.isArray(callLogs))throw Error('ALLOCATION_SCOPE');
  if(rows.some(r=>!validId(r.id)||Number(r.tenant_id)!==tid)||new Set(rows.map(r=>r.id)).size!==rows.length)throw Error('ALLOCATION_SCOPE');
@@ -103,8 +104,8 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   if(st==='customer'){hold('EXISTING_CUSTOMER_REVIEW');continue;}
   if(STATUS_BLOCKED.has(st)||['opt-out','closed','not qualified'].includes(st)||Routing.hasDnc(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||Revenue.isQaCustomer(c)||Date.parse(c.websiteSalesBadNumberUntil||'')>now){hold('CONTACT_RESTRICTED');continue;}
   if(String(c.preferredContactLanguage||'').toLowerCase()==='es'||['spanish_callback','callback_assigned'].includes(String(c.salesQueueState||''))){hold('SPANISH_QUEUE');continue;}
-  if(c.salesLanguageReviewPending===true){hold('LANGUAGE_UNCONFIRMED');continue;}
-  if(String(c.preferredContactLanguage||'').toLowerCase()!=='en'){
+  if(c.salesLanguageReviewPending===true&&!ownershipReview){hold('LANGUAGE_UNCONFIRMED');continue;}
+  if(String(c.preferredContactLanguage||'').toLowerCase()!=='en'&&(!ownershipReview||!['','unknown'].includes(String(c.preferredContactLanguage||'').trim().toLowerCase()))){
    hold('LANGUAGE_UNCONFIRMED');
    if(['','unknown'].includes(String(c.preferredContactLanguage||'').trim().toLowerCase())&&['lead','prospect','contacted'].includes(st)&&Routing.eligibleForEnglish(c,history.get(r.id)||[],tid,new Date(now))){
     const revision=createHash('sha256').update(JSON.stringify([tid,r.id,st,r.assigned_to||'',r.phone||'',String(c.businessName||''),c.preferredContactLanguage||'',c.salesQueueState||'',c.verificationStatus||'',c.phone||'',c.updatedAt||''])).digest('hex');
@@ -116,38 +117,39 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   if(!phone(r.phone)){hold('PHONE_INVALID');continue;}
   if(phone(r.phone)!==phone(c.phone)){hold('PHONE_CONFLICT');continue;}
   if(!['lead','prospect','contacted'].includes(st)||!Routing.eligibleForEnglish(c,history.get(r.id)||[],tid,new Date(now))){hold('CONTACT_RESTRICTED');continue;}
-  if(!['Verified','Sales Ready'].includes(String(c.verificationStatus||''))||c.researchRejected===true){hold('RESEARCH_UNVERIFIED');continue;}
+  if(c.researchRejected===true||(!ownershipReview&&!['Verified','Sales Ready'].includes(String(c.verificationStatus||'')))){hold('RESEARCH_UNVERIFIED');continue;}
   // Keep owner preview and automatic allocation aligned with the durable AM queue.
-   const evidence=queueEvidence(r,c,history.get(r.id)||[],tid,now);
+   const evidence=queueEvidence(r,c,history.get(r.id)||[],tid,now,ownershipReview);
    if(!evidence.eligible){hold(evidence.reason);continue;}
    const brief=c.leadIntelligence?.researchBrief;
-  candidates.push({id:r.id,gap:brief?.websitePresence==='not_found'&&brief?.googleBusinessPresence==='found'});
+  candidates.push({id:r.id,ready:!ownershipReview||queueEvidence(r,c,history.get(r.id)||[],tid,now).eligible,gap:brief?.websitePresence==='not_found'&&brief?.googleBusinessPresence==='found'});
  }
- candidates.sort((a,b)=>Number(b.gap)-Number(a.gap)||a.id.localeCompare(b.id));
+ candidates.sort((a,b)=>Number(b.ready)-Number(a.ready)||Number(b.gap)-Number(a.gap)||a.id.localeCompare(b.id));
  const eligibleManagers=[...managers.values()];
+ const proposedReviewIds=[];
  for(const c of candidates.slice(0,limit)){
   const m=eligibleManagers.slice().sort((a,b)=>a.projectedAccounts-b.projectedAccounts||a.overdue-b.overdue||a.id.localeCompare(b.id))[0];
-  if(!m)break;m.accountIds.push(c.id);m.projectedAccounts++;
+  if(!m)break;m.accountIds.push(c.id);m.projectedAccounts++;if(!c.ready)proposedReviewIds.push(c.id);
  }
  coverage.held=Object.values(holds).reduce((n,v)=>n+v,0);
  coverage.eligible=candidates.length;
  languageReview.sort((a,b)=>Number(b.phoneAligned&&b.researchVerified)-Number(a.phoneAligned&&a.researchVerified)||a.id.localeCompare(b.id));
- return {languageReview:{total:languageReview.length,items:languageReview.slice(0,100),callingAuthorized:false},coverage,policyVersion:'SBC_ALLOCATION_V1',status:eligibleManagers.length?'review_required':'no_active_managers',executionAllowed:false,totalEligible:candidates.length,totalProposed:eligibleManagers.reduce((n,m)=>n+m.accountIds.length,0),managers:eligibleManagers.sort((a,b)=>a.id.localeCompare(b.id)),holds,limitation:'Relative CRM workload is not staff capacity or availability. Confirm English capability, availability and existing portfolio obligations before any owner-approved assignment. Spanish callbacks remain in their dedicated workflow. No contact or social permission is inferred.'};
+ return {languageReview:{total:languageReview.length,items:languageReview.slice(0,100),callingAuthorized:false},coverage,policyVersion:'SBC_ALLOCATION_V1',status:eligibleManagers.length?'review_required':'no_active_managers',executionAllowed:false,proposedReviewIds,totalEligible:candidates.length,totalProposed:eligibleManagers.reduce((n,m)=>n+m.accountIds.length,0),managers:eligibleManagers.sort((a,b)=>a.id.localeCompare(b.id)),holds,limitation:'Relative CRM workload is not staff capacity or availability. Confirm English capability, availability and existing portfolio obligations before any owner-approved assignment. Spanish callbacks remain in their dedicated workflow. No contact or social permission is inferred.'};
 }
 
  // A prospect is available for review only when durable CRM evidence and current
  // routing agree. Miami business-day boundaries prevent same-shift recycling.
  const queueDayFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
  const queueDay=value=>{const d=new Date(value);if(!Number.isFinite(+d))return '';return queueDayFormatter.format(d);};
- function queueEvidence(row,c,logs,tenantId,now=Date.now()){
+ function queueEvidence(row,c,logs,tenantId,now=Date.now(),ownershipReview=false){
   const held=reason=>({eligible:false,reason});
   const st=String(row?.status||'').trim().toLowerCase(),today=queueDay(now);
   if(!today||!row||!c||Number(row.tenant_id)!==Number(tenantId)||Number(c.tenantId??c.tenant_id)!==Number(tenantId)||String(row.id)!==String(c.id)||String(row.assigned_to||'')!==String(c.assignedTo??c.assigned_to??'')||st!==String(c.status||'').trim().toLowerCase())return held('CRM_RECONCILIATION_REQUIRED');
   if(!['lead','prospect','contacted','qualified'].includes(st)||Routing.hasDnc(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||Revenue.isQaCustomer(c))return held('CONTACT_RESTRICTED');
   const phone=SBCVoicePreflightV2.phone(row.phone);
   if(!phone||phone!==SBCVoicePreflightV2.phone(c.phone))return held('PHONE_RESEARCH_REQUIRED');
-  if(c.preferredContactLanguage!=='en'||c.salesLanguageReviewPending===true)return held('LANGUAGE_REVIEW');
-  if(!['Verified','Sales Ready'].includes(String(c.verificationStatus||''))||c.researchRejected===true)return held('RESEARCH_UNVERIFIED');
+  if(c.preferredContactLanguage!=='en'||c.salesLanguageReviewPending===true){if(!ownershipReview||!['en','','unknown'].includes(String(c.preferredContactLanguage||'').trim().toLowerCase()))return held('LANGUAGE_REVIEW');}
+  if(c.researchRejected===true||(!ownershipReview&&!['Verified','Sales Ready'].includes(String(c.verificationStatus||''))))return held('RESEARCH_UNVERIFIED');
   if(Date.parse(c.websiteSalesBadNumberUntil||'')>now)return held('PHONE_RESEARCH_REQUIRED');
   let notes=[];try{notes=typeof row.account_notes_json==='string'?JSON.parse(row.account_notes_json):row.account_notes_json||[];}catch{return held('INTERACTION_EVIDENCE_UNREADABLE');}
   if(!Array.isArray(notes)||notes.some(n=>!n||typeof n!=='object'))return held('INTERACTION_EVIDENCE_UNREADABLE');
@@ -478,7 +480,7 @@ function register(app,{auth,getContext}){
     if(new Set(ids).size!==ids.length)throw Error('DUPLICATE_ACCOUNT_ID');
     amount=ids.length;
    }else{
-    if(!['sales','relationships'].includes(purpose))throw Error('INVALID_ASSIGNMENT_PURPOSE');
+    if(!['sales','relationships','prospect_review'].includes(purpose))throw Error('INVALID_ASSIGNMENT_PURPOSE');
     amount=Number(req.body.amount??25);
     if(!Number.isInteger(amount)||amount<1||amount>100)throw Error('INVALID_BATCH_SIZE');
    }
@@ -488,7 +490,7 @@ function register(app,{auth,getContext}){
   }
   try{
    const result=await withTx(x.ctx,async conn=>{
-    let selected,holds=null;
+    let selected,holds=null,reviewRequired=0;
     if(ids){
      const holders=ids.map(()=>'?').join(',');
      [selected]=await conn.query('SELECT id,assigned_to,status,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=? AND id IN ('+holders+') ORDER BY id ASC FOR UPDATE',[x.tenant,...ids]);
@@ -516,10 +518,10 @@ function register(app,{auth,getContext}){
         !Routing.hasDnc(c)&&!c.optedOut&&!c.isTestRecord&&!c.test&&!Revenue.isQaCustomer(c);
       }).slice(0,amount);
      }else{
-      const plan=planAllocation({rows:candidates,customers:db.customers||[],users:[target],callLogs:db.callLogs||[],tenantId:x.tenant,limit:amount});
+      const plan=planAllocation({rows:candidates,customers:db.customers||[],users:[target],callLogs:db.callLogs||[],tenantId:x.tenant,limit:amount,purpose});
       const index=new Map(candidates.map(c=>[c.id,c]));
       selected=plan.managers.flatMap(m=>m.accountIds).map(id=>index.get(id));
-      holds=plan.holds;
+      holds=plan.holds;reviewRequired=plan.proposedReviewIds.length;
      }
     }
     if(!Array.isArray(selected))throw Error('ACCOUNT_DB_READ_FAILED');
@@ -535,7 +537,7 @@ function register(app,{auth,getContext}){
      if(audit?.affectedRows!==1)throw Error('ACCOUNT_ASSIGNMENT_AUDIT_UNCONFIRMED');
     }
     if(x.ctx.recoveryRequired())throw Error('MYSQL_RECOVERY_REQUIRED');
-    return {status:200,holds,assigned:selected.length,ids:selected.map(c=>String(c.id)),managerId:String(target.id),managerName:String(target.name||target.username||target.id)};
+    return {status:200,holds,reviewRequired,assigned:selected.length,ids:selected.map(c=>String(c.id)),managerId:String(target.id),managerName:String(target.name||target.username||target.id)};
    });
    if(result.status!==200)return fail(res,result.status,result.code);
    const assignedIds=new Set(result.ids);
@@ -545,7 +547,7 @@ function register(app,{auth,getContext}){
     }
    }
    res.setHeader('Cache-Control','no-store');
-   return res.json({ok:true,durable:true,purpose,holds:result.holds,assigned:result.assigned,requested:amount,shortfall:Math.max(0,amount-result.assigned),accountIds:result.ids,managerId:result.managerId,managerName:result.managerName});
+   return res.json({ok:true,durable:true,purpose,contactAuthorized:false,reviewRequired:result.reviewRequired,holds:result.holds,assigned:result.assigned,requested:amount,shortfall:Math.max(0,amount-result.assigned),accountIds:result.ids,managerId:result.managerId,managerName:result.managerName});
   }catch(_){return fail(res,503,'ACCOUNT_ASSIGNMENT_FAILED')}
  });
  app.post('/api/v6606/crm/account-portfolios/:id/transfer',auth,async(req,res)=>{

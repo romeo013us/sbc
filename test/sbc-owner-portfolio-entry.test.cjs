@@ -49,3 +49,20 @@ test('owner portfolio keeps assignment responsive and loads expensive reports on
  assert.throws(()=>format({...valid,durable:false},'jm',25));
  assert.throws(()=>format({...valid,assigned:25,shortfall:0},'jm',25));
 });
+
+test('legacy Sales Command Center explains unfilled assignment batches and verifies durable receipts',()=>{
+ const js=read('public/app.js');
+ const start=js.indexOf('function describeLeadCenterAssignment('),end=js.indexOf('\nasync function assignCallBatch()',start);
+ assert.ok(start>=0&&end>start);
+ const describe=new Function(js.slice(start,end)+';return describeLeadCenterAssignment;')();
+ const r={ok:true,durable:true,managerId:'jm',managerName:'JM',requested:25,assigned:0,shortfall:25,accountIds:[],holds:{LANGUAGE_UNCONFIRMED:300,RESEARCH_UNVERIFIED:40,PHONE_MISSING:9}};
+ assert.match(describe(r,'jm',25),/0 of 25 prospects assigned/);
+ assert.match(describe(r,'jm',25),/Language not confirmed: 300/);
+ assert.match(describe(r,'jm',25),/Research not verified: 40/);
+ assert.throws(()=>describe({...r,durable:false},'jm',25));
+ assert.throws(()=>describe({...r,assigned:1,shortfall:24},'jm',25));
+ assert.throws(()=>describe({...r,managerId:'other'},'jm',25));
+ assert.equal(js,read('browser_public/app.js'));
+ assert.match(js,/id="sbcLeadCenterAssignmentStatus"/);
+ assert.match(js,/assignmentBatchBusy/);
+});
