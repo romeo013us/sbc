@@ -161,6 +161,33 @@ test('native paid-order recovery creates only missing verified fulfillment plans
  assert.equal(JSON.parse(db.orders[0].notes).customerJourney.status,'Needs information');
  assert.equal(db.orders[1].notes,'{}');assert.equal(db.orders[2].tenantId,2);
 });
+test('initial fulfillment recovery holds existing conflicting or closed delivery tasks without rewriting them',async()=>{
+ for(const tasks of [
+  [{customerId:'other',status:'Open'}],
+  [{status:'Completed'}],
+  [{status:'Open'},{status:'Open'}],
+  [{status:'Open',assignedTo:''}]
+ ]){
+  const f=fixture();await f.service.intake(1,lead());const c=f.db.customers[0];
+  f.db.orders.push(paidOrder(c.id));
+  f.db.tasks.push(...tasks.map((t,i)=>({id:'existing'+i,tenantId:1,customerId:c.id,assignedTo:'am',journeyTaskKey:'delivery:order1',...t})));
+  const before=JSON.stringify(f.db.tasks);
+  const automatic=await f.service.reconcilePaidOrders(1);
+  assert.equal(automatic.created,0);assert.equal(automatic.held,1);
+  assert.equal((await f.service.reconcile(owner,1)).created,0);
+  assert.equal(JSON.stringify(f.db.tasks),before);
+  assert.equal(JSON.parse(f.db.orders[0].notes).customerJourney,undefined);
+  assert.equal(c.status,'Lead');
+ }
+});
+test('initial fulfillment safely reuses a single correctly linked open task',async()=>{
+ const f=fixture();await f.service.intake(1,lead());const c=f.db.customers[0];
+ f.db.orders.push(paidOrder(c.id));
+ f.db.tasks.push({id:'existing',tenantId:1,customerId:c.id,assignedTo:'boss',journeyTaskKey:'delivery:order1',status:'Open'});
+ const r=await f.service.reconcilePaidOrders(1);assert.equal(r.created,1);
+ assert.deepEqual(f.db.tasks.filter(t=>t.journeyTaskKey==='delivery:order1').map(t=>t.id),['existing']);
+ assert.equal((await f.service.reconcilePaidOrders(1)).created,0);
+});
 test('native fulfillment recovery rolls back on failed save and honors writer gate',async()=>{
  const f=fixture();await f.service.intake(1,lead());const cid=f.db.customers[0].id;f.db.orders.push(paidOrder(cid));
  f.fail();await assert.rejects(f.service.reconcilePaidOrders(1),/NOT_COMMITTED/);
