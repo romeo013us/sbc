@@ -101,3 +101,39 @@ test('committed or uncertain reports stay held for reconciliation on readback fa
   assert.equal(tasks.length,2);assert.equal(task.status,'Completed');
  }
 });
+
+test('business intelligence executes once, separates call sources and holds missing evidence',async()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
+ const source=read('public/bi.js'),win={},state={me:{role:'owner',tenantId:1}};
+ const record={id:'cust',tenantId:1,status:'Customer',businessName:'Example',assignedTo:'m'};
+ const today=new Date(Date.now()-1000).toISOString();
+ const paid={tenantId:1,id:'a',customerId:'cust',total:199,squareOrderId:'o1',squarePaymentId:'p1',squarePaymentStatus:'COMPLETED',squarePaymentCompletedAt:today};
+ const db={customers:[record,{...record,id:'qa',testOnly:true}],users:[{id:'m',name:'Manager',tenantId:1,role:'account_manager'},{id:'other',tenantId:2,name:'Foreign'}],
+  orders:[paid,{...paid,id:'b',squareOrderId:'o2',squarePaymentId:'p2',isTest:true},{id:'c',tenantId:1,customerId:'cust',price:999,paymentStatus:'Pending'}],
+  auditLog:[{tenantId:2,message:'Unrelated'}],callReports:[{userId:'m',tenantId:2},{tenantId:1,userId:'m',outcome:'Won',amount:8000}]};
+ const server=read('server.js'),start=server.indexOf("app.get('/api/intelligence',auth"),end=server.indexOf('// SBC_OWNER_CRM_EXPORT_SCOPE',start);
+ let handler,data;
+ new Function('app','auth','require','requireRequestTenant','db','megaData','money','orderParsed','BUILD_VERSION',server.slice(start,end))(
+  {get:(_path,_auth,fn)=>{handler=fn;}},()=>{},require('node:module').createRequire(path.resolve(__dirname,'../server.js')),()=>1,db,()=>({}),n=>Number(n||0),()=>({}),'test');
+ await handler({user:state.me},{json:v=>{data=v;},setHeader(){}});
+ assert.equal(data.financial.revenue30,199);assert.equal(data.financial.grossContribution,null);
+ assert.equal(data.operations.openFulfillment,1);assert.equal(data.operations.unverifiedOrderCount,1);
+ assert.equal(data.sales.bySalesperson.length,1);assert.equal(data.sales.bySalesperson[0].legacyReports,1);
+ assert.equal(data.security.audit.length,0);assert.equal(data.customer.total,1);
+ const report={ok:true,readOnly:true,payrollAuthorized:false,source:'MYSQL_SIGNED_CALLS_AND_MANUAL_ACTIVITY_V9_SHIFTS',date:require('../enterprise/sbc-am-daily-report-v1.cjs').day(data.generatedAt),timeZone:'America/New_York',
+  managers:[{name:'<Example>',calls:{attempts:7,connected:3,pending:1},manual:{total:4}}]};
+ let available=true;
+ new Function('window','state','api',source)(win,state,async url=>{
+  if(url==='/api/intelligence')return data;
+  if(!available)throw Error('offline');
+  if(url.endsWith('daily-report'))return report;
+  return {ok:true,mode:'enabled',heartbeatState:'STALE',lastCompletedAt:data.generatedAt};
+ });
+ assert.equal(win.metrics11,win.sbcBusinessIntelligence);
+ const html=await win.metrics11();
+ assert.equal((html.match(/Executive signal/g)||[]).length,1);
+ assert.match(html,/\$199\.00/);assert.match(html,/&lt;Example&gt;<\/td><td>7<\/td><td>3<\/td><td>1<\/td><td>4/);
+ assert.match(html,/Recent cycle unverified/);assert.doesNotMatch(html,/Foreign|Unrelated|8,000/);
+ available=false;const partial=await win.metrics11();assert.match(partial,/Call activity unverified/);assert.match(partial,/\$199\.00/);
+});
