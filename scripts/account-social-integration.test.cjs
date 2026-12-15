@@ -86,3 +86,45 @@ test('research read surfaces isolate researcher, manager and owner access even w
  actor={id:'owner',role:'owner',tenantId:1};const summary=await get('summary');assert.equal(summary.code,200);assert.equal(summary.data.data.paidSalesVerified,false);assert.equal(summary.data.data.counts.ready,0);
  actor={id:'owner',role:'owner',tenantId:2};assert.equal((await get('summary')).code,403);
 });
+
+
+test('Social Studio requires independent authorization and matching current CRM ownership on every manager read and submission',async()=>{
+ const a=app();let actor={id:'old',role:'account_manager',tenantId:1},crmOwner='old',socialOwner='old',customerStatus='Lead',rowTenant=1,writes=0,providerCalls=0;
+ const grant=()=>({tenant_id:1,customer_id:'c1',manager_id:socialOwner,assigned_by:'owner',updated_at:'2026-12-14T12:00:00Z'});
+ const ctx={db:{users:['old','new'].map(id=>({id,tenantId:1,role:'account_manager',active:true}))},mysqlPool:{query:async(sql,args)=>{
+  if(sql.includes('FROM sbc_customers')){assert.equal(args[0],1);return [[{id:'c1',tenant_id:rowTenant,assignedTo:crmOwner,status:customerStatus,businessName:'Synthetic business',lead_intelligence_json:'{}'}]];}
+  if(sql.includes('FROM sbc_account_ownership_v1'))return [socialOwner?[grant()]:[]];
+  if(sql.includes('FROM sbc_account_interactions_v1'))return [[]];
+  if(sql.includes('FROM sbc_social_channels_v1'))return [[{id:'ch1',tenant_id:1,customer_id:'c1',platform:'facebook',status:'VERIFIED',provider_account_id:'test-page',secret_ref:'vault:fixture'}]];
+  if(sql.includes('FROM sbc_social_posts_v1'))return [[{id:'p1',tenant_id:1,customer_id:'c1',channel_id:'ch1',platform:'facebook',body:'Private draft',status:'DRAFT',attempts:0}]];
+  if(sql.startsWith('INSERT INTO sbc_account_ownership_v1')){writes++;socialOwner=args[2];return [{affectedRows:1}];}
+  if(sql.startsWith('INSERT INTO sbc_account_social_audit_v1')){writes++;return [{affectedRows:1}];}
+  if(sql.startsWith('UPDATE')||sql.startsWith('INSERT')){writes++;throw Error('Unexpected write');}
+  throw Error('Unexpected SQL '+sql);
+ }}};
+ registerAccountSocialIntegration(a,{enabled:true,auth:()=>{},getContext:()=>ctx,resolveSessionActor:()=>actor,requireTenant:()=>({tenantId:1}),isWriterReady:()=>true,fetchImpl:async()=>{providerCalls++;throw Error('Provider must not be contacted');}});
+ async function call(method,path,params={},body={}){const entry=a.routes.find(x=>x[0]===method&&x[1]==='/api/account-social/v1'+path);let code=200,resp;const res={status(n){code=n;return this},json(x){resp=x;return this},setHeader(){}};await entry[2][1]({params,body},res);return {code,resp};}
+ const channels=()=>call('get','/accounts/:customerId/channels',{customerId:'c1'});
+ const posts=()=>call('get','/accounts/:customerId/posts',{customerId:'c1'});
+ const portfolio=()=>call('get','/portfolio');
+ assert.equal((await channels()).code,200);assert.equal((await portfolio()).resp.data.accounts.length,1);
+ crmOwner='new';
+ assert.equal((await channels()).code,403);assert.equal((await posts()).code,403);
+ assert.equal((await call('get','/posts/:postId',{postId:'p1'})).code,403);
+ assert.equal((await call('post','/posts/:postId/submit',{postId:'p1'})).code,403);
+ assert.equal((await portfolio()).resp.data.accounts.length,0);
+ assert.equal(writes,0);
+ actor={id:'new',role:'account_manager',tenantId:1};
+ assert.equal((await channels()).code,403,'CRM transfer alone grants no social permission');
+ actor={id:'owner',role:'owner',tenantId:1};
+ assert.equal((await posts()).code,200,'owner retains review access');
+ assert.equal((await call('put','/accounts/:customerId/manager',{customerId:'c1'},{managerId:'old'})).code,400);
+ assert.equal(writes,0);
+ assert.equal((await call('put','/accounts/:customerId/manager',{customerId:'c1'},{managerId:'new'})).code,200);
+ assert.equal(writes,2);
+ actor={id:'new',role:'account_manager',tenantId:1};
+ assert.equal((await channels()).code,200);
+ for(const status of ['Deleted','Archived','Duplicate']){customerStatus=status;assert.equal((await channels()).code,403);assert.equal((await portfolio()).resp.data.accounts.length,0);}
+ customerStatus='Lead';rowTenant=2;assert.equal((await channels()).code,403);assert.equal((await portfolio()).resp.data.accounts.length,0);
+ assert.equal(providerCalls,0);
+});
