@@ -85,7 +85,22 @@ async function post(body,tenantId=1){
  assert.equal(blocked.payload.code,'OFFICEBOX_RECURRING_CHECKOUT_REQUIRED');
  assert.equal(db.orders.length,0,'refused recurring plan cannot create an SBC sales order');
  assert.equal(payLinks,0,'refused recurring plan cannot create a Square payment link');
-  const good=await post({...base,clientRequestId:'REQ_CUST_JOURNEY_001'});
+  // Ambiguous identities must hold before an order or payment link can be created.
+ for(const [collection,duplicate,body,code] of [
+  [db.customers,{...db.customers[0]},{...base},'CUSTOMER_IDENTITY_CONFLICT'],
+  [db.quotes,{...db.quotes[0]},{...base},'QUOTE_IDENTITY_CONFLICT'],
+  [db.orders,{id:'duplicate-order',tenantId:1,customerId:'c1',quoteId:'quote-one',price:199},{...base},'ORDER_REFERENCE_CONFLICT']
+ ]){
+  collection.push(duplicate);
+  if(collection===db.orders)collection.push({...duplicate,id:'another-order'});
+  const before=JSON.stringify(db.orders);
+  const result=await post(body);
+  assert.equal(result.code,409,code);assert.equal(result.payload.code,code);
+  assert.equal(JSON.stringify(db.orders),before);assert.equal(payLinks,0);assert.equal(writes,0);
+  if(collection===db.orders)collection.pop();
+  collection.pop();
+ }
+ const good=await post({...base,clientRequestId:'REQ_CUST_JOURNEY_001'});
  assert.equal(good.code,201);
  assert.equal(db.orders.length,1);
  assert.equal(payLinks,1);
