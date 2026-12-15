@@ -122,18 +122,19 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
    const evidence=queueEvidence(r,c,history.get(r.id)||[],tid,now,ownershipReview);
    if(!evidence.eligible){hold(evidence.reason);continue;}
    const brief=c.leadIntelligence?.researchBrief;
-  candidates.push({id:r.id,ready:queueEvidence(r,c,history.get(r.id)||[],tid,now).eligible,gap:brief?.websitePresence==='not_found'&&brief?.googleBusinessPresence==='found'});
+  candidates.push({id:r.id,ready:!ownershipReview||queueEvidence(r,c,history.get(r.id)||[],tid,now).eligible,gap:brief?.websitePresence==='not_found'&&brief?.googleBusinessPresence==='found'});
  }
  candidates.sort((a,b)=>Number(b.ready)-Number(a.ready)||Number(b.gap)-Number(a.gap)||a.id.localeCompare(b.id));
  const eligibleManagers=[...managers.values()];
+ const proposedReviewIds=[];
  for(const c of candidates.slice(0,limit)){
   const m=eligibleManagers.slice().sort((a,b)=>a.projectedAccounts-b.projectedAccounts||a.overdue-b.overdue||a.id.localeCompare(b.id))[0];
-  if(!m)break;m.accountIds.push(c.id);m.projectedAccounts++;
+  if(!m)break;m.accountIds.push(c.id);m.projectedAccounts++;if(!c.ready)proposedReviewIds.push(c.id);
  }
  coverage.held=Object.values(holds).reduce((n,v)=>n+v,0);
  coverage.eligible=candidates.length;
  languageReview.sort((a,b)=>Number(b.phoneAligned&&b.researchVerified)-Number(a.phoneAligned&&a.researchVerified)||a.id.localeCompare(b.id));
- return {languageReview:{total:languageReview.length,items:languageReview.slice(0,100),callingAuthorized:false},coverage,policyVersion:'SBC_ALLOCATION_V1',status:eligibleManagers.length?'review_required':'no_active_managers',executionAllowed:false,totalEligible:candidates.length,totalProposed:eligibleManagers.reduce((n,m)=>n+m.accountIds.length,0),managers:eligibleManagers.sort((a,b)=>a.id.localeCompare(b.id)),holds,limitation:'Relative CRM workload is not staff capacity or availability. Confirm English capability, availability and existing portfolio obligations before any owner-approved assignment. Spanish callbacks remain in their dedicated workflow. No contact or social permission is inferred.'};
+ return {languageReview:{total:languageReview.length,items:languageReview.slice(0,100),callingAuthorized:false},coverage,policyVersion:'SBC_ALLOCATION_V1',status:eligibleManagers.length?'review_required':'no_active_managers',executionAllowed:false,proposedReviewIds,totalEligible:candidates.length,totalProposed:eligibleManagers.reduce((n,m)=>n+m.accountIds.length,0),managers:eligibleManagers.sort((a,b)=>a.id.localeCompare(b.id)),holds,limitation:'Relative CRM workload is not staff capacity or availability. Confirm English capability, availability and existing portfolio obligations before any owner-approved assignment. Spanish callbacks remain in their dedicated workflow. No contact or social permission is inferred.'};
 }
 
  // A prospect is available for review only when durable CRM evidence and current
@@ -489,7 +490,7 @@ function register(app,{auth,getContext}){
   }
   try{
    const result=await withTx(x.ctx,async conn=>{
-    let selected,holds=null;
+    let selected,holds=null,reviewRequired=0;
     if(ids){
      const holders=ids.map(()=>'?').join(',');
      [selected]=await conn.query('SELECT id,assigned_to,status,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=? AND id IN ('+holders+') ORDER BY id ASC FOR UPDATE',[x.tenant,...ids]);
@@ -520,7 +521,7 @@ function register(app,{auth,getContext}){
       const plan=planAllocation({rows:candidates,customers:db.customers||[],users:[target],callLogs:db.callLogs||[],tenantId:x.tenant,limit:amount,purpose});
       const index=new Map(candidates.map(c=>[c.id,c]));
       selected=plan.managers.flatMap(m=>m.accountIds).map(id=>index.get(id));
-      holds=plan.holds;
+      holds=plan.holds;reviewRequired=plan.proposedReviewIds.length;
      }
     }
     if(!Array.isArray(selected))throw Error('ACCOUNT_DB_READ_FAILED');
@@ -536,7 +537,7 @@ function register(app,{auth,getContext}){
      if(audit?.affectedRows!==1)throw Error('ACCOUNT_ASSIGNMENT_AUDIT_UNCONFIRMED');
     }
     if(x.ctx.recoveryRequired())throw Error('MYSQL_RECOVERY_REQUIRED');
-    return {status:200,holds,assigned:selected.length,ids:selected.map(c=>String(c.id)),managerId:String(target.id),managerName:String(target.name||target.username||target.id)};
+    return {status:200,holds,reviewRequired,assigned:selected.length,ids:selected.map(c=>String(c.id)),managerId:String(target.id),managerName:String(target.name||target.username||target.id)};
    });
    if(result.status!==200)return fail(res,result.status,result.code);
    const assignedIds=new Set(result.ids);
@@ -546,7 +547,7 @@ function register(app,{auth,getContext}){
     }
    }
    res.setHeader('Cache-Control','no-store');
-   return res.json({ok:true,durable:true,purpose,contactAuthorized:false,holds:result.holds,assigned:result.assigned,requested:amount,shortfall:Math.max(0,amount-result.assigned),accountIds:result.ids,managerId:result.managerId,managerName:result.managerName});
+   return res.json({ok:true,durable:true,purpose,contactAuthorized:false,reviewRequired:result.reviewRequired,holds:result.holds,assigned:result.assigned,requested:amount,shortfall:Math.max(0,amount-result.assigned),accountIds:result.ids,managerId:result.managerId,managerName:result.managerName});
   }catch(_){return fail(res,503,'ACCOUNT_ASSIGNMENT_FAILED')}
  });
  app.post('/api/v6606/crm/account-portfolios/:id/transfer',auth,async(req,res)=>{
