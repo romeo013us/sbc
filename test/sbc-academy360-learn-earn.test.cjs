@@ -17,3 +17,30 @@ test('accelerated launch has three six-hour days, complete official module order
  assert.equal(p.productPassPercent,100);assert.equal(p.otherPassPercent,85);assert.equal(p.ownerCertificationRequired,true);assert.equal(p.certificationCredit,false);
  assert.equal(p.extraSubscriptionRequired,false);assert.equal(p.days[3].conditional,true);assert(p.acceptance.length>=8);
 });
+
+test('mandatory Sales Mastery is a separate paid training checkpoint, with private answers and 95% server scoring',()=>{
+ const S=require('../routes/sbc-am-academy-v1.cjs').salesMastery;
+ const p=S.study();assert.equal(p.required,true);assert.equal(p.videoId,'GCChOuvd7Sg');assert.equal(p.passScore,95);assert.equal(p.questions.length,20);
+ assert.equal(p.playbackVerified,false);assert.equal(p.certificationCredit,false);
+ assert(p.questions.every(q=>q.choices.length===3&&!Object.hasOwn(q,'correct')));
+ const correct=S.questions.map(q=>q.correct);
+ assert.equal(S.grade(correct).passed,true);assert.equal(S.grade(correct).score,100);
+ const nonCritical=S.questions.findIndex(q=>!q.critical);const near=[...correct];near[nonCritical]=(near[nonCritical]+1)%3;
+ assert.equal(S.grade(near).score,95);assert.equal(S.grade(near).passed,true);
+ const critical=S.questions.findIndex(q=>q.critical);const unsafe=[...correct];unsafe[critical]=(unsafe[critical]+1)%3;
+ assert.equal(S.grade(unsafe).passed,false);assert.throws(()=>S.grade([]));
+ assert.equal(S.status({},1,'jm').status,'REQUIRED');
+ const s={salesMastery360:[{tenantId:2,userId:'jm',version:p.version,status:'APPROVED'}]};
+ assert.equal(S.status(s,1,'jm').status,'REQUIRED');
+});
+test('Sales Mastery UI is outside optional resource library and exact training routes are allowed',()=>{
+ const G=require('../enterprise/sbc-am-academy-gates-v1.cjs'),A=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
+ const url='/api/sbc/academy-am/v1/sales-mastery';
+ for(const verb of ['GET','POST']){assert.equal(G.isTrainingSafeRoute(verb,url),true);assert.equal(A.allowed(verb,url),true);}
+ assert.equal(A.allowed('POST',url+'/owner/jm'),false);
+ for(const root of ['public','browser_public']){
+  const h=fs.readFileSync(path.join(__dirname,'..',root,'sbc-am-academy.html'),'utf8'),j=fs.readFileSync(path.join(__dirname,'..',root,'sbc-am-academy-v1.js'),'utf8');
+  assert(h.indexOf('id="salesMastery360"')>=0&&h.indexOf('id="salesMastery360"')<h.indexOf('id="academyResourceLibrary"'));
+  assert(h.includes('https://youtu.be/GCChOuvd7Sg'));assert(j.includes("PREFIX+'/sales-mastery'"));
+ }
+});
