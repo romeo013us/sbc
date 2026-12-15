@@ -21,17 +21,21 @@ function build({date,tenantId,users,calls,outcomes,shifts,now=Date.now()}){
  unique(people,u=>u.id);unique(calls,c=>c.id);unique(outcomes,o=>o.recordId);
  const map=new Map(people.map(u=>[String(u.id),{id:String(u.id),name:String(u.name||u.username||u.id),calls:blank(),manual:manual(),shift:null,collectedCents:null}]));
  let historicalCallEvents=0,historicalManualEvents=0;
+ const evidenceHolds={futureCalls:0,futureManualOutcomes:0};
+ const contradictsTenant=x=>(x.tenantId!=null&&Number(x.tenantId)!==tenant)||(x.tenant_id!=null&&Number(x.tenant_id)!==tenant);
  for(const c of calls){
-  if(Number(c.tenantId)!==tenant||!c.actorId)throw Error('INVALID_CALL_TENANT');
+  if(Number(c.tenantId)!==tenant||contradictsTenant(c)||!c.actorId)throw Error('INVALID_CALL_TENANT');
   if(day(c.createdAt)!==date||!['DIALING','COMPLETED'].includes(c.status))continue;
+  if(+new Date(c.createdAt)>now){evidenceHolds.futureCalls++;continue;}
   const m=map.get(String(c.actorId));if(!m){historicalCallEvents++;continue;}
   const v=m.calls;v.attempts++;if(c.connected===true)v.connected++;
   if(c.status==='COMPLETED')v.completed++;else v.pending++;
   const key={provider_failed:'failed',no_answer:'noAnswer',busy:'busy',canceled:'canceled'}[c.outcome];if(key&&c.status==='COMPLETED')v[key]++;
  }
  for(const o of outcomes){
-  if(o.manualEntry!==true||o.contactSent!==false||o.phoneCallPlaced!==false||!o.actorId||!o.customerId||!['CONNECTED','NO_ANSWER','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT','BUSY','LEFT_VOICEMAIL','NOT_INTERESTED','OTHER'].includes(o.outcome))throw Error('INVALID_MANUAL_EVIDENCE');
+  if(contradictsTenant(o)||o.manualEntry!==true||o.contactSent!==false||o.phoneCallPlaced!==false||!o.actorId||!o.customerId||!['CONNECTED','NO_ANSWER','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT','BUSY','LEFT_VOICEMAIL','NOT_INTERESTED','OTHER'].includes(o.outcome))throw Error('INVALID_MANUAL_EVIDENCE');
   if(day(o.createdAt)!==date)continue;
+  if(+new Date(o.createdAt)>now){evidenceHolds.futureManualOutcomes++;continue;}
   const m=map.get(String(o.actorId));if(!m){historicalManualEvents++;continue;}
   const v=m.manual;v.total++;v.byOutcome[o.outcome]=(v.byOutcome[o.outcome]||0)+1;
   if(o.outcome==='FOLLOW_UP_REQUESTED')v.followUps++;if(o.outcome==='BAD_NUMBER')v.badNumbers++;if(o.outcome==='DO_NOT_CONTACT')v.doNotContact++;
@@ -47,6 +51,6 @@ function build({date,tenantId,users,calls,outcomes,shifts,now=Date.now()}){
   const totals=Shift.summarize(records[0],now,true);
   m.shift={...totals,status:totals.paidMinutes===null||totals.flags.length?'TIME_EVIDENCE_REVIEW':'CLOSED_REVIEW'};
  }
- return {ok:true,date,timeZone:'America/New_York',asOf:new Date(now).toISOString(),source:'MYSQL_SIGNED_CALLS_AND_MANUAL_ACTIVITY_V9_SHIFTS',managers:[...map.values()],historicalCallEvents,historicalManualEvents,salesStatus:'RECONCILED_CREDITS_NOT_INCLUDED',payrollAuthorized:false,readOnly:true,aiCostCents:0};
+ return {ok:true,date,timeZone:'America/New_York',asOf:new Date(now).toISOString(),source:'MYSQL_SIGNED_CALLS_AND_MANUAL_ACTIVITY_V9_SHIFTS',managers:[...map.values()],historicalCallEvents,historicalManualEvents,evidenceHolds,salesStatus:'RECONCILED_CREDITS_NOT_INCLUDED',payrollAuthorized:false,readOnly:true,aiCostCents:0};
 }
 module.exports={build,day,bounds};
