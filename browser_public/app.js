@@ -1788,12 +1788,38 @@ window.state=state; window.render=render; window.sbcPrimaryRender = render; wind
 
 // SBC_V6560_LIVE_CALL_NOTES: in-call notes autosave into persisted callLogs.
 
+async function openResearchRecovery360(){
+ openModal('Research Recovery 360','<p>Copy the Phone research worksheet from A4:N247 (header plus records), then paste below. Preview never changes CRM. Select up to 25 eligible reports for the existing owner approval queue.</p><label>Worksheet TSV<textarea id="sbcRecoveryInput" rows="9" maxlength="750000" style="width:100%"></textarea></label><div class="actions"><button class="btn primary" id="sbcRecoveryPreview">Preview evidence</button><button class="btn" id="sbcRecoveryBack">Back to research approvals</button></div><p id="sbcRecoveryStatus" role="status"></p><div id="sbcRecoveryResults"></div>');
+ const input=$('#sbcRecoveryInput'),status=$('#sbcRecoveryStatus'),out=$('#sbcRecoveryResults'),preview=$('#sbcRecoveryPreview');let busy=false;
+ $('#sbcRecoveryBack').onclick=()=>{if(!busy)openPhoneResearchApprovals();};
+ input.oninput=()=>{out.replaceChildren();status.textContent='Preview required after edits.';};
+ preview.onclick=async()=>{if(busy)return;busy=true;preview.disabled=true;input.disabled=true;out.replaceChildren();status.textContent='Reconciling existing CRM records…';
+  try{
+   const value=input.value,d=await api('/api/owner/research-recovery-360',{method:'POST',body:JSON.stringify({input:value})});
+   if(d.ok!==true||!Array.isArray(d.items)||!Array.isArray(d.staff)||typeof d.revision!=='string')throw Error('Preview not verified.');
+   out.innerHTML='<p>'+Object.entries(d.counts||{}).map(([k,v])=>esc(k)+': '+esc(v)).join(' · ')+'</p><label>Researcher who prepared the worksheet<select id="sbcRecoveryStaff"><option value="">Choose researcher</option>'+d.staff.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>').join('')+'</select></label><div style="max-height:380px;overflow:auto">'+d.items.map((i,n)=>'<div class="list-card"><label>'+(['READY_FOR_OWNER_REVIEW','READY_FOR_EXISTING_ASSIGNMENT'].includes(i.state)&&!d.readOnly?'<input type="checkbox" data-recovery-index="'+n+'"> ':'')+esc(i.businessName)+' · '+esc(i.customerId)+' · '+esc(i.state)+(i.researcherId?' · Original researcher ID '+esc(i.researcherId):'')+(i.evidence?' · '+esc(i.evidence.phone)+' · '+esc(i.evidence.sourceUrl):'')+'</label></div>').join('')+'</div><button class="btn primary" id="sbcRecoveryStage" '+(d.readOnly?'disabled':'')+'>Stage selected reports (1–25)</button>';
+   status.textContent=d.readOnly?'Preview verified; published writer required to stage.':'Preview verified. Select evidence you reviewed; no CRM changes yet.';
+   $('#sbcRecoveryStage').onclick=async()=>{if(busy)return;const chosen=Array.from(out.querySelectorAll('[data-recovery-index]:checked')).map(x=>d.items[Number(x.dataset.recoveryIndex)].customerId),assigneeId=$('#sbcRecoveryStaff').value;
+    if(!assigneeId||chosen.length<1||chosen.length>25){status.textContent='Choose the researcher and 1–25 eligible reports.';return;}
+    if(!window.confirm('Stage '+chosen.length+' reports for owner review? No existing phone or contact permission changes.'))return;
+    busy=true;preview.disabled=true;input.disabled=true;$('#sbcRecoveryStage').disabled=true;
+    try{const receipt=await api('/api/owner/research-recovery-360',{method:'POST',body:JSON.stringify({input:value,assigneeId,customerIds:chosen,revision:d.revision,approved:true})});
+     if(receipt.ok!==true||receipt.persistence?.verified!==true||receipt.staged!==chosen.length)throw Error('Staging not confirmed.');
+     out.replaceChildren();status.textContent=receipt.staged+' reports staged and verified. Preview again for the next batch or open research approvals.';
+    }catch(e){out.replaceChildren();status.textContent=String(e.message||e)+' Re-preview before retrying.';}
+    finally{busy=false;input.disabled=false;preview.disabled=false;}
+   };
+  }catch(e){status.textContent=String(e.message||e);}finally{busy=false;preview.disabled=false;input.disabled=false;}
+ };
+}
+
 async function openPhoneResearchApprovals(page=1){
  try{
   const r=await api('/api/owner/phone-research-approvals?page='+encodeURIComponent(page));
   if(r.ok!==true||!Array.isArray(r.items))throw Error('Research approval queue unavailable.');
   const rows=r.items.map((x,i)=>{const e=x.evidence||{};return '<div class="list-card"><div><strong>'+esc(x.businessName||'Unlinked business')+'</strong><div class="meta">CRM '+esc(x.customerId)+' · Researcher '+esc(x.researcher)+' · Current phone '+esc(x.currentPhone||'Missing')+'</div><p>'+esc(e.outcome||'')+' · '+esc(e.phone||'No confirmed phone')+' · '+esc(e.checkedDate||'')+'</p><p>Research business: '+esc(e.businessName||'')+'</p><p>Source: '+esc(e.sourceUrl||'')+'</p><p>'+esc(e.notes||'')+'</p><p>Proposed location: '+esc([e.address,e.city,e.zip].filter(Boolean).join(', '))+'</p><p>Website: '+esc(e.website||'')+'</p></div><div class="actions">'+(!r.readOnly&&x.linked&&e.outcome==='FOUND'&&!x.currentPhone?'<button class="btn primary" data-review-index="'+i+'" data-decision="APPROVE_PHONE">Approve missing phone</button>':'')+(!r.readOnly&&x.linked?'<button class="btn" data-review-index="'+i+'" data-decision="RECORD_NO_CHANGE">Record no change</button>':'')+'</div></div>';}).join('');
-  openModal('Research approvals · '+r.total+' pending','<p>Review the source and business match. Approval fills only a blank CRM phone; it does not authorize calls, texts or emails. Other findings remain in the report.</p><p>Page '+r.page+' of '+r.pages+'</p><div id="sbcPhoneResearchReviews">'+(rows||'<p>No pending reports.</p>')+'</div><div class="actions"><button class="btn" id="sbcResearchReviewPrev" '+(r.page<=1?'disabled':'')+'>Previous</button><button class="btn" id="sbcResearchReviewNext" '+(r.page>=r.pages?'disabled':'')+'>Next</button></div><p id="sbcResearchReviewStatus" role="status"></p>');
+  openModal('Research approvals · '+r.total+' pending','<p>Review the source and business match. Approval fills only a blank CRM phone; it does not authorize calls, texts or emails. Other findings remain in the report.</p><p><button class="btn" id="sbcResearchRecoveryOpen">Research Recovery 360 · import worksheet evidence</button></p><p>Page '+r.page+' of '+r.pages+'</p><div id="sbcPhoneResearchReviews">'+(rows||'<p>No pending reports.</p>')+'</div><div class="actions"><button class="btn" id="sbcResearchReviewPrev" '+(r.page<=1?'disabled':'')+'>Previous</button><button class="btn" id="sbcResearchReviewNext" '+(r.page>=r.pages?'disabled':'')+'>Next</button></div><p id="sbcResearchReviewStatus" role="status"></p>');
+  $('#sbcResearchRecoveryOpen').onclick=()=>openResearchRecovery360();
   $('#sbcResearchReviewPrev').onclick=()=>openPhoneResearchApprovals(r.page-1);
   $('#sbcResearchReviewNext').onclick=()=>openPhoneResearchApprovals(r.page+1);
   const container=$('#sbcPhoneResearchReviews'),status=$('#sbcResearchReviewStatus');

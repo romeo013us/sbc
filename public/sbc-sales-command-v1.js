@@ -424,7 +424,7 @@
   event.preventDefault();
   safeRun(async()=>{
    const tier=$('tier').value,terms={standard_hold_v1:{confirmMonthlyQuotaCents:216700,confirmCommissionBps:900,confirmHoldDays:30,confirmSeparateMonthlyPayout:true},senior_hold_v1:{confirmMonthlyQuotaCents:433300,confirmCommissionBps:1200,confirmHoldDays:30,confirmSeparateMonthlyPayout:true},standard_v2:{confirmMonthlyQuotaCents:216700,confirmCommissionBps:900},senior_v2:{confirmMonthlyQuotaCents:433300,confirmCommissionBps:1200}}[tier];
-   if(!ask('Confirm the signed compensation agreement for this contractor and month: '+$('tier').selectedOptions[0].textContent+'?'))return;
+   if(!ask('Confirm the actual signed agreement for this contractor and month: '+$('tier').selectedOptions[0].textContent+'. This policy calculates commission on eligible GROSS PROFIT after the fixed monthly collected-sales quota, NOT a percentage of all collected sales. If the signed agreement differs, cancel and reconcile it; never substitute this policy. Confirm?'))return;
    await api('/api/owner/sales-command/terms','POST',{
     managerId:$('termsManager').value,month:$('month').value,tier,...(terms||{}),
     agreementReference:$('agreementRef').value.trim(),confirm:'SIGNED_AGREEMENT_CONFIRMED'

@@ -190,4 +190,11 @@ function previewCycle({tenantId,managerId,tier,startDay,excludedDays=[],credits=
   ledgerCompletenessVerified:false,simulationOnly:true,paymentInitiated:false,
   timezone:'America/New_York'};
 }
-module.exports={TIERS,TEAM_DAILY_TARGET_CENTS,TEAM_MONTHLY_TARGET_CENTS,tenant,id,monthKey,miamiMonth,amount,credit,statement,earningsProgress,previewCycle};
+// Read-only disclosure of the recorded policy version; no actual company costs.
+function signedTermsSummary(tier){
+ if(tier==null)return null;
+ if(!Object.hasOwn(TIERS,tier))throw Error('INVALID_COMPENSATION_TIER');
+ const t=TIERS[tier];
+ return {tier,hourlyCents:t.hourlyCents,weeklyMinimumCents:WEEK_MINIMUMS[tier]??null,monthlyQuotaCents:t.quotaCents,commissionBps:t.commissionBps,commissionBasis:'ELIGIBLE_GROSS_PROFIT',monthlyQuotaRequired:true,holdDays:tier.endsWith('_hold_v1')?30:null,payoutCycle:'CALENDAR_MONTH',paymentInitiated:false};
+}
+module.exports={signedTermsSummary,TIERS,TEAM_DAILY_TARGET_CENTS,TEAM_MONTHLY_TARGET_CENTS,tenant,id,monthKey,miamiMonth,amount,credit,statement,earningsProgress,previewCycle};

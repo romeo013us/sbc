@@ -5603,57 +5603,74 @@ app.put('/api/settings',auth,ownerOnly,async(req,res)=>{const b=req.body||{};for
 // Calculates from existing records only; unavailable inputs are explicitly reported as data gaps.
 app.get('/api/intelligence',auth,(req,res)=>{
   if(!['owner','manager'].includes(req.user.role)) return res.status(403).json({error:'Business intelligence is restricted to owner/manager accounts.'});
+  res.setHeader('Cache-Control','private, no-store');
   const nowMs=Date.now(), dayMs=86400000, isoDay=new Date().toISOString().slice(0,10), monthStart=new Date(nowMs-30*dayMs);
-  const customers=db.customers||[], quotes=db.quotes||[], orders=db.orders||[], renewals=db.renewals||[], activities=db.activities||[], tasks=db.tasks||[];
-  const mega=megaData();
+  const tenant=requireRequestTenant(req),scope=x=>Number(x?.tenantId??x?.tenant_id)===Number(tenant)&&(x?.tenantId==null||x?.tenant_id==null||Number(x.tenantId)===Number(x.tenant_id));
+  const TRUTH=require('./enterprise/sbc-revenue-reporting-truth-v66142.cjs'),PAY=require('./enterprise/v6640-payment-evidence.cjs');
+  const allCustomers=(db.customers||[]).filter(scope),allOrders=(db.orders||[]).filter(scope);
+  const customers=allCustomers.filter(x=>!TRUTH.isQaCustomer(x)),customerIndex=new Map(customers.map(x=>[String(x.id),x]));
+  const synthetic=x=>x?.isTest===true||x?.sbcTest===true||x?.testMode===true||x?.isDemo===true||x?.demo===true||x?.sandbox===true||[x?.environment,x?.squareEnvironment,x?.squarePaymentEnvironment].some(v=>/^(sandbox|test|demo|development)$/i.test(String(v||'')));
+  const quotes=(db.quotes||[]).filter(scope).filter(q=>customerIndex.has(String(q.customerId))&&!synthetic(q));
+  const orders=allOrders.filter(o=>!TRUTH.isQaOrder(o,allCustomers.find(x=>String(x.id)===String(o.customerId)))&&!synthetic(o)&&!synthetic(o.parsed)&&!synthetic(o.metadata)&&!synthetic(TRUTH.parseNotes(o)));
+  const renewals=(db.renewals||[]).filter(scope),activities=(db.activities||[]).filter(scope),tasks=(db.tasks||[]).filter(scope);
+  const rawMega=megaData(),mega={};
+  for(const key of ['projects','automationFailures','fulfillmentJobs','tickets'])mega[key]=(rawMega[key]||[]).filter(scope);
   const closedQuotes=quotes.filter(q=>['Won','Paid'].includes(String(q.status||'')));
-  const paidOrders=orders.filter(o=>String(o.paymentStatus||orderParsed(o).squarePaymentStatus||'').toUpperCase()==='PAID' || ['Paid','Completed','Delivered'].includes(String(o.status||'')));
-  const revenueRecords=[...closedQuotes.map(q=>({amount:money(q.total),createdAt:q.updatedAt||q.createdAt,source:'quote',product:(q.items||[]).map(x=>x.name).join(', ')||q.packageName||'Quote'})),...paidOrders.map(o=>({amount:money(o.price),createdAt:o.updatedAt||o.createdAt,source:'order',product:o.product||'Order'}))];
-  const revenueToday=revenueRecords.filter(x=>String(x.createdAt||'').slice(0,10)===isoDay).reduce((a,x)=>a+x.amount,0);
-  const revenue30=revenueRecords.filter(x=>x.createdAt&&new Date(x.createdAt)>=monthStart).reduce((a,x)=>a+x.amount,0);
-  const orderCost=orders.reduce((a,o)=>a+money(o.cost),0);
-  const quoteCost=closedQuotes.reduce((a,q)=>a+money(q.cost),0);
-  const grossContribution=revenueRecords.reduce((a,x)=>a+x.amount,0)-(orderCost+quoteCost);
+  // Reconcile the original order population before exclusion so duplicate receipts cannot be revived.
+  const captured=TRUTH.paidSummary(allOrders,allCustomers,{tenantId:Number(tenant)});
+  const providerOrders=new Map();
+  for(const o of allOrders){const k=PAY.proofFields(o).order;if(k)providerOrders.set(k,(providerOrders.get(k)||0)+1);}
+  const commercialSet=new Set(orders);
+  const paidOrders=captured.orders.filter(o=>commercialSet.has(o)&&customerIndex.has(String(o.customerId))&&!synthetic(customerIndex.get(String(o.customerId)))&&providerOrders.get(PAY.proofFields(o).order)===1&&Date.parse(PAY.proofFields(o).completedAt)<=nowMs&&/(?:Z|[+-]\d\d:\d\d)$/i.test(PAY.proofFields(o).completedAt)&&![o.currency,o.currencyCode,o.squareCurrency].some(x=>x!=null&&String(x).trim().toUpperCase()!=='USD')&&!/refund|charge.?back|void|revers|disput/i.test([o.paymentStatus,o.status].join(' '))&&o.legacy!==true&&o.isLegacy!==true&&!/^legacy\b/i.test(String(o.source||'')));
+  const dayKey=ms=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(ms);
+  const revenueRecords=paidOrders.map(o=>({amount:money(o.price??o.total),createdAt:PAY.proofFields(o).completedAt,customerId:o.customerId,product:o.product||'Order'}));
+  const revenueToday=revenueRecords.filter(x=>dayKey(new Date(x.createdAt))===dayKey(nowMs)).reduce((a,x)=>a+x.amount,0);
+  const revenue30=revenueRecords.filter(x=>new Date(x.createdAt)>=monthStart).reduce((a,x)=>a+x.amount,0);
+  // Cost completeness, commission liability and settlement require their own reconciled ledgers.
+  const grossContribution=null,grossMarginData={status:'insufficient_data'};
   const grossRevenue=revenueRecords.reduce((a,x)=>a+x.amount,0);
-  const grossMarginData={status:grossRevenue>0?'available':'insufficient_data'};
-  const packageMap={};
-  [...closedQuotes.map(q=>({name:q.packageName||q.product||'Quote',revenue:money(q.total),cost:money(q.cost),sale:1})),...paidOrders.map(o=>({name:o.product||'Order',revenue:money(o.price),cost:money(o.cost),sale:1}))].forEach(x=>{const k=x.name||'Unspecified';packageMap[k]??={package:k,orders:0,revenue:0,cost:0};packageMap[k].orders+=1;packageMap[k].revenue+=x.revenue;packageMap[k].cost+=x.cost});
-  const byPackage=Object.values(packageMap).map(x=>({...x,gross:x.revenue-x.cost,margin:x.revenue?((x.revenue-x.cost)/x.revenue*100):null})).sort((a,b)=>b.revenue-a.revenue);
+  const packageMap=Object.create(null);
+  for(const x of revenueRecords){const k=x.product;packageMap[k]??={package:k,orders:0,revenue:0,cost:null,gross:null,margin:null};packageMap[k].orders++;packageMap[k].revenue+=x.amount;}
+  const byPackage=Object.values(packageMap).sort((a,b)=>b.revenue-a.revenue);
   const recurringRevenue=renewals.filter(r=>!['Paid','Cancelled','Expired'].includes(String(r.status||''))).reduce((a,r)=>a+money(r.amount),0);
-  const revPerCustomer={};revenueRecords.forEach(x=>{const source=x.source==='quote'?closedQuotes.find(q=>(q.updatedAt||q.createdAt)===x.createdAt&&money(q.total)===x.amount):paidOrders.find(o=>(o.updatedAt||o.createdAt)===x.createdAt&&money(o.price)===x.amount);const cid=source?.customerId;if(cid)revPerCustomer[cid]=(revPerCustomer[cid]||0)+x.amount});
-  const revenuePerCustomerValue=customers.length?Object.values(revPerCustomer).reduce((a,x)=>a+x,0)/Math.max(1,customers.filter(c=>revPerCustomer[c.id]>0).length):null;
-  const marketingSpend=Number(db.settings?.marketingSpend30||0);
-  const cacData=marketingSpend>0&&closedQuotes.length?{status:'available',value:marketingSpend/closedQuotes.length}:{status:'insufficient_data',reason:'Add 30-day marketing spend to SBC settings to calculate CAC.'};
+  const revPerCustomer=Object.create(null);for(const x of revenueRecords){const id=String(x.customerId||'');if(id)revPerCustomer[id]=(revPerCustomer[id]||0)+x.amount;}
+  const revenuePerCustomerValue=Object.keys(revPerCustomer).length?grossRevenue/Object.keys(revPerCustomer).length:null;
+  const cacData={status:'insufficient_data',reason:'Verified acquisition spend and new paying customers required.'};
   const activeRenewals=renewals.filter(r=>!['Paid','Cancelled','Expired'].includes(String(r.status||'')));
   const expiredRenewals=renewals.filter(r=>['Expired','Cancelled'].includes(String(r.status||'')));
   const churnData=renewals.length?{status:'available',value:expiredRenewals.length/renewals.length*100}:{status:'insufficient_data',reason:'Renewal history is required to calculate churn.'};
   const ltvData=churnData.value>0&&recurringRevenue>0?{status:'available',value:(recurringRevenue/Math.max(1,activeRenewals.length))/(churnData.value/100)}:{status:'insufficient_data',reason:'Recurring revenue and usable churn history are required to calculate LTV.'};
-  const commissionApprovals=(mega.approvals||[]).filter(x=>x.type==='commission');
-  const commissionExpense=commissionApprovals.reduce((a,x)=>a+money(x.amount||x.commissionAmount||x.value),0);
-  const conversionData=quotes.length?{status:'available',value:closedQuotes.length/quotes.length*100}:{status:'insufficient_data',reason:'Quote history is required.'};
+  const commissionExpense=null;
+  const conversionData=quotes.some(q=>['Won','Paid','Lost'].includes(String(q.status||'')))?{status:'available',value:closedQuotes.length/quotes.filter(q=>['Won','Paid','Lost'].includes(String(q.status||''))).length*100}:{status:'insufficient_data',reason:'Decided quote history is required.'};
   const decidedQuotes=quotes.filter(q=>['Won','Paid','Lost'].includes(String(q.status||'')));
   const cycleValues=closedQuotes.map(q=>{const a=new Date(q.createdAt||0),b=new Date(q.updatedAt||q.createdAt||0);return a>0&&b>=a?(b-a)/dayMs:null}).filter(x=>x!=null&&isFinite(x));
-  const bySource={};customers.forEach(c=>{const k=String(c.source||'Unknown');bySource[k]??={source:k,leads:0,won:0,revenue:0,spend:null};bySource[k].leads++;closedQuotes.filter(q=>q.customerId===c.id).forEach(q=>{bySource[k].won++;bySource[k].revenue+=money(q.total)});paidOrders.filter(o=>o.customerId===c.id).forEach(o=>bySource[k].revenue+=money(o.price))});
+  const bySource=Object.create(null);customers.forEach(c=>{const k=String(c.source||'Unknown');bySource[k]??={source:k,leads:0,won:0,revenue:0,spend:null};bySource[k].leads++;closedQuotes.filter(q=>q.customerId===c.id).forEach(q=>{bySource[k].won++});paidOrders.filter(o=>o.customerId===c.id).forEach(o=>bySource[k].revenue+=money(o.price??o.total))});
   Object.values(bySource).forEach(x=>x.conversion=x.leads?x.won/x.leads*100:null);
-  const bySalesperson={};(db.users||[]).filter(u=>u.active!==false&&u.role!=='owner').forEach(u=>{bySalesperson[u.id]={name:u.name||u.username,leads:0,calls:0,sales:0,revenue:0,commission:0}});
-  customers.forEach(c=>{if(c.assignedTo&&bySalesperson[c.assignedTo])bySalesperson[c.assignedTo].leads++});
-  (db.callReports||[]).forEach(r=>{const k=r.ownerId||r.assignedTo||r.userId;if(bySalesperson[k]){bySalesperson[k].calls++;if(['Sale','Won','Closed'].includes(String(r.outcome||r.status||''))){bySalesperson[k].sales++;bySalesperson[k].revenue+=money(r.saleValue||r.amount||0)}}});
-  commissionApprovals.forEach(x=>{if(bySalesperson[x.employeeId])bySalesperson[x.employeeId].commission+=money(x.amount||x.commissionAmount||x.value)});
-  Object.values(bySalesperson).forEach(x=>x.conversion=x.leads?x.sales/x.leads*100:null);
-  const lostReasons={};quotes.filter(q=>q.status==='Lost').forEach(q=>{const k=String(q.lostReason||q.reason||'Not specified');lostReasons[k]=(lostReasons[k]||0)+1});
-  const healthList=customers.map(c=>{let score=100,reason='Active account';const customerActivities=activities.filter(a=>a.meta?.customerId===c.id);const recent=customerActivities.some(a=>a.createdAt&&nowMs-new Date(a.createdAt).getTime()<=30*dayMs);const overdue=!!(c.followUp&&new Date(c.followUp)<new Date(isoDay));const unpaid=orders.some(o=>o.customerId===c.id&&['Pending','Unpaid'].includes(String(o.paymentStatus||orderParsed(o).squarePaymentStatus||'')));const waiting=mega.projects.some(p=>p.customerId===c.id&&p.waitingOn==='Customer'&&!['Completed','Cancelled'].includes(p.status));if(overdue){score-=25;reason='Overdue follow-up'}if(unpaid){score-=25;reason='Unpaid order'}if(waiting){score-=15;reason='Waiting on customer'}if(!recent&&customerActivities.length){score-=15;reason='No recent activity'}if(!customerActivities.length)score-=10;const status=score>=80?'Healthy':score>=40?'At Risk':'Critical';return {name:c.businessName||c.contactName||c.email||c.id,score,status,reason,nextAction:status==='Critical'?'Owner review':status==='At Risk'?'Follow up':'Maintain relationship'}}).sort((a,b)=>a.score-b.score);
+  // Historical call reports do not prove a provider call, payment or commission.
+  const bySalesperson=Object.create(null);
+  for(const u of (db.users||[]).filter(scope)){
+    if(!u.id||u.active===false||u.role==='owner')continue;
+    bySalesperson[u.id]={name:u.name||u.username,leads:0,legacyReports:Array.isArray(db.callReports)?0:null};
+  }
+  for(const c of customers)if(c.assignedTo&&bySalesperson[c.assignedTo])bySalesperson[c.assignedTo].leads++;
+  if(Array.isArray(db.callReports))for(const r of db.callReports.filter(scope)){
+    const worker=bySalesperson[r.ownerId||r.assignedTo||r.userId];
+    if(worker&&!synthetic(r))worker.legacyReports++;
+  }
+  const lostReasons=Object.create(null);quotes.filter(q=>q.status==='Lost').forEach(q=>{const k=String(q.lostReason||q.reason||'Not specified');lostReasons[k]=(lostReasons[k]||0)+1});
+  const healthList=customers.filter(c=>String(c.status||'').toLowerCase()==='customer'||Object.hasOwn(revPerCustomer,String(c.id))).map(c=>{let score=100,reason='Active account';const customerActivities=activities.filter(a=>a.meta?.customerId===c.id);const recent=customerActivities.some(a=>a.createdAt&&nowMs-new Date(a.createdAt).getTime()<=30*dayMs);const overdue=!!(c.followUp&&new Date(c.followUp)<new Date(isoDay));const unpaid=orders.some(o=>o.customerId===c.id&&['Pending','Unpaid'].includes(String(o.paymentStatus||orderParsed(o).squarePaymentStatus||'')));const waiting=mega.projects.some(p=>p.customerId===c.id&&p.waitingOn==='Customer'&&!['Completed','Cancelled'].includes(p.status));if(overdue){score-=25;reason='Overdue follow-up'}if(unpaid){score-=25;reason='Unpaid order'}if(waiting){score-=15;reason='Waiting on customer'}if(!recent&&customerActivities.length){score-=15;reason='No recent activity'}if(!customerActivities.length)score-=10;const status=score>=80?'Healthy':score>=40?'At Risk':'Critical';return {name:c.businessName||c.contactName||c.email||c.id,score,status,reason,nextAction:status==='Critical'?'Owner review':status==='At Risk'?'Follow up':'Maintain relationship'}}).sort((a,b)=>a.score-b.score);
   const health={healthy:healthList.filter(x=>x.status==='Healthy').length,atRisk:healthList.filter(x=>x.status==='At Risk').length,critical:healthList.filter(x=>x.status==='Critical').length};
   const renewals30=activeRenewals.filter(r=>r.dueDate&&new Date(r.dueDate)<=new Date(nowMs+30*dayMs)).length;
   const abandonedCheckouts=orders.filter(o=>o.paymentUrl&&String(o.paymentStatus||orderParsed(o).squarePaymentStatus||'').toUpperCase()!=='PAID'&&['New','Pending','Awaiting Payment'].includes(String(o.status||'New'))).length;
   const inactiveCustomers=customers.filter(c=>{const last=activities.filter(a=>a.meta?.customerId===c.id).sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt))[0];return last&&nowMs-new Date(last.createdAt).getTime()>60*dayMs}).length;
   const upsellOpportunities=customers.filter(c=>{const hasWeb=Boolean(c.website);const hasRenew=renewals.some(r=>r.customerId===c.id);const hasPrint=orders.some(o=>o.customerId===c.id&&/card|print|flyer|banner/i.test(String(o.product||'')));return (!hasWeb||!hasRenew||!hasPrint)&&c.status==='Customer'}).length;
   const repeatPrintReminders=orders.filter(o=>/card|print|flyer|banner/i.test(String(o.product||''))&&o.createdAt&&nowMs-new Date(o.createdAt).getTime()>90*dayMs&&String(o.status||'')!=='Cancelled').length;
-  const openFulfillment=orders.filter(o=>!['Delivered','Completed','Cancelled'].includes(String(o.status||''))).length;
-  const fulfillmentAging=orders.filter(o=>!['Delivered','Completed','Cancelled'].includes(String(o.status||''))).map(o=>{const age=Math.max(0,Math.floor((nowMs-new Date(o.createdAt||nowMs).getTime())/dayMs));const sla=Number(o.slaDays||3);return {id:o.id,customer:o.customerName||'',product:o.product||'',ageDays:age,status:o.status||'New',slaStatus:age>sla?'OVER SLA':'Within SLA'}}).sort((a,b)=>b.ageDays-a.ageDays);
+  const openFulfillment=paidOrders.filter(o=>!['Delivered','Completed','Cancelled','Fulfilled'].includes(String(o.status||''))).length;
+  const fulfillmentAging=paidOrders.filter(o=>!['Delivered','Completed','Cancelled','Fulfilled'].includes(String(o.status||''))).map(o=>{const age=Math.max(0,Math.floor((nowMs-Date.parse(PAY.proofFields(o).completedAt))/dayMs));const sla=Number(o.slaDays||3);return {id:o.id,customer:o.customerName||'',product:o.product||'',ageDays:age,status:o.status||'New',slaStatus:age>sla?'OVER SLA':'Within SLA'}}).sort((a,b)=>b.ageDays-a.ageDays);
   const agingOverSla=fulfillmentAging.filter(x=>x.slaStatus==='OVER SLA').length;
   const failed=(mega.automationFailures||[]).filter(x=>x.status!=='Resolved').length;
-  const webhookEvents=db.squareWebhookEvents||[];const webhooks24=webhookEvents.filter(x=>x.receivedAt&&nowMs-new Date(x.receivedAt).getTime()<=dayMs).length;const webhookFailures=webhookEvents.filter(x=>['Failed','Retrying','Error'].includes(String(x.status||''))).length;const lastWebhook=webhookEvents.slice().sort((a,b)=>new Date(b.receivedAt||b.createdAt)-new Date(a.receivedAt||a.createdAt))[0];
-  const audit=(db.auditLog||[]).slice(0,50).map(x=>({createdAt:x.createdAt||'',userName:x.userName||'',role:x.role||'',eventType:x.eventType||'',message:x.message||''}));
+  const webhookEvents=(db.squareWebhookEvents||[]).filter(scope);const webhooks24=webhookEvents.filter(x=>x.receivedAt&&nowMs-new Date(x.receivedAt).getTime()<=dayMs).length;const webhookFailures=webhookEvents.filter(x=>['Failed','Retrying','Error'].includes(String(x.status||''))).length;const lastWebhook=webhookEvents.slice().sort((a,b)=>new Date(b.receivedAt||b.createdAt)-new Date(a.receivedAt||a.createdAt))[0];
+  const audit=(db.auditLog||[]).filter(scope).slice(0,50).map(x=>({createdAt:x.createdAt||'',userName:x.userName||'',role:x.role||'',eventType:x.eventType||'',message:x.message||''}));
   const recentOrders=orders.slice().sort((a,b)=>new Date(b.updatedAt||b.createdAt||0)-new Date(a.updatedAt||a.createdAt||0)).slice(0,12).map(o=>{
     const payment=String(o.paymentStatus||orderParsed(o).squarePaymentStatus||o.payment_state||'Pending');
     const paymentUpper=payment.toUpperCase();
@@ -5667,9 +5684,10 @@ app.get('/api/intelligence',auth,(req,res)=>{
     else if(/blocked|failed|error|action required/i.test(fulfillment)){overall='ACTION REQUIRED';tone='red';}
     else if(['Delivered','Completed'].includes(status)||/complete|deliver/i.test(fulfillment)){overall='COMPLETED';tone='green';}
     else if(paymentUpper==='PAID'||['Paid','Completed','Delivered'].includes(status)){overall=/queue|ready|not started/i.test(fulfillment)?'IN FULFILLMENT':'PAID';tone='blue';}
-    return {id:o.id||'',customer:o.customerName||'',customerId:o.customerId||'',product:o.product||'Order',amount:money(o.price),quantity:Number(o.quantity||1),paymentStatus:payment,fulfillmentStatus:fulfillment,orderStatus:status,overallStatus:overall,overallTone:tone,createdAt:o.createdAt||'',updatedAt:o.updatedAt||o.createdAt||'',fulfillmentJobId:latestJob?.id||'',fulfillmentJobStatus:latestJob?.status||'',vendor:latestJob?.vendor||''};
+    if(!paidOrders.includes(o)&&!['PAYMENT FAILED','PAYMENT PENDING'].includes(overall)){overall='PAYMENT EVIDENCE REVIEW';tone='orange';}
+    return {id:o.id||'',customer:o.customerName||'',customerId:o.customerId||'',product:o.product||'Order',amount:money(o.price??o.total),quantity:Number(o.quantity||1),paymentStatus:payment,fulfillmentStatus:fulfillment,orderStatus:status,overallStatus:overall,overallTone:tone,createdAt:o.createdAt||'',updatedAt:o.updatedAt||o.createdAt||'',fulfillmentJobId:latestJob?.id||'',fulfillmentJobStatus:latestJob?.status||'',vendor:latestJob?.vendor||''};
   });
-  res.json({ok:true,version:BUILD_VERSION,generatedAt:new Date().toISOString(),recentOrders,financial:{revenueToday,revenue30,grossContribution,grossContributionSource:'Recorded revenue less recorded direct cost',grossMarginData,grossMargin:grossRevenue?grossContribution/grossRevenue*100:null,aovData:closedQuotes.length?{status:'available',value:closedQuotes.reduce((a,q)=>a+money(q.total),0)/closedQuotes.length}:{status:'insufficient_data'},byPackage,cacData,ltvData,recurringRevenue,commissionExpense,revenuePerCustomerData:revenuePerCustomerValue!=null?{status:'available',value:revenuePerCustomerValue}:{status:'insufficient_data'} ,churnData},customer:{total:customers.length,health,healthList,renewals30,abandonedCheckouts,inactiveCustomers,upsellOpportunities,repeatPrintReminders},sales:{pipelineValue:quotes.filter(q=>!['Lost','Paid','Won'].includes(String(q.status||''))).reduce((a,q)=>a+money(q.total),0),conversionData,aovData:closedQuotes.length?{status:'available',value:closedQuotes.reduce((a,q)=>a+money(q.total),0)/closedQuotes.length}:{status:'insufficient_data'},averageSalesCycleDays:cycleValues.length?cycleValues.reduce((a,x)=>a+x,0)/cycleValues.length:null,salesCycleData:cycleValues.length?{status:'available'}:{status:'insufficient_data'},pipelineVelocityData:decidedQuotes.length?{status:'available',value:quotes.filter(q=>!['Lost','Paid','Won'].includes(String(q.status||''))).reduce((a,q)=>a+money(q.total),0)/30}:{status:'insufficient_data'},lostDeals:quotes.filter(q=>q.status==='Lost').length,bySource:Object.values(bySource),bySalesperson:Object.values(bySalesperson),lostReasons:Object.entries(lostReasons).map(([reason,count])=>({reason,count})).sort((a,b)=>b.count-a.count)},operations:{openFulfillment,agingOverSla,openTickets:(mega.tickets||[]).filter(x=>x.status!=='Resolved').length,fulfillmentAging,webhooks24,webhookFailures,lastWebhook:lastWebhook?.receivedAt||lastWebhook?.createdAt||'',uptime:`${Math.floor(process.uptime()/3600)}h ${Math.floor(process.uptime()%3600/60)}m`},automation:{enabled:db.settings?.automationEnabled!==false,failed},security:{backup:{status:'available',message:'The owner-only backup endpoint is available. A backup download is not the same as a verified restore.'},dr:{statusLabel:'NOT TESTED',message:'No successful disaster-recovery restore test is recorded in the Command Center data.'},audit}});
+  res.json({ok:true,version:BUILD_VERSION,generatedAt:new Date().toISOString(),recentOrders,financial:{revenueToday,revenue30,grossContribution,grossContributionSource:'Verified matched costs and reconciliation required',grossMarginData,grossMargin:null,aovData:closedQuotes.length?{status:'available',value:closedQuotes.reduce((a,q)=>a+money(q.total),0)/closedQuotes.length}:{status:'insufficient_data'},byPackage,cacData,ltvData,recurringRevenue,commissionExpense,revenuePerCustomerData:revenuePerCustomerValue!=null?{status:'available',value:revenuePerCustomerValue}:{status:'insufficient_data'} ,churnData},customer:{total:healthList.length,crmRecords:allCustomers.length,health,healthList,renewals30,abandonedCheckouts,inactiveCustomers,upsellOpportunities,repeatPrintReminders},sales:{pipelineValue:quotes.filter(q=>!['Lost','Paid','Won'].includes(String(q.status||''))).reduce((a,q)=>a+money(q.total),0),conversionData,aovData:closedQuotes.length?{status:'available',value:closedQuotes.reduce((a,q)=>a+money(q.total),0)/closedQuotes.length}:{status:'insufficient_data'},averageSalesCycleDays:cycleValues.length?cycleValues.reduce((a,x)=>a+x,0)/cycleValues.length:null,salesCycleData:cycleValues.length?{status:'available'}:{status:'insufficient_data'},pipelineVelocityData:decidedQuotes.length?{status:'available',value:quotes.filter(q=>!['Lost','Paid','Won'].includes(String(q.status||''))).reduce((a,q)=>a+money(q.total),0)/30}:{status:'insufficient_data'},lostDeals:quotes.filter(q=>q.status==='Lost').length,bySource:Object.values(bySource),bySalesperson:Object.values(bySalesperson),lostReasons:Object.entries(lostReasons).map(([reason,count])=>({reason,count})).sort((a,b)=>b.count-a.count)},operations:{openFulfillment,agingOverSla,unverifiedOrderCount:orders.length-paidOrders.length,openTickets:(mega.tickets||[]).filter(x=>x.status!=='Resolved').length,fulfillmentAging,webhooks24,webhookFailures,lastWebhook:lastWebhook?.receivedAt||lastWebhook?.createdAt||'',uptime:`${Math.floor(process.uptime()/3600)}h ${Math.floor(process.uptime()%3600/60)}m`},automation:{enabled:db.settings?.automationEnabled!==false,failed},security:{backup:{status:'available',message:'The owner-only backup endpoint is available. A backup download is not the same as a verified restore.'},dr:{statusLabel:'NOT TESTED',message:'No successful disaster-recovery restore test is recorded in the Command Center data.'},audit}});
 });
 
 // SBC_OWNER_CRM_EXPORT_SCOPE
@@ -6104,6 +6122,41 @@ app.post('/api/owner/national-research/assignments',auth,ownerOnly,async(req,res
  try{activity=addActivity('task','National research assigned: '+t.title,{taskId:t.id,assignedTo:t.assignedTo},tenant);await saveData();return res.status(201).json({ok:true,replayed:false,task:t});}
  catch{db.tasks=db.tasks.filter(x=>x!==t);if(activity)db.activities=db.activities.filter(x=>x!==activity);return sbcTaskError(res,503,'Research assignment save could not be confirmed.');}
 }));
+// Research Recovery 360: spreadsheet preview and explicit staging into the existing approval queue.
+app.post('/api/owner/research-recovery-360',auth,ownerOnly,async(req,res)=>sbcTaskSerialize(async()=>{
+ res.setHeader('Cache-Control','no-store');const tenant=sbcPhoneReviewOwner(req),b=req.body||{};
+ if(!tenant)return sbcTaskError(res,403,'Owner access required.');
+ if(!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!mysqlPool)return sbcTaskError(res,503,'Research recovery unavailable.');
+ if(Object.keys(b).some(k=>!['input','assigneeId','revision','approved','customerIds'].includes(k))||typeof b.input!=='string')return sbcTaskError(res,400,'Paste the complete Phone research header and rows.');
+ try{
+  const [rows]=await mysqlPool.query('SELECT id,tenant_id,business_name,assigned_to,status,phone FROM sbc_customers WHERE tenant_id=? ORDER BY id LIMIT 5001',[tenant]);
+  const readTasks=async()=>{const [w]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");const raw=w?.length===1?w[0].tasks:null,v=typeof raw==='string'?JSON.parse(raw):raw;if(!Array.isArray(v))throw Error('RESEARCH_TASK_SNAPSHOT_UNAVAILABLE');return v;};
+  const persisted=await readTasks();
+  const allTasks=[...(db.tasks||[]),...persisted];
+  const plan=require('./enterprise/sbc-research-recovery-360.cjs').plan({input:b.input,tenant,customers:db.customers,rows,tasks:db.tasks||[],persistedTasks:persisted,stamp:now()});
+  const staff=(db.users||[]).filter(u=>sbcTaskTenant(u)===tenant&&u.active!==false&&sbcResearchRole(u)&&sbcTaskUnique(db.users,u.id)===u&&(!u.expiresAt||Date.parse(u.expiresAt)>Date.parse(now()))).map(u=>({id:String(u.id),name:String(u.name||u.username||'Researcher')}));
+  if(b.approved!==true)return res.json({ok:true,...plan,staff,readOnly:!sbcTaskWriterReady()});
+  if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+  const assignee=staff.find(u=>u.id===b.assigneeId),selected=b.customerIds,ready=new Map(plan.items.filter(i=>['READY_FOR_OWNER_REVIEW','READY_FOR_EXISTING_ASSIGNMENT'].includes(i.state)).map(i=>[i.customerId,i]));
+  if(!assignee||b.revision!==plan.revision||!Array.isArray(selected)||selected.length<1||selected.length>25||new Set(selected).size!==selected.length||selected.some(id=>!ready.has(id)||(ready.get(id).researcherId&&ready.get(id).researcherId!==assignee.id)))return sbcTaskError(res,409,'Research snapshot, original researcher or batch invalid. Re-preview and select 1–25 eligible records.');
+  const at=now(),created=[],updated=[];
+  for(const id of selected){
+   const i=ready.get(id);
+   const fields={status:'Completed',updatedAt:at,completedAt:at,completionBasis:'research_evidence_owner_review',researchEvidence:i.evidence,researchImportSource:'OWNER_STAGED_WORKSHEET_V1',contactAuthorized:false};
+   if(i.taskId){
+    const t=sbcTaskUnique(db.tasks,i.taskId);
+    if(!t||sbcTaskOwnership(t)!==tenant||String(t.assignedTo)!==assignee.id||require('node:crypto').createHash('sha256').update(JSON.stringify(t)).digest('hex')!==i.taskRevision)return sbcTaskError(res,409,'Existing assignment changed. Re-preview.');
+    updated.push({task:t,fields});
+   }else created.push({id:'phone_research_'+require('node:crypto').createHash('sha256').update(JSON.stringify([tenant,id])).digest('hex'),tenantId:tenant,customerId:id,customerName:i.businessName,title:'Review imported public phone evidence · '+i.businessName,type:'Research',priority:'Normal',notes:'Owner-staged worksheet evidence; original CRM record unchanged. No contact authorization.',assignedTo:assignee.id,assignedToName:assignee.name,createdBy:String(req.user.id),createdAt:at,phoneResearchHandoff:true,...fields});
+  }
+  if(!sbcTaskWriterReady()||created.some(t=>allTasks.some(x=>String(x.id)===t.id)||(db.tasks||[]).some(x=>String(x.id)===t.id)))return sbcTaskError(res,409,'Research task already exists. Re-preview before retrying.');
+  const stored=await require('./enterprise/sbc-research-recovery-360.cjs').saveBatch({tasks:db.tasks,created,updated,save:saveData,readTasks});
+  const staged=[...created,...updated.map(u=>u.task)];
+  if(staged.some(t=>{const found=stored.filter(x=>String(x.id)===t.id),v=found[0];return found.length!==1||sbcTaskOwnership(v)!==tenant||v.customerId!==t.customerId||v.assignedTo!==t.assignedTo||!sbcPhoneResearchPending(v)||sbcPhoneResearchStable(v.researchEvidence)!==sbcPhoneResearchStable(t.researchEvidence);}))throw Error('RESEARCH_STAGING_UNCONFIRMED');
+  return res.status(201).json({ok:true,staged:staged.length,existingAssignments:updated.length,newReports:created.length,persistence:{verified:true},contactAuthorized:false,crmChanged:false});
+ }catch{return sbcTaskError(res,503,'Research recovery not confirmed. Reconcile the existing approval queue before retrying; no automatic phone update is performed.');}
+}));
+
 // SBC_OWNER_PHONE_RESEARCH_APPROVAL_V1
 function sbcPhoneResearchPending(t){return t?.phoneResearchHandoff===true&&t.contactAuthorized===false&&t.status==='Completed'&&t.completionBasis==='research_evidence_owner_review'&&t.researchEvidence?.ownerReviewRequired===true&&t.researchEvidence?.contactAuthorized===false&&!t.researchDecision;}
 function sbcPhoneResearchStable(e){return JSON.stringify(Object.keys(e||{}).sort().map(k=>[k,e[k]]));}

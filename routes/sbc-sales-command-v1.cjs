@@ -46,6 +46,7 @@ function createReport(t,m,month,credits,terms,statementRow){
   eligible:term?computed.eligible:false,
   commissionStatus:!term?'SIGNED_TERMS_REQUIRED':computed.commissionStatus,
   termsConfigured:Boolean(term),termsTier:term?.tier||null,
+  signedTerms:CALC.signedTermsSummary(term?.tier??null),
   commissionHold:HOLD.isHoldTier(term?.tier)?HOLD.schedule(month,credits.map(creditRow).filter(c=>CALC.miamiMonth(c.capturedAt)===month).map(c=>c.capturedAt)):null,
   lockedStatement:statementRow?{
    status:String(statementRow.status),
