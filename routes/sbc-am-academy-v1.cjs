@@ -18,6 +18,20 @@ const PREFIX='/api/sbc/academy-am/v1';
 const clone=v=>JSON.parse(JSON.stringify(v));
 function fail(code,status=422){throw Object.assign(Error(code),{status});}
 function error(res,e){const code=String(e?.message||'ACADEMY_ERROR').slice(0,120);return res.status(e?.status||(/RECOVERY|WRITER|READ_ONLY/.test(code)?423:400)).json({ok:false,error:code});}
+
+const SALES_MASTERY_VERSION='2026.12.15.1';
+const SALES_MASTERY_QUESTIONS=Object.freeze([{"prompt":"What is the main objective of a first cold call?","choices":["Sell every service immediately","Earn permission, discover a need and agree a next step","Read the full product catalog"],"correct":1,"critical":false},{"prompt":"Which opening sounds natural and identifies SBC honestly?","choices":["Hi, this is Alex from Successful By Choice. Is now a bad time for a quick business question?","I am calling from your current provider","You have already won a free site"],"correct":0,"critical":true},{"prompt":"The owner says they are busy. What next?","choices":["Keep talking","Book a meeting without asking","Respect their time and ask whether another time works"],"correct":2,"critical":false},{"prompt":"What creates useful curiosity?","choices":["An invented urgent problem","A specific observed business opportunity framed as a question","An unexplained discount"],"correct":1,"critical":false},{"prompt":"You have not built a website preview. What can you say?","choices":["I can arrange a relevant example or prepare a concept","I already built your website","Your site is finished"],"correct":0,"critical":true},{"prompt":"The owner has a website. What should you ask?","choices":["Why did you waste money?","When can we replace it?","Does it currently help customers find you and take the actions you want?"],"correct":2,"critical":false},{"prompt":"How do you qualify Office Box?","choices":["Promise it will double revenue","Ask how the business tracks leads, follow-ups and customer relationships","Sell it to everyone regardless of need"],"correct":1,"critical":false},{"prompt":"What is a low-risk offer?","choices":["An agreed brief demonstration with no purchase obligation","A fake free trial with hidden charges","An unauthorized charge"],"correct":0,"critical":true},{"prompt":"The owner asks for guaranteed rankings. What do you say?","choices":["Guarantee first place","Guarantee it with the largest plan","Explain capabilities and limitations without guaranteeing rankings"],"correct":2,"critical":true},{"prompt":"The owner says they need to talk to a partner.","choices":["Record the decision dependency and request permission for a follow-up","Mark it sold","Call the partner without permission"],"correct":0,"critical":false},{"prompt":"What is a booked meeting?","choices":["Any conversation longer than a minute","An agreed date, time, time zone and purpose","A vague promise to call back"],"correct":1,"critical":false},{"prompt":"How do you respond to a satisfied existing vendor?","choices":["Disparage the vendor","Pretend to be their vendor","Respect the relationship and explore only genuine gaps"],"correct":2,"critical":false},{"prompt":"How should you handle a clear do-not-call request?","choices":["Stop outreach and record the restriction in the CRM","Try again tomorrow","Move the record to a coworker to call"],"correct":0,"critical":true},{"prompt":"What belongs in the CRM note?","choices":["Invented decision-maker details","Actual conversation, stated need, agreed next action and permission","Only a commission estimate"],"correct":1,"critical":true},{"prompt":"What is a qualified opportunity?","choices":["Any answered call","A scheduled call even if the owner declined","A customer-confirmed need with a plausible fit and meaningful next step"],"correct":2,"critical":false},{"prompt":"What makes a demonstration useful?","choices":["Show the solution to the customer's stated problem and verify scope","Show every feature regardless of need","Promise production work that has not been approved"],"correct":0,"critical":false},{"prompt":"A prospect asks to send information. What is best?","choices":["Send every offer repeatedly","Confirm the relevant information and permission for any next follow-up","Automatically enroll them in all campaigns"],"correct":1,"critical":true},{"prompt":"Which pricing approach is correct?","choices":["Invent a special deal","Hide recurring fees until checkout","Verify approved scope, current price and recurring terms before quoting"],"correct":2,"critical":true},{"prompt":"Seven meetings per day means what for SBC?","choices":["A coaching stretch target, not a promise or evidence of a booked meeting","Guaranteed daily results","A reason to falsify CRM activity"],"correct":0,"critical":false},{"prompt":"What demonstrates mastery?","choices":["Checking a box alone","Passing the assessment and completing owner-observed practice","Watching only a short excerpt"],"correct":1,"critical":false}].map(q=>Object.freeze({...q,choices:Object.freeze(q.choices)})));
+const SALES_MASTERY=Object.freeze({
+ questions:SALES_MASTERY_QUESTIONS,
+ study(){return {version:SALES_MASTERY_VERSION,required:true,videoId:'GCChOuvd7Sg',videoUrl:'https://youtu.be/GCChOuvd7Sg',creator:'Pavlo',title:'Cold Calling AI Agency Script That Gets 7 Meetings/day',playbackVerified:false,certificationCredit:false,passScore:95,questions:SALES_MASTERY_QUESTIONS.map(({prompt,choices})=>({prompt,choices})),
+  framework:['Identify yourself and SBC. Ask permission to continue.','Create curiosity from a real business observation.','Discover the owner’s needs, current process and decision-maker.','Offer a relevant, no-obligation demonstration or next step.','Confirm the appointment date, time zone and purpose.','Document the actual outcome, agreed follow-up and any opt-out.'],
+  practice:['Website: a fictional barbershop owner relies on social media; ask how people book and offer a relevant website example.','Office Box: a fictional service business loses track of inquiries; ask about the existing lead and follow-up process, then offer a brief demonstration.','Objection: a fictional owner needs to consult a partner; ask for permission to follow up at a mutually agreed time.','Closing: confirm the appointment and write the factual CRM note. Stop immediately on an opt-out.'],
+  coachingTargets:{calls:[60,80],conversations:[15,20],opportunities:[5,10],meetings:[3,5],stretchMeetings:7,weeklyCollectedSalesMinimum:500},sourceNote:'Full original video is required viewing. The exercises are SBC-authored adaptations, not a verified transcript. Self-attestation is not verified playback.'};},
+ grade(answers){if(!Array.isArray(answers)||answers.length!==SALES_MASTERY_QUESTIONS.length||answers.some(a=>!Number.isInteger(a)||a<0||a>2))fail('SALES_MASTERY_INVALID_ANSWERS');const missed=SALES_MASTERY_QUESTIONS.map((q,i)=>answers[i]===q.correct?null:i).filter(i=>i!==null),score=100-missed.length*5;return {score,passed:score>=95&&!missed.some(i=>SALES_MASTERY_QUESTIONS[i].critical),missed:missed.map(i=>i+1),criticalMissed:missed.filter(i=>SALES_MASTERY_QUESTIONS[i].critical).map(i=>i+1)};},
+ status(s,tenant,id){const r=(Array.isArray(s.salesMastery360)?s.salesMastery360:[]).find(x=>x.version===SALES_MASTERY_VERSION&&x.tenantId===tenant&&x.userId===String(id));return r?{...r}:{version:SALES_MASTERY_VERSION,required:true,status:'REQUIRED',userId:String(id),tenantId:tenant};}
+});
+function saveSalesMastery(ctx,record){ctx.s.salesMastery360=(Array.isArray(ctx.s.salesMastery360)?ctx.s.salesMastery360:[]).filter(x=>!(x.tenantId===record.tenantId&&x.userId===record.userId&&x.version===record.version)).concat(record);}
+
 function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfile,aiPractice=AI_PRACTICE.createPractice()}={}){
  if(!app||[auth,getDb,tenantForRead,writer,isReadOnly,save].some(f=>typeof f!=='function'))throw Error('ACADEMY_ROUTE_DEPENDENCIES_REQUIRED');
  // Serialize writes; detached training state prevents a failed save granting access.
@@ -137,6 +151,35 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   const access=await practiceAccess(ctx);if(!['INITIAL_TRAINING','IN_SHIFT_REINFORCEMENT'].includes(access))fail('ACADEMY_PAID_PRACTICE_REQUIRED',409);
   const practice=SKILLS.record(ctx.s,ctx.tenant,ctx.user.id,req.body);
   return {practice,profile:SKILLS.profile(ctx.s,ctx.tenant,ctx.user.id)};
+ });
+ get('/sales-mastery',async ctx=>{
+  const study=SALES_MASTERY.study();
+  if(ctx.user.role==='owner')return {study,owner:true,employees:ctx.db.users.filter(u=>u.active!==false&&u.role==='account_manager'&&Number(u.tenantId??u.tenant_id)===ctx.tenant).map(u=>({name:u.name||u.id,...SALES_MASTERY.status(ctx.s,ctx.tenant,u.id)}))};
+  return {study,owner:false,record:SALES_MASTERY.status(ctx.s,ctx.tenant,ctx.user.id),practiceAccess:await practiceAccess(ctx)};
+ });
+ post('/sales-mastery',async(ctx,req)=>{
+  if(ctx.user.role!=='account_manager')fail('ACADEMY_ACCOUNT_MANAGER_ONLY',403);
+  if(!['INITIAL_TRAINING','IN_SHIFT_REINFORCEMENT'].includes(await practiceAccess(ctx)))fail('SALES_MASTERY_PAID_SHIFT_REQUIRED',423);
+  const prior=SALES_MASTERY.status(ctx.s,ctx.tenant,ctx.user.id);
+  if(req.body?.version!==SALES_MASTERY_VERSION)fail('SALES_MASTERY_REFRESH_REQUIRED',409);
+  if(['APPROVED','PENDING_OWNER_REVIEW'].includes(prior.status))return {record:prior,reused:true};
+  if(req.body?.watched!==true)fail('SALES_MASTERY_VIDEO_ATTESTATION_REQUIRED');
+  const reflection=String(req.body?.reflection||'').trim(),roleplay=String(req.body?.roleplay||'').trim();
+  if(reflection.length<40||reflection.length>2000||roleplay.length<40||roleplay.length>3000)fail('SALES_MASTERY_PRACTICE_EVIDENCE_REQUIRED');
+  const result=SALES_MASTERY.grade(req.body.answers),at=new Date().toISOString();
+  const record={version:SALES_MASTERY_VERSION,required:true,userId:String(ctx.user.id),tenantId:ctx.tenant,status:result.passed?'PENDING_OWNER_REVIEW':'RETRY',score:result.score,criticalMissed:result.criticalMissed,missed:result.missed,videoSelfAttested:true,playbackVerified:false,reflection,roleplay,attemptId:TRAINING.uid('mastery'),submittedAt:at,attempts:(Number(prior.attempts)||0)+1};
+  saveSalesMastery(ctx,record);TRAINING.recordEvent(ctx.s,{type:'am_sales_mastery_submitted',courseId:ACADEMY.COURSE_ID,tenantId:ctx.tenant,userId:ctx.user.id,attemptId:record.attemptId,score:record.score,passed:result.passed,certificationCredit:false});
+  return {record,certificationCredit:false,liveCallsAuthorized:false};
+ });
+ post('/sales-mastery/owner/:userId',(ctx,req)=>{
+  owner(ctx);const u=target(ctx,req.params.userId),prior=SALES_MASTERY.status(ctx.s,ctx.tenant,u.id);
+  if(u.active===false||prior.status!=='PENDING_OWNER_REVIEW'||req.body?.attemptId!==prior.attemptId)fail('SALES_MASTERY_CURRENT_ATTEMPT_REQUIRED',409);
+  const notes=String(req.body?.notes||'').trim();
+  if(notes.length<20||notes.length>1500||!['approve','retry'].includes(req.body?.action))fail('SALES_MASTERY_REVIEW_EVIDENCE_REQUIRED');
+  if(req.body.action==='approve'&&(req.body.observed!==true||prior.score<95||prior.criticalMissed?.length))fail('SALES_MASTERY_OBSERVED_PRACTICE_REQUIRED');
+  const record={...prior,status:req.body.action==='approve'?'APPROVED':'RETRY',reviewNotes:notes,reviewedBy:String(ctx.user.id),reviewedAt:new Date().toISOString(),observed:req.body.observed===true};
+  saveSalesMastery(ctx,record);TRAINING.recordEvent(ctx.s,{type:'am_sales_mastery_reviewed',courseId:ACADEMY.COURSE_ID,tenantId:ctx.tenant,userId:u.id,actorId:ctx.user.id,attemptId:record.attemptId,status:record.status,certificationCredit:false});
+  return {record,certificationCredit:false,liveCallsAuthorized:false};
  });
  get('/product-study',async ctx=>{const access=await practiceAccess(ctx);return {study:PRODUCT.study(),certificationCredit:false,practiceAccess:access,acceleratedPath:{targetMinutes:1080,maximumPlannedMinutes:1440,targetDays:3,maximumPlannedDays:4,ownerCertificationRequired:true,skipOfficialChecks:false,earlyLaunchGuaranteed:false}};});
  function graduation(ctx,u,profile){
@@ -322,4 +365,4 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
  });
  return {courseId:ACADEMY.COURSE_ID,role:'account_manager',externals:false,ownerCertificationRequired:true};
 }
-module.exports={register};
+module.exports={register,salesMastery:SALES_MASTERY};
