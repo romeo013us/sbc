@@ -14,3 +14,15 @@ test('draft creation retains amounts, persists before audit, and initiates no pa
 test('unknown member or run cannot mutate state',async()=>{const f=fixture(),r=f.res();await f.h.createPayrollDraft({body:{userId:'b'}},r);assert.equal(r.code,404);await f.h.updatePayrollStatus({params:{id:'missing'},body:{status:'Paid'}},r);assert.equal(r.code,404);assert.deepEqual(f.events,[]);});
 test('compensation maintains existing rate clamps and persistence sequence',async()=>{const f=fixture(),r=f.res();await f.h.updateCompensation({user:{id:'owner'},params:{userId:'a'},body:{payRate:-1,commissionRates:{sale:2}}},r);assert.equal(r.body.compensation.payRate,0);assert.equal(r.body.compensation.commissionRates.sale,.25);assert.deepEqual(f.events,['save','audit']);});
 test('all five original routes retain owner auth middleware and order',()=>{const s=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../server.js'),'utf8');for(const [verb,route,method] of [['get','/api/v9/compensation','listCompensation'],['put','/api/v9/compensation/:userId','updateCompensation'],['get','/api/v9/payroll','listPayroll'],['post','/api/v9/payroll/run','createPayrollDraft'],['post','/api/v9/payroll/run/:id/status','updatePayrollStatus']])assert(s.includes("app."+verb+"('"+route+"',auth,ownerOnly,SBC_WORKFORCE_PAYROLL."+method+")"));});
+
+test('owner payroll uses tenant-scoped HR read model instead of legacy caller-only estimates',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
+ const v=read('public/v9.js'),a=v.indexOf('function sbcPayrollCenterV9()'),b=v.indexOf('async function createPayrollRun9',a);
+ assert.ok(a>=0&&b>a);const body=v.slice(a,b);
+ assert.match(body,/\/api\/hr\/workspace/);
+ assert.match(body,/\/api\/hr\/sales-compensation/);
+ assert.match(body,/No verified pay total/);
+ assert.doesNotMatch(body,/payroll9\(|createPayrollRun9\(|\.role==='caller'/);
+ assert.equal(v,read('browser_public/v9.js'));
+});
