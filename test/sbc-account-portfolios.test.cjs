@@ -45,7 +45,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
      }
      return [[...groups.values()],[]];
     }
-    if(sql.startsWith('SELECT id,business_name,status,assigned_to,follow_up,tenant_id FROM sbc_customers')){
+    if(sql.startsWith('SELECT id,business_name,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers')){
      return [working.filter(c=>c.tenant_id===params[0]&&(params.length===1||c.assigned_to===params[1])).map(c=>({...c,business_name:c.business_name||c.id})),[]];
     }
     if(/^SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id(?:,account_notes_json)? FROM sbc_customers/.test(sql)){
@@ -287,7 +287,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   const interaction='/c/interaction';
   const body={requestId:'sbc-action-'+'a'.repeat(32),outcome:'FOLLOW_UP_REQUESTED',
    note:'Owner asked us to check their website launch and hosting renewal.',
-   dueDate:followUpDay};
+   dueDate:followUpDay,callbackBrief:{time:'17:30',contactRole:'employee',responsibility:'owner_help',product:'website',nextAction:'Ask for owner',businessCorrection:'Industry needs verification'}};
   assert.equal((await call('POST',pre+interaction,body,'guest')).status,401);
   assert.equal((await call('POST',pre+interaction,body,'legacy')).status,403);
   assert.equal((await call('POST',pre+interaction,body,'m1')).status,403,'prior manager has no access after transfer');
@@ -302,6 +302,10 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(done.data.phoneCallPlaced,false);
   assert.equal(rows.find(c=>c.id==='c').follow_up,followUpDay);
   assert.equal(JSON.parse(rows.find(c=>c.id==='c').account_notes_json)[0].outcome,'FOLLOW_UP_REQUESTED');
+  const note=JSON.parse(rows.find(c=>c.id==='c').account_notes_json)[0];
+  assert.equal(note.callbackBrief.time,'17:30');assert.equal(note.callbackBrief.timeZone,'America/New_York');assert.equal(note.callbackBrief.responsibility,'owner_help');
+  const ownerQueue=await call('GET',pre+'/followup-queue',null,'owner');assert.equal(ownerQueue.status,200);assert.equal(ownerQueue.data.data.items.find(x=>x.id==='c').callbackBrief.time,'17:30');
+  assert.equal((await call('POST',pre+interaction,{...body,callbackBrief:{...body.callbackBrief,time:'17:00'}},'m2')).status,409);
   const savedWrites=writes;
   const repeated=await call('POST',pre+interaction,body,'m2');
   assert.equal(repeated.status,200);assert.equal(repeated.data.duplicate,true);
