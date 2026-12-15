@@ -305,3 +305,28 @@ test('paid orphan evidence survives existing checklist and never mutates or auth
  f.db.customers=[c];const n=JSON.parse(f.db.orders[0].notes);n.customerJourney.steps=[];f.db.orders[0].notes=JSON.stringify(n);
  assert.equal(f.service.recoveryEvidence(1).counts.CHECKLIST_INVALID,1);
 });
+
+
+test('conversion holds future captures and duplicate Square order identities before creating fulfillment work',async()=>{
+ for(const kind of ['future','duplicate-provider-order']){
+  const f=fixture();await f.service.intake(1,lead());const c=f.db.customers[0];
+  const order=paidOrder(c.id);const notes=JSON.parse(order.notes);
+  if(kind==='future')notes.squarePaymentCompletedAt='2026-11-21T15:00:00.000Z';
+  order.notes=JSON.stringify(notes);f.db.orders.push(order);
+  if(kind==='duplicate-provider-order')f.db.orders.push(paidOrder(c.id,{id:'second',notes:JSON.stringify({...notes,squarePaymentId:'different-payment'})}));
+  const result=await f.service.reconcile(owner,1);
+  assert.equal(result.created,0,kind);
+  assert.equal(c.status,'Lead');
+  assert.equal(f.db.tasks.filter(t=>String(t.journeyTaskKey).startsWith('delivery:')).length,0);
+  assert.equal(f.service.queue(owner,1).rows[0].paidOrders,0);
+ }
+});
+test('a genuine paid order cannot silently remove a customer status-based contact restriction',async()=>{
+ const f=fixture();await f.service.intake(1,lead());const c=f.db.customers[0];
+ c.status='Do Not Call';f.db.orders.push(paidOrder(c.id));
+ const result=await f.service.reconcile(owner,1);
+ assert.equal(result.created,1);
+ assert.equal(c.status,'Do Not Call');
+ assert.equal(f.service.queue(owner,1).rows[0].contactSuppressed,true);
+ assert.equal(f.db.tasks.filter(t=>t.journeyTaskKey==='delivery:order1').length,1);
+});

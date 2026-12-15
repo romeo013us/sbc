@@ -6,6 +6,7 @@ const {accessible,sameTenant,suppressed}=require('./sbc-sales-p0p1.cjs');
 const {invalidFields}=require('./crm-text-integrity-v66140.cjs');
 const CONCEPTS=new Set(['barber','auto','food','service']);
 const REVENUE_TRUTH=require('./sbc-revenue-reporting-truth-v66142.cjs');
+const PAYMENT=require('./v6640-payment-evidence.cjs');
 const REVENUE_GATE=require('./v56134-god-tier-revenue.js');
 const SERVICES=new Set(['website-design','domains-hosting','business-email','google-business-visibility','social-media-setup','business-cards','flyers-marketing','led-neon-signs','ongoing-business-support','office-box','individual-web-products','florida-notary','business-launch']);
 const PACKAGES={starter:'Business Starter',custom:'Business Custom',advanced:'Business Advanced',growth:'Business Growth',visibility:'Business Visibility',platform:'Custom Business Platform'};
@@ -141,7 +142,13 @@ function createService({db,id,now=()=>new Date().toISOString(),save,writerReady=
  function paidForTenant(tid){
   const scoped=(db.orders||[]).filter(o=>sameTenant(o,tid));
   const records=scoped.map(o=>o.testMode===true||o.sbcTest===true||parsed(o).sbcLaunchQa||REVENUE_GATE.isProtectedLaunchQaOrder(o)?{...o,testOnly:true}:o);
-  return new Set(REVENUE_TRUTH.paidSummary(records,db.customers||[],{tenantId:tid}).orders);
+  // Count provider order identities across the original population, including held rows.
+  const counts=new Map();for(const o of scoped){const k=PAYMENT.proofFields(o).order;if(k)counts.set(k,(counts.get(k)||0)+1);}
+  const asOf=Date.parse(now());
+  return new Set(REVENUE_TRUTH.paidSummary(records,db.customers||[],{tenantId:tid}).orders.filter(o=>{
+   const proof=PAYMENT.proofFields(o),captured=Date.parse(proof.completedAt);
+   return counts.get(proof.order)===1&&Number.isFinite(asOf)&&Number.isFinite(captured)&&captured<=asOf;
+  }));
  }
  function row(c,paid=paidForTenant(c.tenantId)){
   const s=getState(c),latest=(s.inquiries||[]).at(-1),assigned=ownerFor(c);
@@ -211,7 +218,7 @@ function createService({db,id,now=()=>new Date().toISOString(),save,writerReady=
   const plan={version:1,revision:1,status:'Needs information',serviceSlug:last?.serviceSlug||'',playbook:play,createdAt:now(),
    steps:PLAYS[play].map(key=>({key,label:labels[key]||LABELS[key],completed:false})),previewUrl:'',deliveryUrl:'',customerMessage:'Your payment is recorded. SBC is reviewing the information needed to begin.'};
   if(Number(o.price)>0&&Number(o.price)<10000)plan.onboardingPacket=onboardingPacket(play);
-  writePlan(o,plan,now());c.status='Customer';task(c,'Start paid order: '+o.product,'delivery:'+o.id,'Complete the requirements, proof, quality, approval and delivery checklist.');event(c,'payment_confirmed',{orderId:o.id});return true;
+  writePlan(o,plan,now());if(!suppressed(c))c.status='Customer';task(c,'Start paid order: '+o.product,'delivery:'+o.id,'Complete the requirements, proof, quality, approval and delivery checklist.');event(c,'payment_confirmed',{orderId:o.id});return true;
  }
  const reconcile=(actor,tid)=>transaction(()=>{if(actor?.role!=='owner'||!active(actor,tid))fail('OWNER_REQUIRED',403);let created=0;const paid=paidForTenant(tid);
   for(const o of db.orders||[])if(sameTenant(o,tid)&&syncPaidOrder(o,paid))created++;return {ok:true,durable:true,created};});
