@@ -167,7 +167,7 @@ function bindEmployeeFeedback(){
   if(note===null||(action==='resolve'&&!note.trim()))return;
   void run(async()=>{const d=await api('/api/owner/workforce/feedback/'+encodeURIComponent(t.id)+'/action',{action,revision:t.revision,note});if(d.durable!==true)throw Error('Review not confirmed');await refresh();});
  });
- void run(refresh);
+ status.textContent='Select Refresh feedback to load reports.';
 }
 function bindDailyManagerReport(){
  const host=document.getElementById('sbcAmDailyReportResults'),date=document.getElementById('sbcAmDailyReportDate'),btn=document.getElementById('sbcAmDailyReportRefresh');if(!host||!date||!btn)return;
@@ -208,7 +208,7 @@ function bindDailyManagerReport(){
    }else host.insertAdjacentHTML('beforeend','<p>Employee exception evidence unavailable.</p>');
   }catch(e){if(current())host.textContent='Report unavailable: '+String(e.message||e)+'. Missing evidence is not zero activity.';}finally{if(current())btn.disabled=false;}
  }
- date.addEventListener('change',refresh);btn.addEventListener('click',refresh);void refresh();
+ date.addEventListener('change',refresh);btn.addEventListener('click',refresh);host.textContent='Select Refresh report to load the selected day.';
 }
 function bindRecordingQa(people){
  const host=document.getElementById('sbcQaReviewHost'),btn=document.getElementById('sbcQaReviewRefresh');if(!host||!btn)return;
@@ -268,7 +268,7 @@ function bindOwnerFollowup360(){
   finally{if(current())btn.disabled=false;}
  }
  btn.addEventListener('click',refresh);
- void refresh();
+ host.textContent='Select Refresh to load follow-up commitments.';
 }
 function bindProductionReadiness360(){
  const host=document.getElementById('sbcProductionReadinessResults'),btn=document.getElementById('sbcProductionReadinessRun');if(!host||!btn)return;
@@ -371,7 +371,7 @@ function open(accountId){
   }catch(e){if(current())supplyResults.textContent='Research supply unavailable: '+String(e.message||e)+'. Missing evidence is not zero demand.';}
   finally{if(current())supplyButton.disabled=false;}
  }
- supplyButton?.addEventListener('click',loadSupply);void loadSupply();
+ supplyButton?.addEventListener('click',loadSupply);if(supplyResults)supplyResults.textContent='Select Refresh research demand to load the inventory forecast.';
  const retentionButton=document.getElementById('sbcRetentionRefresh'),retentionResults=document.getElementById('sbcRetentionResults');
  async function loadRetention(){
   if(!owner()||!retentionButton||!retentionResults||retentionButton.disabled)return;
@@ -392,7 +392,7 @@ function open(accountId){
   }catch(e){if(current())retentionResults.textContent='Retention review unavailable. Missing evidence is not zero recurring revenue.';}
   finally{if(current())retentionButton.disabled=false;}
  }
- retentionButton?.addEventListener('click',loadRetention);void loadRetention();
+ retentionButton?.addEventListener('click',loadRetention);if(retentionResults)retentionResults.textContent='Select Refresh renewal review to load renewal evidence.';
 
 
  const allocationButton=document.getElementById('sbcAllocationPreview'),allocationResults=document.getElementById('sbcAllocationResults');
@@ -567,15 +567,17 @@ function open(accountId){
  batch?.addEventListener('submit',async event=>{
   event.preventDefault();
   if(!owner())return;
-  const b=batch.querySelector('button[type=submit]');b.disabled=true;batchStatus('Assigning only currently unowned CRM accounts…');
+  const b=batch.querySelector('button[type=submit]');if(b.disabled)return;b.disabled=true;batchStatus('Assigning only currently unowned CRM accounts…');
   try{
    const data=new FormData(batch),managerId=String(data.get('managerId')||''),amount=Number(data.get('amount'));
    if(!people.some(p=>String(p.id)===managerId))throw Error('Select an active account manager.');
    if(!Number.isInteger(amount)||amount<1||amount>100)throw Error('Choose 1–100 accounts.');
    const result=await request('/assign-batch',{method:'POST',body:JSON.stringify({managerId,amount,purpose:data.get('purpose')})});
-   batchStatus(result.assigned+' of '+result.requested+' assigned to '+result.managerName+'. '+(result.shortfall?result.shortfall+' unfilled. Review the allocation preview for holds.':'No shortfall.'));
-   await refreshSummary();
-  }catch(e){batchStatus('Assignment not completed: '+String(e.message||e))}
+   if(result.durable!==true||result.managerId!==managerId||result.requested!==amount||!Number.isInteger(result.assigned)||result.assigned<0||result.assigned>amount||result.shortfall!==amount-result.assigned||!Array.isArray(result.accountIds)||result.accountIds.length!==result.assigned||new Set(result.accountIds).size!==result.assigned)throw Error('ASSIGNMENT_RECEIPT_UNCONFIRMED');
+   const holds=Object.entries(result.holds||{}).filter(([,n])=>Number.isSafeInteger(n)&&n>0).map(([k,n])=>k.replaceAll('_',' ').toLowerCase()+': '+n).join('; ');
+   batchStatus(result.assigned+' of '+result.requested+' assigned to '+result.managerName+'. '+(result.shortfall?result.shortfall+' unfilled. '+(holds?'Inventory holds: '+holds+'.':'Check eligible inventory in the allocation preview.'):'No shortfall.')+' Refresh JM’s workstation to verify.');
+   void refreshSummary();
+  }catch(e){batchStatus('Assignment not confirmed: '+String(e.message||e)+'. Refresh portfolio counts before retrying to avoid an unintended extra batch.')}
   finally{b.disabled=false}
  });
  const transfer=document.getElementById('sbcPortfolioTransfer');
