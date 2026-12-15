@@ -84,3 +84,35 @@ test('confirmed normal and Spanish outcome use the same advance receipt and clea
  assert.match(js,/form\.reset\(\);[\s\S]*?SBCCallCommand\?\.saved\(id\)/);
  assert.match(js,/setQuickSaving\(form,true,account\)/);
 });
+
+test('deferred outcome remains account scoped in memory, including the original retry ID',()=>{
+ const store=command.createOutcomeDraftStore();
+ const make=()=>({elements:{outcome:{value:''},note:{value:''},dueDate:{value:''}},dataset:{}});
+ const first=make();first.elements.outcome.value='FOLLOW_UP_REQUESTED';first.elements.note.value='Requested Tuesday';first.elements.dueDate.value='2026-12-22';
+ const retry={id:'a',signature:'original',requestId:'sbc-action-original'};
+ assert.equal(store.capture('a',first,retry),true);
+ assert.equal(store.has('a'),true);
+ assert.equal(store.has('b'),false);
+ const second=make();assert.equal(store.restore('b',second),null);assert.equal(second.elements.note.value,'');
+ assert.deepEqual(store.restore('a',second),retry);assert.equal(second.elements.note.value,'Requested Tuesday');assert.equal(second.elements.dueDate.value,'2026-12-22');
+ second.dataset.saving='yes';second.elements.note.value='not safe yet';assert.equal(store.capture('a',second,retry),false);
+ const again=make();store.restore('a',again);assert.equal(again.elements.note.value,'Requested Tuesday');
+ store.remove('a');assert.equal(store.has('a'),false);
+ store.capture('b',first,null);store.clear();assert.equal(store.has('b'),false);
+});
+test('deferred accounts are excluded from review and cannot be called through this cockpit until resolved',()=>{
+ const a={id:'a',phone:'3055550198',outcomeDraftPending:true},b={id:'b',phone:'3055550199'};
+ assert.deepEqual(command.reviewQueue([a,b],now).map(x=>x.id),['b']);
+ assert.equal(command.callEligibility(a,now).allowed,false);
+ assert.equal(command.nextAccountId([a,b],'a',now),'b');
+});
+test('navigation wires draft preservation to explicit Next, and never acknowledges it as a CRM save',()=>{
+ const call=read('public/sbc-call-command-v1.js'),am=read('public/sbc-account-manager-v1.js');
+ assert.match(call,/current\.onDefer\?\.\(\)/);
+ assert.match(call,/if\(account\.outcomeDraftPending\)window\.SBCCallCommandLiveV3\?\.close\(\)/);
+ assert.match(am,/onDefer:preserveQuickDraft/);
+ assert.match(am,/draftStore\(\)\?\.restore\(/);
+ assert.match(am,/draftStore\(\)\?\.remove\(id\)/);
+ assert.match(am,/quickDrafts\?\.clear\(\)/);
+ assert.match(am,/Unsaved draft/);
+});
