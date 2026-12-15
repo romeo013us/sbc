@@ -86,6 +86,7 @@
   ANOTHER_CALL_SESSION_ACTIVE:'A previous call is still active or connecting. End it before starting another.',
   CALL_PREPARE_FAILED:'The phone service could not prepare the call. Retry the check.',
   MANUAL_PERMISSION_UNAVAILABLE:'The saved number restrictions could not be read.',
+  SPANISH_HANDOFF_REQUIRED:'Route this account to the Spanish Call Station. Calling remains restricted to an approved assigned bilingual manager.',
   SPANISH_CALLBACK_NOT_DUE:'This Spanish callback is scheduled for a later time.',
   CONTACT_SUPPRESSED:'This account is suppressed and must not be called.',
   OWNER_REVOCATION_ACTIVE:'The owner revoked permission. Do not call or reauthorize this account.',
