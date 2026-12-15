@@ -109,7 +109,16 @@ function revenueWindows(summary,asOf=Date.now()){
 function ownerReconciliation(db,tenantId,asOf=Date.now()){
  const t=Number(tenantId);
  if(!Number.isSafeInteger(t)||t<=0||!Number.isSafeInteger(asOf)||!Array.isArray(db?.orders)||!Array.isArray(db?.customers))return null;
- const belongs=r=>tenantOf(r)===t&&(r.tenantId==null||r.tenant_id==null||Number(r.tenant_id)===Number(r.tenantId));
+ // Keep contradictory tenant aliases in the primary tenant's evidence census.
+ // Dropping a shadow row before duplicate detection can revive a capture.
+ const belongs=r=>tenantOf(r)===t;
+ const tenantConflict=r=>r?.tenantId!=null&&r?.tenant_id!=null&&Number(r.tenantId)!==Number(r.tenant_id);
+ const layers=o=>[o,o?.parsed,o?.metadata,parseNotes(o)].filter(x=>x&&typeof x==='object');
+ const values=(o,field)=>layers(o).map(x=>text(x[field])).filter(Boolean);
+ const evidenceConflict=o=>['squareOrderId','squarePaymentId','squarePaymentLinkId'].some(field=>new Set(values(o,field)).size>1)||
+   new Set(values(o,'squarePaymentCompletedAt').map(v=>Number.isFinite(Date.parse(v))?String(Date.parse(v)):v)).size>1||
+   ['currency','currencyCode','squareCurrency'].some(field=>values(o,field).some(v=>v.toUpperCase()!=='USD'));
+ const reversed=o=>layers(o).some(x=>[x.paymentStatus,x.squarePaymentStatus,x.status].some(v=>/refund|charge.?back|void|revers|disput/i.test(text(v))));
  const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
  const day=ms=>date.formatToParts(ms).filter(p=>p.type!=='literal').reduce((o,p)=>({...o,[p.type]:p.value}),{});
  const localDay=ms=>{const d=day(ms);return d.year+'-'+d.month+'-'+d.day;};
@@ -118,13 +127,12 @@ function ownerReconciliation(db,tenantId,asOf=Date.now()){
  const byId=new Map(),byProviderOrder=new Map();
  for(const c of customers){
   const id=text(c.id);
-  if(id)byId.set(id,byId.has(id)?null:c);
+  if(id)byId.set(id,byId.has(id)||tenantConflict(c)?null:c);
  }
  const synthetic=o=>o?.isTest===true||o?.sbcTest===true||o?.testMode===true||o?.isDemo===true||o?.demo===true||o?.sandbox===true||
   [o?.environment,o?.squareEnvironment,o?.squarePaymentEnvironment].some(value=>/^(sandbox|test|demo|development)$/i.test(text(value)));
  for(const o of orders){
-  const id=PAYMENT.proofFields(o).order;
-  if(id)byProviderOrder.set(id,(byProviderOrder.get(id)||0)+1);
+  for(const id of new Set(values(o,'squareOrderId')))byProviderOrder.set(id,(byProviderOrder.get(id)||0)+1);
  }
  const paid=new Set(paidSummary(orders,customers,{tenantId:t}).orders);
  const counts={recordedCaptures:0,qaOrDemo:0,reversed:0,legacy:0,unverified:0,conflicts:0};
@@ -132,7 +140,8 @@ function ownerReconciliation(db,tenantId,asOf=Date.now()){
  for(const o of orders){
   const proof=PAYMENT.proofFields(o),customer=byId.get(text(o.customerId??o.customer_id)),at=Date.parse(proof.completedAt);
   if(isQaOrder(o,customer)||synthetic(o)||synthetic(customer)||synthetic(o.parsed)||synthetic(o.metadata)||synthetic(parseNotes(o))){counts.qaOrDemo++;continue;}
-  if([o.paymentStatus,proof.state,o.status].some(s=>/refund|charge.?back|void|revers|disput/i.test(text(s)))){counts.reversed++;continue;}
+  if(reversed(o)){counts.reversed++;continue;}
+  if(tenantConflict(o)||evidenceConflict(o)){counts.conflicts++;continue;}
   if(o.legacy===true||o.isLegacy===true||/^legacy\b/i.test(text(o.source))){counts.legacy++;continue;}
   if(!text(o.id)||!customer||!PAYMENT.providerCapturedSquare(o)){counts.unverified++;continue;}
   if(!paid.has(o)||byProviderOrder.get(proof.order)!==1||at>asOf||
