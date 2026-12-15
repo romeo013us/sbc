@@ -74,6 +74,29 @@
   }
   return '';
  }
+ // Portfolio navigation is not call authorization. Use authenticated assigned records
+ // in My Accounts order, independent of the narrower replenishment/review queue.
+ function assignedNavigationQueue(accounts){
+  if(!Array.isArray(accounts))return [];
+  const seen=new Set();
+  return accounts.filter(a=>{
+   const id=String(a?.id||'');
+   if(!id||seen.has(id)||isSuppressed(a)||!cleanPhone(a.phone)||a.outcomeDraftPending===true)return false;
+   if(['CONTACT_RESTRICTED','SPANISH_HANDOFF','FUTURE_FOLLOWUP','ALREADY_WORKED_TODAY','PHONE_RESEARCH_REQUIRED'].includes(a.callQueueReason))return false;
+   if((a.preferredContactLanguage==='es'||['spanish_callback','callback_assigned'].includes(a.salesQueueState))&&a.spanishCallbackCallable!==true)return false;
+   seen.add(id);return true;
+  });
+ }
+ function nextAssignedAccountId(accounts,currentId,now=new Date(),handled=[]){
+  if(!Array.isArray(accounts))return '';
+  const eligible=new Set(assignedNavigationQueue(accounts).map(a=>String(a.id))),done=new Set(Array.from(handled,String));
+  const id=String(currentId),index=accounts.findIndex(a=>String(a?.id)===id);
+  for(let step=1;step<=accounts.length;step++){
+   const candidate=String(accounts[(index+step+accounts.length)%accounts.length]?.id||'');
+   if(candidate!==id&&eligible.has(candidate)&&!done.has(candidate))return candidate;
+  }
+  return '';
+ }
  // A confirmed outcome is not a draft. Saving again must never require re-entry.
  function outcomeNavigation(form,saved,action){
   if(!form)return 'unavailable';
@@ -112,17 +135,17 @@
    ready:'Open Call Console to call',review:'Account review required',phone:'CRM phone',status:'Account stage',follow:'Next follow-up',manager:'Account owner',
    opener:'Conversation starter',script:'Hi, is this the person who handles the website or online presence for',scriptEnd:'? I’m calling from Successful By Choice. Would you have a minute for a quick question about your business website?',
    copy:'Copy opener',copyPhone:'Copy CRM phone',outcome:'Go to call outcome',save:'Save outcome & next account',next:'Next account',reviewNote:'Use Call Now in the Call Console. Recorded opt-outs and system holds remain in effect.',
-   device:'Manual device calling requires verified server preflight',queue:'Accounts available for review',nextUp:'Next in queue',none:'No other eligible review account',manual:'A manual call is not automatically tracked. Save the real outcome below.',
+   device:'Manual device calling requires verified server preflight',queue:'Assigned accounts available to open',nextUp:'Next assigned account',none:'No more unworked assigned accounts to open',manual:'A manual call is not automatically tracked. Save the real outcome below.',
    pending:'Save a factual outcome below; no call will be placed by this panel.'},
   es:{eyebrow:'SBC / CENTRO DE LLAMADAS',title:'Su próxima conversación, preparada',lead:'Una cuenta. Un flujo. Sin pestañas innecesarias.',
    ready:'Verificación para llamada manual aprobada',review:'Falta verificar el permiso',phone:'Teléfono en CRM',status:'Estado de cuenta',follow:'Próximo seguimiento',manager:'Responsable',
    opener:'Inicio de conversación',script:'Hola, ¿hablo con la persona que se encarga de la página web o la presencia digital de',scriptEnd:'? Le llamo de Successful By Choice. ¿Tiene un minuto para una pregunta sobre la página web de su negocio?',
    copy:'Copiar guion',copyPhone:'Copiar teléfono del CRM',outcome:'Ir al resultado',save:'Guardar resultado y siguiente cuenta',next:'Siguiente cuenta',reviewNote:'Los datos del CRM no prueban consentimiento. Utilice llamadas autorizadas solo después de la verificación.',
-   device:'La llamada requiere autorización del servidor',queue:'Cuentas para revisar',nextUp:'Siguiente cuenta',none:'No hay otra cuenta para revisar',manual:'La llamada manual no se registra automáticamente. Guarde el resultado real abajo.',
+   device:'La llamada requiere autorización del servidor',queue:'Cuentas asignadas disponibles',nextUp:'Siguiente cuenta asignada',none:'No hay más cuentas asignadas disponibles',manual:'La llamada manual no se registra automáticamente. Guarde el resultado real abajo.',
    pending:'Guarde el resultado real abajo. Este panel no realiza llamadas.'}
  };
  function render(a,accounts,lang='en',now=new Date(),handled=[]){
-  const w=words[lang==='es'?'es':'en'],elig=callEligibility(a,now),queue=reviewQueue(accounts,now),next=nextAccountId(accounts,a?.id,now,handled);
+  const w=words[lang==='es'?'es':'en'],elig=callEligibility(a,now),queue=assignedNavigationQueue(accounts),next=nextAssignedAccountId(accounts,a?.id,now,handled);
   const nextName=next?queue.find(x=>String(x.id)===next)?.businessName||next:w.none;
   const name=String(a?.businessName||'the business').slice(0,220);
   const opener=w.script+' '+name+w.scriptEnd;
@@ -161,8 +184,8 @@
  function next(){
   if(!current)return;
   if(window.SBCCallCommandLiveV3?.isBusy())return notice('End the active call before switching accounts.');
-  const nextId=nextAccountId(current.accounts,current.account.id,new Date(),handled);
-  if(!nextId){notice('No other account available in the review queue.');return}
+  const nextId=nextAssignedAccountId(current.accounts,current.account.id,new Date(),handled);
+  if(!nextId){notice('No more unworked assigned accounts to open. Return to My Accounts to review the full portfolio.');return}
   const form=window.document.getElementById('sbcManagerOutcomeForm');let deferred=false;
   if(form&&!form.closest('[hidden]')){
    const decision=outcomeNavigation(form,confirmedAccount===String(current.account.id),'next');
@@ -210,14 +233,14 @@
   confirmedAccount=String(id);
   handled.add(String(id));
   current.account.callQueueEligible=false;
-  if(!coordinator.confirm(id)){notice('Outcome saved in CRM. Next Account is ready — no need to enter it again.');return}
+  if(!coordinator.confirm(id)){refreshQueue();notice('Outcome saved in CRM. Use Next Account to open another assigned account.');return}
   handled.add(String(id));
-  const target=nextAccountId(current.accounts,id,new Date(),handled);
-  if(target){current.onNext(target)}else notice('Outcome saved. No next account is ready for review.');
+  const target=nextAssignedAccountId(current.accounts,id,new Date(),handled);
+  if(target){current.onNext(target)}else notice('Outcome saved. No more unworked assigned accounts to open.');
  }
  function refreshQueue(){
   if(!current||typeof window==='undefined')return;
-  const target=nextAccountId(current.accounts,current.account.id,new Date(),handled);
+  const target=nextAssignedAccountId(current.accounts,current.account.id,new Date(),handled);
   const host=window.document.getElementById('sbcCallCommandV1');if(!host)return;
   const name=host.querySelector('.sbc-cc-next-name');
   if(name)name.textContent=target?current.accounts.find(a=>String(a.id)===target)?.businessName||target:words[current.lang==='es'?'es':'en'].none;
@@ -225,5 +248,5 @@
  }
  function failed(id){if(current&&String(current.account.id)===String(id)){coordinator.clear();notice('Save was not confirmed. Retry or use Next Account to preserve an unsaved draft; no automatic navigation.')}}
  function clear(){window.SBCCallCommandLiveV3?.close();current=null;confirmedAccount='';coordinator.clear();handled.clear();if(typeof window!=='undefined'){const host=window.document.getElementById('sbcCallCommandV1');if(host){host.hidden=true;host.replaceChildren()}}}
- return Object.freeze({cleanPhone,isSuppressed,callEligibility,reviewQueue,queueRecovery,nextAccountId,outcomeNavigation,createOutcomeDraftStore,createSaveCoordinator,render,open,saved,refreshQueue,failed,clear});
+ return Object.freeze({cleanPhone,isSuppressed,callEligibility,reviewQueue,queueRecovery,nextAccountId,assignedNavigationQueue,nextAssignedAccountId,outcomeNavigation,createOutcomeDraftStore,createSaveCoordinator,render,open,saved,refreshQueue,failed,clear});
 });

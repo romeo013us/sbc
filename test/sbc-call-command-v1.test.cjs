@@ -116,3 +116,53 @@ test('navigation wires draft preservation to explicit Next, and never acknowledg
  assert.match(am,/quickDrafts\?\.clear\(\)/);
  assert.match(am,/Unsaved draft/);
 });
+
+test('next account uses the assigned portfolio even when the strict review queue is empty',()=>{
+ const a={id:'a',businessName:'Miami Artificial Grass',phone:'3055550101',callQueueEligible:false,callQueueReason:'ALREADY_WORKED_TODAY'};
+ const b={id:'b',businessName:'Next assigned business',phone:'3055550102',callQueueEligible:false,callQueueReason:'LANGUAGE_REVIEW'};
+ const c={id:'c',phone:'3055550103',callQueueEligible:false,callQueueReason:'RESEARCH_UNVERIFIED'};
+ const rows=[a,b,c];
+ assert.deepEqual(command.reviewQueue(rows,now),[]);
+ assert.equal(command.nextAssignedAccountId(rows,'a',now,new Set(['a'])),'b');
+ assert.equal(command.nextAssignedAccountId(rows,'b',now,new Set(['a','b'])),'c');
+ assert.equal(command.nextAssignedAccountId(rows,'c',now,new Set(['a','b','c'])),'');
+ const html=command.render(a,rows,'en',now,new Set(['a']));
+ assert.match(html,/Next assigned account/);
+ assert.match(html,/Next assigned business/);
+ assert.doesNotMatch(html,/data-sbc-cc="next" disabled/);
+});
+test('assigned navigation does not recycle handled, restricted, Spanish, deferred, future or invalid-phone records',()=>{
+ const base={phone:'3055550101',callQueueEligible:false,callQueueReason:'LANGUAGE_REVIEW'};
+ const rows=[{...base,id:'a'},{...base,id:'blocked',doNotContact:true},{...base,id:'spanish',preferredContactLanguage:'es'},{...base,id:'draft',outcomeDraftPending:true},{...base,id:'future',callQueueReason:'FUTURE_FOLLOWUP'},{...base,id:'worked',callQueueReason:'ALREADY_WORKED_TODAY'},{...base,id:'bad',phone:'bad'},{...base,id:'b'}];
+ assert.equal(command.nextAssignedAccountId(rows,'a',now),'b');
+ assert.equal(command.nextAssignedAccountId(rows,'b',now,['a']),'');
+ assert.deepEqual(command.reviewQueue(rows,now),[]);
+});
+test('saved callback uses assigned navigation and never opens another account before durable confirmation',()=>{
+ const code=read('public/sbc-call-command-v1.js');
+ const start=code.indexOf(' function saved(id)'),end=code.indexOf(' function refreshQueue()',start);
+ assert.match(code.slice(start,end),/nextAssignedAccountId\(current\.accounts,id/);
+ assert.match(code.slice(start,end),/if\(!coordinator\.confirm\(id\)\)/);
+});
+
+test('both next buttons navigate assigned accounts despite zero review-ready records, after save confirmation where required',()=>{
+ const source=read('public/sbc-call-command-v1.js'),vm=require('node:vm');
+ const calls=[],notices={textContent:''},handlers={};
+ const form={dataset:{},elements:{outcome:{value:''},note:{value:''},dueDate:{value:''}},closest:()=>null,reportValidity:()=>true,requestSubmit(){calls.push('submit')}};
+ const nextName={textContent:''},nextButton={disabled:false};
+ const host={hidden:false,innerHTML:'',className:'',setAttribute(){},addEventListener(n,fn){handlers[n]=fn},querySelector:()=>nextName,querySelectorAll:()=>[nextButton],replaceChildren(){}};
+ const nodes={accountDetail:{insertBefore(){}},sbcManagerOutcomeForm:form,sbcCallCommandStatus:notices};
+ const window={document:{getElementById:id=>nodes[id]||null,createElement(){nodes.sbcCallCommandV1=host;return host;}},SBCCallCommandLiveV3:{isBusy:()=>false,open(){},close(){}}};
+ vm.runInNewContext(source,{window});
+ const C=window.SBCCallCommand;
+ const rows=['a','b','c'].map(id=>({id,businessName:id,phone:'3055550101',callQueueEligible:false,callQueueReason:'RESEARCH_UNVERIFIED'}));
+ const open=id=>C.open({account:rows.find(a=>a.id===id),accounts:rows,role:'account_manager',onNext:next=>{calls.push(next);open(next)},onDefer:()=>true});
+ const click=action=>handlers.click({target:{closest:()=>({dataset:{sbcCc:action}})}});
+ open('a');form.elements.outcome.value='NO_ANSWER';form.elements.note.value='No answer';
+ click('save-next');assert.deepEqual(calls,['submit']);
+ C.saved('wrong');assert.deepEqual(calls,['submit']);
+ form.elements.outcome.value='';form.elements.note.value='';
+ C.saved('a');assert.deepEqual(calls,['submit','b']);
+ C.saved('b');assert.equal(nextButton.disabled,false);click('next');assert.deepEqual(calls,['submit','b','c']);
+ click('next');assert.deepEqual(calls,['submit','b','c']);assert.match(notices.textContent,/No more unworked assigned accounts/);
+});
