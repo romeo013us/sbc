@@ -55,7 +55,7 @@ const RE={
   new RegExp('^/api/account-social/v1/posts/'+VALID_ID+'/submit$'),
   new RegExp('^/api/account-social/v1/research/handoffs/'+VALID_ID+'/return$'),
   new RegExp('^/api/sbc/design-briefs/'+VALID_ID+'/(?:revoke|review)$'),
-  new RegExp('^/api/sales/spanish-callbacks/'+VALID_ID+'/(?:claim|resolve)$')
+  new RegExp('^/api/sales/spanish-callbacks/'+VALID_ID+'/(?:claim|resolve|move)$')
  ],
  PUT:[new RegExp('^/api/appointments/'+VALID_ID+'$'),new RegExp('^/api/v9/onboarding/'+VALID_ID+'$')]
 };
