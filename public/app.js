@@ -1187,7 +1187,7 @@ async function assignCallBatch(){
  showLeadCenterAssignmentStatus('Checking eligible leads and saving assignments…');
  try{
   const r=await api('/api/v6606/crm/account-portfolios/assign-batch',{method:'POST',body:JSON.stringify({managerId:userId,amount,purpose})});
-  const receipt=describeLeadCenterAssignment(r,userId,amount)+(purpose==='prospect_review'?' Ownership assigned for review; existing calling restrictions still apply.':'');
+  const receipt=describeLeadCenterAssignment(r,userId,amount)+(purpose==='prospect_review'?' '+(Number.isInteger(r.reviewRequired)&&r.reviewRequired>=0&&r.reviewRequired<=r.assigned?r.reviewRequired+' assigned prospects need review. ':'Review count not confirmed. ')+'Ownership only; existing calling restrictions still apply.':'');
   showLeadCenterAssignmentStatus(receipt);toast(receipt);
   if(r.assigned>0){try{await load();}catch(_){showLeadCenterAssignmentStatus(receipt+' Portfolio refresh failed; refresh the view before submitting again.');}}
  }catch(e){const msg=String(e.message||e)+'. Refresh the portfolio before retrying.';showLeadCenterAssignmentStatus(msg);toast(msg);}
