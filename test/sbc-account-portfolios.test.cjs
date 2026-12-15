@@ -385,7 +385,16 @@ test('owner portfolio selectors recognize active Account Managers before trainin
  assert.match(staff.status(data.users[3]),/Expired/);
  const crm=source.slice(end,source.indexOf('\nfunction ',end+15));
  assert.match(crm,/staff\.assignable\.map/);
- assert.match(crm,/staff\.visible\.map/);
+ const markupStart=source.indexOf('function crmPortfolioMarkup('),markupEnd=source.indexOf('\nconst crmPipelinePages=',markupStart);
+ assert(markupStart>=0&&markupEnd>markupStart,'separate portfolio markup helper required');
+ const markup=vm.runInNewContext(source.slice(start,markupEnd)+'\ncrmPortfolioMarkup',{Date,esc:String});
+ const rendered=markup(data);
+ assert.match(crm,/crmPortfolioMarkup\(d\)/);
+ assert.match(source.slice(markupStart,markupEnd),/staff\.visible\.map/);
+ assert.match(rendered,/New hire/);
+ assert.match(rendered,/Historical Sales Caller/);
+ assert.match(rendered,/Inactive/);
+ assert.doesNotMatch(rendered,/lead_researcher/);
  assert.doesNotMatch(crm,/No Sales Callers yet|role==='caller'/);
 });
 
