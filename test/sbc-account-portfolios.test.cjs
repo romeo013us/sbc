@@ -549,3 +549,13 @@ require('./sbc-am-daily-report-phase7.test.cjs');
 require('./sbc-am-recording-qa-phase8.test.cjs');
 require('./sbc-am-followup-phase9.test.cjs');
 require('./sbc-am-production-readiness-phase10.test.cjs');
+
+test('owner allocation plans exactly 25 qualified unowned leads without using held or assigned records',()=>{
+ const rows=Array.from({length:30},(_,i)=>({id:'batch'+String(i).padStart(2,'0'),tenant_id:5,assigned_to:i===29?'m1':'',status:'Lead',phone:'+1202555'+String(1000+i),follow_up:null}));
+ const customers=rows.map((r,i)=>({id:r.id,tenantId:5,assignedTo:r.assigned_to,status:'Lead',phone:r.phone,preferredContactLanguage:i===27?'es':i===28?'':'en',verificationStatus:'Verified',doNotContact:i===26}));
+ const plan=register.planAllocation({rows,customers,users:[{id:'m1',role:'account_manager',tenantId:5}],callLogs:[],tenantId:5,limit:25,now:Date.parse('2026-12-15T15:00:00Z')});
+ assert.equal(plan.totalProposed,25);
+ assert.equal(plan.managers[0].accountIds.length,25);
+ assert.equal(new Set(plan.managers[0].accountIds).size,25);
+ for(const n of [26,27,28,29])assert(!plan.managers[0].accountIds.includes('batch'+n));
+});
