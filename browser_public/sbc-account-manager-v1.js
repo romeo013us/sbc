@@ -604,10 +604,10 @@ function bindFollowup360(){
  function renderCallQueueRecovery(queueView){
   const grid=$('accountGrid');if(!grid)return null;
   let host=$('sbcCallQueueRecovery360');
-  if(!host){host=document.createElement('section');host.id='sbcCallQueueRecovery360';host.className='panel';host.setAttribute('aria-label','Call Queue Recovery 360');grid.before(host);}
   const visible=queueView==='calls'&&state.role==='account_manager'&&state.portfolioStatus==='verified';
-  host.hidden=!visible;
-  if(!visible){host.replaceChildren();return null;}
+  if(!visible){if(host){host.hidden=true;host.replaceChildren();}return null;}
+  if(!host){host=document.createElement('section');host.id='sbcCallQueueRecovery360';host.className='panel';host.setAttribute('aria-label','Call Queue Recovery 360');grid.before(host);}
+  host.hidden=false;
   const report=window.SBCCallCommand?.queueRecovery?.(state.accounts);
   if(!report){host.textContent='Call queue diagnostics unavailable. Refresh the verified workspace.';return null;}
   host.innerHTML='<h3>Call Queue Recovery 360</h3><p>'+report.total+' assigned records · '+report.groups.ready.length+' ready for review. Review eligibility is not permission to place a call. No restricted account is released.</p>'+
