@@ -555,6 +555,64 @@
  $('clockInAcademy').onclick=()=>{if(state.busy||state.readOnly||owner())return;state.busy=true;controls();(async()=>{try{const c=await call('/api/v9/time/status');if(c.open&&c.open.mode!=='training')throw Error(t('End your other official shift before training.','Termine el otro turno antes de capacitarse.'));if(!c.open)await call('/api/v9/time/clock',{method:'POST',body:{action:'in',mode:'training'}});await call(PREFIX+'/window/start',{method:'POST',body:{}});notice(t('Official training clock started.','Reloj oficial de capacitación iniciado.'));}catch(e){notice(e.message,true);}finally{state.busy=false;await refreshBudget().catch(()=>{});controls();}})();};
  $('clockOutAcademy').onclick=()=>{if(state.busy||state.readOnly||owner())return;state.busy=true;controls();(async()=>{try{await call('/api/v9/time/clock',{method:'POST',body:{action:'out'}});notice(t('Official clock-out recorded.','Salida registrada en el reloj oficial.'));}catch(e){notice(e.message,true);}finally{state.busy=false;await refreshBudget().catch(()=>{});controls();}})();};
  window.addEventListener('pagehide',stopVoice);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopVoice();});
+
+ // Separate required sales reinforcement; no course-progress or production-clearance mutation.
+ (() => {
+  const panel=$('salesMastery360'),host=$('salesMasteryContent'),status=$('salesMasteryStatus'),load=$('salesMasteryLoad'),badge=$('salesMasteryBadge');
+  if(!panel||!host||!status||!load||!badge)return;
+  let busy=false;
+  const el=(tag,text,parent)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(parent)parent.append(n);return n;};
+  const label=(parent,text,control)=>{const n=el('label',text,parent);n.append(control);return n;};
+  function area(parent,text,min,max,value=''){const n=el('textarea');n.required=true;n.minLength=min;n.maxLength=max;n.rows=4;n.value=value;label(parent,text,n);return n;}
+  function check(parent,text){const n=el('input');n.type='checkbox';label(parent,text,n);return n;}
+  function button(parent,text){const n=el('button',text,parent);n.type='button';return n;}
+  const stateName=s=>({REQUIRED:'Required · not submitted',RETRY:'Review and retry',PENDING_OWNER_REVIEW:'Awaiting observed owner review',APPROVED:'Owner-approved Sales Mastery'}[s]||'Unverified');
+  async function run(fn){if(busy)return;busy=true;load.disabled=true;try{await fn();}catch(e){status.textContent='Sales Mastery not confirmed: '+e.message+'. Refresh the record before retrying.';}finally{busy=false;load.disabled=false;}}
+  async function refresh(){
+   const d=await call(PREFIX+'/sales-mastery');const p=d.study;
+   if(!p||p.required!==true||p.videoId!=='GCChOuvd7Sg'||!Array.isArray(p.questions)||p.questions.length!==20)throw Error('STUDY_UNVERIFIED');
+   host.replaceChildren();
+   el('h3','SBC conversation framework',host);const list=el('ol','',host);for(const x of p.framework)el('li',x,list);
+   el('h3','Fictional practice scenarios',host);const cases=el('ol','',host);for(const x of p.practice)el('li',x,cases);
+   el('p',p.sourceNote,host);
+   el('p','Coaching targets, not guarantees: 60–80 calls, 15–20 meaningful conversations, 5–10 qualified opportunities and 3–5 booked demonstrations per day; stretch 7. Weekly collected-sales minimum: $500. Adjust coaching based on actual conversion data.',host);
+   const jump=button(host,'Open AI Sales Arena for fictional practice');jump.onclick=()=>{const arena=$('sbcArenaPanel');if(arena){arena.open=true;arena.scrollIntoView({block:'start'});}};
+   if(d.owner===true){
+    badge.textContent='· Owner review desk';status.textContent='Review current employees. Observe a live fictional role-play before approving.';
+    for(const r of d.employees||[]){
+     const card=el('article','',host);card.style.borderTop='1px solid currentColor';card.style.padding='12px 0';
+     el('h4',r.name+' · '+stateName(r.status),card);
+     if(Number.isFinite(r.score))el('p','Knowledge score: '+r.score+'% · Viewing self-attested, not verified.',card);
+     if(r.reflection)el('p','Video reflection: '+r.reflection,card);
+     if(r.roleplay)el('p','Written role-play: '+r.roleplay,card);
+     if(r.reviewNotes)el('p','Owner feedback: '+r.reviewNotes,card);
+     if(r.status!=='PENDING_OWNER_REVIEW')continue;
+     const form=el('form','',card),notes=area(form,'Observed practice / coaching notes',20,1500),observed=check(form,'I observed the fictional call, discovery, appointment setting and safe CRM handoff.');
+     for(const action of ['approve','retry']){
+      const b=button(form,action==='approve'?'Approve Sales Mastery':'Return for practice');
+      b.onclick=()=>{if(!notes.reportValidity()||(action==='approve'&&!observed.checked)){status.textContent='Review notes and observed role-play confirmation are required for approval.';return;}void run(async()=>{const x=await call(PREFIX+'/sales-mastery/owner/'+encodeURIComponent(r.userId),{method:'POST',body:{attemptId:r.attemptId,action,observed:observed.checked,notes:notes.value}});if(x.record?.status!==(action==='approve'?'APPROVED':'RETRY'))throw Error('REVIEW_UNCONFIRMED');await refresh();});};
+     }
+    }return;
+   }
+   const r=d.record;if(!r)throw Error('RECORD_UNVERIFIED');
+   badge.textContent='· '+stateName(r.status);status.textContent=stateName(r.status)+(Number.isFinite(r.score)?' · Knowledge '+r.score+'%':'');
+   if(r.reviewNotes)el('p','Owner feedback: '+r.reviewNotes,host);
+   if(r.status==='APPROVED'||r.status==='PENDING_OWNER_REVIEW')return;
+   if(r.missed?.length)el('p','Review question numbers: '+r.missed.join(', ')+(r.criticalMissed?.length?' · Critical errors must be corrected.':''),host);
+   const form=el('form','',host),watched=check(form,'I watched the full original video during authorized paid work/training time.');watched.required=true;
+   const reflection=area(form,'Explain three things you learned from the video in your own words (no real customer information).',40,2000,r.reflection||'');
+   const roleplay=area(form,'Write your fictional opener, discovery question, objection response, appointment request and CRM note.',40,3000,r.roleplay||'');
+   el('h3','20-question knowledge assessment · 95% minimum',form);
+   p.questions.forEach((q,i)=>{const f=el('fieldset','',form);el('legend',String(i+1)+'. '+q.prompt,f);q.choices.forEach((choice,j)=>{const n=el('input');n.type='radio';n.name='salesMasteryQ'+i;n.value=String(j);n.required=true;const l=el('label','',f);l.append(n,document.createTextNode(' '+choice));el('br','',f);});});
+   const submit=el('button','Submit for server grading',form);submit.type='submit';
+   const allowed=['INITIAL_TRAINING','IN_SHIFT_REINFORCEMENT'].includes(d.practiceAccess);submit.disabled=!allowed;
+   if(!allowed)el('p','Study is available now. Submit during an authorized paid shift; use your normal time clock.',form);
+   form.onsubmit=e=>{e.preventDefault();if(busy||!form.reportValidity())return;const answers=p.questions.map((_,i)=>Number(new FormData(form).get('salesMasteryQ'+i)));void run(async()=>{const x=await call(PREFIX+'/sales-mastery',{method:'POST',body:{version:p.version,watched:watched.checked,reflection:reflection.value,roleplay:roleplay.value,answers}});if(!x.record)throw Error('ASSESSMENT_UNCONFIRMED');await refresh();});};
+  }
+  load.onclick=()=>void run(refresh);
+  // No recurring requests or autoplay. Explicitly open to read the current record.
+ })();
+
  let poll;window.addEventListener('pagehide',()=>clearInterval(poll));
  (async()=>{try{await loadData();await refreshBudget();const due=guidedDue(),boundary=GUIDED_BOUNDARY[GUIDED_ORDER.indexOf(guidedStatus()?.next)];const remembered=rememberedChapter();state.moduleId=due?order[boundary-1]:remembered||order.find(id=>!complete(id))||order.at(-1);await select(state.moduleId);if(state.budget?.active&&state.budget.recoveryCheckpoint&&!state.budget.recoveryCheckpoint.result?.passed&&!state.readOnly&&!owner())openRecoveryPractice();else if(due)openGuided();else if(!owner()&&state.budget?.recoveryCheckpoint?.result?.passed&&!remembered)showRecoveryChoice();else if(!owner()&&(order.every(complete)||(remembered&&(sampled(state.moduleId)||practiced(state.moduleId)||knowledge(state.moduleId)))))showTab('Knowledge');poll=setInterval(()=>{if(!document.hidden&&!state.busy)refreshBudget().catch(()=>{});},30000);}catch(e){notice(e.message,true);controls();}})();
 })();
