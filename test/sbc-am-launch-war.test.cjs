@@ -25,7 +25,7 @@ test('refresh is blocked during calls and concurrent refreshes share one workspa
  const start=source.indexOf('async function load(){'),end=source.indexOf('async function loadWorkspace(){',start);
  assert(start>=0&&end>start,'refresh must have an independently tested entry guard');
  let busy=true,reads=0,release,notice='',draftPreserved=true;
- const load=new Function('window','message','loadWorkspace','state','preserveQuickDraft','let workspaceLoad=null;'+source.slice(start,end)+';return load')({SBCCallCommandLiveV3:{isBusy:()=>busy}},s=>notice=s,()=>{reads++;return new Promise(resolve=>release=resolve)},{portfolioStatus:'verified'},()=>draftPreserved);
+ const load=new Function('window','message','loadWorkspace','state','preserveQuickDraft','let workspaceLoad=null,workspaceRetryAt=0;'+source.slice(start,end)+';return load')({SBCCallCommandLiveV3:{isBusy:()=>busy}},s=>notice=s,()=>{reads++;return new Promise(resolve=>release=resolve)},{portfolioStatus:'verified'},()=>draftPreserved);
  await load();assert.equal(reads,0);assert.match(notice,/active call/i);
  busy=false;draftPreserved=false;await load();assert.equal(reads,0);assert.match(notice,/saving the current outcome/i);draftPreserved=true;const a=load(),b=load();assert.equal(reads,1);release();await Promise.all([a,b]);const c=load();assert.equal(reads,2);release();await c;
 });
@@ -76,3 +76,11 @@ test('denied microphone never requests authorization or starts Twilio',async()=>
  assert.match(f.nodes.get('sbcCcV3Status').textContent,/Microphone permission denied/);
 });
 test('phone console mirrors match',()=>assert.equal(phoneSource,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-call-command-live-v3.js'),'utf8')));
+
+test('workspace refresh respects rate-limit cooldown without issuing another read',async()=>{
+ const start=source.indexOf('async function load(){'),end=source.indexOf('async function loadWorkspace(){',start);
+ let now=1000,reads=0,notice='';
+ const load=new Function('window','message','loadWorkspace','state','preserveQuickDraft','Date','let workspaceLoad=null,workspaceRetryAt=61000;'+source.slice(start,end)+';return load')({SBCCallCommandLiveV3:{isBusy:()=>false}},s=>notice=s,async()=>{reads++},{portfolioStatus:'verified'},()=>true,{now:()=>now});
+ await load();assert.equal(reads,0);assert.match(notice,/temporarily rate limited/i);
+ now=61000;await load();assert.equal(reads,1);
+});
