@@ -445,7 +445,10 @@ function register(app,{auth,getContext}){
      const [updated]=await conn.query("UPDATE sbc_customers SET assigned_to=?,updated_at=? WHERE tenant_id=? AND id=? AND (assigned_to IS NULL OR assigned_to='')",[uid,at,x.tenant,id]);
      if(updated?.affectedRows!==1)throw Error('REPLENISHMENT_CONFLICT');
      const ev=eventData(id,'account_assigned','SBC automatic qualified lead replenishment',{purpose:'sales_replenishment',fromManagerId:'',toManagerId:uid,actorId:uid,assignedAt:at},x.tenant);
-     await conn.query(ev.sql,ev.params);
+     const [audit]=await conn.query(ev.sql,ev.params);
+     if(audit?.affectedRows!==1)throw Error('REPLENISHMENT_AUDIT_UNCONFIRMED');
+     const [confirmed]=await conn.query('SELECT id,assigned_to,tenant_id FROM sbc_customers WHERE tenant_id=? AND id=? FOR UPDATE',[x.tenant,id]);
+     if(!Array.isArray(confirmed)||confirmed.length!==1||String(confirmed[0].id)!==id||Number(confirmed[0].tenant_id)!==x.tenant||String(confirmed[0].assigned_to)!==uid)throw Error('REPLENISHMENT_ASSIGNMENT_UNCONFIRMED');
     }
     if(x.ctx.recoveryRequired()||x.ctx.db?.settings?.automationEnabled===false)throw Error('REPLENISHMENT_WRITER_HOLD');
     return {status:200,...p};
