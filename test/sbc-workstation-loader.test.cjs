@@ -131,7 +131,7 @@ test('owner portfolio launcher loads actual module once, denies nonowners and re
  const open=window.SBC_ACCOUNT_PORTFOLIOS.open;
  await open('fixture');state.me={id:'am',role:'account_manager'};await open('fixture');assert.deepEqual(requests,[]);
  state.me={id:'owner',role:'owner'};const a=open('fixture'),b=open('fixture');await new Promise(r=>setImmediate(r));
- assert.deepEqual(requests,['/sbc-account-portfolios-v1.js?v=20261126-lazy-owner']);
+ assert.deepEqual(requests,['/sbc-account-portfolios-v1.js?v=20261215-portfolio-recovery']);
  state.me={id:'other',role:'owner'};vm.runInContext(read('public/sbc-account-portfolios-v1.js'),context);pending.onload();await Promise.all([a,b]);
  assert.equal(modals.length,0,'do not replay previous session intent');
  assert.notEqual(window.SBC_ACCOUNT_PORTFOLIOS.open,open);
