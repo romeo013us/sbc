@@ -59,3 +59,17 @@ test('Call Queue Recovery accounts for every assigned record without granting co
  assert.equal(Object.values(report.groups).flat().length,report.total);
  assert.equal(ui.queueRecovery([{id:'x',phone:'2025550101',callQueueEligible:false,callQueueReason:'CRM_RECONCILIATION_REQUIRED'}]).groups.review.length,1);
 });
+
+test('recovery workstation exposes server reasons without replacing call readiness or hiding the assigned CRM',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+ const route=read('routes/account-portfolios-v1.cjs'),manager=read('public/sbc-account-manager-v1.js');
+ assert.match(route,/callQueueReason:queue\?/);
+ assert.match(route,/callQueueEligible:queue&&!spanishAssigned\?queue\.eligible:undefined/);
+ assert.match(manager,/Call Queue Recovery 360/);
+ assert.match(manager,/Review eligibility is not permission to place a call/);
+ assert.match(manager,/heldQueue\?'review-held-account':'open-account'/);
+ assert.match(manager,/name==='review-held-account'[\s\S]{0,180}page\('accounts'\);openAccount\(id\)/);
+ assert.equal(manager,read('browser_public/sbc-account-manager-v1.js'));
+ assert.equal(read('public/sbc-call-command-v1.js'),read('browser_public/sbc-call-command-v1.js'));
+});
