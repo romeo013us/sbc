@@ -9,10 +9,7 @@
  const escapeHtml=v=>String(v??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
  const blockedAccount=a=>a?.doNotContact===true||a?.doNotCall===true||a?.salesSuppressed===true||
   /^(?:do not call|do not contact|dnc|opt.?out|unsubscribe|lost|deleted|bad number|wrong number)$/i.test(String(a?.status||'').trim());
- const localToday=()=>{
-  const d=new Date();
-  return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
- };
+ const localToday=()=>miamiToday();
  let pendingQuick=null,quickDrafts=null,quickDraftOwner='';
  const draftStore=()=>quickDrafts||(quickDrafts=window.SBCCallCommand?.createOutcomeDraftStore?.());
  function preserveQuickDraft(){
@@ -454,7 +451,7 @@ function bindFollowup360(){
  const message=(s,bad=false)=>{$('alert').textContent=s||'';$('alert').style.borderColor=bad?'#ba696d':''};
  async function api(route,{method='GET',body}={}){
   const r=await fetch(route,{credentials:'same-origin',method,headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
-  const d=await r.json().catch(()=>({}));if(!r.ok||d.ok!==true)throw Error(String(d.error||d.code||'REQUEST_NOT_AUTHORIZED'));
+  const d=await r.json().catch(()=>({}));if(!r.ok||d.ok!==true){const e=Error(String(d.error||d.code||'REQUEST_NOT_AUTHORIZED'));e.status=r.status;const retry=Number(r.headers?.get('Retry-After')||d.retryAfterSeconds||0);if(Number.isFinite(retry)&&retry>0)e.retryAfterSeconds=retry;throw e;}
   return d.data;
  }
  function setAccountLocation(id){
@@ -655,6 +652,10 @@ function bindFollowup360(){
    [a.businessName,a.contactName,a.phone,a.id,a.city].some(v=>String(v??'').toLowerCase().includes(term)));
   const page=apexPage(matches,apexIndex,10),shown=page.rows,count=matches.length,spanish=state.lang==='es';apexIndex=page.index;
   if(pager&&state.portfolioStatus==='verified'&&page.total>1){pager.hidden=false;$('sbcApexPrev').disabled=page.index===0;$('sbcApexNext').disabled=page.index>=page.total-1;$('sbcApexPageStatus').textContent=(spanish?'Página ':'Page ')+(page.index+1)+' / '+page.total+' · '+count+' loaded matches';}
+  if(state.portfolioStatus!=='verified'){
+   $('sbcAccountCount').textContent=state.portfolioStatus==='pending'?'Checking assigned accounts…':'Account list temporarily unavailable or authorization unverified.';
+   $('accountGrid').innerHTML='<p class="empty">Account records are not currently verified. This does not mean your portfolio is empty. Retry after access is restored.</p>';return;
+  }
   if(state.accounts.length===0){
    $('sbcAccountCount').textContent=spanish?'No hay cuentas asignadas.':'No assigned accounts.';
    $('accountGrid').innerHTML='<p class="empty">No accounts have been assigned to your authenticated session. No sample customer data is displayed.</p>';
@@ -746,11 +747,13 @@ function bindFollowup360(){
   finally{delete panel.dataset.loading;}
  }
 // Request an owner-opted-in refill without placing calls or changing permissions.
-let replenishInFlight=null;
+let replenishInFlight=null,replenishNextAt=0;
 async function replenishQualifiedQueue(){
  if(state.role!=='account_manager'||state.portfolioStatus!=='verified'||window.SBCCallCommandLiveV3?.isBusy())return;
  if((window.SBCCallCommand?.reviewQueue(state.accounts)||[]).length>=15)return;
  if(replenishInFlight)return replenishInFlight;
+ if(Date.now()<replenishNextAt)return;
+ replenishNextAt=Date.now()+120000;
  const original=state.accounts;
  replenishInFlight=(async()=>{
   try{
@@ -763,14 +766,15 @@ async function replenishQualifiedQueue(){
    for(const a of confirmed)if(!existing.has(String(a.id))){original.push(a);existing.add(String(a.id));}
    renderAccountGrid();renderProfessionalWorkspace();window.SBCCallCommand?.refreshQueue?.();
    message('Qualified lead queue replenished from verified CRM inventory. Existing account ownership preserved.');
-  }catch(e){if(!['REPLENISHMENT_NOT_ENABLED','MYSQL_RECOVERY_REQUIRED','AUTOMATION_PAUSED'].includes(e.message)&&state.accounts===original)message('Automatic replenishment unavailable. Existing assigned accounts remain accessible.',true);}
+  }catch(e){if(e.status===429)replenishNextAt=Date.now()+Math.max(120000,(e.retryAfterSeconds||900)*1000);if(!['REPLENISHMENT_NOT_ENABLED','MYSQL_RECOVERY_REQUIRED','AUTOMATION_PAUSED'].includes(e.message)&&state.accounts===original)message('Automatic replenishment unavailable. Existing assigned accounts remain accessible.',true);}
  })().finally(()=>{replenishInFlight=null;});
  return replenishInFlight;
 }
-let workspaceLoad=null,handoffRead=0,socialRead=0;
+let workspaceLoad=null,handoffRead=0,socialRead=0,workspaceRetryAt=0;
 async function load(){
  if(window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before refreshing the workspace.',true);return;}
  if(workspaceLoad)return workspaceLoad;
+ if(Date.now()<workspaceRetryAt){message('Workspace temporarily rate limited. Retry in approximately '+Math.ceil((workspaceRetryAt-Date.now())/60000)+' minute(s).',true);return;}
  if(state.portfolioStatus==='verified'&&!preserveQuickDraft()){message('Finish saving the current outcome before refreshing the workspace.',true);return;}
  workspaceLoad=loadWorkspace().finally(()=>{workspaceLoad=null;});
  return workspaceLoad;
@@ -778,6 +782,7 @@ async function load(){
 async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return message('End the active call before refreshing.',true);if($('sbcAmIndependentPhoneHost')?.children.length)window.SBCCallCommandLiveV3?.close();message('');state.portfolioStatus='pending';++revenueActionsRequest;++handoffRead;++socialRead;apexRows=null;if(state.view!=='account')apexIndex=0;renderApexStart();renderProfessionalWorkspace();try{
   const me=await fetch('/api/me',{credentials:'same-origin',headers:{Accept:'application/json'}});
   const identity=await me.json().catch(()=>({}));
+  if(me.status===429){const e=Error('SBC API rate limit reached. Try again later.');e.status=429;e.retryAfterSeconds=Number(me.headers?.get('Retry-After')||identity.retryAfterSeconds||900);throw e;}
   if(!me.ok||identity.ok!==true||!['owner','account_manager'].includes(identity.user?.role)||identity.user.active===false)throw Error('ACCOUNT_MANAGER_AUTHORIZATION_REQUIRED');
   state.role=identity.user.role;
   void loadAmOnboarding(identity.user);
@@ -821,7 +826,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
    if(new URLSearchParams(location.search).get('classroomHelp')==='1'){setTimeout(()=>window.SBCConnect360?.open(),0);}
    $('rolePill').textContent='WORKSTATION EXPLORATION';
    renderAccountGrid();page(new URLSearchParams(location.search).get('classroomHelp')==='1'?'academy':state.view);
-  }else{message('Workspace unavailable: '+e.message,true);$('rolePill').textContent='NOT AUTHORIZED';}}}
+  }else if(e.status===429){const seconds=Number.isFinite(e.retryAfterSeconds)&&e.retryAfterSeconds>0?e.retryAfterSeconds:900;workspaceRetryAt=Date.now()+seconds*1000;message('Workspace temporarily rate limited. Assigned records have not been confirmed for this view. Retry in approximately '+Math.ceil(seconds/60)+' minute(s).',true);$('rolePill').textContent='TEMPORARILY UNAVAILABLE';}else{message('Workspace unavailable: '+e.message,true);$('rolePill').textContent='NOT AUTHORIZED';}}}
  const revenuePlays=[
   ['Personalized website preview','For a qualified business with no site or a clear website gap. Build and review a real account-specific preview before mentioning it on a human-led call.','generate-website','Prepare website preview'],
   ['Website package sale','Match the customer’s needs to Starter $199, Custom $499, Advanced $799, or Growth $999. Confirm current scope, hosting terms, and SSL before quoting.','book-zoom','Book a 10-minute walkthrough'],
