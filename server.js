@@ -2576,7 +2576,7 @@ async function credentialSecret(name,envNames=[]){
 
 
 const secretCache=new Map();
-async function loadVaultSecrets(){if(!mysqlPool)return;try{const [rows]=await mysqlPool.query('SELECT secret_name,secret_ciphertext FROM sbc_secret_vault WHERE tenant_id=? AND secret_name NOT IN (?,?)',[TENANT_DEFAULT_ID,SBC_SEARCH_CONSOLE.CREDENTIAL,'SBC_CALL_COMMAND_TWIML_APP_SID']);for(const r of rows){try{secretCache.set(r.secret_name,decryptVault(r.secret_ciphertext))}catch(e){console.warn('[SBC VAULT] decrypt failed for',r.secret_name)}}}catch(e){console.warn('[SBC VAULT] load:',e.message)}}
+async function loadVaultSecrets(){if(!mysqlPool)return;try{const [rows]=await mysqlPool.query('SELECT secret_name,secret_ciphertext FROM sbc_secret_vault WHERE tenant_id=? AND secret_name NOT IN (?,?,?)',[TENANT_DEFAULT_ID,SBC_SEARCH_CONSOLE.CREDENTIAL,'SBC_CALL_COMMAND_TWIML_APP_SID','SBC_SOCIAL_META_BUNDLE_V1']);for(const r of rows){try{secretCache.set(r.secret_name,decryptVault(r.secret_ciphertext))}catch(e){console.warn('[SBC VAULT] decrypt failed for',r.secret_name)}}}catch(e){console.warn('[SBC VAULT] load:',e.message)}}
 function secretValue(name,...fallbackNames){if(secretCache.has(name))return secretCache.get(name);for(const n of fallbackNames){if(process.env[n])return process.env[n]}return ''}
 async function vaultBootstrapFromEnvironment(){
   if(!mysqlPool||process.env.SBC_VAULT_BOOTSTRAP!=='true')return;
@@ -3007,7 +3007,7 @@ app.get('/owner/social-command-360',auth,ownerOnly,async(req,res)=>{
     const view=await service.ownerEvidence({ownerAuthorized:true,day,period:{from:day<'2026-12-14'?day:'2026-12-14',to:day}});
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'");
-    return res.type('html').send('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SBC Social Command 360</title><body style="margin:0;background:#101b31;color:#f2f4f8;font-family:system-ui,sans-serif">'+renderWorkstation(view)+'</body></html>');
+    return res.type('html').send('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SBC Social Command 360</title><body style="margin:0;background:#101b31;color:#f2f4f8;font-family:system-ui,sans-serif"><p style="padding:1rem"><a style="color:#d4b46e" href="/owner/social-command-360/credentials">Open Credential Vault 360</a></p>'+renderWorkstation(view)+'</body></html>');
   }catch{return res.status(503).json({ok:false,readOnly:true,error:'SOCIAL_COMMAND_PREVIEW_UNAVAILABLE'});}
 });
 
@@ -10088,6 +10088,63 @@ app.post('/api/architecture/events',auth,async(req,res)=>{if(!canPolicy(req.user
 app.get('/api/security/twilio-token-verify',auth,ownerOnly,async(req,res)=>{try{const sid=process.env.SBC_TWILIO_ACCOUNT_SID||process.env.TWILIO_ACCOUNT_SID;let token='';let storedInVault=false;let encryptionVerified=false;if(mysqlPool){const [rows]=await mysqlPool.query("SELECT secret_ciphertext FROM sbc_secret_vault WHERE tenant_id=? AND secret_name IN ('SBC_TWILIO_AUTH_TOKEN','TWILIO_AUTH_TOKEN') ORDER BY updated_at DESC LIMIT 1",[req.tenantId]);if(rows[0]?.secret_ciphertext){token=decryptVault(rows[0].secret_ciphertext);storedInVault=true;encryptionVerified=Boolean(token)}}if(!token)token=secretValue('SBC_TWILIO_AUTH_TOKEN','SBC_TWILIO_AUTH_TOKEN','TWILIO_AUTH_TOKEN');if(!sid||!token)return res.status(409).json({ok:false,configured:false,encryptionAtRestVerified:encryptionVerified,error:'Twilio Account SID/Auth Token not available in encrypted vault or approved runtime fallback.'});const r=await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}.json`,{headers:{Authorization:'Basic '+Buffer.from(`${sid}:${token}`).toString('base64')},signal:AbortSignal.timeout(Number(process.env.SBC_TWILIO_TIMEOUT_MS||20000))});if(!r.ok)return res.status(502).json({ok:false,configured:true,verified:false,encryptionAtRestVerified:encryptionVerified,status:r.status,storedInVault:storedInVault,tokenExposed:false});res.json({ok:true,configured:true,verified:true,encryptionAtRestVerified:encryptionVerified,storedInVault,tokenExposed:false});}catch(e){res.status(502).json({ok:false,verified:false,error:e.message})}});
 function verifyPrintWebhook(req,vendor){const name=vendor==='4over4'?'FOUROVER4_WEBHOOK_SECRET':'VISTAPRINT_WEBHOOK_SECRET';const secret=secretValue(name,name);if(!secret)return {ok:false,reason:'webhook secret not configured'};const supplied=String(req.headers['x-sbc-signature']||req.headers['x-signature']||'').replace(/^sha256=/,'');const raw=req.rawBody||Buffer.from(JSON.stringify(req.body||{}));const expected=crypto.createHmac('sha256',secret).update(raw).digest('hex');if(!supplied||supplied.length!==expected.length)return {ok:false,reason:'invalid signature'};return {ok:crypto.timingSafeEqual(Buffer.from(supplied),Buffer.from(expected)),reason:'invalid signature'}}
 app.post('/api/webhooks/print/:vendor',async(req,res)=>{const vendor=String(req.params.vendor||'').toLowerCase();if(!['vistaprint','4over4'].includes(vendor))return res.status(404).end();const check=verifyPrintWebhook(req,vendor);if(!check.ok)return res.status(401).json({error:check.reason});await publishEnterpriseEvent(TENANT_DEFAULT_ID,'print_webhook_received',{vendor,payload:req.body||{},receivedAt:now()});res.status(202).json({ok:true,accepted:true});});
+// SBC_SOCIAL_CREDENTIAL_VAULT_360: dedicated tenant-bound credential storage; no publishing authority.
+function sbcSocialVaultStableKey(){
+  // Never use the legacy password-derived or default fallback for new social credentials.
+  const explicit=String(process.env.SBC_VAULT_KEY||'').trim()||String(process.env.SBC_PORTAL_SECRET||'').trim();
+  return explicit.length>=32;
+}
+function sbcSocialVault(){
+  return require('./sbc-social-vault-v1.cjs').createVault({
+    pool:MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED?mysqlPool:null,
+    encrypt:encryptVault,decrypt:decryptVault,stableKey:sbcSocialVaultStableKey,
+    writer:async()=>{
+      if(!sbcTaskWriterReady()||!sbcWriterLeaseConn||!Number.isFinite(sbcWriterLeaseConnectionId))return false;
+      try{const [[r]]=await sbcWriterLeaseConn.query('SELECT CONNECTION_ID() AS sessionId,IS_USED_LOCK(?) AS owner',[SBC_RUNTIME_WRITER_LOCK_NAME]);
+        return sbcTaskWriterReady()&&Number(r?.sessionId)===sbcWriterLeaseConnectionId&&Number(r?.owner)===sbcWriterLeaseConnectionId;
+      }catch{return false;}
+    }
+  });
+}
+function sbcSocialCredentialHeaders(res){
+  res.setHeader('Cache-Control','no-store');
+  res.setHeader('Referrer-Policy','no-referrer');
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+}
+app.get('/owner/social-command-360/credentials',auth,ownerOnly,async(req,res)=>{
+  sbcSocialCredentialHeaders(res);
+  try{
+    const tenantId=requireRequestTenant(req);
+    if(!sbcMarketSiteTenant(tenantId))return res.sendStatus(403);
+    const status=await sbcSocialVault().status(tenantId);
+    const esc=x=>String(x??'Unknown').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const canAttempt=sbcSocialVaultStableKey()&&sbcTaskWriterReady()&&status.state!=='VAULT_READ_UNAVAILABLE';
+    const form=canAttempt?'<form method="post" action="/api/owner/social-command-360/credentials" autocomplete="off"><label>Replacement Facebook Page access token<input name="pageToken" type="password" required maxlength="4096" autocomplete="new-password"></label><label>Replacement extended Instagram-capable user token<input name="userToken" type="password" required maxlength="4096" autocomplete="new-password"></label><label>Earliest verified expiry (UTC; choose conservative date for non-expiring Page token)<input name="expiresAt" placeholder="2027-02-12T00:00:00Z" required maxlength="32"></label><label>Graph API version<input name="metaVersion" value="v27.0" pattern="v[0-9]+\\.0" required></label><p>Save verifies both accounts and read permissions. It does not publish anything. Never use an exposed token.</p><button type="submit">Verify and store encrypted credentials</button></form>':'<p>Credential entry held: requires readable MySQL vault, a stable existing key and the Published writer with recovery cleared. No secret or schema change was attempted.</p>';
+    return res.type('html').send('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SBC Credential Vault 360</title><style>body{font:16px system-ui;background:#101b31;color:#f2f4f8;max-width:720px;margin:2rem auto;padding:1rem}label{display:block;margin:1rem 0}input{display:block;box-sizing:border-box;width:100%;padding:.7rem;margin-top:.4rem}button{padding:.8rem;background:#d4b46e;color:#101b31;border:0;font-weight:bold}a{color:#d4b46e}</style><body><a href="/owner/social-command-360">Social Command 360</a><h1>SBC Credential Vault 360</h1><p>Facebook and Instagram · no additional hosting secret slots</p><p>Storage status: '+esc(status.state)+'</p><p>Existing explicit vault key: '+(sbcSocialVaultStableKey()?'configured':'unverified or missing')+'</p><p>Runtime writer: '+(sbcTaskWriterReady()?'ready for checks':'held')+'</p><p>Stored expiry (owner-entered): '+esc(status.expiresAt)+'</p><p>Publishing remains disabled.</p>'+form+'</body></html>');
+  }catch{return res.status(503).json({ok:false,error:'SOCIAL_VAULT_PREVIEW_UNAVAILABLE'});}
+});
+app.post('/api/owner/social-command-360/credentials',auth,ownerOnly,async(req,res)=>{
+  sbcSocialCredentialHeaders(res);
+  try{
+    const tenantId=requireRequestTenant(req);
+    if(!sbcMarketSiteTenant(tenantId))return res.sendStatus(403);
+    // Same-origin browser form only; do not allow cross-site credential submissions.
+    const origin=String(req.headers.origin||'');
+    const allowed=new Set(['https://tyvrqnjz57.c24.airoapp.ai',SBC_PUBLIC_ORIGIN()].filter(x=>typeof x==='string'&&x.startsWith('https://')));
+    if(!allowed.has(origin)||req.headers['sec-fetch-site']!=='same-origin'||!req.is('application/x-www-form-urlencoded'))return res.status(403).json({ok:false,error:'SOCIAL_VAULT_ORIGIN_REQUIRED'});
+    const input={pageToken:req.body?.pageToken,userToken:req.body?.userToken,expiresAt:req.body?.expiresAt,metaVersion:req.body?.metaVersion};
+    // Discard parsed/raw request body references after extracting required inputs.
+    req.body={};req.rawBody=undefined;
+    const result=await sbcSocialVault().save(tenantId,input);
+    return res.status(200).json({ok:true,...result});
+  }catch(e){
+    const codes=new Set(['DISTINCT_TOKENS_REQUIRED','EXPIRY_INVALID','VERSION_INVALID','META_READ_UNVERIFIED','META_ACCOUNT_MISMATCH','META_SCOPE_OR_HISTORY_UNVERIFIED','VAULT_WRITER_UNAVAILABLE','VAULT_SAVE_UNCONFIRMED']);
+    const code=codes.has(e?.message)?e.message:'SOCIAL_VAULT_SAVE_UNCONFIRMED';
+    return res.status(code.startsWith('META_')||['DISTINCT_TOKENS_REQUIRED','EXPIRY_INVALID','VERSION_INVALID'].includes(code)?400:503).json({ok:false,error:code,publishingEnabled:false});
+  }
+});
+
 const PROVIDER_VAULT_ALLOWED=new Set([
   'GODADDY_PAT',
   SBC_SEARCH_CONSOLE.CREDENTIAL,
