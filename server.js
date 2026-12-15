@@ -6186,11 +6186,19 @@ app.post('/api/owner/phone-research-approvals/:id',auth,ownerOnly,async(req,res)
  const H=require('./enterprise/sbc-phone-research-evidence.cjs'),P=require('./enterprise/sbc-call-command-live-v3.cjs');
  let e;try{const {ownerReviewRequired,contactAuthorized,...fields}=t.researchEvidence;e=H.validate(fields,now());if(sbcPhoneResearchStable(e)!==sbcPhoneResearchStable(t.researchEvidence))throw Error('Evidence mismatch');}catch{return sbcTaskError(res,409,'Research evidence requires manual reconciliation.');}
  const approve=b.decision==='APPROVE_PHONE',previous={phone:c.phone,verificationStatus:c.verificationStatus,updatedAt:c.updatedAt,leadIntelligence:c.leadIntelligence};
- let saved=false,mutated=false;
+ let saved=false,mutated=false,decision=null,beforeRow=null;
  const readTask=async()=>{const [rows]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");const raw=rows?.length===1?rows[0].tasks:null,items=typeof raw==='string'?JSON.parse(raw):raw;const matches=Array.isArray(items)?items.filter(x=>String(x.id)===String(t.id)):[];const r=matches[0];if(matches.length!==1||sbcTaskOwnership(r)!==tenant||String(r.customerId)!==String(c.id)||String(r.assignedTo)!==String(t.assignedTo)||sbcPhoneResearchStable(r.researchEvidence)!==sbcPhoneResearchStable(e))throw Error('Research report readback unavailable');return r;};
  const readCustomer=async()=>{const [rows]=await mysqlPool.query('SELECT id,tenant_id,business_name,phone,assigned_to,status,lead_intelligence_json FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 2',[tenant,c.id]);if(rows?.length!==1||Number(rows[0].tenant_id)!==tenant||String(rows[0].id)!==String(c.id))throw Error('CRM record readback unavailable');return rows[0];};
+ const metadata=row=>{const raw=row.lead_intelligence_json;return typeof raw==='string'?JSON.parse(raw):raw;};
+ const sameRow=(a,z)=>['id','tenant_id','business_name','phone','assigned_to','status'].every(k=>String(a[k]??'')===String(z[k]??''))&&sbcPhoneResearchStable(metadata(a))===sbcPhoneResearchStable(metadata(z));
+ const verifiedDecision=(task,row)=>{
+  if(!decision||!beforeRow||sbcPhoneResearchStable(task.researchDecision)!==sbcPhoneResearchStable(decision))return false;
+  if(!approve)return sameRow(beforeRow,row);
+  const li=metadata(row);
+  return ['id','tenant_id','business_name','assigned_to','status'].every(k=>String(beforeRow[k]??'')===String(row[k]??''))&&String(row.phone||'')===decision.phone&&li?.verificationStatus==='Needs Verification'&&sbcPhoneResearchStable(li?.phoneResearchApprovalV1)===sbcPhoneResearchStable({...decision,taskId:String(t.id)});
+ };
  try{
-  const stored=await readTask(),row=await readCustomer();
+  const stored=await readTask(),row=await readCustomer();beforeRow=row;
   if(!sbcPhoneResearchPending(stored)||String(row.phone||'')!==String(c.phone||'')||String(row.assigned_to||'')!==String(c.assignedTo||'')||String(row.status||'')!==String(c.status||'')||String(row.business_name||'')!==String(c.businessName||''))return sbcTaskError(res,409,'CRM or research snapshot changed; reconcile before approving.');
   if(approve){
    if(e.outcome!=='FOUND'||!P.phone(e.phone)||String(c.phone||'').trim()||P.isSuppressed(row,c)||c.optedOut||c.emailOptOut||c.smsOptOut||c.sbcSmsOptOut||c.test||c.isTestRecord||SBC_PHONE_RECOVERY.isHeld(c)||!['new','lead','prospect','qualified','contacted','customer'].includes(String(c.status||'').toLowerCase()))return sbcTaskError(res,409,'Phone cannot be applied automatically; preserve the record for manual review.');
@@ -6199,15 +6207,25 @@ app.post('/api/owner/phone-research-approvals/:id',auth,ownerOnly,async(req,res)
    if(!Array.isArray(peers)||peers.length>5000||peers.some(x=>Number(x.tenant_id)!==tenant)||peers.some(x=>String(x.id)!==String(c.id)&&P.phone(x.phone)===P.phone(e.phone))||(db.customers||[]).some(x=>sbcTaskTenant(x)===tenant&&String(x.id)!==String(c.id)&&P.phone(x.phone)===P.phone(e.phone)))return sbcTaskError(res,409,'Possible duplicate phone or incomplete duplicate check; manual review required.');
   }
   if(!sbcTaskWriterReady()||!sbcPhoneResearchPending(t)||sbcPhoneResearchRevision(t,c)!==b.revision)return sbcTaskError(res,409,'Research state changed; reload before applying.');
-  const decision={decision:b.decision,actorId:String(req.user.id),at:now(),customerId:String(c.id),phone:approve?e.phone:'',sourceUrl:e.sourceUrl,checkedDate:e.checkedDate,contactAuthorized:false};
+  decision={decision:b.decision,actorId:String(req.user.id),at:now(),customerId:String(c.id),phone:approve?e.phone:'',sourceUrl:e.sourceUrl,checkedDate:e.checkedDate,contactAuthorized:false};
   if(approve){c.phone=e.phone;c.verificationStatus='Needs Verification';c.updatedAt=decision.at;c.leadIntelligence={...(c.leadIntelligence||{}),phoneResearchApprovalV1:{...decision,taskId:String(t.id)}};}
   t.researchDecision=decision;mutated=true;
   const result=await saveData();if(result?.skipped===true||result?.ok===false||result?.persisted===false)throw Error('Save not confirmed');saved=true;
-  const committedTask=await readTask(),committed=await readCustomer(),raw=committed.lead_intelligence_json,li=typeof raw==='string'?JSON.parse(raw):raw;
-  if(sbcPhoneResearchStable(committedTask.researchDecision)!==sbcPhoneResearchStable(decision)||String(committed.assigned_to||'')!==String(c.assignedTo||'')||String(committed.status||'')!==String(c.status||'')||String(committed.phone||'')!==String(c.phone||'')||(approve&&(li?.phoneResearchApprovalV1?.taskId!==String(t.id)||li?.verificationStatus!=='Needs Verification')))throw Error('Decision readback not confirmed');
+  const committedTask=await readTask(),committed=await readCustomer();
+  if(!verifiedDecision(committedTask,committed))throw Error('Decision readback not confirmed');
   return res.json({ok:true,decision,persistence:{verified:true},contactAuthorized:false});
  }catch{
-  if(mutated&&!saved){for(const [k,v] of Object.entries(previous)){if(v===undefined)delete c[k];else c[k]=v;}delete t.researchDecision;}
+  if(mutated&&!saved){
+   // A rejected acknowledgement can follow a committed workspace save. Never
+   // roll back local data until both durable records confirm no change.
+   try{
+    const stored=await readTask(),row=await readCustomer();
+    if(verifiedDecision(stored,row))return res.json({ok:true,decision,persistence:{verified:true},contactAuthorized:false});
+    if(beforeRow&&sbcPhoneResearchPending(stored)&&sameRow(beforeRow,row)){
+     for(const [k,v] of Object.entries(previous)){if(v===undefined)delete c[k];else c[k]=v;}delete t.researchDecision;
+    }
+   }catch{/* Unknown outcome: preserve state for durable reconciliation. */}
+  }
   return sbcTaskError(res,503,'Research decision persistence not confirmed. Reconcile durable state before retrying.');
  }
 }));
