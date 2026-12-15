@@ -61,3 +61,13 @@ test('legacy intelligence uses recorded capture evidence and never counts unpaid
  assert.match(bi,/Verified paid orders/);
  assert.match(bi,/Unverified/);
 });
+
+test('owner onboarding loads actual roster and does not infer academy state from legacy certification',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
+ const v=read('public/v10.js');
+ assert.equal(v,read('browser_public/v10.js'));
+ assert.match(v,/api\('\/api\/v9\/onboarding'\)/);
+ assert.match(v,/Academy 360.*readiness/);
+ assert.match(v,/Onboarding records unavailable/);
+});
