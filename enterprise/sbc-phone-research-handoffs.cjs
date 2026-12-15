@@ -48,7 +48,14 @@ const open=t=>['open','pending','in progress','blocked','overdue'].includes(Stri
 function taskEvidence(index,tenant,id,customerId){
  if(!index.has(id))return null;
  const t=index.get(id);
- if(!scope(t,tenant)||t.customerId!==customerId||t.type!=='Research'||t.phoneResearchHandoff!==true||t.contactAuthorized!==false||t.createdBy!=='sbc-phone-research-automation')throw Error('RESEARCH_TASK_CONFLICT');
+ if(!scope(t,tenant)||t.customerId!==customerId||t.type!=='Research'||t.phoneResearchHandoff!==true||t.contactAuthorized!==false)throw Error('RESEARCH_TASK_CONFLICT');
+ // A completed owner import occupies the same deterministic slot. It can
+ // only suppress a duplicate assignment, never grant approval or count as open.
+ if(t.createdBy!=='sbc-phone-research-automation'&&!(
+  t.researchImportSource==='OWNER_STAGED_WORKSHEET_V1'&&validId(t.createdBy)&&
+  t.status==='Completed'&&t.completionBasis==='research_evidence_owner_review'&&
+  t.researchEvidence?.ownerReviewRequired===true&&t.researchEvidence?.contactAuthorized===false
+ ))throw Error('RESEARCH_TASK_CONFLICT');
  return t;
 }
 async function cycle({pool,tenant,getDb,canWrite,serialize,save,researcherId,clock=Date.now,limit=20}){

@@ -6143,10 +6143,8 @@ app.post('/api/owner/research-recovery-360',auth,ownerOnly,async(req,res)=>sbcTa
    }else created.push({id:'phone_research_'+require('node:crypto').createHash('sha256').update(JSON.stringify([tenant,id])).digest('hex'),tenantId:tenant,customerId:id,customerName:i.businessName,title:'Review imported public phone evidence · '+i.businessName,type:'Research',priority:'Normal',notes:'Owner-staged worksheet evidence; original CRM record unchanged. No contact authorization.',assignedTo:assignee.id,assignedToName:assignee.name,createdBy:String(req.user.id),createdAt:at,phoneResearchHandoff:true,...fields});
   }
   if(!sbcTaskWriterReady()||created.some(t=>allTasks.some(x=>String(x.id)===t.id)||(db.tasks||[]).some(x=>String(x.id)===t.id)))return sbcTaskError(res,409,'Research task already exists. Re-preview before retrying.');
-  for(const u of updated)Object.assign(u.task,u.fields);
-  db.tasks.unshift(...created);
-  const saved=await saveData();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('RESEARCH_STAGING_UNCONFIRMED');
-  const stored=await readTasks(),staged=[...created,...updated.map(u=>u.task)];
+  const stored=await require('./enterprise/sbc-research-recovery-360.cjs').saveBatch({tasks:db.tasks,created,updated,save:saveData,readTasks});
+  const staged=[...created,...updated.map(u=>u.task)];
   if(staged.some(t=>{const found=stored.filter(x=>String(x.id)===t.id),v=found[0];return found.length!==1||sbcTaskOwnership(v)!==tenant||v.customerId!==t.customerId||v.assignedTo!==t.assignedTo||!sbcPhoneResearchPending(v)||sbcPhoneResearchStable(v.researchEvidence)!==sbcPhoneResearchStable(t.researchEvidence);}))throw Error('RESEARCH_STAGING_UNCONFIRMED');
   return res.status(201).json({ok:true,staged:staged.length,existingAssignments:updated.length,newReports:created.length,persistence:{verified:true},contactAuthorized:false,crmChanged:false});
  }catch{return sbcTaskError(res,503,'Research recovery not confirmed. Reconcile the existing approval queue before retrying; no automatic phone update is performed.');}

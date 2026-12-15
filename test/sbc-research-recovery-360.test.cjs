@@ -71,3 +71,33 @@ test('owner onboarding loads actual roster and does not infer academy state from
  assert.match(v,/Academy 360.*readiness/);
  assert.match(v,/Onboarding records unavailable/);
 });
+
+test('reordered JSON from MySQL is the same assignment, different evidence is not',()=>{
+ const task={id:'t1',tenantId:1,customerId:'c1',assignedTo:'r1',phoneResearchHandoff:true,contactAuthorized:false,status:'Open'};
+ const durable=Object.fromEntries(Object.entries(task).reverse());
+ const run=()=>plan(tsv([line('c1')]),{tasks:[task],persistedTasks:[durable]}).items[0].state;
+ assert.equal(run(),'READY_FOR_EXISTING_ASSIGNMENT');
+ durable.notes='different';assert.equal(run(),'EXISTING_RESEARCH_TASK');
+ const duplicate=line('c2');duplicate[4]=' Verified ';
+ assert.equal(plan(tsv([line('c1'),duplicate])).items[0].state,'INVALID_OR_DUPLICATE_PHONE');
+ for(const flag of ['isSuppressed','do_not_call'])assert.equal(plan(tsv([line('c1')]),{customers:[{...c,[flag]:true}]}).items[0].state,'RESTRICTED');
+});
+
+test('mixed batch removes only its new rows and restores original fields after confirmed save failure',async()=>{
+ for(const result of [{skipped:true},{ok:false},{persisted:false},null]){
+  const task={id:'old',status:'Open',updatedAt:'yesterday',notes:'retain'},tasks=[task],original=structuredClone(tasks);
+  const opts={tasks,created:[{id:'new'}],updated:[{task,fields:{status:'Completed',updatedAt:'today',researchEvidence:{}}}],
+   save:async()=>{tasks.push({id:'unrelated'});if(!result)throw Error('lock timeout');return result;},readTasks:async()=>original};
+  await assert.rejects(R.saveBatch(opts));
+  assert.deepEqual(tasks,[...original,{id:'unrelated'}]);assert.equal(tasks[0],task);
+ }
+});
+test('committed or uncertain reports stay held for reconciliation on readback failure',async()=>{
+ for(const mode of ['committed','unreadable','read failure after save']){
+  const task={id:'old',status:'Open'},tasks=[task];
+  await assert.rejects(R.saveBatch({tasks,created:[{id:'new'}],updated:[{task,fields:{status:'Completed'}}],
+   save:async()=>{if(mode!=='read failure after save')throw Error('connection closed');},
+   readTasks:async()=>{if(mode!=='committed')throw Error('read failed');return structuredClone(tasks);}}));
+  assert.equal(tasks.length,2);assert.equal(task.status,'Completed');
+ }
+});

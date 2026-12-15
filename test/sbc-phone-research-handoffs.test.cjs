@@ -81,3 +81,19 @@ test('research handoff holds when the account manager changes between two otherw
  await assert.rejects(R.cycle({pool,tenant:1,getDb:()=>db,canWrite:()=>true,serialize:fn=>fn(),save:async()=>{writes++;}}),/RESEARCH_SOURCE_CHANGED/);
  assert.equal(writes,0);assert.equal(db.tasks.length,0);
 });
+
+test('owner-imported report holds one slot while the next missing number is assigned',async()=>{
+ const db=portfolio(3,2);let durable=[],writes=0;
+ const pool={query:async sql=>sql.includes('sbc_customers')?[db.rows]:[[{tasks:durable}]]};
+ const run=()=>R.cycle({pool,tenant:1,getDb:()=>db,canWrite:()=>true,serialize:fn=>fn(),limit:1,
+  save:async()=>{writes++;durable=structuredClone(db.tasks);}});
+ await run();
+ const imported=db.tasks[0];
+ Object.assign(imported,{createdBy:'owner',researchImportSource:'OWNER_STAGED_WORKSHEET_V1',status:'Completed',
+  completionBasis:'research_evidence_owner_review',researchEvidence:{ownerReviewRequired:true,contactAuthorized:false}});
+ durable=structuredClone(db.tasks);
+ const result=await run();assert.equal(result.held,1);assert.equal(result.created,1);assert.equal(writes,2);
+ assert.equal(db.tasks[0].customerId,'acct1');
+ imported.researchEvidence.contactAuthorized=true;
+ await assert.rejects(run(),/RESEARCH_TASK_CONFLICT/);assert.equal(writes,2);
+});

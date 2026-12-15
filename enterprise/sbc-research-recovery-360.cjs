@@ -1,6 +1,7 @@
 'use strict';
 // Review-only import of Lorna's Phone research worksheet. No CRM writes or outreach.
 const {createHash}=require('node:crypto');
+const {isDeepStrictEqual}=require('node:util');
 const Evidence=require('./sbc-phone-research-evidence.cjs');
 const Phone=require('./sbc-call-command-voice-preflight-v2.cjs');
 const H=require('./sbc-phone-recovery-v66137.cjs');
@@ -32,7 +33,7 @@ function date(v){const s=text(v);if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s;
 function plan({input,tenant,customers,rows,tasks,persistedTasks=null,stamp}){
  if(!Number.isSafeInteger(tenant)||tenant<1||!Array.isArray(customers)||!Array.isArray(rows)||rows.length>5000||rows.some(r=>!scope(r,tenant))||!Array.isArray(tasks))throw Error('RESEARCH_SCOPE_UNVERIFIED');
  const records=parse(input),ids=new Map(),phones=new Map();
- for(const r of records){const id=text(r[9]),p=Phone.phone(text(r[5]));ids.set(id,(ids.get(id)||0)+1);if(p&&r[4]==='Verified')phones.set(p,(phones.get(p)||0)+1);}
+ for(const r of records){const id=text(r[9]),p=Phone.phone(text(r[5]));ids.set(id,(ids.get(id)||0)+1);if(p&&text(r[4])==='Verified')phones.set(p,(phones.get(p)||0)+1);}
  const matches=(list,id)=>list.filter(x=>scope(x,tenant)&&String(x.id)===id);
  const items=records.map(r=>{
   const id=text(r[9]),business=text(r[2]),result=text(r[4]),p=Phone.phone(text(r[5]));
@@ -46,7 +47,7 @@ function plan({input,tenant,customers,rows,tasks,persistedTasks=null,stamp}){
   if(cr.length!==1||rr.length!==1)return hold('CRM_MATCH_REQUIRED');
   const c=cr[0],row=rr[0];
   if(name(c.businessName)!==name(business)||name(row.business_name)!==name(business)||text(c.assignedTo??c.assigned_to)!==text(row.assigned_to)||name(c.status)!==name(row.status)||text(c.phone)!==text(row.phone)||c._recoveryProjection)return hold('CRM_RECONCILIATION_REQUIRED');
-  if(c.doNotContact||c.doNotCall||c.salesSuppressed||c.optedOut||c.emailOptOut||c.smsOptOut||c.sbcSmsOptOut||c.test||c.isTestRecord||H.isHeld(c)||!['new','lead','prospect','qualified','contacted','customer'].includes(name(c.status)))return hold('RESTRICTED');
+  if(c.doNotContact||c.doNotCall||c.do_not_call||c.isSuppressed||c.salesSuppressed||c.optedOut||c.emailOptOut||c.smsOptOut||c.sbcSmsOptOut||c.test||c.isTestRecord||H.isHeld(c)||!['new','lead','prospect','qualified','contacted','customer'].includes(name(c.status)))return hold('RESTRICTED');
   if(text(c.phone))return hold(Phone.phone(c.phone)===p?'ALREADY_MATCHES':'EXISTING_PHONE_REVIEW');
   if(rows.some(x=>String(x.id)!==id&&Phone.phone(x.phone)===p)||customers.some(x=>scope(x,tenant)&&String(x.id)!==id&&Phone.phone(x.phone)===p))return hold('DUPLICATE_CRM_PHONE');
   const relevant=list=>list.filter(t=>scope(t,tenant)&&String(t.customerId)===id&&t.phoneResearchHandoff===true);
@@ -56,7 +57,7 @@ function plan({input,tenant,customers,rows,tasks,persistedTasks=null,stamp}){
    if(existing.length!==1||durable.length!==1)return hold('EXISTING_RESEARCH_TASK');
    const x=existing[0],y=durable[0];
    const usable=t=>t.status==='Open'&&t.contactAuthorized===false&&!t.researchDraft&&!t.researchEvidence&&!t.researchDecision&&typeof t.id==='string'&&!!t.assignedTo;
-   if(!usable(x)||!usable(y)||JSON.stringify(x)!==JSON.stringify(y))return hold('EXISTING_RESEARCH_TASK');
+   if(!usable(x)||!usable(y)||!isDeepStrictEqual(JSON.parse(JSON.stringify(x)),y))return hold('EXISTING_RESEARCH_TASK');
    match=x;
   }
   try{
@@ -69,4 +70,38 @@ function plan({input,tenant,customers,rows,tasks,persistedTasks=null,stamp}){
  const counts={};for(const i of items)counts[i.state]=(counts[i.state]||0)+1;
  return {items,counts,revision:hash([tenant,items]),contactAuthorized:false};
 }
-module.exports={parse,plan};
+// The workspace saver can coalesce requests. A failed call can follow a
+// committed snapshot, so reconcile a rejection against durable task IDs first.
+async function saveBatch({tasks,created,updated,save,readTasks}){
+ const before=updated.map(({task})=>({...task}));
+ const restore=()=>{
+  for(const t of created){
+   const index=tasks.indexOf(t);
+   if(index>=0)tasks.splice(index,1);
+  }
+  updated.forEach(({task,fields},i)=>{
+   for(const key of Object.keys(fields)){
+    if(Object.hasOwn(before[i],key))task[key]=before[i][key];
+    else delete task[key];
+   }
+  });
+ };
+ for(const {task,fields} of updated)Object.assign(task,fields);
+ tasks.unshift(...created);
+ let result;
+ try{result=await save();}
+ catch(error){
+  // Never roll back a possibly committed batch on an unavailable read.
+  const stored=await readTasks();
+  const matches=t=>stored.filter(v=>String(v.id)===String(t.id));
+  if(created.every(t=>!matches(t).length)&&before.every(t=>isDeepStrictEqual(matches(t),[JSON.parse(JSON.stringify(t))])))restore();
+  throw error;
+ }
+ if(result?.skipped===true||result?.ok===false||result?.persisted===false){
+  restore();
+  throw Error('RESEARCH_STAGING_UNCONFIRMED');
+ }
+ // Verification failure after a possible commit must leave tasks in place.
+ return readTasks();
+}
+module.exports={parse,plan,saveBatch};
