@@ -13,3 +13,14 @@ test('missing, duplicate, unassigned or wrong customer work cannot appear ready'
 test('invalid step ordering or future completion cannot advance workflow',()=>{for(const steps of [plan.steps.map((s,i)=>i===1?{...s,completed:true,at}:s),plan.steps.map((s,i)=>i===0?{...s,completed:true,at:'2027-01-01T00:00:00Z'}:s)])assert.equal(review({...base,plan:{...plan,steps}}).status,'CHECKLIST_REVIEW');});
 test('recorded delivery remains separate from acceptance and retention review',()=>{const delivered={...plan,status:'Delivered',deliveryUrl:'https://example.com/result',steps:keys.map(key=>({key,completed:true,at}))};const r=review({...base,plan:delivered,tasks:[{...task,status:'Completed'}]});assert.equal(r.status,'DELIVERY_EVIDENCE_REVIEW');assert.equal(r.deliveryCertified,false);assert.equal(r.followupStatus,'MISSING');});
 test('tenant conflicts fail closed and unrelated tasks never count',()=>{assert.equal(review({...base,tenantId:2}).status,'SCOPE_HOLD');assert.equal(review({...base,tasks:[{...task,tenantId:2}]}).status,'HANDOFF_REVIEW');});
+
+test('production follow-ups and journey handoffs share one tenant-scoped review',()=>{
+ const delivered={...plan,status:'Delivered',deliveryUrl:'https://example.com/result',steps:keys.map(key=>({key,completed:true,at}))};
+ const follow={...task,id:'f',journeyTaskKey:undefined,productionFollowUp:{orderId:order.id},dueAt:'2026-12-16T12:00:00Z'};
+ const status=(...tasks)=>review({...base,plan:delivered,tasks:[{...task,status:'Completed'},...tasks]}).followupStatus;
+ assert.equal(status(follow),'OPEN');assert.equal(status({...follow,dueAt:at}),'OVERDUE');
+ assert.equal(status({...follow,status:'Completed'}),'RECORDED_COMPLETE');
+ assert.equal(status({...follow,tenantId:2}),'MISSING');
+ assert.equal(status({...follow,journeyTaskKey:'handoff:o'}),'OPEN');
+ assert.equal(status(follow,{...task,id:'other',journeyTaskKey:'handoff:o'}),'REVIEW');
+});

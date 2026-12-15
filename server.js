@@ -2338,10 +2338,12 @@ ASYNC_INGEST.configure({onComplete:mergeAsyncIngestResult});
 function id(p){return `${p}_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`}
 
 function now(){return new Date().toISOString()}
-function audit(user,eventType,message,meta={}){
-  const rec={id:id('audit'),userId:String(user?.id||'system'),userName:String(user?.name||user?.username||'SBC System'),role:String(user?.role||'system'),eventType:String(eventType||'system'),message:String(message||'').slice(0,1000),meta:meta||{},createdAt:now()};
+function audit(user,eventType,message,meta={},requestTenant){
+  const actorTenant=Number(requestTenant??user?.tenantId??user?.tenant_id??TENANT_DEFAULT_ID);
+  const auditTenant=Number.isSafeInteger(actorTenant)&&actorTenant>0?actorTenant:TENANT_DEFAULT_ID;
+  const rec={id:id('audit'),tenantId:auditTenant,userId:String(user?.id||'system'),userName:String(user?.name||user?.username||'SBC System'),role:String(user?.role||'system'),eventType:String(eventType||'system'),message:String(message||'').slice(0,1000),meta:meta||{},createdAt:now()};
   db.auditLog=Array.isArray(db.auditLog)?db.auditLog:[]; db.auditLog.unshift(rec); db.auditLog=db.auditLog.slice(0,5000); try{const kd=KIM326.ensure(db.megaOpsStore||{});KIM326.hashAudit(kd,rec)}catch{}
-  if(mysqlPool&&!sbcShutdownStarted){mysqlPool.query('INSERT INTO sbc_audit_log(id,user_id,user_name,role,event_type,message,meta_json,created_at) VALUES (?,?,?,?,?,?,?,?)',[rec.id,rec.userId,rec.userName,rec.role,rec.eventType,rec.message,JSON.stringify(rec.meta),sqlDateTime(rec.createdAt)]).catch(e=>{if(!sbcShutdownStarted)console.warn('[SBC AUDIT] persistence:',e.message)});}
+  if(mysqlPool&&!sbcShutdownStarted){mysqlPool.query('INSERT INTO sbc_audit_log(id,tenant_id,user_id,user_name,role,event_type,message,meta_json,created_at) VALUES (?,?,?,?,?,?,?,?,?)',[rec.id,rec.tenantId,rec.userId,rec.userName,rec.role,rec.eventType,rec.message,JSON.stringify(rec.meta),sqlDateTime(rec.createdAt)]).catch(e=>{if(!sbcShutdownStarted)console.warn('[SBC AUDIT] persistence:',e.message)});}
   return rec;
 }
 
@@ -3896,7 +3898,7 @@ async function verifyRevenueLeadPool({limit=250,tenantId}={}){
   return out;
 }
 // SBC_V6529_OPEN_READINESS: keep synthetic diagnostics out of prospecting and revenue execution.
-function isSbcSyntheticTestRecord(c){if(!c||typeof c!=='object')return false;if(c.sbcTest===true||c.testMode===true||c.testPayment?.realCharge===false)return true;const n=String(c.businessName||c.business_name||c.companyName||c.name||'').trim().toLowerCase(),src=String(c.source||'').toLowerCase(),email=String(c.email||'').trim().toLowerCase(),notes=String(c.notes||'').toLowerCase();return n==='sbc system test — do not service'||n==='sbc system test - do not service'||/sbc system test|sbc full-cycle test|v47 full-cycle test|do not service/.test(src+' '+notes)||/@example\.invalid$/.test(email);}
+function isSbcSyntheticTestRecord(c){return require('./enterprise/sbc-synthetic-record.cjs')(c);}
 function revenueTemperature(c){
   return String(c?.leadTemperature||'').trim().toLowerCase();
 }
@@ -8043,7 +8045,7 @@ app.post('/api/workforce/leads',auth,async(req,res)=>{
   db.customers.unshift(c);
   if(!SBC_TRUSTED_LEADS.isTrusted(c))enqueueLeadAssist(c.id,'lead_submission','high');
   addActivity('customer',`Added ${c.businessName||c.contactName||c.phone} from ${c.researcherName}`,{customerId:c.id,source:c.source,researcherId:c.researcherId,researcherName:c.researcherName});
-  audit(req.user,'workforce_lead_created',`Submitted lead ${business||phone}`,{customerId:c.id,researcherId:c.researcherId,source:c.source,researchComplete:researchComplete,researchSource:researchSource});
+  audit(req.user,'workforce_lead_created',`Submitted lead ${business||phone}`,{customerId:c.id,researcherId:c.researcherId,source:c.source,researchComplete:researchComplete,researchSource:researchSource},tenantId);
   saveData().catch(e=>console.warn('[SBC WORKFORCE LEAD] secondary snapshot sync:',e?.message||e));
   if(mysqlPool){const [rows]=await mysqlPool.query('SELECT id FROM sbc_customers WHERE id=? LIMIT 1',[c.id]);if(!rows.length)return res.status(503).json({error:'The central CRM write could not be verified. Please try Save Lead again.',retryable:true});}
   res.status(201).json({...c,persistence:{local:true,mysql:Boolean(mysqlPool),verified:true,writeMode:mysqlPool?'direct-relational':'local-fallback'},route:'workforce-leads-v1',researchComplete:researchComplete,leadAssist:SBC_TRUSTED_LEADS.isTrusted(c)?{status:'OWNER_TRUSTED_RESEARCH',message:'Lorna research accepted by owner policy. No second verification requested.'}:{status:'QUEUED',message:'Saved in SBC CRM. Automatic Lead Assist verification queued.'},message:SBC_TRUSTED_LEADS.isTrusted(c)?'Lead saved as owner-trusted research. Outreach remains separately controlled.':'Lead saved to the central SBC CRM and queued for automatic verification.'});

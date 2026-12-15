@@ -12,3 +12,13 @@ test('unmapped, disputed, non-USD and future captures hold',()=>{for(const p of 
 test('pending payment is not collected; explicit QA excluded from totals',()=>{const r=reconcile({...input,orders:[order,{...order,orderId:'qa',providerOrderId:'qa-s',qa:true}],snapshot:{...input.snapshot,payments:[{...payment,status:'PENDING',refundCents:0},{...payment,paymentId:'qa-p',providerOrderId:'qa-s'}]}});assert.equal(r.netCents,0);assert.equal(r.pendingPayments,1);assert.equal(r.qaPayments,1);});
 test('stale, incomplete, wrong tenant or wrong location snapshots are unavailable',()=>{for(const delta of [{complete:false},{tenantId:2},{locationId:'other'},{observedAt:'2026-12-13T00:00:00Z'}])assert.equal(reconcile({...input,snapshot:{...input.snapshot,...delta}}).netCents,null);});
 test('overpayment and payment without refund evidence hold; multiple captures can match one order',()=>{for(const p of [{...payment,grossCents:20000},{...payment,refundCents:undefined}])assert.equal(reconcile({...input,snapshot:{...input.snapshot,payments:[p]}}).status,'HOLD');const r=reconcile({...input,snapshot:{...input.snapshot,payments:[payment,{...payment,paymentId:'p2',grossCents:9900,refundCents:0}]}});assert.equal(r.netCents,18900);assert.equal(r.partialOrders,0);});
+
+test('rejects normalized calendar rollovers in evidence, preserves valid offset timestamps',()=>{
+ const asOf='2026-03-02T12:00:00Z',capture={...payment,capturedAt:'2026-03-02T10:30:00-01:00'};
+ const snapshot={...input.snapshot,observedAt:asOf,payments:[capture]};
+ assert.equal(reconcile({...input,asOf,snapshot}).status,'MATCHED_SNAPSHOT');
+ for(const bad of ['2026-02-30T12:00:00Z','2026-02-29T12:00:00Z','2026-03-01T24:00:00Z','2026-03-02 11:40:00Z']){
+  assert.equal(reconcile({...input,asOf,snapshot:{...snapshot,payments:[{...payment,capturedAt:bad}]}}).netCents,null);
+  assert.equal(reconcile({...input,asOf,snapshot:{...snapshot,observedAt:bad}}).status,'HOLD');
+ }
+});

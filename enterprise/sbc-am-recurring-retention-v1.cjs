@@ -15,16 +15,23 @@ function review({tenantId,customers,renewals,orders,now=Date.now()}={}){
  const byCustomer=new Map();for(const c of customers){if(!scoped(c,t))continue;const id=key(c.id);if(!id)continue;byCustomer.set(id,byCustomer.has(id)?null:c);}
  const link=r=>byCustomer.get(key(r.customer_id??r.customerId));
  const validCustomer=c=>c&&!c._recoveryProjection&&!['deleted','duplicate','archived','quarantined'].includes(status(c.status));
- const renewal={overdue:0,dueWithin7:0,dueWithin30:0,later:0,closed:0,held:0,excluded:0,overdueCents:0,dueWithin30Cents:0,items:[]};
+ const total=(sum,value)=>sum===null||value===null?null:sum+value;
+ const renewal={pricingReview:0,overdue:0,dueWithin7:0,dueWithin30:0,later:0,closed:0,held:0,excluded:0,overdueCents:0,dueWithin30Cents:0,items:[]};
  for(const r of renewals){
   const c=link(r),s=status(r.status);
   if(qa(r,c)){renewal.excluded++;continue;}
   if(['renewed','completed','paid','cancelled','canceled','deleted','closed'].includes(s)){renewal.closed++;continue;}
-  const due=key(r.due_date??r.dueDate),amount=cents(r.amount);let delta=null;
+  const due=key(r.due_date??r.dueDate),stored=cents(r.amount),meta=QA.parseNotes(r).sbcRenewal;
+  // Enrolment uses a zero storage placeholder for a price the provider has not supplied.
+  const unknownPrice=!!meta&&(meta.renewalAmountCents==null||meta.amountVerifiedForRenewal===false||
+    !Number.isSafeInteger(meta.renewalAmountCents)||meta.renewalAmountCents!==stored);
+  const amount=unknownPrice?null:stored;
+  let delta=null;
   try{bounds(due);delta=(Date.parse(due+'T00:00:00Z')-dateMs)/86400000;}catch{}
-  if(!validCustomer(c)||!key(r.service)||delta===null||amount===null||!['upcoming','due','overdue'].includes(s)){renewal.held++;continue;}
-  if(delta<0){renewal.overdue++;renewal.overdueCents+=amount;}
-  else if(delta<=30){renewal.dueWithin30++;renewal.dueWithin30Cents+=amount;if(delta<=7)renewal.dueWithin7++;}
+  if(!validCustomer(c)||!key(r.service)||delta===null||stored===null||!['upcoming','due','overdue','contacted'].includes(s)){renewal.held++;continue;}
+  if(unknownPrice)renewal.pricingReview++;
+  if(delta<0){renewal.overdue++;renewal.overdueCents=total(renewal.overdueCents,amount);}
+  else if(delta<=30){renewal.dueWithin30++;renewal.dueWithin30Cents=total(renewal.dueWithin30Cents,amount);if(delta<=7)renewal.dueWithin7++;}
   else renewal.later++;
   if(delta<=30)renewal.items.push({renewalId:key(r.id),customerId:key(c.id),customerName:key(c.businessName||c.contactName||c.id).slice(0,150),service:key(r.service).slice(0,150),dueDate:due,amountCents:amount,status:delta<0?'OVERDUE':'UPCOMING',contactAuthorized:false});
  }
@@ -32,10 +39,11 @@ function review({tenantId,customers,renewals,orders,now=Date.now()}={}){
  const fullCount=renewal.items.length;renewal.items=renewal.items.slice(0,100);renewal.itemsTruncated=fullCount>100;
  const officeBox={checkoutPending:0,review:0,excluded:0,providerVerifiedActive:null,providerVerifiedPastDue:null};
  const candidates=orders.filter(o=>{const n=QA.parseNotes(o);return BOX.officePlanLine({name:o.product})||BOX.protectedNotes(n);});
- const counts=new Map();for(const o of candidates){const id=key(o.customer_id??o.customerId);counts.set(id,(counts.get(id)||0)+1);}
- for(const o of candidates){
+ const commercial=candidates.filter(o=>!qa(o,link(o)));
+ officeBox.excluded=candidates.length-commercial.length;
+ const counts=new Map();for(const o of commercial){const id=key(o.customer_id??o.customerId);counts.set(id,(counts.get(id)||0)+1);}
+ for(const o of commercial){
   const c=link(o),n=QA.parseNotes(o),m=n.monthlyCheckout;
-  if(qa(o,c)){officeBox.excluded++;continue;}
   if(validCustomer(c)&&counts.get(key(c.id))===1&&m&&['starter','business','professional','team'].includes(m.plan)&&m.cadence==='MONTHLY'&&m.currency==='USD'&&m.environment==='production'&&key(m.customerId)===key(c.id)&&Number.isSafeInteger(m.amount)&&m.amount>0&&m.amount===cents(o.price)&&status(o.status)==='pending'&&!n.officeBoxSubscriptionId){officeBox.checkoutPending++;continue;}
   officeBox.review++;
  }

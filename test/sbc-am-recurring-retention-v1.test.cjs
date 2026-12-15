@@ -15,3 +15,19 @@ test('invalid monetary values and synthetic customers excluded from totals',()=>
 test('a paid or failed checkout record does not certify current billing period',()=>{for(const status of ['Paid','Failed']){const r=review({...base,orders:[{...order,status}]});assert.equal(r.officeBox.review,1);assert.equal(r.officeBox.providerVerifiedActive,null);}});
 
 test('SQL test names and sandbox monthly checkout never enter commercial review',()=>{for(const o of [{...order,customer_name:'SBC INTERNAL QA Test'},{...order,notes:JSON.stringify({officeBoxSku:'OFFICE_BOX_STARTER',monthlyCheckout:{environment:'sandbox'}})}])assert.equal(review({...base,orders:[o]}).officeBox.excluded,1);});
+
+test('Contacted stays on the schedule and an unknown renewal amount never displays as free',()=>{
+ const unknown={...renewal,status:'Contacted',amount:'0.00',notes:JSON.stringify({sbcRenewal:{kind:'SBC_RENEWAL_V1',renewalAmountCents:null,amountVerifiedForRenewal:false}})};
+ for(const renewals of [[unknown, {...renewal,id:'other'}],[{...renewal,id:'other'},unknown]]){
+  const r=review({...base,renewals}).renewals;
+  assert.equal(r.dueWithin7,2);assert.equal(r.pricingReview,1);assert.equal(r.dueWithin30Cents,null);
+  assert.equal(r.items.find(i=>i.renewalId==='r').amountCents,null);
+ }
+ const overdue=review({...base,renewals:[{...renewal,status:'Contacted',due_date:'2026-12-12'}]}).renewals;
+ assert.equal(overdue.overdue,1);assert.equal(overdue.overdueCents,4999);
+});
+test('sandbox history does not conceal a pending production checkout',()=>{
+ const sandbox={...order,id:'sandbox',notes:JSON.stringify({monthlyCheckout:{environment:'sandbox'}})};
+ const r=review({...base,orders:[order,sandbox]}).officeBox;
+ assert.equal(r.checkoutPending,1);assert.equal(r.excluded,1);assert.equal(r.review,0);
+});

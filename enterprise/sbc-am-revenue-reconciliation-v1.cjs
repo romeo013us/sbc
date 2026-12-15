@@ -2,7 +2,13 @@
 // Compare normalized, caller-supplied snapshots. Never fetch, pay, credit or mutate.
 const ident=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(v);
 const cents=v=>Number.isSafeInteger(v)&&v>=0&&v<=100000000000;
-const stamp=v=>typeof v==='string'&&/(?:Z|[+-]\d\d:\d\d)$/.test(v)?Date.parse(v):NaN;
+function stamp(v){
+ // Validate the local calendar day before applying the UTC offset. Date.parse rolls Feb 30 forward.
+ if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(v))return NaN;
+ const date=v.slice(0,10),midnight=Date.parse(date+'T00:00:00Z');
+ if(!Number.isFinite(midnight)||new Date(midnight).toISOString().slice(0,10)!==date)return NaN;
+ return Date.parse(v);
+}
 function reconcile({tenantId,locationId,asOf,orders,snapshot}={}){
  const base={schema:'SBC_AM_REVENUE_RECONCILIATION_V1',readOnly:true,providerVerified:false,paymentInitiated:false,commissionAuthorized:false,settlementCents:null,aiCostCents:0};
  const hold=reason=>({...base,status:'HOLD',reason,grossCents:null,refundCents:null,netCents:null});

@@ -13,3 +13,33 @@ test('missing research source stays unknown',()=>{const v=review({...base,resear
 test('prior-day submission is not recounted; conflicting actors held',()=>{const v=review({...base,research:{...base.research,events:[event,{...event,id:'e2',created_at:'2026-12-13T15:00:00Z'}]}});assert.equal(v.researchers[0].completeSubmissions,0);const q=review({...base,research:{...base.research,events:[event,{...event,id:'e2',user_id:'other'}]}});assert.equal(q.researchers[0].completeSubmissions,0);});
 test('tenant mismatch and malformed coverage are unavailable',()=>{const v=review({...base,research:{...base.research,events:[{...event,tenant_id:2}]}});assert.equal(v.researchers[0].completeSubmissions,null);});
 test('open shifts and zero attempts never manufacture productivity rate',()=>{const v=review({...base,report:{...report,managers:[{...report.managers[0],calls:{attempts:0,connected:0,failed:0,pending:0},shift:{status:'OPEN_REVIEW',workMinutes:120,flags:[]}}]}});assert.equal(v.managers[0].connectionRatePct,null);assert.equal(v.managers[0].workMinutes,null);});
+
+test('unattributed legacy events do not turn into zero production for another tenant',()=>{
+ const ctx={...base,tenantId:2,users:users.map(u=>({...u,tenantId:2}))};
+ const c={id:'c',tenant_id:2,submitted_by:'r',created_at:event.created_at,status:'Lead'};
+ const e={...event,tenant_id:2};
+ for(const events of [[],[{...e,meta_json:{customerId:'different',researcherId:'r',researchComplete:true}}]]){
+  const v=review({...ctx,research:{customers:[c],events}});
+  assert.equal(v.researchEvidence,'UNAVAILABLE');assert.equal(v.researchers[0].savedSubmissions,null);
+ }
+ const verified=review({...ctx,research:{customers:[c],events:[e]}});
+ assert.equal(verified.researchers[0].completeSubmissions,1);
+});
+test('owner reporting excludes the same synthetic CRM evidence as the research workbench',()=>{
+ for(const values of [{business_name:'SBC SYSTEM TEST - DO NOT SERVICE'},{email:'someone@example.invalid'},{source:'SBC full-cycle test'},{notes:'Do not service'},{sbcTest:true},{testPayment:{realCharge:false}}]){
+  const v=review({...base,research:{events:[event],customers:[{...base.research.customers[0],...values}]}});
+  assert.equal(v.researchers[0].savedSubmissions,0);assert.equal(v.researchers[0].completeSubmissions,0);
+ }
+});
+test('the durable audit insert binds the intake tenant even if the user object lacks it',()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const source=fs.readFileSync(require.resolve('../server.js'),'utf8'),start=source.indexOf('function audit(user,eventType,'),end=source.indexOf('\n}',start);
+ assert.ok(start>=0&&end>start);
+ const queries=[],ctx={db:{},id:()=> 'record',now:()=>event.created_at,sqlDateTime:t=>t,TENANT_DEFAULT_ID:1,sbcShutdownStarted:false,
+  mysqlPool:{query:async(sql,args)=>{queries.push({sql,args})}}};
+ vm.runInNewContext(source.slice(start,end+2),ctx);
+ ctx.audit({id:'r'},'workforce_lead_created','intake',{},7);
+ assert.match(queries[0].sql,/sbc_audit_log\(id,tenant_id,user_id,/);
+ assert.equal(queries[0].args[1],7);assert.equal(ctx.db.auditLog[0].tenantId,7);
+ assert.match(source,/audit\(req.user,'workforce_lead_created',.*\},tenantId\)/);
+});

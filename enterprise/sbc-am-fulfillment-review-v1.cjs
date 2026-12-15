@@ -23,7 +23,11 @@ function review({order,tenantId,paid,qa,plan,tasks,now=Date.now(),intakeNotice}=
  const matched=key=>tasks.filter(t=>scoped(t,tenantId)&&t.journeyTaskKey===key+':'+order.id);
  const valid=t=>t&&String(t.customerId)===String(order.customerId)&&typeof t.assignedTo==='string'&&!!t.assignedTo.trim();
  const work=matched('delivery');
- if(delivered){const follow=matched('handoff');const followupStatus=follow.length===0?'MISSING':follow.length!==1||!valid(follow[0])?'REVIEW':String(follow[0].status).toLowerCase()==='completed'?'RECORDED_COMPLETE':closed(follow[0])?'REVIEW':!Number.isFinite(Date.parse(follow[0].dueAt))?'REVIEW':Date.parse(follow[0].dueAt)<=now?'OVERDUE':'OPEN';return result('DELIVERY_EVIDENCE_REVIEW',{nextStep,followupStatus,workTaskStatus:work.length===1&&valid(work[0])&&String(work[0].status).toLowerCase()==='completed'?'RECORDED_COMPLETE':'REVIEW'});}
+ if(delivered){
+  // A single task can carry both markers. Distinct reviews for one order need reconciliation.
+  const follow=tasks.filter(t=>scoped(t,tenantId)&&(t.journeyTaskKey==='handoff:'+order.id||
+   String(t.productionFollowUp?.orderId||'')===String(order.id)));
+  const followupStatus=follow.length===0?'MISSING':follow.length!==1||!valid(follow[0])?'REVIEW':String(follow[0].status).toLowerCase()==='completed'?'RECORDED_COMPLETE':closed(follow[0])?'REVIEW':!Number.isFinite(Date.parse(follow[0].dueAt))?'REVIEW':Date.parse(follow[0].dueAt)<=now?'OVERDUE':'OPEN';return result('DELIVERY_EVIDENCE_REVIEW',{nextStep,followupStatus,workTaskStatus:work.length===1&&valid(work[0])&&String(work[0].status).toLowerCase()==='completed'?'RECORDED_COMPLETE':'REVIEW'});}
  if(work.length!==1||!valid(work[0])||closed(work[0]))return result('HANDOFF_REVIEW',{nextStep});
  return result(({intake:'ONBOARDING',build:'PRODUCTION',qa:'QUALITY_REVIEW',approval:'CUSTOMER_APPROVAL',release:'OWNER_RELEASE',delivery:'DELIVERY_PENDING'})[nextStep],{nextStep,workTaskStatus:'RECORDED_OPEN'});
 }

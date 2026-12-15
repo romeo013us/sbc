@@ -15,13 +15,18 @@ function snapshot(rows,{tenantId,environment,location,now=Date.now(),customers=[
  for(const c of customers.filter(c=>same(c,tenantId))){if(accounts.has(c.id))dupeAccounts.add(c.id);else accounts.set(c.id,c);}
  for(const u of users.filter(u=>same(u,tenantId)&&u.role==='account_manager'&&u.active!==false)){if(staff.has(u.id))dupeStaff.add(u.id);else staff.set(u.id,u);}
  const candidates=rows.filter(r=>same(r,tenantId)).map(r=>({r,n:parseNotes(r.notes)})).filter(({n})=>n.monthlyCheckout);
+ // Isolate testing history before checking uniqueness of order and subscription IDs.
+ const commercial=candidates.filter(({r,n})=>n.monthlyCheckout.environment==='production'&&
+  !isQaOrder({...r,customerName:r.customerName??r.customer_name},accounts.get(r.customer_id))&&
+  !n.sbcLaunchQa&&![r,n,n.monthlyCheckout].some(v=>v.testMode===true||v.isTest===true||v.sbcTest===true||
+   v.launchQaOwnerCreated===true||v.sandbox===true||/^(sandbox|test|demo)$/i.test(v.environment||'')));
  const subCounts=new Map(),orderCounts=new Map();
- for(const {r,n} of candidates){orderCounts.set(r.id,(orderCounts.get(r.id)||0)+1);const s=n.monthlyEntitlement?.subscriptionId;if(id(s))subCounts.set(s,(subCounts.get(s)||0)+1);}
+ for(const {r,n} of commercial){orderCounts.set(r.id,(orderCounts.get(r.id)||0)+1);const s=n.monthlyEntitlement?.subscriptionId;if(id(s))subCounts.set(s,(subCounts.get(s)||0)+1);}
  const plans=PLANS.map(plan=>({plan,subscriptions:0,mrrCents:0})),byOwner=new Map(),counts={recordedActiveSubscriptions:0,recordedMrrCents:0,unresolved:0,excluded:0,canceled:0,pastDue:0,expired:0,renewalsWithin7Days:0,renewalsWithin30Days:0};
  const activeCustomers=new Set();let earliest=null;
- for(const {r,n} of candidates){
+ counts.excluded=candidates.length-commercial.length;
+ for(const {r,n} of commercial){
   const c=accounts.get(r.customer_id),i=n.monthlyCheckout,e=n.monthlyEntitlement,p=e?.revenueEvidence;
-  if(i.environment!=='production'||isQaOrder(r,c)||n.sbcLaunchQa||n.launchQaOwnerCreated===true||n.testMode===true||r.testMode===true||r.sbcTest===true){counts.excluded++;continue;}
   if(!c||c._recoveryProjection||/^(?:archived|deleted|duplicate|quarantined)$/i.test(c.status||'')||dupeAccounts.has(c.id)||!id(r.id)||orderCounts.get(r.id)!==1||!id(e?.subscriptionId)||subCounts.get(e.subscriptionId)!==1||i.customerId!==r.customer_id||i.location!==location||i.cadence!=='MONTHLY'||i.currency!=='USD'||!PLANS.includes(i.plan)||!Number.isSafeInteger(i.amount)||i.amount<=0||i.amount>500000||!id(e.eventId)||!(/^[a-f0-9]{64}$/).test(e.snapshot||'')||n.monthlyEntitlementPending){counts.unresolved++;continue;}
   const checked=Date.parse(p?.checkedAt),verified=Date.parse(e.verifiedAt);
   if(!p||p.schema!==1||p.environment!==environment||p.location!==location||p.plan!==i.plan||p.currency!=='USD'||p.amountCents!==i.amount||!Number.isFinite(checked)||!Number.isFinite(verified)||verified>checked||checked>now||now-checked>DAY){counts.unresolved++;continue;}
@@ -49,7 +54,8 @@ function register(app,{auth,getContext,tenantForRead,environment,location}){
    const tenantId=Number(tenantForRead(req));if(!Number.isSafeInteger(tenantId)||tenantId<1||Number(req.user.tenantId)!==tenantId)return res.status(403).json({ok:false,code:'TENANT_REQUIRED'});
    const ctx=getContext();if(!ctx?.mysqlPool||ctx.recoveryRequired?.()!==false)throw Error('DATABASE_UNAVAILABLE');
    const env=environment(),loc=location();if(env!=='production'||!id(loc))throw Error('PRODUCTION_PROVIDER_UNAVAILABLE');
-   const [rows]=await ctx.mysqlPool.query("SELECT id,tenant_id,customer_id,product,notes FROM sbc_orders WHERE tenant_id=? AND JSON_EXTRACT(IF(JSON_VALID(notes),notes,'{}'),'$.monthlyCheckout') IS NOT NULL ORDER BY id LIMIT 10001",[tenantId]);
+   const [rows]=await ctx.mysqlPool.query("SELECT id,tenant_id,customer_id,customer_name,product,notes FROM sbc_orders WHERE tenant_id=? AND JSON_EXTRACT(IF(JSON_VALID(notes),notes,'{}'),'$.monthlyCheckout') IS NOT NULL ORDER BY id LIMIT 10001",[tenantId]);
+   if(ctx.recoveryRequired?.()!==false)throw Error('DATABASE_UNAVAILABLE');
    return res.json(snapshot(rows,{tenantId,environment:env,location:loc,customers:ctx.db?.customers,users:ctx.db?.users}));
   }catch{return res.status(503).json({ok:false,code:'OFFICEBOX_REVENUE_EVIDENCE_UNAVAILABLE'});}
  });

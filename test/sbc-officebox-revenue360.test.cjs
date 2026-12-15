@@ -27,3 +27,10 @@ test('read-only owner route denies staff before data access and fails closed on 
  const response=()=>({code:200,set(){return this},status(c){this.code=c;return this},json(body){this.body=body;return this}});
  const fn=routes['/api/owner/officebox/revenue360'];let res=response();await fn({user:{role:'account_manager',tenantId:1}},res);assert.equal(res.code,403);res=response();await fn({user:{role:'owner',tenantId:1}},res);assert.equal(res.code,503);assert.equal(read,0);
 });
+
+test('duplicate suppression is scoped to production history after QA isolation',()=>{
+ for(const testRow of [row('qaorder_2'),{...row('t2'),customer_name:'SBC INTERNAL QA checkout'},row('t3','cust_001','sub_001',{monthlyCheckout:{environment:'sandbox'}})]){
+  const out=snapshot([row(),testRow],context);
+  assert.equal(out.recordedMrrCents,9900);assert.equal(out.excluded,1);assert.equal(out.unresolved,0);
+ }
+});
