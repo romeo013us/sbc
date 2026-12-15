@@ -24,6 +24,7 @@
  }
  function callEligibility(account,now=new Date()){
   if(!account||isSuppressed(account))return {allowed:false,reason:'Contact is suppressed. Do not call.'};
+  if(account.outcomeDraftPending===true)return {allowed:false,reason:'Unsaved outcome. Resolve the deferred note before calling again.'};
   const phone=cleanPhone(account.phone);
   if(!phone)return {allowed:false,reason:'A valid phone number is required.'};
   return {allowed:true,phone,reason:'Open Call Console for live server readiness. This panel does not initiate a call.'};
@@ -33,7 +34,7 @@
   const seen=new Set();
   return accounts.filter(a=>{
    const id=String(a?.id||'');
-   if(!id||seen.has(id)||isSuppressed(a)||!cleanPhone(a.phone)||a.callQueueEligible===false)return false;
+   if(!id||seen.has(id)||isSuppressed(a)||!cleanPhone(a.phone)||a.callQueueEligible===false||a.outcomeDraftPending===true)return false;
    if((a.preferredContactLanguage==='es'||['spanish_callback','callback_assigned'].includes(a.salesQueueState))&&a.spanishCallbackCallable!==true)return false;
    seen.add(id);return true;
   }).sort((a,b)=>{
@@ -81,6 +82,22 @@
   if(action==='next')return dirty?'draft':'advance';
   return saved&&!dirty?'advance':'validate';
  }
+ // Session-memory drafts only: never persist customer notes in browser storage.
+ function createOutcomeDraftStore(){
+  const drafts=new Map(),fields=['outcome','note','dueDate'];
+  return Object.freeze({
+   capture(id,form,pending){
+    id=String(id||'');if(!id||!form||form.dataset?.saving==='yes')return false;
+    const values=Object.fromEntries(fields.map(k=>[k,String(form.elements?.[k]?.value||'')]));
+    if(!fields.some(k=>values[k].trim())){drafts.delete(id);return true;}
+    drafts.set(id,{values,pending:pending&&String(pending.id)===id?{...pending}:null});return true;
+   },
+   restore(id,form){const d=drafts.get(String(id));if(!d||!form)return null;for(const k of fields)if(form.elements?.[k])form.elements[k].value=d.values[k];return d.pending?{...d.pending}:null;},
+   has:id=>drafts.has(String(id)),count:()=>drafts.size,remove:id=>drafts.delete(String(id)),
+   retain(ids){const allowed=new Set(Array.from(ids,String));for(const id of drafts.keys())if(!allowed.has(id))drafts.delete(id);},
+   clear:()=>drafts.clear()
+  });
+ }
  function createSaveCoordinator(){
   let armed='';
   return {
@@ -119,7 +136,7 @@
       <button type="button" data-sbc-cc="outcome">${w.outcome}</button></div>
     <p class="sbc-cc-small">${elig.allowed?w.manual:w.pending}</p></div>
    <aside class="sbc-cc-side" aria-label="Account workflow"><strong>${w.queue}: ${queue.length}</strong><p>${w.nextUp}</p><p class="sbc-cc-next-name">${esc(nextName)}</p>
-    <button type="button" class="sbc-cc-save" data-sbc-cc="save-next" ${next?'':'disabled'}>${w.save}</button>
+    <button type="button" class="sbc-cc-save" data-sbc-cc="save-next">${w.save}</button>
     <button type="button" data-sbc-cc="next" ${next?'':'disabled'}>${w.next}</button><p class="sbc-cc-small">${w.pending}</p>
    </aside></div><p id="sbcCallCommandStatus" role="status" aria-live="polite" class="sbc-cc-status"></p>`;
  }
@@ -146,13 +163,17 @@
   if(window.SBCCallCommandLiveV3?.isBusy())return notice('End the active call before switching accounts.');
   const nextId=nextAccountId(current.accounts,current.account.id,new Date(),handled);
   if(!nextId){notice('No other account available in the review queue.');return}
-  const form=window.document.getElementById('sbcManagerOutcomeForm');
+  const form=window.document.getElementById('sbcManagerOutcomeForm');let deferred=false;
   if(form&&!form.closest('[hidden]')){
    const decision=outcomeNavigation(form,confirmedAccount===String(current.account.id),'next');
    if(decision==='saving')return notice('Saving the outcome. Stay on this account until the CRM confirms it.');
-   if(decision==='draft')return notice('Unsaved outcome detected. Save or clear it before switching accounts.');
+   if(decision==='draft'){
+    if(current.onDefer?.()!==true)return notice('Could not preserve the unsaved outcome. Stay on this account.');
+    deferred=true;
+   }
   }
   coordinator.clear();handled.add(String(current.account.id));current.onNext(nextId);
+  if(deferred)notice('Previous outcome deferred in this open workspace only, not saved to CRM. Reopen it in My Accounts before leaving.');
  }
  function onClick(e){
   if(!current)return;
@@ -174,16 +195,15 @@
    if(decision==='advance')return void next();
    if(!form.reportValidity())return void notice('Complete the required outcome and notes before saving.');
    const id=String(a.id);
-   if(!nextAccountId(current.accounts,id,new Date(),handled))return void notice('No next account available. Use Save Outcome below.');
    coordinator.arm(id);notice('Saving in authoritative CRM. Next account opens only after confirmed persistence.');
    form.requestSubmit();
   }
  }
- function open({account,accounts,role,lang='en',onNext}={}){
+ function open({account,accounts,role,lang='en',onNext,onDefer}={}){
   if(!account||!['owner','account_manager'].includes(role)||typeof onNext!=='function')return clear();
   const id=String(account.id||'');if(!id||!Array.isArray(accounts))return clear();
-  coordinator.clear();if(String(current?.account?.id||'')!==id)confirmedAccount='';current={account,accounts,lang,onNext};
-  const host=mount();if(host){host.hidden=false;host.innerHTML=render(account,accounts,lang,new Date(),handled);window.SBCCallCommandLiveV3?.open({account,role,lang});}
+  coordinator.clear();if(String(current?.account?.id||'')!==id)confirmedAccount='';current={account,accounts,lang,onNext,onDefer};
+  const host=mount();if(host){host.hidden=false;host.innerHTML=render(account,accounts,lang,new Date(),handled);if(account.outcomeDraftPending)window.SBCCallCommandLiveV3?.close();else window.SBCCallCommandLiveV3?.open({account,role,lang});}
  }
  function saved(id){
   if(!current||String(current.account.id)!==String(id))return;
@@ -201,9 +221,9 @@
   const host=window.document.getElementById('sbcCallCommandV1');if(!host)return;
   const name=host.querySelector('.sbc-cc-next-name');
   if(name)name.textContent=target?current.accounts.find(a=>String(a.id)===target)?.businessName||target:words[current.lang==='es'?'es':'en'].none;
-  host.querySelectorAll('[data-sbc-cc="next"],[data-sbc-cc="save-next"]').forEach(b=>b.disabled=!target);
+  host.querySelectorAll('[data-sbc-cc="next"]').forEach(b=>b.disabled=!target);
  }
- function failed(id){if(current&&String(current.account.id)===String(id)){coordinator.clear();notice('Save was not confirmed. Stay on this account and retry; no automatic navigation.')}}
+ function failed(id){if(current&&String(current.account.id)===String(id)){coordinator.clear();notice('Save was not confirmed. Retry or use Next Account to preserve an unsaved draft; no automatic navigation.')}}
  function clear(){window.SBCCallCommandLiveV3?.close();current=null;confirmedAccount='';coordinator.clear();handled.clear();if(typeof window!=='undefined'){const host=window.document.getElementById('sbcCallCommandV1');if(host){host.hidden=true;host.replaceChildren()}}}
- return Object.freeze({cleanPhone,isSuppressed,callEligibility,reviewQueue,queueRecovery,nextAccountId,outcomeNavigation,createSaveCoordinator,render,open,saved,refreshQueue,failed,clear});
+ return Object.freeze({cleanPhone,isSuppressed,callEligibility,reviewQueue,queueRecovery,nextAccountId,outcomeNavigation,createOutcomeDraftStore,createSaveCoordinator,render,open,saved,refreshQueue,failed,clear});
 });

@@ -24,10 +24,10 @@ test('a response after portfolio revocation cannot restore customer social data'
 test('refresh is blocked during calls and concurrent refreshes share one workspace read',async()=>{
  const start=source.indexOf('async function load(){'),end=source.indexOf('async function loadWorkspace(){',start);
  assert(start>=0&&end>start,'refresh must have an independently tested entry guard');
- let busy=true,reads=0,release,notice='';
- const load=new Function('window','message','loadWorkspace','let workspaceLoad=null;'+source.slice(start,end)+';return load')({SBCCallCommandLiveV3:{isBusy:()=>busy}},s=>notice=s,()=>{reads++;return new Promise(resolve=>release=resolve)});
+ let busy=true,reads=0,release,notice='',draftPreserved=true;
+ const load=new Function('window','message','loadWorkspace','state','preserveQuickDraft','let workspaceLoad=null;'+source.slice(start,end)+';return load')({SBCCallCommandLiveV3:{isBusy:()=>busy}},s=>notice=s,()=>{reads++;return new Promise(resolve=>release=resolve)},{portfolioStatus:'verified'},()=>draftPreserved);
  await load();assert.equal(reads,0);assert.match(notice,/active call/i);
- busy=false;const a=load(),b=load();assert.equal(reads,1);release();await Promise.all([a,b]);const c=load();assert.equal(reads,2);release();await c;
+ busy=false;draftPreserved=false;await load();assert.equal(reads,0);assert.match(notice,/saving the current outcome/i);draftPreserved=true;const a=load(),b=load();assert.equal(reads,1);release();await Promise.all([a,b]);const c=load();assert.equal(reads,2);release();await c;
 });
 test('published workstation source mirror is identical',()=>assert.equal(source,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-manager-v1.js'),'utf8')));
 

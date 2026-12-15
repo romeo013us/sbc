@@ -92,22 +92,23 @@ test('sign-out sends one POST and returns to login only after confirmed success'
  const js=read('public/sbc-account-manager-v1.js');
  const fn=js.slice(js.indexOf('async function signOut(){'),js.indexOf('async function load(){'));
  assert(fn.startsWith('async function signOut(){'));
- for(const scenario of ['success','cleanupError','unconfirmed','network','activeCall']){
+ for(const scenario of ['success','cleanupError','unconfirmed','network','activeCall','saving','draftDeclined']){
   const confirmed=['success','cleanupError'].includes(scenario);
-  const button={disabled:false},workspace={hidden:false},requests=[],locations=[],messages=[];
+  const button={disabled:false,dataset:{saving:scenario==='saving'?'yes':''}},workspace={hidden:false},requests=[],locations=[],messages=[],draftClears=[];
   const state={role:'account_manager',accounts:[{id:'account1'}],handoffs:[],channels:[],posts:[],accountAppointments:[],lang:'en'};
-  const sandbox={state,pendingQuick:null,$:()=>button,document:{getElementById:()=>workspace},
-   window:{SBCCallCommandLiveV3:{isBusy:()=>scenario==='activeCall'},SBCCallCommand:{clear(){if(scenario==='cleanupError')throw Error('optional call cleanup failed');}}},
+  const sandbox={state,pendingQuick:null,quickDraftOwner:'scope',quickDrafts:{clear(){draftClears.push(true)}},hasUnsavedQuickDraft:()=>scenario==='draftDeclined',$:()=>button,document:{getElementById:()=>workspace},
+   window:{confirm:()=>false,SBCCallCommandLiveV3:{isBusy:()=>scenario==='activeCall'},SBCCallCommand:{clear(){if(scenario==='cleanupError')throw Error('optional call cleanup failed');}}},
    location:{replace:url=>locations.push(url)},message:msg=>messages.push(msg),
    fetch:async(url,options)=>{requests.push([url,options]);if(scenario==='network')throw Error('offline');
     return {ok:true,json:async()=>({ok:true,signedOut:confirmed})};}};
   await vm.runInNewContext(fn+';signOut()',sandbox);
-  assert.equal(requests.length,scenario==='activeCall'?0:1);
+  assert.equal(requests.length,['activeCall','saving','draftDeclined'].includes(scenario)?0:1);
+  assert.equal(draftClears.length,confirmed?1:0);
   if(requests.length){assert.equal(requests[0][0],'/api/logout');assert.equal(requests[0][1].method,'POST');}
   assert.equal(workspace.hidden,confirmed);
   assert.deepEqual(locations,confirmed?['/']:[]);
   assert.equal(state.role,confirmed?'':'account_manager');
-  if(!confirmed){assert.equal(button.disabled,false);assert.equal(messages.length,1);}
+  if(!confirmed){assert.equal(button.disabled,false);assert.equal(messages.length,scenario==='draftDeclined'?0:1);}
  }
 });
 
