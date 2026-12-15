@@ -538,8 +538,9 @@ function register(app,{auth,getContext}){
     return {status:200,holds,assigned:selected.length,ids:selected.map(c=>String(c.id)),managerId:String(target.id),managerName:String(target.name||target.username||target.id)};
    });
    if(result.status!==200)return fail(res,result.status,result.code);
+   const assignedIds=new Set(result.ids);
    for(const c of x.ctx.db?.customers||[]){
-    if(result.ids.includes(String(c.id))&&Number(c.tenantId??c.tenant_id)===x.tenant){
+    if(assignedIds.has(String(c.id))&&Number(c.tenantId??c.tenant_id)===x.tenant){
      c.assignedTo=result.managerId;c.assignedToName=result.managerName;
     }
    }
