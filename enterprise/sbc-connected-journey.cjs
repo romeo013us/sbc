@@ -204,6 +204,14 @@ function createService({db,id,now=()=>new Date().toISOString(),save,writerReady=
  function syncPaidOrder(o,paid=paidForTenant(o.tenantId)){
   const c=(db.customers||[]).find(c=>sameTenant(c,o.tenantId)&&String(c.id)===String(o.customerId));if(!c||!paid.has(o)||parsed(o).sbcLaunchQa)return false;
   if(parsed(o).customerJourney)return false;
+  // An existing task is evidence, not permission to retarget or reopen work.
+  if(c._recoveryProjection||/^(?:archived|deleted|duplicate|quarantined)$/i.test(c.status||'')||!ownerFor(c))return false;
+  const existing=(db.tasks||[]).filter(t=>sameTenant(t,o.tenantId)&&t.journeyTaskKey==='delivery:'+o.id);
+  if(existing.length>1)return false;
+  if(existing.length===1){
+   const t=existing[0],staff=(db.users||[]).filter(u=>sameTenant(u,o.tenantId)&&String(u.id)===String(t.assignedTo||''));
+   if(!t.id||String(t.customerId)!==String(c.id)||!['open','pending','in progress','blocked','overdue'].includes(String(t.status||'').trim().toLowerCase())||staff.length!==1||!active(staff[0],o.tenantId)||!['owner','account_manager','fulfillment'].includes(staff[0].role))return false;
+  }
   const last=(getState(c).inquiries||[]).at(-1),play=/website|starter|custom|advanced|growth/i.test(String(o.product))?'website':/card|flyer|print|sign/i.test(String(o.product))?'print':'service';
   const labels=play==='website'?{intake:'Confirm business details, services and content rights',build:'Build the private website preview',qa:'Check mobile layout, links and agreed scope'}:
    play==='print'?{intake:'Confirm quantity, dimensions, artwork rights and specifications',build:'Prepare the production proof',qa:'Check artwork, specifications and supplier terms'}:
@@ -211,7 +219,7 @@ function createService({db,id,now=()=>new Date().toISOString(),save,writerReady=
   const plan={version:1,revision:1,status:'Needs information',serviceSlug:last?.serviceSlug||'',playbook:play,createdAt:now(),
    steps:PLAYS[play].map(key=>({key,label:labels[key]||LABELS[key],completed:false})),previewUrl:'',deliveryUrl:'',customerMessage:'Your payment is recorded. SBC is reviewing the information needed to begin.'};
   if(Number(o.price)>0&&Number(o.price)<10000)plan.onboardingPacket=onboardingPacket(play);
-  writePlan(o,plan,now());c.status='Customer';task(c,'Start paid order: '+o.product,'delivery:'+o.id,'Complete the requirements, proof, quality, approval and delivery checklist.');event(c,'payment_confirmed',{orderId:o.id});return true;
+  writePlan(o,plan,now());c.status='Customer';if(!existing.length)task(c,'Start paid order: '+o.product,'delivery:'+o.id,'Complete the requirements, proof, quality, approval and delivery checklist.');event(c,'payment_confirmed',{orderId:o.id});return true;
  }
  const reconcile=(actor,tid)=>transaction(()=>{if(actor?.role!=='owner'||!active(actor,tid))fail('OWNER_REQUIRED',403);let created=0;const paid=paidForTenant(tid);
   for(const o of db.orders||[])if(sameTenant(o,tid)&&syncPaidOrder(o,paid))created++;return {ok:true,durable:true,created};});
@@ -295,7 +303,7 @@ function createService({db,id,now=()=>new Date().toISOString(),save,writerReady=
      t.dueAt=new Date(deliveredAt+7*86400000).toISOString();
      t.contactAuthorized=false;t.deliveryRecovery=true;
      created++;
-    }else if(syncPaidOrder(o,paid))created++;
+    }else if(syncPaidOrder(o,paid))created++;else held++;
    }
    return {ok:true,durable:true,created,eligible,held,remaining:Math.max(0,eligible-created),externalCalls:0,costCents:0};
   },['customers','tasks','orders'],undefined,r=>r.created>0);
@@ -320,7 +328,7 @@ function createService({db,id,now=()=>new Date().toISOString(),save,writerReady=
  function progress(oid,actor,tid,b){return transaction(()=>{
   const o=(db.orders||[]).find(o=>String(o.id)===String(oid)&&sameTenant(o,tid));if(!o)fail('ORDER_NOT_FOUND',404);const c=account(o.customerId,actor,tid);
   if(parsed(o).sbcLaunchQa)fail('PROTECTED_QA_ORDER',409);
-  const paid=paidForTenant(tid);if(!paid.has(o))fail('PAYMENT_VERIFICATION_REQUIRED',423);syncPaidOrder(o,paid);const p=clone(parsed(o).customerJourney);
+  const paid=paidForTenant(tid);if(!paid.has(o))fail('PAYMENT_VERIFICATION_REQUIRED',423);syncPaidOrder(o,paid);const stored=parsed(o).customerJourney;if(!stored)fail('FULFILLMENT_HANDOFF_REVIEW_REQUIRED',409);const p=clone(stored);
   if(Number(b.expectedRevision)!==p.revision)fail('ORDER_REVISION_CONFLICT',409);
   if(b.step==='preview'){
    if(p.steps.find(s=>s.key==='release')?.completed)fail('ORDER_ALREADY_RELEASED',409);
