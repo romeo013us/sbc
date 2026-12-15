@@ -125,3 +125,25 @@ test('reconciled revenue trends compare equal completed UTC windows and separate
  assert.equal(empty.windows[0].current.capturedCents,0);assert.equal(empty.windows[0].changePct,null);
  assert.equal(TRUTH.revenueWindows({...summary,revenueCents:1},asOf).status,'unavailable');
 });
+
+
+test('owner revenue reconciliation holds conflicting receipt aliases, shadow rows and reversed nested evidence',()=>{
+ const c=customer('real'),good=paid('good','real',1,199);
+ const bad=paid('bad','real',1,499);
+ const asOf=Date.parse(now)+1000;
+ const cases=[
+  [{...bad,metadata:{squarePaymentId:'another-id'}},'conflicts'],
+  [{...bad,notes:JSON.stringify({squarePaymentStatus:'REFUNDED'})},'reversed'],
+  [{...bad,parsed:{squareCurrency:'EUR'}},'conflicts'],
+  [{...bad,tenant_id:2},'conflicts']
+ ];
+ for(const [row,kind] of cases){
+  const r=TRUTH.ownerReconciliation({orders:[good,row],customers:[c]},1,asOf);
+  assert.equal(r.recordedCaptureCents,19900,kind);
+  assert.equal(r.counts[kind],1);
+  assert.equal(r.totalOrders,2);
+  assert.equal(r.settlementCents,null);assert.equal(r.netProfitCents,null);
+ }
+ const r=TRUTH.ownerReconciliation({orders:[good,bad,{...bad,id:'shadow',tenant_id:2}],customers:[c]},1,asOf);
+ assert.equal(r.recordedCaptureCents,19900);assert.equal(r.counts.conflicts,2);
+});

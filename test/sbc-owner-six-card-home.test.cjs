@@ -64,8 +64,9 @@ test('owner order breakdown separates record counts, real capture evidence and u
   order('dup'),order('dup2',{squarePaymentId:'pdup'}),order('future',{squarePaymentCompletedAt:'2027-01-01T00:00:00Z'}),
   order('foreign',{tenantId:9}),order('mixed',{tenant_id:9}),order('unknown',{customerId:'missing'})]};
  const before=structuredClone(db),r=truth.ownerReconciliation(db,5,now.getTime());
- assert.equal(r.totalOrders,10);
- assert.deepEqual(r.counts,{recordedCaptures:1,qaOrDemo:2,reversed:1,legacy:1,unverified:2,conflicts:3});
+ // The mixed tenant row is held in the primary tenant's evidence census, not silently dropped.
+ assert.equal(r.totalOrders,11);
+ assert.deepEqual(r.counts,{recordedCaptures:1,qaOrDemo:2,reversed:1,legacy:1,unverified:2,conflicts:4});
  assert.equal(r.coverage,'PARTIAL');assert.equal(r.todayCents,19900);assert.equal(r.recordedCaptureCents,19900);
  assert.equal(r.providerVerified,false);assert.equal(r.settlementCents,null);assert.equal(r.netProfitCents,null);assert.equal(r.executionAllowed,false);
  assert.deepEqual(db,before);

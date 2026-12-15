@@ -38,3 +38,21 @@ test('ranking is tenant scoped, bounded, deterministic and rechecks suppression'
  const first=attach({...lead(),id:'a'}),second=attach({...lead(),id:'b'}),foreign=attach({...lead(),id:'c',tenantId:2}),blocked=attach({...lead(),id:'d',doNotCall:true});
  const before=JSON.stringify([second,first,foreign,blocked]);const r=R.rank([second,first,foreign,blocked],1,{limit:1,now});assert.deepEqual(r.items.map(x=>x.leadId),['a']);assert.equal(r.eligible,2);assert.equal(r.dispatchAuthorized,false);assert.equal(JSON.stringify([second,first,foreign,blocked]),before);assert.throws(()=>R.rank([],0));
 });
+
+
+test('ranking holds ambiguous duplicate account identities instead of displaying two opportunities or selecting one copy',()=>{
+ const attach=c=>({...c,leadIntelligence:{enrichment:evidence(c)}});
+ const a=attach({...lead(),id:'a'}),b=attach({...lead(),id:'b'}),suppressed=attach({...a,doNotContact:true});
+ const r=R.rank([a,b,suppressed],1,{limit:10,now});
+ assert.deepEqual(r.items.map(x=>x.leadId),['b']);
+ assert.equal(r.eligible,1);assert.equal(r.identityHolds,2);
+ assert.equal(r.dispatchAuthorized,false);
+});
+test('test records, active phone holds and contradictory tenant evidence cannot rank as sales research',()=>{
+ for(const changes of [{test:true},{isTestRecord:true},{status:'Bad Number'},{status:'Wrong Number'},{status:'Opt-out'},{status:'Suppressed'},{leadIntelligence:{phoneRecovery:{state:'HOLD'}}}]){
+  const c={...lead(),...changes};assert.equal(R.score(c,evidence(c),now).tier,'SUPPRESSED',JSON.stringify(changes));
+ }
+ const c={...lead(),tenant_id:2};assert.equal(R.score(c,evidence(c),now).tier,'EVIDENCE_HELD');
+ const x={...c,leadIntelligence:{enrichment:evidence(c)}};
+ assert.equal(R.rank([x],1,{now}).eligible,0);
+});
