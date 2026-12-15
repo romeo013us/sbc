@@ -41,3 +41,11 @@ test('callback brief preserves requested time and unknown contact without implyi
  assert.throws(()=>callbackBrief({contactRole:'confirmed_sale'},'2026-12-15'),/CALLBACK_BRIEF_INVALID/);
  assert.equal(build({rows:[{...a,follow_up:'2026-12-16'}],customers:[cache(a)],users,tenantId,now}).items[0].callbackBrief,null);
 });
+
+test('date-only reschedule on the same date invalidates the older exact-time briefing',()=>{
+ const {callbackBrief,lastCallbackBrief}=require('../enterprise/sbc-am-followup-v1.cjs');
+ const due='2026-12-15',old={followUp:due,outcome:'FOLLOW_UP_REQUESTED',callbackBrief:callbackBrief({time:'17:30'},due)};
+ assert.equal(lastCallbackBrief({account_notes_json:JSON.stringify([old])},due).time,'17:30');
+ assert.equal(lastCallbackBrief({account_notes_json:JSON.stringify([{followUp:due,outcome:'FOLLOW_UP_SCHEDULED'},old])},due),null);
+ assert.equal(lastCallbackBrief({account_notes_json:JSON.stringify([{outcome:'FOLLOW_UP_COMPLETED'},old])},due),null);
+});
