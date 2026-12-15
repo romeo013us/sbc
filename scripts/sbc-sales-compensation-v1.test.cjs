@@ -147,3 +147,14 @@ test('new signed standard hold tier keeps monthly quota gate and 9 percent of qu
  const progress=POLICY.earningsProgress({tenantId:1,managerId:'mgr1',tier:'standard_hold_v1',credits:[],asOf:'2026-11-29T20:00:00Z'});
  assert.equal(progress.goals.minimumCents,50000);assert.equal(progress.goals.growthCents,75000);
 });
+
+test('signed compensation projection never substitutes proposed terms or exposes costs',()=>{
+ assert.equal(POLICY.signedTermsSummary(null),null);
+ const s=POLICY.signedTermsSummary('standard_hold_v1');
+ assert.equal(s.hourlyCents,500);assert.equal(s.weeklyMinimumCents,50000);
+ assert.equal(s.monthlyQuotaCents,216700);assert.equal(s.commissionBps,900);
+ assert.equal(s.commissionBasis,'ELIGIBLE_GROSS_PROFIT');
+ assert.equal(s.holdDays,30);assert.equal(s.payoutCycle,'CALENDAR_MONTH');
+ assert.equal(s.paymentInitiated,false);
+ assert.throws(()=>POLICY.signedTermsSummary('unknown'),/INVALID_COMPENSATION_TIER/);
+});
