@@ -36,3 +36,14 @@ test('Miami business day drives AM follow-up dates even when employee is oversea
  assert.equal(today(),'2026-12-15');
  assert.equal(source,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-manager-v1.js'),'utf8'));
 });
+
+test('server accepts same-day Miami follow-up after UTC midnight and rejects previous business day',()=>{
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+ const s=fs.readFileSync(path.join(__dirname,'../routes/account-portfolios-v1.cjs'),'utf8');
+ const start=s.indexOf('function validateDueDate('),end=s.indexOf('\nconst stamp=',start);
+ const DateAt=class extends Date{constructor(...a){super(...(a.length?a:['2026-12-16T03:30:00Z']));}static now(){return Date.parse('2026-12-16T03:30:00Z');}};
+ const validate=vm.runInNewContext(s.slice(start,end)+'\nvalidateDueDate',{Date:DateAt,Intl});
+ assert.equal(validate('2026-12-15'),'2026-12-15');
+ assert.throws(()=>validate('2026-12-14'),/FOLLOW_UP_DATE_INVALID/);
+ assert.throws(()=>validate('2026-02-30'),/FOLLOW_UP_DATE_INVALID/);
+});
