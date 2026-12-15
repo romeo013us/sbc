@@ -65,6 +65,30 @@ function registerAccountSocialIntegration(app,{
   return {routesEnabled:true,publishingEnabled:false,researchQueueOnly:true};
  }
  const repository=createMysqlRepository({pool,lookupCustomer,lookupWorker});
+ // The social grant is independent of CRM assignment. Both must still agree:
+ // a transfer revokes former-manager access but never grants the new manager
+ // social rights automatically. Preserve records for owner review.
+ const matchesCurrentCrm=async(t,id,managerId)=>{
+  const c=await repository.customer(t,id);
+  return Boolean(c&&String(c.id)===String(id)&&String(managerId||'')&&
+   String(c.assignedTo??c.assigned_to??'')===String(managerId)&&
+   !['deleted','archived','duplicate'].includes(String(c.status||'').trim().toLowerCase()));
+ };
+ const readGrant=repository.assignment,listGrants=repository.assignments,saveGrant=repository.saveAssignment;
+ repository.assignment=async(t,id)=>{
+  const grant=await readGrant(t,id);
+  return grant&&String(grant.customerId)===String(id)&&await matchesCurrentCrm(t,id,grant.managerId)?grant:null;
+ };
+ repository.assignments=async(t)=>{
+  const grants=await listGrants(t),valid=[];
+  for(const grant of grants)if(await matchesCurrentCrm(t,grant.customerId,grant.managerId))valid.push(grant);
+  return valid;
+ };
+ repository.saveAssignment=async(grant)=>{
+  if(!await matchesCurrentCrm(grant.tenantId,grant.customerId,grant.managerId))throw Error('CRM_OWNER_MISMATCH');
+  if(!writerReady())throw Error('WRITER_NOT_READY');
+  return saveGrant(grant);
+ };
  const provider=createMetaProvider({fetchImpl,resolveSecret:typeof resolveSecret==='function'?resolveSecret:async()=>{throw Error('SOCIAL_SECRET_BRIDGE_NOT_CONFIGURED')}});
  const service=createService({repository,provider,clock,publishingEnabled:publishingEnabled===true,writerReady});
  registerAccountSocialRoutes(app,{enabled:true,service,auth,resolveActor,writeReady:writerReady});
