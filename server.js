@@ -6104,6 +6104,33 @@ app.post('/api/owner/national-research/assignments',auth,ownerOnly,async(req,res
  try{activity=addActivity('task','National research assigned: '+t.title,{taskId:t.id,assignedTo:t.assignedTo},tenant);await saveData();return res.status(201).json({ok:true,replayed:false,task:t});}
  catch{db.tasks=db.tasks.filter(x=>x!==t);if(activity)db.activities=db.activities.filter(x=>x!==activity);return sbcTaskError(res,503,'Research assignment save could not be confirmed.');}
 }));
+// Research Recovery 360: spreadsheet preview and explicit staging into the existing approval queue.
+app.post('/api/owner/research-recovery-360',auth,ownerOnly,async(req,res)=>sbcTaskSerialize(async()=>{
+ res.setHeader('Cache-Control','no-store');const tenant=sbcPhoneReviewOwner(req),b=req.body||{};
+ if(!tenant)return sbcTaskError(res,403,'Owner access required.');
+ if(!MYSQL_RECOVERY_EVALUATED||MYSQL_RECOVERY_REQUIRED||!mysqlPool)return sbcTaskError(res,503,'Research recovery unavailable.');
+ if(Object.keys(b).some(k=>!['input','assigneeId','revision','approved','customerIds'].includes(k))||typeof b.input!=='string')return sbcTaskError(res,400,'Paste the complete Phone research header and rows.');
+ try{
+  const [rows]=await mysqlPool.query('SELECT id,tenant_id,business_name,assigned_to,status,phone FROM sbc_customers WHERE tenant_id=? ORDER BY id LIMIT 5001',[tenant]);
+  const readTasks=async()=>{const [w]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");const raw=w?.length===1?w[0].tasks:null,v=typeof raw==='string'?JSON.parse(raw):raw;if(!Array.isArray(v))throw Error('RESEARCH_TASK_SNAPSHOT_UNAVAILABLE');return v;};
+  const persisted=await readTasks();
+  const allTasks=[...(db.tasks||[]),...persisted];
+  const plan=require('./enterprise/sbc-research-recovery-360.cjs').plan({input:b.input,tenant,customers:db.customers,rows,tasks:allTasks,stamp:now()});
+  const staff=(db.users||[]).filter(u=>sbcTaskTenant(u)===tenant&&u.active!==false&&sbcResearchRole(u)&&sbcTaskUnique(db.users,u.id)===u&&(!u.expiresAt||Date.parse(u.expiresAt)>Date.parse(now()))).map(u=>({id:String(u.id),name:String(u.name||u.username||'Researcher')}));
+  if(b.approved!==true)return res.json({ok:true,...plan,staff,readOnly:!sbcTaskWriterReady()});
+  if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
+  const assignee=staff.find(u=>u.id===b.assigneeId),selected=b.customerIds,ready=new Map(plan.items.filter(i=>i.state==='READY_FOR_OWNER_REVIEW').map(i=>[i.customerId,i]));
+  if(!assignee||b.revision!==plan.revision||!Array.isArray(selected)||selected.length<1||selected.length>25||new Set(selected).size!==selected.length||selected.some(id=>!ready.has(id)))return sbcTaskError(res,409,'Research snapshot changed or batch invalid. Re-preview and select 1–25 eligible records.');
+  const at=now(),created=selected.map(id=>{const i=ready.get(id);return {id:'phone_research_'+require('node:crypto').createHash('sha256').update(JSON.stringify([tenant,id])).digest('hex'),tenantId:tenant,customerId:id,customerName:i.businessName,title:'Review imported public phone evidence · '+i.businessName,type:'Research',priority:'Normal',status:'Completed',notes:'Owner-staged worksheet evidence; original CRM record unchanged. No contact authorization.',assignedTo:assignee.id,assignedToName:assignee.name,createdBy:String(req.user.id),createdAt:at,updatedAt:at,completedAt:at,phoneResearchHandoff:true,contactAuthorized:false,completionBasis:'research_evidence_owner_review',researchEvidence:i.evidence,researchImportSource:'OWNER_STAGED_WORKSHEET_V1'};});
+  if(!sbcTaskWriterReady()||created.some(t=>allTasks.some(x=>String(x.id)===t.id)||(db.tasks||[]).some(x=>String(x.id)===t.id)))return sbcTaskError(res,409,'Research task already exists. Re-preview before retrying.');
+  db.tasks.unshift(...created);
+  const saved=await saveData();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('RESEARCH_STAGING_UNCONFIRMED');
+  const stored=await readTasks();
+  if(created.some(t=>{const found=stored.filter(x=>String(x.id)===t.id),v=found[0];return found.length!==1||sbcTaskOwnership(v)!==tenant||v.customerId!==t.customerId||v.assignedTo!==t.assignedTo||!sbcPhoneResearchPending(v)||sbcPhoneResearchStable(v.researchEvidence)!==sbcPhoneResearchStable(t.researchEvidence);}))throw Error('RESEARCH_STAGING_UNCONFIRMED');
+  return res.status(201).json({ok:true,staged:created.length,persistence:{verified:true},contactAuthorized:false,crmChanged:false});
+ }catch{return sbcTaskError(res,503,'Research recovery not confirmed. Reconcile the existing approval queue before retrying; no automatic phone update is performed.');}
+}));
+
 // SBC_OWNER_PHONE_RESEARCH_APPROVAL_V1
 function sbcPhoneResearchPending(t){return t?.phoneResearchHandoff===true&&t.contactAuthorized===false&&t.status==='Completed'&&t.completionBasis==='research_evidence_owner_review'&&t.researchEvidence?.ownerReviewRequired===true&&t.researchEvidence?.contactAuthorized===false&&!t.researchDecision;}
 function sbcPhoneResearchStable(e){return JSON.stringify(Object.keys(e||{}).sort().map(k=>[k,e[k]]));}
