@@ -13,7 +13,25 @@
   const d=new Date();
   return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
  };
- let pendingQuick=null;
+ let pendingQuick=null,quickDrafts=null,quickDraftOwner='';
+ const draftStore=()=>quickDrafts||(quickDrafts=window.SBCCallCommand?.createOutcomeDraftStore?.());
+ function preserveQuickDraft(){
+  if(state.view!=='account'||!state.selected)return true;
+  const form=$('sbcManagerOutcomeForm'),account=state.accounts.find(a=>String(a.id)===String(state.selected));
+  if(!form||$('sbcManagerQuickActions')?.hidden)return true;
+  if(form.dataset.saving==='yes')return false;
+  if(state.portfolioStatus!=='verified'||!account)return false;
+  const store=draftStore();
+  if(!store)return !['outcome','note','dueDate'].some(k=>String(form.elements[k]?.value||'').trim());
+  if(!store.capture(account.id,form,pendingQuick))return false;
+  account.outcomeDraftPending=store.has(account.id);
+  return true;
+ }
+ function hasUnsavedQuickDraft(){
+  const form=$('sbcManagerOutcomeForm');
+  return Boolean(quickDrafts?.count()||(state.view==='account'&&state.selected&&form&&!$('sbcManagerQuickActions')?.hidden&&['outcome','note','dueDate'].some(k=>String(form.elements[k]?.value||'').trim())));
+ }
+ window.addEventListener('beforeunload',event=>{if(state.portfolioStatus==='verified'&&hasUnsavedQuickDraft()){event.preventDefault();event.returnValue='';}});
  function updateQuickForm(){
   const form=$('sbcManagerOutcomeForm');
   if(!form)return;
@@ -47,7 +65,10 @@
    'Ready to record a verified manual outcome. No call or message is initiated.';
   form.querySelectorAll('input,select,textarea,button').forEach(field=>field.disabled=blocked&&!['sbcQuickNext','sbcQuickSaveNext'].includes(field.id));
   $('sbcQuickSave').disabled=blocked;
+  pendingQuick=draftStore()?.restore(account.id,form)||null;
+  account.outcomeDraftPending=Boolean(draftStore()?.has(account.id));
   updateQuickForm();
+  if(account.outcomeDraftPending)$('sbcQuickStatus').textContent='Unsaved draft restored. Resolve this note before calling again. Not saved to CRM; leaving this page may lose it.';
  }
  function setQuickSaving(form,saving,account){
   form.dataset.saving=saving?'yes':'';
@@ -57,6 +78,7 @@
   const id=String(account.id);
   if(String(state.selected)!==id)return;
   pendingQuick=null;
+  draftStore()?.remove(id);account.outcomeDraftPending=false;
   account.callQueueEligible=false;
   form.reset();
   setQuickSaving(form,false,account);
@@ -74,6 +96,7 @@
   const account=state.accounts.find(x=>String(x.id)===String(accountId));
   const form=$('sbcManagerOutcomeForm'),status=$('sbcQuickStatus');
   if(form.dataset.saving==='yes'||spanishHandoffBusy||state.role!=='account_manager'||state.portfolioStatus!=='verified'||!account||String(state.selected)!==String(accountId)||blockedAccount(account)||window.SBCCallCommandLiveV3?.isBusy())return;
+  form.elements.outcome.value='SPANISH_CALLBACK';updateQuickForm();
   const note=String(form.elements.note.value||'').trim();
   const reason=('Spanish-speaking business — language barrier reported by assigned manager. '+note).slice(0,1000);
   spanishHandoffBusy=true;setQuickSaving(form,true,account);status.dataset.saved='';status.textContent='Routing to the Spanish Call Station…';
@@ -451,6 +474,7 @@ function bindFollowup360(){
   if(view!==state.view&&window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before switching workspace tabs.',true);return;}
   const prior=state.view,wasCalls=prior==='calls'||(prior==='account'&&accountOrigin==='calls');
   if(prior==='account'&&view!=='account'){
+   if(state.portfolioStatus==='verified'&&!preserveQuickDraft()){message('Finish saving or preserve the current outcome before leaving.',true);return;}
    window.SBCCallCommandLiveV3?.close();window.SBCCallCommand?.clear();
    $('accountDetail').hidden=true;state.selected=null;pendingQuick=null;setAccountLocation(null);
   }
@@ -650,7 +674,7 @@ function bindFollowup360(){
   $('accountGrid').innerHTML=shown.map(a=>
    '<article class="account-card sbc-am-account-row"><div class="sbc-am-row-business"><h3>'+escapeHtml(a.businessName||'Business name not recorded')+'</h3>'+productionReview(a)+'</div>'+
    '<div class="meta sbc-am-row-phone">'+escapeHtml(a.phoneStatus==='invalid'?'Invalid phone · needs research':a.phone||'Phone not recorded')+'</div>'+
-   '<span class="status">'+escapeHtml(a.status||'Account')+'</span>'+
+   '<span class="status">'+escapeHtml(a.status||'Account')+'</span>'+(a.outcomeDraftPending?'<p class="muted">Unsaved draft · reopen to resolve before calling</p>':'')+
    (heldQueue?'<p class="muted">'+escapeHtml(recoveryLabels[recoveryFilter])+' · '+escapeHtml(a.callQueueReason||'Evidence review required')+'</p>':'')+
    '<button class="button secondary" data-action="'+(heldQueue?'review-held-account':'open-account')+'" data-id="'+escapeHtml(a.id)+'" aria-label="'+escapeHtml((heldQueue?'Review account internally: ':queueView==='calls'?'Open call console for ':'Open account for ')+(a.businessName||'business'))+'">'+(heldQueue?'Review account internally':queueView==='calls'?'Open call console':'Open account')+'</button></article>'
   ).join('');
@@ -659,11 +683,14 @@ function bindFollowup360(){
   const button=$('amSignOut');
   if(button.disabled)return;
   if(window.SBCCallCommandLiveV3?.isBusy()){message(state.lang==='es'?'Termine la llamada antes de cerrar sesión.':'End the active call before signing out.',true);return;}
+  if($('sbcManagerOutcomeForm')?.dataset.saving==='yes'){message('Finish saving the current outcome before signing out.',true);return;}
+  if(hasUnsavedQuickDraft()&&!window.confirm('Unsaved account outcomes will be lost on sign-out. Save them or arrange an owner handoff first. Sign out anyway?'))return;
   button.disabled=true;
   try{
    const response=await fetch('/api/logout',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
    const result=await response.json().catch(()=>({}));
    if(!response.ok||result.ok!==true||result.signedOut!==true)throw Error('SIGN_OUT_NOT_CONFIRMED');
+   quickDrafts?.clear();quickDraftOwner='';
    state.accounts=[];state.handoffs=[];state.channels=[];state.posts=[];state.accountAppointments=[];state.selected=null;state.role='';pendingQuick=null;state.portfolioStatus='unavailable';
    const workspace=document.getElementById('workspace');
    if(workspace){workspace.hidden=true;workspace.replaceChildren?.();}
@@ -744,6 +771,7 @@ let workspaceLoad=null,handoffRead=0,socialRead=0;
 async function load(){
  if(window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before refreshing the workspace.',true);return;}
  if(workspaceLoad)return workspaceLoad;
+ if(state.portfolioStatus==='verified'&&!preserveQuickDraft()){message('Finish saving the current outcome before refreshing the workspace.',true);return;}
  workspaceLoad=loadWorkspace().finally(()=>{workspaceLoad=null;});
  return workspaceLoad;
 }
@@ -756,7 +784,13 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   try{globalThis.SBCWorkforceTheme?.attach(identity.user.role,identity.user.id);}catch(_){/* Optional visual preference must never block account loading. */}
   const p=await api('/api/v6606/crm/account-portfolios/mine');
   closingCatalog=[];
-  state.accounts=verifiedPortfolioAccounts(p);state.portfolioStatus='verified';if(state.view==='followups')void refreshFollowup360?.();renderApexStart();renderProfessionalWorkspace();$('guidedLessonHost').hidden=false;if(new URLSearchParams(location.search).get('classroomHelp')==='1')setTimeout(()=>window.SBCConnect360?.open(),0);
+  const scope=[identity.user.role,identity.user.id,p.tenantId].map(String).join(':');
+  if(quickDraftOwner&&quickDraftOwner!==scope){quickDrafts?.clear();pendingQuick=null;state.selected=null;$('sbcManagerOutcomeForm')?.reset();}
+  quickDraftOwner=scope;
+  state.accounts=verifiedPortfolioAccounts(p);
+  draftStore()?.retain(state.accounts.map(a=>a.id));
+  for(const a of state.accounts)a.outcomeDraftPending=Boolean(draftStore()?.has(a.id));
+  state.portfolioStatus='verified';if(state.view==='followups')void refreshFollowup360?.();renderApexStart();renderProfessionalWorkspace();$('guidedLessonHost').hidden=false;if(new URLSearchParams(location.search).get('classroomHelp')==='1')setTimeout(()=>window.SBCConnect360?.open(),0);
   // Social Studio maintains separate permissions; its queue cannot hide valid CRM accounts.
   state.handoffs=[];state.handoffStatus='pending';
   $('rolePill').textContent=(state.role==='owner'?'OWNER':'ACCOUNT MANAGER')+' · TENANT '+p.tenantId;
@@ -770,6 +804,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   state.accounts=[];state.handoffs=[];state.channels=[];state.posts=[];state.accountAppointments=[];
   if($('sbcAMTodayRevenueActions'))$('sbcAMTodayRevenueActions').replaceChildren();
   if($('sbcAMAppointmentBooking'))$('sbcAMAppointmentBooking').replaceChildren();
+  quickDrafts?.clear();quickDraftOwner='';$('sbcManagerOutcomeForm')?.reset();
   state.selected=null;state.role='';pendingQuick=null;window.SBCCallCommand?.clear();state.portfolioStatus=e.message==='ACCOUNT_MANAGER_ACADEMY_CERTIFICATION_REQUIRED'?'training':'unavailable';renderApexStart();renderProfessionalWorkspace();if($('sbcAmAccountActions'))$('sbcAmAccountActions').replaceChildren();if(state.portfolioStatus!=='training')void loadAmOnboarding(null);
   $('accountDetail').hidden=true;setAccountLocation(null);if(state.view==='account')page(accountOrigin);
   for(const id of ['metrics','handoffList','socialCustomer','socialChannel','socialList',
@@ -835,6 +870,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
 
  function openAccount(id){if(window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before opening another account.',true);return;}const a=state.accounts.find(x=>String(x.id)===String(id));if(!a||state.portfolioStatus!=='verified')return;id=a.id;
   if($('sbcManagerOutcomeForm')?.dataset.saving==='yes'){message('Finish saving the current outcome before switching accounts.',true);return;}
+  if(!preserveQuickDraft()){message('The current unsaved outcome could not be preserved. Stay on this account.',true);return;}
   if(state.view!=='account'){accountOrigin=state.view==='calls'?'calls':state.view==='accounts'?'accounts':accountOrigin;accountQueueScroll=window.scrollY||0;}
   state.selected=id;$('accountDetail').hidden=false;$('detailTitle').textContent=a.businessName;
   $('closeDetail').textContent=accountOrigin==='calls'?'← Back to Call Center':'← Back to My Accounts';
@@ -847,7 +883,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   configureQuickForm(a);
   showRevenuePlays(a);
   void loadCloseDesk(a);
-  window.SBCCallCommand?.open({account:a,accounts:state.accounts,role:state.role,lang:state.lang,onNext:openAccount});
+  window.SBCCallCommand?.open({account:a,accounts:state.accounts,role:state.role,lang:state.lang,onNext:openAccount,onDefer:preserveQuickDraft});
   if(window.SBC_MANAGER_DESIGN_BRIEFS?.open)window.SBC_MANAGER_DESIGN_BRIEFS.open(a.id,a.businessName,state.role);
   $('detailTitle').focus?.({preventScroll:true});window.scrollTo?.(0,0);
   void loadAccountAppointments(id);
@@ -1242,13 +1278,14 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
    if(matches.some(blockedAccount))return manualSay('This number is restricted. Do not call it.');
    if(matches.length>1)return manualSay('Multiple matching accounts. Choose the correct contact.');
    if(matches.length===0){
+    if(!preserveQuickDraft())return manualSay('Finish saving the current account before opening another number.');
     window.SBCCallCommand?.clear();state.selected=null;$('accountDetail').hidden=true;
     window.SBCCallCommandLiveV3.openManual({phone,role:state.role,lang:state.lang});
     $('sbcAmIndependentPhoneHost')?.scrollIntoView?.({block:'nearest'});
     return manualSay('Console open for '+phone+'. Press Call Now to dial.');
    }
    openAccount(matches[0].id);
-   manualSay('Matched '+String(matches[0].businessName||'assigned account')+'. Press Call Now in the console.');
+   manualSay(matches[0].outcomeDraftPending?'Unsaved account outcome. Resolve it before calling again.':'Matched '+String(matches[0].businessName||'assigned account')+'. Press Call Now in the console.');
   };
   manualNumber.addEventListener('keydown',event=>{
    if(event.key==='Enter'){event.preventDefault();$('sbcAmManualReview').click();}
@@ -1306,7 +1343,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   await api('/api/account-social/v1/posts',{method:'POST',body:{channelId:f.elements.channelId.value,body:f.elements.body.value,mediaUrl:f.elements.mediaUrl.value,ctaUrl:f.elements.ctaUrl.value}});
   f.elements.body.value='';f.elements.mediaUrl.value='';f.elements.ctaUrl.value='';await socialLoad();message('Draft saved. No public post was sent.');}catch(error){message('Draft not saved: '+error.message,true)}});
  document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(b&&!state.busy)action(b.dataset.action,b.dataset.id)});
- ['en','es'].forEach(lang=>{$('lang-'+lang).addEventListener('click',()=>{state.lang=lang;document.documentElement.lang=lang;renderCrmConnection();document.querySelectorAll('[data-t]').forEach(x=>{x.textContent=dict[lang]?.[x.dataset.t]||x.dataset.en});$('lang-en').setAttribute('aria-pressed',String(lang==='en'));$('lang-es').setAttribute('aria-pressed',String(lang==='es'));page(state.view);renderAccountGrid();if(state.selected){const a=state.accounts.find(x=>x.id===state.selected);if(a)window.SBCCallCommand?.open({account:a,accounts:state.accounts,role:state.role,lang:state.lang,onNext:openAccount});}});});
+ ['en','es'].forEach(lang=>{$('lang-'+lang).addEventListener('click',()=>{state.lang=lang;document.documentElement.lang=lang;renderCrmConnection();document.querySelectorAll('[data-t]').forEach(x=>{x.textContent=dict[lang]?.[x.dataset.t]||x.dataset.en});$('lang-en').setAttribute('aria-pressed',String(lang==='en'));$('lang-es').setAttribute('aria-pressed',String(lang==='es'));page(state.view);renderAccountGrid();if(state.selected){const a=state.accounts.find(x=>x.id===state.selected);if(a)window.SBCCallCommand?.open({account:a,accounts:state.accounts,role:state.role,lang:state.lang,onNext:openAccount,onDefer:preserveQuickDraft});}});});
  $('sbcAmTodayRefresh').addEventListener('click',load);
  $('sbcApexHeadsetTest')?.addEventListener('click',async()=>{
   const button=$('sbcApexHeadsetTest'),output=$('sbcApexHeadsetStatus');if(!button||!output||button.disabled)return;
