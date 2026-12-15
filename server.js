@@ -6115,19 +6115,29 @@ app.post('/api/owner/research-recovery-360',auth,ownerOnly,async(req,res)=>sbcTa
   const readTasks=async()=>{const [w]=await mysqlPool.query("SELECT JSON_EXTRACT(payload,'$.tasks') AS tasks FROM sbc_workspace WHERE id=1 LIMIT 2");const raw=w?.length===1?w[0].tasks:null,v=typeof raw==='string'?JSON.parse(raw):raw;if(!Array.isArray(v))throw Error('RESEARCH_TASK_SNAPSHOT_UNAVAILABLE');return v;};
   const persisted=await readTasks();
   const allTasks=[...(db.tasks||[]),...persisted];
-  const plan=require('./enterprise/sbc-research-recovery-360.cjs').plan({input:b.input,tenant,customers:db.customers,rows,tasks:allTasks,stamp:now()});
+  const plan=require('./enterprise/sbc-research-recovery-360.cjs').plan({input:b.input,tenant,customers:db.customers,rows,tasks:db.tasks||[],persistedTasks:persisted,stamp:now()});
   const staff=(db.users||[]).filter(u=>sbcTaskTenant(u)===tenant&&u.active!==false&&sbcResearchRole(u)&&sbcTaskUnique(db.users,u.id)===u&&(!u.expiresAt||Date.parse(u.expiresAt)>Date.parse(now()))).map(u=>({id:String(u.id),name:String(u.name||u.username||'Researcher')}));
   if(b.approved!==true)return res.json({ok:true,...plan,staff,readOnly:!sbcTaskWriterReady()});
   if(!sbcTaskWriterReady())return sbcTaskError(res,423,'Published writer required.');
-  const assignee=staff.find(u=>u.id===b.assigneeId),selected=b.customerIds,ready=new Map(plan.items.filter(i=>i.state==='READY_FOR_OWNER_REVIEW').map(i=>[i.customerId,i]));
-  if(!assignee||b.revision!==plan.revision||!Array.isArray(selected)||selected.length<1||selected.length>25||new Set(selected).size!==selected.length||selected.some(id=>!ready.has(id)))return sbcTaskError(res,409,'Research snapshot changed or batch invalid. Re-preview and select 1–25 eligible records.');
-  const at=now(),created=selected.map(id=>{const i=ready.get(id);return {id:'phone_research_'+require('node:crypto').createHash('sha256').update(JSON.stringify([tenant,id])).digest('hex'),tenantId:tenant,customerId:id,customerName:i.businessName,title:'Review imported public phone evidence · '+i.businessName,type:'Research',priority:'Normal',status:'Completed',notes:'Owner-staged worksheet evidence; original CRM record unchanged. No contact authorization.',assignedTo:assignee.id,assignedToName:assignee.name,createdBy:String(req.user.id),createdAt:at,updatedAt:at,completedAt:at,phoneResearchHandoff:true,contactAuthorized:false,completionBasis:'research_evidence_owner_review',researchEvidence:i.evidence,researchImportSource:'OWNER_STAGED_WORKSHEET_V1'};});
+  const assignee=staff.find(u=>u.id===b.assigneeId),selected=b.customerIds,ready=new Map(plan.items.filter(i=>['READY_FOR_OWNER_REVIEW','READY_FOR_EXISTING_ASSIGNMENT'].includes(i.state)).map(i=>[i.customerId,i]));
+  if(!assignee||b.revision!==plan.revision||!Array.isArray(selected)||selected.length<1||selected.length>25||new Set(selected).size!==selected.length||selected.some(id=>!ready.has(id)||(ready.get(id).researcherId&&ready.get(id).researcherId!==assignee.id)))return sbcTaskError(res,409,'Research snapshot, original researcher or batch invalid. Re-preview and select 1–25 eligible records.');
+  const at=now(),created=[],updated=[];
+  for(const id of selected){
+   const i=ready.get(id);
+   const fields={status:'Completed',updatedAt:at,completedAt:at,completionBasis:'research_evidence_owner_review',researchEvidence:i.evidence,researchImportSource:'OWNER_STAGED_WORKSHEET_V1',contactAuthorized:false};
+   if(i.taskId){
+    const t=sbcTaskUnique(db.tasks,i.taskId);
+    if(!t||sbcTaskOwnership(t)!==tenant||String(t.assignedTo)!==assignee.id||require('node:crypto').createHash('sha256').update(JSON.stringify(t)).digest('hex')!==i.taskRevision)return sbcTaskError(res,409,'Existing assignment changed. Re-preview.');
+    updated.push({task:t,fields});
+   }else created.push({id:'phone_research_'+require('node:crypto').createHash('sha256').update(JSON.stringify([tenant,id])).digest('hex'),tenantId:tenant,customerId:id,customerName:i.businessName,title:'Review imported public phone evidence · '+i.businessName,type:'Research',priority:'Normal',notes:'Owner-staged worksheet evidence; original CRM record unchanged. No contact authorization.',assignedTo:assignee.id,assignedToName:assignee.name,createdBy:String(req.user.id),createdAt:at,phoneResearchHandoff:true,...fields});
+  }
   if(!sbcTaskWriterReady()||created.some(t=>allTasks.some(x=>String(x.id)===t.id)||(db.tasks||[]).some(x=>String(x.id)===t.id)))return sbcTaskError(res,409,'Research task already exists. Re-preview before retrying.');
+  for(const u of updated)Object.assign(u.task,u.fields);
   db.tasks.unshift(...created);
   const saved=await saveData();if(saved?.skipped===true||saved?.ok===false||saved?.persisted===false)throw Error('RESEARCH_STAGING_UNCONFIRMED');
-  const stored=await readTasks();
-  if(created.some(t=>{const found=stored.filter(x=>String(x.id)===t.id),v=found[0];return found.length!==1||sbcTaskOwnership(v)!==tenant||v.customerId!==t.customerId||v.assignedTo!==t.assignedTo||!sbcPhoneResearchPending(v)||sbcPhoneResearchStable(v.researchEvidence)!==sbcPhoneResearchStable(t.researchEvidence);}))throw Error('RESEARCH_STAGING_UNCONFIRMED');
-  return res.status(201).json({ok:true,staged:created.length,persistence:{verified:true},contactAuthorized:false,crmChanged:false});
+  const stored=await readTasks(),staged=[...created,...updated.map(u=>u.task)];
+  if(staged.some(t=>{const found=stored.filter(x=>String(x.id)===t.id),v=found[0];return found.length!==1||sbcTaskOwnership(v)!==tenant||v.customerId!==t.customerId||v.assignedTo!==t.assignedTo||!sbcPhoneResearchPending(v)||sbcPhoneResearchStable(v.researchEvidence)!==sbcPhoneResearchStable(t.researchEvidence);}))throw Error('RESEARCH_STAGING_UNCONFIRMED');
+  return res.status(201).json({ok:true,staged:staged.length,existingAssignments:updated.length,newReports:created.length,persistence:{verified:true},contactAuthorized:false,crmChanged:false});
  }catch{return sbcTaskError(res,503,'Research recovery not confirmed. Reconcile the existing approval queue before retrying; no automatic phone update is performed.');}
 }));
 
