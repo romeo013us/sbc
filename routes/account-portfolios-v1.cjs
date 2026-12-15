@@ -79,7 +79,7 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
  const hold=code=>{holds[code]=(holds[code]||0)+1;};
  const status=x=>String(x||'').trim().toLowerCase();
  const phone=x=>{let p=String(x||'').trim().replace(/[\s().-]/g,'');if(/^\d{10}$/.test(p))p='+1'+p;else if(/^1\d{10}$/.test(p))p='+'+p;return /^\+[1-9]\d{7,14}$/.test(p)?p:'';};
- const today=new Date(now).toISOString().slice(0,10);
+ const today=queueDay(now);
  for(const [id,u] of staff)if(u?.role==='account_manager'&&u.active!==false)managers.set(id,{id,name:String(u.name||u.username||id).slice(0,130),currentAccounts:0,overdue:0,projectedAccounts:0,accountIds:[],spanishApproved:Routing.isSpanishApproved(u)});
  const history=indexAllocationLogs(callLogs,tid);
  const candidates=[],languageReview=[];
@@ -117,7 +117,10 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   if(phone(r.phone)!==phone(c.phone)){hold('PHONE_CONFLICT');continue;}
   if(!['lead','prospect','contacted'].includes(st)||!Routing.eligibleForEnglish(c,history.get(r.id)||[],tid,new Date(now))){hold('CONTACT_RESTRICTED');continue;}
   if(!['Verified','Sales Ready'].includes(String(c.verificationStatus||''))||c.researchRejected===true){hold('RESEARCH_UNVERIFIED');continue;}
-  const brief=c.leadIntelligence?.researchBrief;
+  // Keep owner preview and automatic allocation aligned with the durable AM queue.
+   const evidence=queueEvidence(r,c,history.get(r.id)||[],tid,now);
+   if(!evidence.eligible){hold(evidence.reason);continue;}
+   const brief=c.leadIntelligence?.researchBrief;
   candidates.push({id:r.id,gap:brief?.websitePresence==='not_found'&&brief?.googleBusinessPresence==='found'});
  }
  candidates.sort((a,b)=>Number(b.gap)-Number(a.gap)||a.id.localeCompare(b.id));
@@ -387,7 +390,7 @@ function register(app,{auth,getContext}){
   let conn;
   try{
    conn=await x.ctx.mysqlPool.getConnection();
-   const [rows]=await conn.query('SELECT id,assigned_to,status,phone,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=? ORDER BY id ASC LIMIT ?',[x.tenant,5001]);
+   const [rows]=await conn.query('SELECT id,assigned_to,status,phone,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=? ORDER BY id ASC LIMIT ?',[x.tenant,5001]);
    const db=x.ctx.db||{};
    const plan=planAllocation({rows,customers:db.customers||[],users:db.users||[],callLogs:db.callLogs||[],tenantId:x.tenant,limit:Number(raw)});
    return res.json({ok:true,readOnly:true,plan});
@@ -493,7 +496,7 @@ function register(app,{auth,getContext}){
      // scan cannot establish a genuine shortfall or a safe allocation.
      const customersOnly=purpose==='relationships';
      const scope=customersOnly?"='customer'":"IN ('lead','prospect','contacted')";
-     const [candidates]=await conn.query("SELECT id,assigned_to,status,follow_up,tenant_id,phone FROM sbc_customers WHERE tenant_id=? AND (assigned_to IS NULL OR assigned_to='') AND LOWER(TRIM(status)) "+scope+" ORDER BY created_at ASC,id ASC LIMIT ? FOR UPDATE",[x.tenant,5001]);
+     const [candidates]=await conn.query("SELECT id,assigned_to,status,follow_up,tenant_id,phone,account_notes_json FROM sbc_customers WHERE tenant_id=? AND (assigned_to IS NULL OR assigned_to='') AND LOWER(TRIM(status)) "+scope+" ORDER BY created_at ASC,id ASC LIMIT ? FOR UPDATE",[x.tenant,5001]);
      if(!Array.isArray(candidates)||candidates.some(c=>Number(c.tenant_id)!==x.tenant||String(c.assigned_to||'')!==''))throw Error('ACCOUNT_DB_READ_FAILED');
      if(candidates.length>5000)return {status:409,code:'ACCOUNT_SCAN_LIMIT_EXCEEDED'};
      const db=x.ctx.db||{};
