@@ -66,3 +66,23 @@ test('legacy Sales Command Center explains unfilled assignment batches and verif
  assert.match(js,/id="sbcLeadCenterAssignmentStatus"/);
  assert.match(js,/assignmentBatchBusy/);
 });
+
+test('Lead Center has independent review action and bounded pipeline pages',()=>{
+ const js=read('public/app.js');
+ assert.match(js,/onclick="assignCallBatch\('prospect_review'\)"/);
+ assert.match(js,/id="sbcLeadCenterReviewButton"/);
+ const start=js.indexOf('function crmPipelinePage('),end=js.indexOf('\nfunction ',start+1);
+ assert.ok(start>=0&&end>start);
+ const page=new Function(js.slice(start,end)+';return crmPipelinePage;')();
+ const rows=Array.from({length:823},(_,i)=>({id:i}));
+ assert.equal(page(rows,0).rows.length,25);
+ assert.equal(page(rows,1).rows[0].id,25);
+ assert.equal(page(rows,999).rows.at(-1).id,822);
+ assert.equal(page([],0).rows.length,0);
+ assert.equal(page(rows,-1).page,0);
+ assert.match(js,/page\.rows\.map\(/);
+ const action=js.slice(js.indexOf('async function assignCallBatch('),js.indexOf('function crmPortfolioStaff('));
+ assert.doesNotMatch(action,/await load\(\)/);
+ assert.match(action,/purpose/);
+ assert.equal(js,read('browser_public/app.js'));
+});
