@@ -87,7 +87,7 @@ async function authorize(ctx,row,user,tenant,cfg,queryable=ctx.mysqlPool,dialing
   if(!cache)reasons.push('ACCOUNT_ROUTING_CONTEXT_UNAVAILABLE');
   if(cache&&(cache.preferredContactLanguage==='es'||['spanish_callback','callback_assigned'].includes(String(cache.salesQueueState||'')))){
    if(cache.salesQueueState!=='callback_assigned'||String(cache.salesCallbackAssignedTo||'')!==String(user.id)||!require('../enterprise/sbc-call-routing-v1.cjs').isSpanishApproved(worker))
-    reasons.push('ACCOUNT_NOT_ASSIGNED');
+    reasons.push('SPANISH_HANDOFF_REQUIRED');
    const due=Date.parse(String(cache.salesNextAttemptAt||''));
    if(Number.isFinite(due)&&due>Date.now())reasons.push('SPANISH_CALLBACK_NOT_DUE');
   }
