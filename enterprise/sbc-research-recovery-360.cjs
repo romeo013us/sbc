@@ -29,7 +29,7 @@ function parse(input){
 function date(v){const s=text(v);if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s;
  if(!/^[A-Za-z]{3,9} \d{1,2}, \d{4}$/.test(s))throw Error('RESEARCH_DATE_INVALID');
  const d=new Date(s+' UTC');if(!Number.isFinite(+d))throw Error('RESEARCH_DATE_INVALID');return d.toISOString().slice(0,10);}
-function plan({input,tenant,customers,rows,tasks,stamp}){
+function plan({input,tenant,customers,rows,tasks,persistedTasks=null,stamp}){
  if(!Number.isSafeInteger(tenant)||tenant<1||!Array.isArray(customers)||!Array.isArray(rows)||rows.length>5000||rows.some(r=>!scope(r,tenant))||!Array.isArray(tasks))throw Error('RESEARCH_SCOPE_UNVERIFIED');
  const records=parse(input),ids=new Map(),phones=new Map();
  for(const r of records){const id=text(r[9]),p=Phone.phone(text(r[5]));ids.set(id,(ids.get(id)||0)+1);if(p&&r[4]==='Verified')phones.set(p,(phones.get(p)||0)+1);}
@@ -49,12 +49,21 @@ function plan({input,tenant,customers,rows,tasks,stamp}){
   if(c.doNotContact||c.doNotCall||c.salesSuppressed||c.optedOut||c.emailOptOut||c.smsOptOut||c.sbcSmsOptOut||c.test||c.isTestRecord||H.isHeld(c)||!['new','lead','prospect','qualified','contacted','customer'].includes(name(c.status)))return hold('RESTRICTED');
   if(text(c.phone))return hold(Phone.phone(c.phone)===p?'ALREADY_MATCHES':'EXISTING_PHONE_REVIEW');
   if(rows.some(x=>String(x.id)!==id&&Phone.phone(x.phone)===p)||customers.some(x=>scope(x,tenant)&&String(x.id)!==id&&Phone.phone(x.phone)===p))return hold('DUPLICATE_CRM_PHONE');
-  if(tasks.some(t=>scope(t,tenant)&&String(t.customerId)===id&&t.phoneResearchHandoff===true))return hold('EXISTING_RESEARCH_TASK');
+  const relevant=list=>list.filter(t=>scope(t,tenant)&&String(t.customerId)===id&&t.phoneResearchHandoff===true);
+  const existing=relevant(tasks),durable=Array.isArray(persistedTasks)?relevant(persistedTasks):[];
+  let match=null;
+  if(existing.length||durable.length){
+   if(existing.length!==1||durable.length!==1)return hold('EXISTING_RESEARCH_TASK');
+   const x=existing[0],y=durable[0];
+   const usable=t=>t.status==='Open'&&t.contactAuthorized===false&&!t.researchDraft&&!t.researchEvidence&&!t.researchDecision&&typeof t.id==='string'&&!!t.assignedTo;
+   if(!usable(x)||!usable(y)||JSON.stringify(x)!==JSON.stringify(y))return hold('EXISTING_RESEARCH_TASK');
+   match=x;
+  }
   try{
    const url=new URL(text(r[6]));url.hash='';
    const notes=('Researcher-reported worksheet result. Listed location: '+text(r[3])+'. '+text(r[13])).replace(/\t/g,' ').slice(0,1000);
    const evidence=Evidence.validate({outcome:'FOUND',phone:p,sourceUrl:url.href,checkedDate:date(r[7]),notes,businessName:business},stamp);
-   return {...item,state:'READY_FOR_OWNER_REVIEW',managerId:text(row.assigned_to),evidence};
+   return {...item,state:match?'READY_FOR_EXISTING_ASSIGNMENT':'READY_FOR_OWNER_REVIEW',managerId:text(row.assigned_to),...(match?{taskId:match.id,researcherId:String(match.assignedTo),taskRevision:hash(match)}:{}),evidence};
   }catch{return hold('EVIDENCE_REVIEW_REQUIRED');}
  });
  const counts={};for(const i of items)counts[i.state]=(counts[i.state]||0)+1;
