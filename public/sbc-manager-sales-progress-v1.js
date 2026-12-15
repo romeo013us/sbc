@@ -104,6 +104,17 @@
     root.append(card(es?'Nivel de rendimiento':'Performance level',band[g.band]||'—'));
    }
   }
+  const terms=current.termsConfigured===true?current.signedTerms:null;
+  const termsHeading=document.createElement('h2');termsHeading.textContent=es?'Compensación firmada 360':'Signed Compensation 360';termsHeading.style.gridColumn='1 / -1';root.append(termsHeading);
+  if(terms&&terms.commissionBasis==='ELIGIBLE_GROSS_PROFIT'){
+   root.append(card(es?'Tarifa por hora firmada':'Recorded hourly rate',money(terms.hourlyCents)));
+   root.append(card(es?'Tasa de comisión':'Recorded commission rate',(terms.commissionBps/100)+'%'));
+   root.append(card(es?'Base de comisión':'Commission basis',es?'Beneficio bruto elegible':'Eligible gross profit'));
+   root.append(card(es?'Retención de comisión':'Commission protection hold',terms.holdDays===null?(es?'Ver acuerdo':'Check agreement'):terms.holdDays+' days'));
+   root.append(card(es?'Ciclo de pago de comisión':'Commission payout cycle',es?'Mes calendario':'Calendar month'));
+  }else{
+   const n=document.createElement('p');n.style.gridColumn='1 / -1';n.textContent=es?'No hay términos confirmados para este mes. Consulte al propietario; no se cambia el pago ganado.':'No verified signed terms summary for this month. Ask the owner to reconcile the agreement. Missing terms do not cancel earned pay.';root.append(n);
+  }
   const pi=current.performanceIntelligence;
   if(pi){
    const heading=document.createElement('h2');heading.textContent='Performance Intelligence 360';heading.style.gridColumn='1 / -1';root.append(heading);
