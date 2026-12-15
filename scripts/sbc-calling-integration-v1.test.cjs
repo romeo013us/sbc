@@ -27,7 +27,11 @@ test('Account Manager inbox is visible and permissions are narrow',()=>{
  const gate=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
  assert.equal(gate.allowed('GET','/api/sales/spanish-callbacks'),true);
  assert.equal(gate.allowed('POST','/api/sales/spanish-callbacks/cust_123/claim'),true);
- assert.equal(gate.allowed('POST','/api/sales/spanish-callbacks/cust_123/move'),false);
+ // Assigned managers may report a language barrier; the authenticated handler still checks ownership and tenant.
+ assert.equal(gate.allowed('POST','/api/sales/spanish-callbacks/cust_123/move'),true);
+ assert.equal(gate.allowed('GET','/api/sales/spanish-callbacks/cust_123/move'),false);
+ assert.equal(gate.allowed('POST','/api/sales/spanish-callbacks/cust_123/agents'),false);
+ assert.equal(gate.allowed('POST','/api/sales/spanish-callbacks/cust_123/move/other'),false);
  assert.equal(gate.allowed('GET','/api/sales/call-history'),false);
 });
 

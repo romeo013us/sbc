@@ -137,7 +137,8 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
 
  // A prospect is available for review only when durable CRM evidence and current
  // routing agree. Miami business-day boundaries prevent same-shift recycling.
- const queueDay=value=>{const d=new Date(value);if(!Number.isFinite(+d))return '';return new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);};
+ const queueDayFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
+ const queueDay=value=>{const d=new Date(value);if(!Number.isFinite(+d))return '';return queueDayFormatter.format(d);};
  function queueEvidence(row,c,logs,tenantId,now=Date.now()){
   const held=reason=>({eligible:false,reason});
   const st=String(row?.status||'').trim().toLowerCase(),today=queueDay(now);
@@ -171,10 +172,11 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   if(!manager)throw Error('MANAGER_NOT_ACTIVE');
   const cache=new Map();for(const c of customers){if(Number(c?.tenantId??c?.tenant_id)!==Number(tenantId))continue;const id=String(c.id);cache.set(id,cache.has(id)?null:c);}
   let usable=0;const held={};
+  const allocationHistory=indexAllocationLogs(callLogs,tenantId);
   const fresh=[];
   for(const r of rows){
    if(String(r.assigned_to||'')!==managerId&&String(r.assigned_to||'')!=='')continue;
-   const e=queueEvidence(r,cache.get(String(r.id)),callLogs,tenantId,now);
+   const e=queueEvidence(r,cache.get(String(r.id)),allocationHistory.get(String(r.id))||[],tenantId,now);
    if(String(r.assigned_to||'')===managerId){if(e.eligible)usable++;else held[e.reason]=(held[e.reason]||0)+1;}
    else if(e.eligible)fresh.push(r);
   }
@@ -525,17 +527,20 @@ function register(app,{auth,getContext}){
     if(selected.some(c=>STATUS_BLOCKED.has(String(c.status||'').toLowerCase())))return {status:409,code:'ACCOUNT_CONTACT_SUPPRESSED'};
     const at=stamp();
     for(const c of selected){
-     const [updated]=await conn.query("UPDATE sbc_customers SET assigned_to=?,updated_at=? WHERE tenant_id=? AND id=? AND (assigned_to IS NULL OR assigned_to='')",[String(target.id),at,x.tenant,String(c.id),null]);
+     const [updated]=await conn.query("UPDATE sbc_customers SET assigned_to=?,updated_at=? WHERE tenant_id=? AND id=? AND (assigned_to IS NULL OR assigned_to='')",[String(target.id),at,x.tenant,String(c.id)]);
      if(updated?.affectedRows!==1)throw Error('ACCOUNT_ASSIGNMENT_READBACK_FAILED');
      const event=eventData(String(c.id),'account_assigned','SBC account assigned to manager',
       {purpose,fromManagerId:'',toManagerId:String(target.id),actorId:String(req.user.id||''),assignedAt:at},x.tenant);
-     await conn.query(event.sql,event.params);
+     const [audit]=await conn.query(event.sql,event.params);
+     if(audit?.affectedRows!==1)throw Error('ACCOUNT_ASSIGNMENT_AUDIT_UNCONFIRMED');
     }
+    if(x.ctx.recoveryRequired())throw Error('MYSQL_RECOVERY_REQUIRED');
     return {status:200,holds,assigned:selected.length,ids:selected.map(c=>String(c.id)),managerId:String(target.id),managerName:String(target.name||target.username||target.id)};
    });
    if(result.status!==200)return fail(res,result.status,result.code);
+   const assignedIds=new Set(result.ids);
    for(const c of x.ctx.db?.customers||[]){
-    if(result.ids.includes(String(c.id))&&Number(c.tenantId??c.tenant_id)===x.tenant){
+    if(assignedIds.has(String(c.id))&&Number(c.tenantId??c.tenant_id)===x.tenant){
      c.assignedTo=result.managerId;c.assignedToName=result.managerName;
     }
    }

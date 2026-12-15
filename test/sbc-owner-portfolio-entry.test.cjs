@@ -19,3 +19,33 @@ test('portfolio assignment is above coaching and audit, defaults to 50, requires
  const start=js.indexOf('<form id="sbcPortfolioBatch"'),end=js.indexOf('</form>',start);assert.ok(start>=0&&start<js.indexOf('Daily call performance and coaching'));
  const form=js.slice(start,end);assert.match(form,/value="50" required/);assert.match(form,/Select account manager/);assert.match(form,/id="sbcPortfolioBatchStatus"/);assert.match(js,/request\('\/assign-batch'/);
 });
+
+test('owner assignment opens with only the portfolio summary and optional reports load on demand',()=>{
+ const js=read('public/sbc-account-portfolios-v1.js');
+ assert.doesNotMatch(js,/void run\(refresh\);/);
+ assert.doesNotMatch(js,/void (?:loadSupply|loadRetention|refresh)\(\);/);
+ assert.match(js,/if\(!b\|\|b\.disabled\)return;/);
+ assert.match(js,/result\.durable!==true/);
+ assert.match(js,/result\.shortfall/);
+ assert.match(js,/result\.holds/);
+ const source=read('routes/account-portfolios-v1.cjs');
+ assert.match(source,/const queueDayFormatter=new Intl\.DateTimeFormat/);
+ assert.match(source,/const allocationHistory=indexAllocationLogs\(callLogs,tenantId\)/);
+ assert.match(source,/allocationHistory\.get\(String\(r\.id\)\)/);
+});
+
+test('owner portfolio keeps assignment responsive and loads expensive reports on demand',()=>{
+ const js=read('public/sbc-account-portfolios-v1.js');
+ assert.equal(js,read('browser_public/sbc-account-portfolios-v1.js'));
+ assert.doesNotMatch(js,/void (?:loadSupply|loadRetention)\(\)/);
+ assert.doesNotMatch(js,/^\s*void (?:run\(refresh\)|refresh\(\));/m);
+ assert.doesNotMatch(js,/btn\.addEventListener\('click',refresh\);void refresh\(\)/);
+ const start=js.indexOf('function formatBatchReceipt('),end=js.indexOf('\nfunction ',start+1);
+ assert.ok(start>=0&&end>start);
+ const format=new Function(js.slice(start,end)+';return formatBatchReceipt;')();
+ const valid={ok:true,durable:true,assigned:0,requested:25,shortfall:25,accountIds:[],managerId:'jm',managerName:'JM',holds:{LANGUAGE_UNCONFIRMED:40,RESEARCH_UNVERIFIED:6}};
+ assert.match(format(valid,'jm',25),/0 of 25 assigned/);
+ assert.match(format(valid,'jm',25),/Language not confirmed: 40/);
+ assert.throws(()=>format({...valid,durable:false},'jm',25));
+ assert.throws(()=>format({...valid,assigned:25,shortfall:0},'jm',25));
+});
