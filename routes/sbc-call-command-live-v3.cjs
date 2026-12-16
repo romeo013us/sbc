@@ -28,7 +28,7 @@ function cachedAccount(ctx,row){
 const policy=require('../enterprise/sbc-voice-dial-policy.cjs');
 const transaction=policy.withLock;
 const handoffs=require('../enterprise/sbc-automation-events.cjs');
-const sqlAccount='SELECT id,phone,status,assigned_to,account_notes_json,tenant_id FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1';
+const sqlAccount='SELECT id,phone,status,assigned_to,account_notes_json,tenant_id,follow_up FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1';
 async function account(conn,tenant,id,lock=false){
  const [r]=await conn.query(sqlAccount+(lock?' FOR UPDATE':''),[tenant,id]);
  return Array.isArray(r)?r[0]:null;
@@ -36,6 +36,7 @@ async function account(conn,tenant,id,lock=false){
 function userAllowed(ctx,req,row,tenant){
  return V3.validateActor(req.user,row,tenant,ctx.db?.users||[]);
 }
+function callActor(ctx,user,row,tenant){return V3.validateActor(user,row,tenant,ctx.db?.users||[])||!!V3.delegatedCallGrant(user,row,tenant,ctx.db?.users||[]);}
 function currentEvidence(ctx,row){
  const notes=V3.parseNotes(row);
  if(!notes)return {notes:null,cert:null};
@@ -65,16 +66,17 @@ function phoneTimeZone(phone,cache){
   return 'America/New_York';
 }
 async function authorize(ctx,row,user,tenant,cfg,queryable=ctx.mysqlPool,dialing=false){
- const cache=cachedAccount(ctx,row),ev=currentEvidence(ctx,row);
+ const cache=cachedAccount(ctx,row),ev=currentEvidence(ctx,row),grant=V3.delegatedCallGrant(user,row,tenant,ctx.db?.users||[]);
  const prospectTimeZone=phoneTimeZone(V3.phone(row.phone),cache);
  const latest=ev.notes?.filter(n=>n&&(n.kind===V3.authKind||n.kind===V3.revokedKind))
   .sort((a,b)=>Date.parse(b.authorizedAt||0)-Date.parse(a.authorizedAt||0))[0];
  const scoped=V3.evaluate({account:row,user,tenantId:tenant,
   providerReady:cfg.configured,loggingReady:typeof ctx.recoveryRequired==='function'&&ctx.recoveryRequired()===false,
   enabled:cfg.enabled,now:new Date(),suppressed:V3.isSuppressed(row,cache),
-  revoked:latest?.kind===V3.revokedKind,prospectTimeZone});
+  revoked:latest?.kind===V3.revokedKind,prospectTimeZone,staff:ctx.db?.users||[]});
  const reasons=[...(scoped.reasons||[])];
  if(!ev.notes)reasons.push('ACCOUNT_NOTES_UNREADABLE');
+ if(grant&&(!cache||String(cache.assignedTo??cache.assigned_to??'')!==String(row.assigned_to)))reasons.push('ACCOUNT_ROUTING_CONTEXT_UNAVAILABLE');
  // Read helpfully cached flags as well as the live tenant phone matches. A
  // verification note is optional and cannot clear a suppression or a revocation.
  if(user?.role==='account_manager'){
@@ -98,7 +100,7 @@ async function authorize(ctx,row,user,tenant,cfg,queryable=ctx.mysqlPool,dialing
   }catch(e){reasons.push(policyReason(e));}
  }
  const result=Object.freeze({...scoped,allowed:reasons.length===0,reasons});
- return {result,cert:result.allowed?{id:V3.callBinding(row)}:null,notes:ev.notes};
+ return {result,cert:result.allowed?{id:V3.callBinding(row,grant)}:null,notes:ev.notes};
 }
 function selectedContext(req,res,getContext,write=false){
  if(!req.user||!['owner','account_manager'].includes(req.user.role)||req.user.active===false){
@@ -433,7 +435,7 @@ function register(app,{auth,getContext}){
    const id=safeId(req.params.id);conn=await x.ctx.mysqlPool.getConnection();
    const row=await account(conn,x.tenant,id);
    if(!row)return fail(res,404,'ACCOUNT_NOT_FOUND');
-   if(!userAllowed(x.ctx,req,row,x.tenant))return fail(res,403,'ACCOUNT_NOT_ASSIGNED');
+   if(!callActor(x.ctx,req.user,row,x.tenant))return fail(res,403,'ACCOUNT_NOT_ASSIGNED');
    const cfg=await runtimeSettings(x.ctx,conn),a=await authorize(x.ctx,row,req.user,x.tenant,cfg,conn);
    res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,accountId:id,...a.result,authorizationExpiresAt:a.cert?.expiresAt||null,
@@ -532,7 +534,7 @@ function register(app,{auth,getContext}){
    const result=await transaction(x.ctx.mysqlPool,async conn=>{
     const row=await account(conn,x.tenant,id,true);
     if(!row)throw Error('ACCOUNT_NOT_FOUND');
-    if(!userAllowed(x.ctx,req,row,x.tenant))throw Error('ACCOUNT_NOT_ASSIGNED');
+    if(!callActor(x.ctx,req.user,row,x.tenant))throw Error('ACCOUNT_NOT_ASSIGNED');
     if(req.body.expectedPhone!==undefined&&V3.phone(req.body.expectedPhone)!==V3.phone(row.phone))throw Error('CRM_PHONE_CHANGED');
     const evaluation=await authorize(x.ctx,row,req.user,x.tenant,cfg,conn);
     if(!evaluation.result.allowed)throw Object.assign(Error('CALL_PREFLIGHT_DENIED'),{reasons:evaluation.result.reasons});
@@ -700,7 +702,7 @@ function register(app,{auth,getContext}){
      if(!a.allowed||a.customerId!==meta.customerId||!a.binding||a.binding!==meta.authorizationId)throw Error('CALL_PERMISSION_CHANGED');
     }else{
      const row=await account(conn,meta.tenantId,meta.customerId,true);
-     if(!row||!V3.validateActor(user,row,meta.tenantId,ctx.db?.users||[]))throw Error('ACCOUNT_ROLE_CHANGED');
+     if(!row||!callActor(ctx,user,row,meta.tenantId))throw Error('ACCOUNT_ROLE_CHANGED');
      const evaluation=await authorize(ctx,row,user,meta.tenantId,cfg,conn,true);
      if(!evaluation.result.allowed||V3.phone(row.phone)!==meta.phone||evaluation.cert?.id!==meta.authorizationId)throw Error('CALL_PERMISSION_CHANGED');
     }
@@ -851,11 +853,11 @@ function register(app,{auth,getContext}){
    conn=await x.ctx.mysqlPool.getConnection();
    const row=await account(conn,x.tenant,id);
    if(!row)return fail(res,404,'ACCOUNT_NOT_FOUND');
-   if(!userAllowed(x.ctx,req,row,x.tenant))return fail(res,403,'ACCOUNT_NOT_ASSIGNED');
+   const originalAccess=userAllowed(x.ctx,req,row,x.tenant);if(!originalAccess&&!V3.delegatedCallGrant(req.user,row,x.tenant,x.ctx.db?.users||[]))return fail(res,403,'ACCOUNT_NOT_ASSIGNED');
    const [events]=await conn.query('SELECT id,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type=? ORDER BY created_at DESC LIMIT 500',
       [x.tenant,TYPE]);
    const history=(events||[]).map(e=>({id:e.id,...parseAttempt(e)}))
-    .filter(m=>m.customerId===id&&Number(m.tenantId)===Number(x.tenant))
+    .filter(m=>m.customerId===id&&Number(m.tenantId)===Number(x.tenant)&&(originalAccess||m.actorId===String(req.user.id)))
     .slice(0,25).map(m=>({attemptId:m.id,status:m.status,providerStatus:m.providerStatus||'',
      parentCallSid:m.parentCallSid||'',callSid:m.childCallSid||'',
      startedAt:m.startedAt||m.createdAt,endedAt:m.endedAt||'',

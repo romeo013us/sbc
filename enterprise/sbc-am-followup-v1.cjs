@@ -115,7 +115,7 @@ function completion({row,customer,actor,tenantId,body,now=Date.now(),users}){
  if(body.expectedCommitmentId!=null&&body.expectedCommitmentId!==callbackCoverage.commitmentId)throw Error('CALLBACK_COMMITMENT_CHANGED');
  if(callbackCoverage.ownerAccepted&&actor.role!=='owner')throw Error('OWNER_CALLBACK_ACCEPTED');
  if(['DELEGATE_OFFERED','DELEGATE_ACCEPTED'].includes(callbackCoverage.workState)&&actor.role!=='owner'&&String(actor.id)!==callbackCoverage.work?.delegateId)throw Error('CALLBACK_DELEGATED');
- if(actor.role==='account_manager'&&assigned(row)!==String(actor.id)&&(body.expectedCommitmentId!==callbackCoverage.commitmentId||callbackCoverage.workState!=='DELEGATE_ACCEPTED'))throw Error('CALLBACK_COMMITMENT_CHANGED');
+ if(actor.role==='account_manager'&&assigned(row)!==String(actor.id)&&(body.expectedCommitmentId!==callbackCoverage.commitmentId||callbackCoverage.workState!=='DELEGATE_ACCEPTED'||CallbackCoverage.delegation(row,actor,tenant,users,now)?.state!=='DELEGATE_ACCEPTED'))throw Error('CALLBACK_COMMITMENT_CHANGED');
  return {previousDate:due,note,actorId:String(actor.id),managerId:assigned(row),completedAt:new Date(now).toISOString(),contactSent:false,phoneCallPlaced:false,...CallbackCoverage.attribution({managerId:assigned(row),actorId:String(actor.id)}),callbackWork:callbackCoverage.work||null};
 }
 // Minimal delegated-task projection, not a second CRM portfolio.

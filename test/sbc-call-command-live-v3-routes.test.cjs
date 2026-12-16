@@ -41,7 +41,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
     if(sql.startsWith('SELECT id AS dial_id'))return [Array.from({length:priorDials},(_,i)=>({dial_id:i}))];
     if(sql.startsWith('INSERT INTO sbc_revenue_event_jobs')){state.outbox.push({id:p[0],type:p[2]});return [{affectedRows:1}];}
     if(sql.startsWith('SELECT id FROM sbc_revenue_event_jobs'))return [state.outbox.filter(e=>e.id===p[1])];
-    if(sql.startsWith('SELECT id,phone,status,assigned_to,account_notes_json,tenant_id FROM sbc_customers')){
+    if(sql.startsWith('SELECT id,phone,status,assigned_to,account_notes_json,tenant_id FROM sbc_customers')||sql.startsWith('SELECT id,phone,status,assigned_to,account_notes_json,tenant_id,follow_up FROM sbc_customers')){
      if(sql.includes('AND id<>?')){
       const digits=value=>String(value||'').replace(/\D/g,'');
       return [[...state.customers.filter(x=>x.tenant_id===p[0]&&x.id!==p[1]&&

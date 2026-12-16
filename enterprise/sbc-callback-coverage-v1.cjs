@@ -97,6 +97,7 @@ function transition({row,date,brief,actor,tenantId,body,users,timeEntries,now=Da
  if(!row||Number(row.tenant_id)!==tid||!actorId||Number(actor.tenantId??actor.tenant_id)!==tid||actor.active===false||!['owner','account_manager'].includes(actor.role)||(actor.role==='account_manager'&&actorId!==managerId&&!delegation(row,actor,tid,users,now)))throw Error('CALLBACK_SCOPE_DENIED');
  if(!body||Object.keys(body).some(k=>!['action','commitmentId','shiftId','delegateId'].includes(k)))throw Error('CALLBACK_INPUT_INVALID');
  const c=current(row,date,brief,roster),action=body.action;
+ if(actor.role==='account_manager'&&actorId!==managerId&&!['accept_delegate','decline_delegate'].includes(action))throw Error('CALLBACK_SCOPE_DENIED');
  if(!c.commitmentId||body.commitmentId!==c.commitmentId)throw Error('CALLBACK_COMMITMENT_CHANGED');
  const previous=c.workState,at=local(now),future=date+'T'+brief.time>at.date+'T'+at.time;
  let state,shiftId=null,delegateId=null,delegationId=null;

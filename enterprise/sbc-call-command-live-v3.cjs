@@ -5,6 +5,7 @@
 const {createHash}=require('node:crypto');
 const {acceptedOrigins}=require('./v6619-signed-twilio-webhook');
 const v2=require('./sbc-call-command-voice-preflight-v2.cjs');
+const CallbackCoverage=require('./sbc-callback-coverage-v1.cjs');
 const authKind='SBC_CALL_AUTH_V3',revokedKind='SBC_CALL_AUTH_V3_REVOKED';
 function phone(value){return v2.phone(value)}
 function authorizationRecord(notes,account,now=new Date()){
@@ -22,7 +23,7 @@ function authorizationRecord(notes,account,now=new Date()){
  return r;
 }
 function evaluate({account,user,tenantId,cert,providerReady=false,loggingReady=false,
- enabled=false,now=new Date(),suppressed=false,revoked=false,prospectTimeZone,requiresPermission=false}={}){
+ enabled=false,now=new Date(),suppressed=false,revoked=false,prospectTimeZone,requiresPermission=false,staff}={}){
  if(requiresPermission){
   const evidence=cert&&authorizationRecord([cert],account,now);
   const flags={phoneVerified:Boolean(evidence?.phoneVerified),dncChecked:Boolean(evidence?.dncChecked),
@@ -43,7 +44,7 @@ function evaluate({account,user,tenantId,cert,providerReady=false,loggingReady=f
  const reasons=[];
  if(!user||user.active===false||!['owner','account_manager'].includes(user.role)||!String(user.id||''))reasons.push('CALLER_NOT_AUTHORIZED');
  if(!Number.isSafeInteger(Number(tenantId))||Number(tenantId)<1||Number(account?.tenant_id)!==Number(tenantId))reasons.push('ACCOUNT_TENANT_MISMATCH');
- if(user?.role==='account_manager'&&String(account?.assigned_to||'')!==String(user.id))reasons.push('ACCOUNT_NOT_ASSIGNED');
+ if(user?.role==='account_manager'&&String(account?.assigned_to||'')!==String(user.id)&&!delegatedCallGrant(user,account,tenantId,staff,now.getTime()))reasons.push('ACCOUNT_NOT_ASSIGNED');
  if(!phone(account?.phone))reasons.push('PHONE_INVALID');
  if(suppressed||isSuppressed(account))reasons.push('CONTACT_SUPPRESSED');
  if(hour>=0?(hour<9||hour>=20):(easternHour<14||easternHour>=19))reasons.push('OUTSIDE_CALL_WINDOW');
@@ -53,10 +54,13 @@ function evaluate({account,user,tenantId,cert,providerReady=false,loggingReady=f
  if(!enabled)reasons.push('CALL_COMMAND_NOT_ENABLED');
  return Object.freeze({allowed:reasons.length===0,reasons,readOnly:true});
 }
-function callBinding(account){
+function delegatedCallGrant(user,row,tenant,staff,now=Date.now()){
+ const grant=CallbackCoverage.delegation(row,user,tenant,staff,now);return grant?.withinCallWindow?grant:null;
+}
+function callBinding(account,grant){
  const p=phone(account?.phone);
  if(!p)throw Error('PHONE_INVALID');
- return 'crm_'+createHash('sha256').update(JSON.stringify([account.tenant_id,account.id,account.assigned_to,p])).digest('hex').slice(0,32);
+ return 'crm_'+createHash('sha256').update(JSON.stringify([account.tenant_id,account.id,account.assigned_to,p,...(grant?[grant.delegationId,grant.delegateId,grant.commitmentId]:[])])).digest('hex').slice(0,32);
 }
 function identityFor(tenant,actorId){
  if(!Number.isSafeInteger(Number(tenant))||Number(tenant)<1||!String(actorId||''))throw Error('INVALID_IDENTITY');
@@ -206,5 +210,5 @@ function validateActor(user,row,tenant,staff){
     Number(s.tenantId??s.tenant_id)===Number(tenant)&&s.role==='account_manager'&&s.active!==false);
 }
 module.exports=Object.freeze({authorizationRecord,evaluate,callBinding,identityFor,dialXml,
- isVoiceWebhookRequest,verifyTwilioForm,settings,runtimeSettings,ensureDedicatedApp,systemReadiness,voiceToken,parseNotes,isSuppressed,validateActor,phone,
+ isVoiceWebhookRequest,verifyTwilioForm,settings,runtimeSettings,ensureDedicatedApp,systemReadiness,voiceToken,parseNotes,isSuppressed,validateActor,delegatedCallGrant,phone,
  authKind,revokedKind});
