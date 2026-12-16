@@ -299,9 +299,10 @@
   }catch(err){out.textContent='Calendar unavailable: '+err.message;}
   finally{if(button)button.disabled=false;}
  });
- let payrollEpoch=0,payrollSnapshot=null;
+ let payrollEpoch=0,payrollSnapshot=null,clockImport=null;
  function resetPayrollPreview(){
-  payrollEpoch++;payrollSnapshot=null;$('basePayrollApprove').disabled=true;
+  payrollEpoch++;payrollSnapshot=null;clockImport=null;$('basePayrollApprove').disabled=true;
+  $('trialClockEvidence').replaceChildren();$('trialClockImport').disabled=false;
   for(const id of ['trialPayrollHoursReviewed','trialPayrollRateReviewed','basePayrollOtherReviewed','basePayrollLegacyChecked'])$(id).checked=false;
   $('basePayrollEvidence').value='';$('basePayrollRecords').replaceChildren();$('trialPayrollResult').textContent='Confirm the selected manager, completed period and actual minutes.';
  }
@@ -309,8 +310,26 @@
  function payrollInput(){
   const parse=id=>{const raw=$(id).value;if(!/^\d+$/.test(raw))throw Error('ENTER_WHOLE_PAYABLE_MINUTES');return Number(raw);};
   const managerId=$('trialPayrollManager').value;if(!managerId)throw Error('SELECT_ENROLLED_MANAGER');
-  return {managerId,periodIndex:Number($('trialPayrollPeriod').value),trainingMinutes:parse('trialPayrollTraining'),otherPaidMinutes:parse('trialPayrollOther'),hoursReviewed:$('trialPayrollHoursReviewed').checked,signedRateConfirmed:$('trialPayrollRateReviewed').checked};
+  return {managerId,periodIndex:Number($('trialPayrollPeriod').value),trainingMinutes:parse('trialPayrollTraining'),otherPaidMinutes:parse('trialPayrollOther'),hoursReviewed:$('trialPayrollHoursReviewed').checked,signedRateConfirmed:$('trialPayrollRateReviewed').checked,...(clockImport?{minutesSource:'V9_CLOCK_IMPORT',clockEvidenceHash:clockImport.evidenceHash}:{})};
  }
+ $('trialClockImport').addEventListener('click',async()=>{
+  const managerId=$('trialPayrollManager').value,periodIndex=$('trialPayrollPeriod').value;
+  resetPayrollPreview();$('trialPayrollTraining').value='';$('trialPayrollOther').value='';const seq=payrollEpoch,button=$('trialClockImport'),out=$('trialClockEvidence');button.disabled=true;
+  try{
+   if(!managerId)throw Error('SELECT_ENROLLED_MANAGER');
+   const d=await api('/api/owner/sales-command/workforce/clock-reconciliation?managerId='+encodeURIComponent(managerId)+'&periodIndex='+encodeURIComponent(periodIndex));
+   if(seq!==payrollEpoch)return;const e=d.evidence;
+   if(!e||!Array.isArray(e.shifts)||!Array.isArray(e.issues))throw Error('CLOCK_EVIDENCE_UNAVAILABLE');
+   out.append(make('p',e.status+' · '+e.periodStart+' to '+e.periodEnd+' · '+e.shiftCount+' recorded shifts. Review all actual work, adjustments and other obligations.'));
+   for(const issue of e.issues)out.append(make('p',issue.reason+(issue.shiftId?' · '+issue.shiftId:'')));
+   if(e.issuesTruncated||e.shiftsTruncated)out.append(make('p','Evidence list truncated; review full time records.'));
+   for(const s of e.shifts)out.append(make('p',s.clockIn+' – '+s.clockOut+' · '+s.mode+' · '+s.paidMinutes+' paid minutes (including '+s.paidMealMinutes+' paid meal minutes)'));
+   if(e.status!=='READY_FOR_OWNER_REVIEW'){out.append(make('p','No automatic minutes imported. Reconcile the official clock and corrections manually; missing evidence does not establish zero pay.'));return;}
+   $('trialPayrollTraining').value=String(e.trainingMinutes);$('trialPayrollOther').value=String(e.otherPaidMinutes);clockImport=e;
+   out.append(make('p','Imported '+e.totalPaidMinutes+' recorded paid minutes, including separate callback shifts. Check for missing work and signed rate before previewing. No pay approved.'));
+  }catch(err){if(seq===payrollEpoch)out.textContent='Clock reconciliation unavailable: '+err.message;}
+  finally{if(seq===payrollEpoch)button.disabled=false;}
+ });
  $('trialPayrollForm').addEventListener('submit',async e=>{
   e.preventDefault();const out=$('trialPayrollResult'),seq=++payrollEpoch;payrollSnapshot=null;$('basePayrollApprove').disabled=true;
   try{
@@ -431,15 +450,29 @@
    });
   },'Monthly terms recorded for owner review.');
  });
+ async function attestCloser(){
+  const actualCloser=$('actualCloser').value,closureEvidence=$('closureEvidence').value.trim();
+  if(!actualCloser||closureEvidence.length<12)throw Error('Select actual closer and enter at least 12 characters of evidence.');
+  const data=await api('/api/owner/sales-command/closure-attribution','POST',{orderId:$('creditOrder').value,managerId:$('creditManager').value,actualCloser,closureEvidence,confirm:'OWNER_ATTESTED_ACTUAL_CLOSER'});
+  if(data.durable!==true||data.commissionAwarded!==false)throw Error('SALE_CLOSER_NOT_CONFIRMED');
+  return actualCloser;
+ }
+ $('recordCloser').addEventListener('click',()=>safeRun(async()=>{if(!ask('Record the actual closer only? No commission or payroll payment is created.'))return;await attestCloser();},'Actual closer recorded. No commission awarded.'));
  $('creditForm').addEventListener('submit',event=>{
   event.preventDefault();
   safeRun(async()=>{
    if(!ask('Verify Square capture, credited account ownership, vendor invoices, delivery labor and payment fees before recording?'))return;
+   const actualCloser=await attestCloser();
+   let closerTerms={};
+   if(actualCloser!=='MANAGER_CLOSED'){
+    if(!ask('The owner or both parties closed this order. Only proceed if the actual signed commission terms explicitly support this manager credit. Otherwise cancel; closer attribution is saved without awarding credit. Confirm signed terms reviewed?'))throw Error('Closer attribution recorded; commission credit not created.');
+    const evidence=window.prompt('Enter the signed agreement reference and clause supporting this manager credit (12–500 characters).','')?.trim();if(!evidence||evidence.length<12||evidence.length>500)throw Error('Closer attribution saved; signed terms evidence is required before manager credit.');closerTerms={closerTermsConfirmation:'SIGNED_TERMS_SUPPORT_MANAGER_CREDIT',closerTermsEvidence:evidence};
+   }
    await api('/api/owner/sales-command/credits','POST',{
     orderId:$('creditOrder').value,managerId:$('creditManager').value,source:$('saleSource').value,
     directCostCents:cents('directCost'),laborCents:cents('laborCost'),
     processingCents:cents('processingCost'),refundCents:0,
-    costEvidence:$('costEvidence').value.trim(),confirm:'OWNER_VERIFIED_CAPTURE_AND_COSTS'
+    costEvidence:$('costEvidence').value.trim(),...closerTerms,confirm:'OWNER_VERIFIED_CAPTURE_AND_COSTS'
    });
   },'Paid order reconciled.');
  });

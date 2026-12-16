@@ -49,3 +49,30 @@ test('date-only reschedule on the same date invalidates the older exact-time bri
  assert.equal(lastCallbackBrief({account_notes_json:JSON.stringify([{followUp:due,outcome:'FOLLOW_UP_SCHEDULED'},old])},due),null);
  assert.equal(lastCallbackBrief({account_notes_json:JSON.stringify([{outcome:'FOLLOW_UP_COMPLETED'},old])},due),null);
 });
+
+test('callback queue flags uncovered commitments and records completion actor without granting sale credit',()=>{
+ const due='2026-12-15',brief=require('../enterprise/sbc-am-followup-v1.cjs').callbackBrief({time:'18:30',responsibility:'manager'},due);
+ const a=row('a',due,{account_notes_json:JSON.stringify([{followUp:due,outcome:'FOLLOW_UP_REQUESTED',callbackBrief:brief,note:'Requested evening callback.'}])});
+ const data=build({rows:[a],customers:[cache(a)],users,tenantId,managerId:'m',now});
+ assert.equal(data.items[0].callbackCoverage.status,'COVERAGE_REQUIRED');
+ assert.equal(data.items[0].callbackCoverage.extraWorkApproved,false);
+ const receipt=completion({row:a,customer:cache(a),actor:{id:'owner',role:'owner'},tenantId,body:{expectedDate:due,note:'Callback resolved.'},now});
+ assert.equal(receipt.assignedManagerId,'m');assert.equal(receipt.callbackCompletedBy,'owner');assert.equal(receipt.commissionAwarded,false);
+});
+
+test('customer-local callback normalization honors time zones, DST and date rollover',()=>{
+ const {customerCallbackTime,callbackBrief,lastCallbackBrief}=require('../enterprise/sbc-am-followup-v1.cjs');
+ const central=customerCallbackTime('2026-12-16','18:30','America/Chicago');assert.equal(central.time,'19:30');assert.equal(central.scheduledAt,'2026-12-17T00:30:00.000Z');
+ const pacific=customerCallbackTime('2026-12-16','21:30','America/Los_Angeles');assert.equal(pacific.date,'2026-12-17');assert.equal(pacific.time,'00:30');
+ assert.equal(customerCallbackTime('2026-07-15','12:00','America/Phoenix').time,'15:00');
+ assert.equal(customerCallbackTime('2026-12-16','12:00','America/Phoenix').time,'14:00');
+ assert.throws(()=>customerCallbackTime('2026-03-08','02:30','America/New_York'),/NONEXISTENT/);
+ assert.throws(()=>customerCallbackTime('2026-11-01','01:30','America/New_York'),/AMBIGUOUS/);
+ assert.throws(()=>customerCallbackTime('2026-02-30','12:00','America/Chicago'),/INVALID/);
+ assert.throws(()=>customerCallbackTime('2026-12-16','12:00','Mars/Olympus'),/INVALID/);
+ const b={time:central.time,customerLocalDate:central.customerLocalDate,customerLocalTime:central.customerLocalTime,customerTimeZone:central.customerTimeZone};
+ assert.throws(()=>callbackBrief({...b,time:'18:30'},central.date),/MISMATCH/);
+ const saved=callbackBrief(b,central.date);assert.equal(saved.scheduledAt,central.scheduledAt);assert.equal(saved.customerTimeZoneSource,'MANAGER_REPORTED_CUSTOMER_CONFIRMATION');
+ const reread=lastCallbackBrief({account_notes_json:[{followUp:central.date,outcome:'FOLLOW_UP_REQUESTED',callbackBrief:saved}]},central.date);assert.equal(reread.customerLocalTime,'18:30');assert.equal(reread.scheduledAt,central.scheduledAt);
+ assert.equal(Object.hasOwn(callbackBrief({time:'10:30'},central.date),'customerTimeZone'),false);
+});

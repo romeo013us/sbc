@@ -152,13 +152,13 @@
   }catch(e){if(target)target.textContent=String(e?.message||e);}
   finally{audioCheckBusy=false;controls();}
  }
- function render({account,role,lang,manual=false}){
+ function render({account,role,lang,manual=false,delegated=false}){
   const es=lang==='es';
   const name=escapeHtml(account.businessName||account.business_name||account.name||'Selected business');
-  const phone=escapeHtml(account.phone||'Phone pending verification');
+  const phone=escapeHtml(account.phone||(delegated?'Server-selected callback number':'Phone pending verification'));
   return '<section class="sbc-cc-v3" aria-label="SBC live calling">'+
    '<div class="sbc-cc-v3-focus"><span>FOCUS MODE</span><strong>'+name+'</strong><small>'+phone+'</small></div>'+
-   '<div class="sbc-cc-v3-head"><div><p class="sbc-cc-v3-kicker">SBC CALL COMMAND / '+(manual?'MANUAL DIALER':'ASSIGNED ACCOUNT CALLING')+'</p>'+
+   '<div class="sbc-cc-v3-head"><div><p class="sbc-cc-v3-kicker">SBC CALL COMMAND / '+(manual?'MANUAL DIALER':delegated?'DELEGATED CALLBACK':'ASSIGNED ACCOUNT CALLING')+'</p>'+
    '<h4>'+(es?'Consola de llamada':'Call Console')+'</h4>'+
    '<p>'+(es?'Una cuenta, una conversación y un próximo paso claro.':'One conversation, one clear next step.')+'</p></div>'+
    '<span class="sbc-cc-v3-pill" id="sbcCcV3Pill">CHECKING</span></div>'+
@@ -177,7 +177,7 @@
    '<div id="sbcCcV3Active" hidden><span class="sbc-cc-v3-live-dot"></span><div><strong>Live call in progress</strong><p>Stay on this account. Listen first, take factual notes, then save one clear outcome below.</p></div></div>'+
    '<details><summary>Recording consent &amp; QA · recording disabled</summary><p>No audio is captured in this release. If documenting consent for this call, ask every participant: May SBC record this call for training and quality assurance? You may decline or withdraw permission at any time, and we can continue without recording.</p><button type="button" id="sbcCcV3Consent" disabled>All parties agreed</button><button type="button" id="sbcCcV3Decline" disabled>Declined / not granted</button><button type="button" id="sbcCcV3Withdraw" disabled>Withdraw consent</button><p id="sbcCcV3QaStatus" role="status">No consent evidence saved. Recording disabled.</p></details>'+
    (role==='owner'?'<details class="sbc-cc-v3-owner" id="sbcCcV3ProviderPanel" hidden><summary>Owner: phone service setup</summary><p>Configure the dedicated Call Command V3 TwiML application using the existing Twilio credentials. The identifier is stored in the encrypted vault; no extra GoDaddy secret or test call is required.</p><p>Configured webhook: <code id="sbcCcV3ProviderWebhook">Checking…</code></p><button type="button" id="sbcCcV3ProviderSetup">Configure phone service</button><p id="sbcCcV3ProviderResult" role="status" aria-live="polite"></p></details>':'')+
-   (!manual&&role==='account_manager'?'<div class="sbc-cc-v3-control"><button type="button" id="sbcCcV3Spanish">Spanish speaker — route to Spanish Call Station</button></div>':'')+
+   (!manual&&!delegated&&role==='account_manager'?'<div class="sbc-cc-v3-control"><button type="button" id="sbcCcV3Spanish">Spanish speaker — route to Spanish Call Station</button></div>':'')+
    '<details class="sbc-cc-v3-history"><summary>Provider-verified call history</summary>'+
     '<button type="button" id="sbcCcV3History">Refresh call history</button><div id="sbcCcV3HistoryRows">No provider history loaded.</div></details>'+
    '</section>';
@@ -359,11 +359,11 @@
   if(key==='m'&&!$('sbcCcV3Mute')?.disabled){e.preventDefault();mute();}
   if(key==='e'&&!$('sbcCcV3End')?.disabled){e.preventDefault();end();}
  }
- function open({account,role,lang='en',manual=false}={}){
+ function open({account,role,lang='en',manual=false,delegated=false}={}){
   if(!account||!['owner','account_manager'].includes(role)||typeof window==='undefined')return;
   if(busy)return;
-  close();W=window;ringVolume=readRingVolume();current={account,role,lang,manual};
-  const target=$(manual?'sbcAmIndependentPhoneHost':'sbcCallCommandV1');if(!target)return;
+  close();W=window;ringVolume=readRingVolume();current={account,role,lang,manual,delegated};
+  const target=$(manual?'sbcAmIndependentPhoneHost':delegated?'sbcDelegatedCallbackPhoneHost':'sbcCallCommandV1');if(!target)return;
   host=$('sbcCallCommandLiveV3');
   if(!host){host=W.document.createElement('div');host.id='sbcCallCommandLiveV3';target.appendChild(host);
    host.addEventListener('click',onClick);

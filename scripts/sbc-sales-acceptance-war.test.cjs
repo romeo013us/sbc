@@ -60,8 +60,11 @@ function fakeDb(){
   if(query.startsWith('SELECT award_code,period_key,month_key,week_start,awarded_at FROM sbc_am_award_v2')){
    const [t,m]=params;return [[...state.awards.values()].filter(a=>a.tenant_id===t&&a.manager_id===m).map(clone)];
   }
+  if(query.startsWith('SELECT detail_json FROM sbc_commission_audit_v1')&&query.includes("action='ACTUAL_SALE_CLOSER_ATTESTED'")){
+   const [tenant,orderId]=params;return [state.audit.filter(a=>a.tenant_id===tenant&&a.action==='ACTUAL_SALE_CLOSER_ATTESTED'&&JSON.parse(a.detail_json).orderId===orderId).slice(0,2).map(a=>({detail_json:a.detail_json}))];
+  }
   if(query.startsWith('INSERT INTO sbc_commission_audit')){
-   state.audit.push({tenant_id:params[1],manager_id:params[2],month_key:params[3],action:params[4]});return [{affectedRows:1}];
+   state.audit.push({tenant_id:params[1],manager_id:params[2],month_key:params[3],action:params[4],detail_json:params[6]});return [{affectedRows:1}];
   }
   if(query.startsWith('UPDATE sbc_commission_statement_v1 SET status=')){
    const paid=query.includes("status='PAID'");
@@ -237,4 +240,18 @@ test('legacy commission mutation rejects account-manager approvals through both 
  const fs=require('node:fs'),path=require('node:path'),server=fs.readFileSync(path.join(__dirname,'../server.js'),'utf8');
  assert.match(server,/if\(SBC_COMMISSION_AUTHORITY\.usesSalesCommand\(sale,db\.users\)\)return null/);
  assert.equal((server.match(/SBC_COMMISSION_AUTHORITY\.usesSalesCommand\(x,db\.users\)/g)||[]).length,2);
+});
+
+test('owner-closed captured sale is recorded separately, direct credit requires signed agreement evidence',async()=>{
+ const h=appFixture(),order=h.addPaid('owner-closed'),path='/api/owner/sales-command/closure-attribution';
+ const body={managerId:'alice',orderId:order.id,actualCloser:'OWNER_CLOSED',closureEvidence:'Owner personally closed this order.',confirm:'OWNER_ATTESTED_ACTUAL_CLOSER'};
+ const result=await h.request('POST',path,body);
+ assert.equal(result.code,201,JSON.stringify(result));assert.equal(result.payload.commissionAwarded,false);
+ assert.equal(h.fake.state().credits.size,0);
+ assert.equal((await h.request('POST',path,body)).code,200);
+ assert.notEqual((await h.request('POST',path,{...body,actualCloser:'MANAGER_CLOSED'})).code,201);
+ const blocked=await h.credit(order);assert.notEqual(blocked.code,201);assert.equal(h.fake.state().credits.size,0);
+ const approved=await h.request('POST','/api/owner/sales-command/credits',{managerId:'alice',orderId:order.id,source:'NEW_CUSTOMER',directCostCents:16000,laborCents:0,processingCents:0,refundCents:0,costEvidence:'Vendor invoice reference',confirm:'OWNER_VERIFIED_CAPTURE_AND_COSTS',closerTermsConfirmation:'SIGNED_TERMS_SUPPORT_MANAGER_CREDIT',closerTermsEvidence:'Owner reviewed signed clause 4.'});
+ assert.equal(approved.code,201,JSON.stringify(approved));assert.equal(h.fake.state().credits.size,1);
+ assert.equal(h.fake.state().audit.filter(a=>a.action==='ACTUAL_SALE_CLOSER_ATTESTED').length,1);
 });

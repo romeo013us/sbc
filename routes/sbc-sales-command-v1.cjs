@@ -372,15 +372,36 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
   const u=(ctx.db.users||[]).find(u=>String(u.id)===m&&u.role==='account_manager'&&Number(u.tenantId??u.tenant_id)===t);
   if(!u)throw Error('INVALID_PAYROLL_WORKER');return u;
  }
- async function calculateTrialPayroll(ctx,t,m,b,pool=ctx.mysqlPool){
+ const ClockPayroll=require('../enterprise/sbc-callback-payroll-v1.cjs');
+ async function trialPeriod(ctx,t,m,b,pool=ctx.mysqlPool){
   const [rows]=await pool.query('SELECT m.tier,c.start_day,c.end_day FROM sbc_am_trial_member_v2 m JOIN sbc_am_trial_cohort_v2 c ON c.tenant_id=m.tenant_id AND c.cohort_id=m.cohort_id WHERE m.tenant_id=? AND m.manager_id=? LIMIT 1',[t,m]);
   if(rows.length!==1)throw Error('SIGNED_TRIAL_ENROLLMENT_REQUIRED');
   const row=rows[0];
   if(WORKFORCE.trialPlan({startDate:row.start_day,tiers:[row.tier]}).endDate!==row.end_day)throw Error('INVALID_TRIAL_RECORD');
+  const period=WORKFORCE.trialPayroll({tier:row.tier,startDate:row.start_day,periodIndex:b.periodIndex,trainingMinutes:0,otherPaidMinutes:0,hoursReviewed:true,signedRateConfirmed:true});
+  if(period.periodEnd>=WORKFORCE.miamiDay(new Date()))throw Error('INVALID_PAYROLL_REQUIRES_COMPLETED_PERIOD');
+  return {row,period};
+ }
+ function clockEvidence(ctx,t,m,period){return ClockPayroll.reconcile({entries:ctx.db?.settings?.v9?.timeEntries,users:ctx.db?.users,worker:payrollStaff(ctx,t,m),tenantId:t,period});}
+ async function calculateTrialPayroll(ctx,t,m,b,pool=ctx.mysqlPool){
+  const {row,period}=await trialPeriod(ctx,t,m,b,pool);
   const p=WORKFORCE.trialPayroll({tier:row.tier,startDate:row.start_day,periodIndex:b.periodIndex,trainingMinutes:b.trainingMinutes,otherPaidMinutes:b.otherPaidMinutes,hoursReviewed:b.hoursReviewed,signedRateConfirmed:b.signedRateConfirmed});
-  if(p.periodEnd>=WORKFORCE.miamiDay(new Date()))throw Error('INVALID_PAYROLL_REQUIRES_COMPLETED_PERIOD');
+  if(b.clockEvidenceHash!==undefined||b.minutesSource==='V9_CLOCK_IMPORT'){
+   if(b.minutesSource!=='V9_CLOCK_IMPORT')throw Error('CLOCK_EVIDENCE_MISMATCH');
+   const e=clockEvidence(ctx,t,m,period);ClockPayroll.verifyImport(e,b);
+   return {...p,minutesSource:'V9_CLOCK_IMPORT',clockEvidenceHash:e.evidenceHash,clockShiftCount:e.shiftCount};
+  }
   return p;
  }
+ app.get('/api/owner/sales-command/workforce/clock-reconciliation',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{const {ctx,t}=gate(req),m=CALC.id(req.query?.managerId);payrollStaff(ctx,t,m);
+   const raw=String(req.query?.periodIndex??'');if(!/^[012]$/.test(raw))throw Error('INVALID_PAY_PERIOD');
+   const {period}=await trialPeriod(ctx,t,m,{periodIndex:Number(raw)});
+   const evidence=clockEvidence(ctx,t,m,period);
+   return res.json({ok:true,readOnly:true,evidence,automaticTransfers:false});
+  }catch(e){return error(res,e)}
+ });
  app.post('/api/owner/sales-command/workforce/payroll-preview',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   try{const {ctx,t}=gate(req),b=req.body||{},m=CALC.id(b.managerId);payrollStaff(ctx,t,m);
@@ -406,7 +427,9 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    const payroll=await inTx(ctx,async conn=>{
     const p=await calculateTrialPayroll(ctx,t,m,b,conn);
     await conn.query('INSERT INTO sbc_am_base_payroll_v2 (tenant_id,manager_id,period_index,tier,period_start,period_end,training_minutes,other_paid_minutes,hourly_cents,base_pay_cents,evidence_hash,approved_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',[t,m,p.periodIndex,p.tier,p.periodStart,p.periodEnd,p.trainingMinutes,p.otherPaidMinutes,p.hourlyCents,p.basePayCents,HASH(b.evidenceReference.trim()),actor]);
-    await audit(conn,t,m,p.periodEnd.slice(0,7),'TRIAL_BASE_PAY_APPROVED',actor,{periodIndex:p.periodIndex,basePayCents:p.basePayCents,hoursOwnerReviewed:true,otherObligationsReviewed:true,legacyPayrollChecked:true});
+    await audit(conn,t,m,p.periodEnd.slice(0,7),'TRIAL_BASE_PAY_APPROVED',actor,{periodIndex:p.periodIndex,basePayCents:p.basePayCents,hoursOwnerReviewed:true,otherObligationsReviewed:true,legacyPayrollChecked:true,...(p.minutesSource==='V9_CLOCK_IMPORT'?{minutesSource:p.minutesSource,clockEvidenceHash:p.clockEvidenceHash,clockShiftCount:p.clockShiftCount}:{})});
+    if(p.minutesSource==='V9_CLOCK_IMPORT')ClockPayroll.verifyImport(clockEvidence(ctx,t,m,p),b);
+    if(ctx.recoveryRequired()!==false)throw Error('SALES_COMMAND_RECOVERY_HOLD');
     return p;
    });
    return res.status(201).json({ok:true,payroll,status:'APPROVED',paymentInitiated:false});
@@ -752,6 +775,31 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    return res.status(result.existing?200:201).json({ok:true,...result,month,managerId:m,tier});
   }catch(e){return error(res,e)}
  });
+ // Separate owner-attested closer review. The existing signed commission ledger
+ // is not changed, and the same captured order cannot silently change attribution.
+ app.post('/api/owner/sales-command/closure-attribution',auth,async(req,res)=>{
+  try{
+   const {ctx,t,actor}=gate(req,'owner',true),b=req.body||{},m=CALC.id(b.managerId),orderId=CALC.id(b.orderId);
+   staff(ctx,t,m);if(b.confirm!=='OWNER_ATTESTED_ACTUAL_CLOSER')throw Error('SALE_CLOSER_CONFIRMATION_REQUIRED');
+   const closure=require('../enterprise/sbc-callback-coverage-v1.cjs').saleClosure(b);
+   const {order,proof}=findOrder(ctx,t,orderId),customerId=CALC.id(order.customerId),month=CALC.miamiMonth(proof.completedAt);
+   const result=await inTx(ctx,async conn=>{
+    const [customers]=await conn.query('SELECT id,assigned_to FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1 FOR UPDATE',[t,customerId]);
+    if(customers.length!==1||String(customers[0].assigned_to||'')!==m)throw Error('AUTHORITATIVE_ACCOUNT_ASSIGNMENT_MISMATCH');
+    const [persisted]=await conn.query('SELECT id,customer_id FROM sbc_orders WHERE tenant_id=? AND id=? LIMIT 1 FOR UPDATE',[t,orderId]);
+    if(persisted.length!==1||String(persisted[0].customer_id)!==customerId)throw Error('PERSISTED_ORDER_CUSTOMER_MISMATCH');
+    const [previous]=await conn.query("SELECT detail_json FROM sbc_commission_audit_v1 WHERE tenant_id=? AND action='ACTUAL_SALE_CLOSER_ATTESTED' AND JSON_UNQUOTE(JSON_EXTRACT(detail_json,'$.orderId'))=? LIMIT 2",[t,orderId]);
+    if(previous.length>1)throw Error('SALE_CLOSER_RECONCILIATION_REQUIRED');
+    if(previous.length){const p=typeof previous[0].detail_json==='string'?JSON.parse(previous[0].detail_json):previous[0].detail_json;
+     if(p.actualCloser!==closure.actualCloser||p.managerId!==m||p.closureEvidence!==closure.closureEvidence)throw Error('SALE_CLOSER_RECONCILIATION_REQUIRED');
+     return {existing:true};
+    }
+    await audit(conn,t,m,month,'ACTUAL_SALE_CLOSER_ATTESTED',actor,{...closure,orderId,customerId,managerId:m,providerProofHash:HASH(proof.id)});
+    return {existing:false};
+   });
+   return res.status(result.existing?200:201).json({ok:true,durable:true,...result,orderId,managerId:m,actualCloser:closure.actualCloser,commissionAwarded:false,paymentInitiated:false});
+  }catch(e){return error(res,e)}
+ });
  // Owner reconciles a real, provider-captured order with documented direct costs.
  // This never creates, approves, fulfills or charges an order.
  app.post('/api/owner/sales-command/credits',auth,async(req,res)=>{
@@ -783,9 +831,13 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
     if(locked.length)throw Error('MONTH_ALREADY_CLOSED');
     const [existing]=await conn.query('SELECT order_id FROM sbc_sales_credit_v1 WHERE tenant_id=? AND order_id=? LIMIT 1 FOR UPDATE',[t,orderId]);
     if(existing.length)return {existing:true,orderId};
+    const [closers]=await conn.query("SELECT detail_json FROM sbc_commission_audit_v1 WHERE tenant_id=? AND action='ACTUAL_SALE_CLOSER_ATTESTED' AND JSON_UNQUOTE(JSON_EXTRACT(detail_json,'$.orderId'))=? LIMIT 2",[t,orderId]);
+    if(closers.length>1)throw Error('SALE_CLOSER_RECONCILIATION_REQUIRED');
+    const closer=closers.length?(typeof closers[0].detail_json==='string'?JSON.parse(closers[0].detail_json):closers[0].detail_json):null;
+    const closerReview=require('../enterprise/sbc-callback-coverage-v1.cjs').creditClosure(closer,{managerId:m,confirmation:b.closerTermsConfirmation,termsEvidence:b.closerTermsEvidence});
     await conn.query('INSERT INTO sbc_sales_credit_v1 (tenant_id,order_id,customer_id,manager_id,source,gross_cents,direct_cost_cents,labor_cents,processing_cents,refund_cents,captured_at,square_payment_hash,owner_actor,owner_evidence) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
      [t,orderId,customerId,m,source,grossCents,direct,labor,processing,refund,dateSql(proof.completedAt),HASH(proof.id),actor,val(b.costEvidence,500)]);
-    await audit(conn,t,m,month,'PAID_ORDER_RECONCILED',actor,{orderId,customerId,grossCents,directCostCents:direct,laborCents:labor,processingCents:processing,providerProofHash:HASH(proof.id)});
+    await audit(conn,t,m,month,'PAID_ORDER_RECONCILED',actor,{orderId,customerId,grossCents,directCostCents:direct,laborCents:labor,processingCents:processing,providerProofHash:HASH(proof.id),closerReview});
     return {existing:false,orderId};
    });
    return res.status(result.existing?200:201).json({ok:true,...result,managerId:m,month,

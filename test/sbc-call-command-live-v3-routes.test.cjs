@@ -41,7 +41,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
     if(sql.startsWith('SELECT id AS dial_id'))return [Array.from({length:priorDials},(_,i)=>({dial_id:i}))];
     if(sql.startsWith('INSERT INTO sbc_revenue_event_jobs')){state.outbox.push({id:p[0],type:p[2]});return [{affectedRows:1}];}
     if(sql.startsWith('SELECT id FROM sbc_revenue_event_jobs'))return [state.outbox.filter(e=>e.id===p[1])];
-    if(sql.startsWith('SELECT id,phone,status,assigned_to,account_notes_json,tenant_id FROM sbc_customers')){
+    if(sql.startsWith('SELECT id,phone,status,assigned_to,account_notes_json,tenant_id FROM sbc_customers')||sql.startsWith('SELECT id,phone,status,assigned_to,account_notes_json,tenant_id,follow_up FROM sbc_customers')){
      if(sql.includes('AND id<>?')){
       const digits=value=>String(value||'').replace(/\D/g,'');
       return [[...state.customers.filter(x=>x.tenant_id===p[0]&&x.id!==p[1]&&
@@ -94,7 +94,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   if(['/api/v6606/crm/call-command/twiml','/api/v6606/crm/call-command/status'].includes(req.path))return next();
   const who=req.get('x-person')||'manager';
   req.user=who==='owner'?{id:'owner',role:'owner',active:true,tenantId:7}:
-   who==='outsider'?{id:'other',role:'account_manager',active:true,tenantId:7}:users[0];
+   who==='outsider'?{id:'other',role:'account_manager',active:true,tenantId:7}:who==='delegate'?users.find(u=>u.id==='m2'):users[0];
   runWithTenantContext({tenantId:req.user.tenantId,actorId:req.user.id},()=>next());
  });
  const auth=(req,res,next)=>req.user?next():res.status(401).json({ok:false});
@@ -368,6 +368,33 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   assert.equal(secondManual.status,200);
   assert.equal((await request('POST',manual+'/revoke',{phone:number},'owner')).status,200);
   assert.equal((await twilioPost(web,{...freeParams,AttemptId:secondManual.data.attemptId})).status,403,'revocation invalidates prepared manual permit');
+  {
+  // Accepted callback only: exercise the actual registered readiness, preparation,
+  // signed webhook and scoped history, without a live provider call.
+  users.push({id:'m2',role:'account_manager',active:true,tenantId:7});
+  const date='2026-11-30',commitmentId='commit-delegated',work={state:'DELEGATE_OFFERED',managerId:'m1',delegateId:'m2',delegationId:'delegation-a',commitmentId,date,time:'12:00'};
+  const briefing={id:commitmentId,followUp:date,outcome:'FOLLOW_UP_REQUESTED',callbackBrief:{date,time:'12:00',timeZone:'America/New_York'}};
+  const delegated={id:'delegated',tenant_id:7,assigned_to:'m1',phone:'3055550146',status:'Lead',follow_up:date,account_notes_json:null};
+  const setGrant=(grantState,delegationId='delegation-a')=>{state.customers.find(c=>c.id==='delegated').account_notes_json=JSON.stringify([{source:'CALLBACK_COVERAGE_360',callbackWork:{...work,state:grantState,actorId:grantState==='DELEGATE_ACCEPTED'?'m2':'owner',delegationId}},briefing]);};
+  state.customers.push(delegated);ctx.db.customers.push({id:'delegated',tenantId:7,assignedTo:'m1',salesQueueState:'available',phone:'3055550146'});
+  const delegatedUrl='/api/v6606/crm/account-portfolios/delegated';
+  setGrant('DELEGATE_OFFERED');
+  assert.equal((await request('GET',delegatedUrl+'/call-readiness',null,'delegate')).status,403,'offer does not grant calling');
+  setGrant('DELEGATE_ACCEPTED');
+  assert.equal((await request('GET',delegatedUrl+'/call-readiness',null,'delegate')).data.liveCallAvailable,true);
+  assert.equal((await request('GET',delegatedUrl+'/call-readiness',null,'outsider')).status,403);
+  assert.equal((await request('POST',manual+'/readiness',{phone:'3055550146'},'delegate')).data.liveCallAvailable,false,'keypad cannot use delegated access');
+  registryBlocked=true;assert.equal((await request('GET',delegatedUrl+'/call-readiness',null,'delegate')).data.liveCallAvailable,false);registryBlocked=false;
+  const delegationRequest='8'.repeat(32),preparedDelegate=await request('POST',delegatedUrl+'/call-start',{requestId:delegationRequest},'delegate');assert.equal(preparedDelegate.status,200,JSON.stringify(preparedDelegate.data));
+  const dp={AttemptId:preparedDelegate.data.attemptId,From:'client:'+V3.identityFor(7,'m2'),AccountSid:sid,CallSid:'CA'+'8'.repeat(32),To:'+19998887777'};
+  setGrant('DELEGATE_REVOKED');assert.equal((await twilioPost(web,dp)).status,403,'revocation blocks prepared delegated call');
+  setGrant('DELEGATE_ACCEPTED','delegation-b');assert.equal((await twilioPost(web,dp)).status,403,'new offer cannot revive old signed attempt');
+  assert.equal((await request('POST',cancel,{attemptId:dp.AttemptId,requestId:delegationRequest},'delegate')).data.canceled,true);
+  const secondDelegate=await request('POST',delegatedUrl+'/call-start',{requestId:'9'.repeat(32)},'delegate');assert.equal(secondDelegate.status,200,JSON.stringify(secondDelegate.data));
+  const delegatedDial=await twilioPost(web,{...dp,AttemptId:secondDelegate.data.attemptId});assert.equal(delegatedDial.status,200,delegatedDial.text);assert(delegatedDial.text.includes('+13055550146'));assert(!delegatedDial.text.includes(dp.To));
+  assert.equal(state.customers.find(x=>x.id==='delegated').assigned_to,'m1');const dh=await request('GET',delegatedUrl+'/call-history',null,'delegate');assert.equal(dh.status,200);assert(dh.data.history.every(x=>x.actorId==='m2'));
+  setGrant('DELEGATE_REVOKED','delegation-b');assert.equal((await request('GET',delegatedUrl+'/call-history',null,'delegate')).status,403);
+  }
 
  }finally{
   if(server)await new Promise(resolve=>server.close(resolve));
