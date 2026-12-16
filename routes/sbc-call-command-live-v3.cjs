@@ -279,7 +279,7 @@ async function prepareAttempt(conn,x,user,identity,requestId,id,phone,authorizat
      if(m.status==='DIALING')throw Error('ANOTHER_CALL_SESSION_ACTIVE');
      if(m.status!=='PREPARED'||!Number.isFinite(Date.parse(m.expiresAt)))throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
      if(Date.parse(m.expiresAt)<=now)continue;
-     if(m.requestId===requestId&&m.customerId===id&&m.phone===phone&&Boolean(m.manual)===manual&&!replay){replay={attemptId:item.id,identity,duplicate:true};continue;}
+     if(m.requestId===requestId&&m.customerId===id&&m.phone===phone&&m.authorizationId===authorizationId&&Boolean(m.manual)===manual&&!replay){replay={attemptId:item.id,identity,duplicate:true};continue;}
      throw Error('ANOTHER_CALL_SESSION_ACTIVE');
     }
     if(replay)return replay;
