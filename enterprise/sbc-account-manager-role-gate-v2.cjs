@@ -6,7 +6,7 @@
  */
 const STATIC={
  GET:new Set(['/api/workforce/am-research-handoffs','/api/v6606/crm/account-portfolios/followup-queue','/api/workforce/feedback','/api/me','/api/v9/onboarding','/api/sbc/workforce/policy-guide','/api/v9/time/status','/api/training','/api/account-social/v1/portfolio','/api/account-social/v1/research/queue','/api/v6606/crm/account-portfolios/mine','/api/website-production/call-desk','/api/appointments','/api/sbc/sales/actions/today','/api/sbc/free-actions/today','/api/sbc/sales/profit-preview','/api/sbc/sales/checkout-handoff','/api/sbc/sales/reminders/preview','/api/sbc/journey/queue','/api/sbc/journey/reminders','/api/sbc/sales/compensation/me','/api/sbc/sales/workstation/me','/api/sbc/sales/workforce/trial/me','/api/sbc/sales/workforce/awards/me','/api/sbc/sales/workforce/academy/me','/api/sales/spanish-callbacks']),
- POST:new Set(['/api/workforce/am-research-handoffs','/api/v6606/crm/account-portfolios/replenish','/api/workforce/feedback','/api/sbc/sales/checkout-handoff','/api/logout','/api/v9/time/clock','/api/training/progress','/api/account-social/v1/posts','/api/sbc/design-briefs','/api/appointments']),
+ POST:new Set(['/api/workforce/account-handoffs','/api/workforce/am-research-handoffs','/api/v6606/crm/account-portfolios/replenish','/api/workforce/feedback','/api/sbc/sales/checkout-handoff','/api/logout','/api/v9/time/clock','/api/training/progress','/api/account-social/v1/posts','/api/sbc/design-briefs','/api/appointments']),
  PUT:new Set([])
 };
 const VALID_ID='[A-Za-z0-9][A-Za-z0-9_-]{0,119}';
