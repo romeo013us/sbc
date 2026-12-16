@@ -11,4 +11,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test test/sbc-callback-coverage-v1.test.cjs test/sbc-am-followup-phase9.test.cjs test/sbc-callback-work-v1.test.cjs test/sbc-callback-notifications-v1.test.cjs
+      - run: node --test test/sbc-callback-coverage-v1.test.cjs test/sbc-am-followup-phase9.test.cjs test/sbc-callback-work-v1.test.cjs test/sbc-callback-notifications-v1.test.cjs test/sbc-callback-payroll-v1.test.cjs

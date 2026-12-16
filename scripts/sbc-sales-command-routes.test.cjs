@@ -527,3 +527,14 @@ test('missing commission schema leaves general onboarding policy visible without
  const cross=await env.call('GET',uri,{id:'m2',tenantId:2,role:'account_manager'});assert.equal(cross.code,403);
 });
 test('closer attestation endpoint respects owner and recovery boundaries',async()=>{const env=setup(true),p='/api/owner/sales-command/closure-attribution';assert.equal((await env.call('POST',p,{id:'owner',role:'owner',tenantId:1})).code,423);assert.equal((await env.call('POST',p,{id:'m1',role:'account_manager',tenantId:1})).code,403);assert.equal(ROLE.allowed('POST',p),false);assert.equal(env.writes,0);});
+test('owner-only completed trial clock import rechecks scoped evidence on preview',async()=>{
+ const env=setup(true,null,[],[{tenant_id:1,manager_id:'m1',tier:'standard',start_day:'2020-11-02',end_day:'2020-12-01'}]);
+ env.db.settings={v9:{timeEntries:[{id:'shift1',userId:'m1',tenantId:1,mode:'calling',clockIn:'2020-11-02T15:00:00Z',clockOut:'2020-11-02T21:00:00Z',breaks:[]},{id:'shift2',userId:'m1',tenantId:1,mode:'calling',clockIn:'2020-11-02T23:30:00Z',clockOut:'2020-11-03T00:15:00Z',breaks:[]}]}};
+ const owner={id:'owner',role:'owner',tenantId:1},manager={id:'m1',role:'account_manager',tenantId:1},uri='/api/owner/sales-command/workforce/clock-reconciliation',q={managerId:'m1',periodIndex:'0'};
+ const result=await env.call('GET',uri,owner,{},q);assert.equal(result.code,200,JSON.stringify(result));const e=result.json.evidence;assert.equal(e.totalPaidMinutes,405);
+ assert.equal((await env.call('GET',uri,manager,{},q)).code,403);assert.equal(ROLE.allowed('GET',uri),false);
+ const b={...q,periodIndex:0,trainingMinutes:0,otherPaidMinutes:405,hoursReviewed:true,signedRateConfirmed:true,minutesSource:'V9_CLOCK_IMPORT',clockEvidenceHash:e.evidenceHash};
+ const preview='/api/owner/sales-command/workforce/payroll-preview';assert.equal((await env.call('POST',preview,owner,b)).json.payroll.basePayCents,3375);
+ env.db.settings.v9.timeEntries[1].clockOut='2020-11-03T00:30:00Z';
+ assert.equal((await env.call('POST',preview,owner,b)).code,422);assert.equal(env.writes,0);
+});

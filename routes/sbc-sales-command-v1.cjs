@@ -372,15 +372,36 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
   const u=(ctx.db.users||[]).find(u=>String(u.id)===m&&u.role==='account_manager'&&Number(u.tenantId??u.tenant_id)===t);
   if(!u)throw Error('INVALID_PAYROLL_WORKER');return u;
  }
- async function calculateTrialPayroll(ctx,t,m,b,pool=ctx.mysqlPool){
+ const ClockPayroll=require('../enterprise/sbc-callback-payroll-v1.cjs');
+ async function trialPeriod(ctx,t,m,b,pool=ctx.mysqlPool){
   const [rows]=await pool.query('SELECT m.tier,c.start_day,c.end_day FROM sbc_am_trial_member_v2 m JOIN sbc_am_trial_cohort_v2 c ON c.tenant_id=m.tenant_id AND c.cohort_id=m.cohort_id WHERE m.tenant_id=? AND m.manager_id=? LIMIT 1',[t,m]);
   if(rows.length!==1)throw Error('SIGNED_TRIAL_ENROLLMENT_REQUIRED');
   const row=rows[0];
   if(WORKFORCE.trialPlan({startDate:row.start_day,tiers:[row.tier]}).endDate!==row.end_day)throw Error('INVALID_TRIAL_RECORD');
+  const period=WORKFORCE.trialPayroll({tier:row.tier,startDate:row.start_day,periodIndex:b.periodIndex,trainingMinutes:0,otherPaidMinutes:0,hoursReviewed:true,signedRateConfirmed:true});
+  if(period.periodEnd>=WORKFORCE.miamiDay(new Date()))throw Error('INVALID_PAYROLL_REQUIRES_COMPLETED_PERIOD');
+  return {row,period};
+ }
+ function clockEvidence(ctx,t,m,period){return ClockPayroll.reconcile({entries:ctx.db?.settings?.v9?.timeEntries,users:ctx.db?.users,worker:payrollStaff(ctx,t,m),tenantId:t,period});}
+ async function calculateTrialPayroll(ctx,t,m,b,pool=ctx.mysqlPool){
+  const {row,period}=await trialPeriod(ctx,t,m,b,pool);
   const p=WORKFORCE.trialPayroll({tier:row.tier,startDate:row.start_day,periodIndex:b.periodIndex,trainingMinutes:b.trainingMinutes,otherPaidMinutes:b.otherPaidMinutes,hoursReviewed:b.hoursReviewed,signedRateConfirmed:b.signedRateConfirmed});
-  if(p.periodEnd>=WORKFORCE.miamiDay(new Date()))throw Error('INVALID_PAYROLL_REQUIRES_COMPLETED_PERIOD');
+  if(b.clockEvidenceHash!==undefined||b.minutesSource==='V9_CLOCK_IMPORT'){
+   if(b.minutesSource!=='V9_CLOCK_IMPORT')throw Error('CLOCK_EVIDENCE_MISMATCH');
+   const e=clockEvidence(ctx,t,m,period);ClockPayroll.verifyImport(e,b);
+   return {...p,minutesSource:'V9_CLOCK_IMPORT',clockEvidenceHash:e.evidenceHash,clockShiftCount:e.shiftCount};
+  }
   return p;
  }
+ app.get('/api/owner/sales-command/workforce/clock-reconciliation',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{const {ctx,t}=gate(req),m=CALC.id(req.query?.managerId);payrollStaff(ctx,t,m);
+   const raw=String(req.query?.periodIndex??'');if(!/^[012]$/.test(raw))throw Error('INVALID_PAY_PERIOD');
+   const {period}=await trialPeriod(ctx,t,m,{periodIndex:Number(raw)});
+   const evidence=clockEvidence(ctx,t,m,period);
+   return res.json({ok:true,readOnly:true,evidence,automaticTransfers:false});
+  }catch(e){return error(res,e)}
+ });
  app.post('/api/owner/sales-command/workforce/payroll-preview',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   try{const {ctx,t}=gate(req),b=req.body||{},m=CALC.id(b.managerId);payrollStaff(ctx,t,m);
@@ -406,7 +427,7 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    const payroll=await inTx(ctx,async conn=>{
     const p=await calculateTrialPayroll(ctx,t,m,b,conn);
     await conn.query('INSERT INTO sbc_am_base_payroll_v2 (tenant_id,manager_id,period_index,tier,period_start,period_end,training_minutes,other_paid_minutes,hourly_cents,base_pay_cents,evidence_hash,approved_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',[t,m,p.periodIndex,p.tier,p.periodStart,p.periodEnd,p.trainingMinutes,p.otherPaidMinutes,p.hourlyCents,p.basePayCents,HASH(b.evidenceReference.trim()),actor]);
-    await audit(conn,t,m,p.periodEnd.slice(0,7),'TRIAL_BASE_PAY_APPROVED',actor,{periodIndex:p.periodIndex,basePayCents:p.basePayCents,hoursOwnerReviewed:true,otherObligationsReviewed:true,legacyPayrollChecked:true});
+    await audit(conn,t,m,p.periodEnd.slice(0,7),'TRIAL_BASE_PAY_APPROVED',actor,{periodIndex:p.periodIndex,basePayCents:p.basePayCents,hoursOwnerReviewed:true,otherObligationsReviewed:true,legacyPayrollChecked:true,...(p.minutesSource==='V9_CLOCK_IMPORT'?{minutesSource:p.minutesSource,clockEvidenceHash:p.clockEvidenceHash,clockShiftCount:p.clockShiftCount}:{})});
     return p;
    });
    return res.status(201).json({ok:true,payroll,status:'APPROVED',paymentInitiated:false});
