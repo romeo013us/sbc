@@ -43,3 +43,11 @@ test('delegation receipt identity matches owner and delegate projections',()=>{
  const view=N.actorView({view:{items:[],delegatedCallbacks:[{id:'a',businessName:'Synthetic business',managerId:'jm',date,time:'18:30',commitmentId:'note1',state:'DELEGATE_OFFERED',...work}]},actor:bob,users,tenantId:1,now});
  assert.equal(view.items[0].id,record.id);
 });
+
+test('accepted delegation is reminded only to the receiving manager',()=>{
+ const work={delegateId:'bob',delegationId:'grant-a',recordedAt:'2026-12-16T22:00:00Z'};
+ const a={...item,callbackCoverage:{...item.callbackCoverage,workState:'DELEGATE_ACCEPTED',work}};
+ const alerts=N.plan({...args,items:[a]});assert.equal(alerts.length,1);assert.equal(alerts[0].recipientId,'bob');assert.equal(alerts[0].kind,'CALLBACK_UPCOMING');
+ const j=N.actorView({view:{items:[a]},actor:jm,users,tenantId:1,now});assert.equal(j.total,0);
+ const b=N.actorView({view:{items:[],delegatedCallbacks:[{id:'a',businessName:'Synthetic business',managerId:'jm',date,time:'18:30',commitmentId:'note1',state:'DELEGATE_ACCEPTED',...work}]},actor:bob,users,tenantId:1,now});assert.equal(b.items[0].id,alerts[0].id);
+});

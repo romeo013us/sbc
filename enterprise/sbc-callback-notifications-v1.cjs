@@ -61,10 +61,11 @@ function plan({items,users,tenantId,now=Date.now()}){
  return [...out.values()].sort((a,b)=>priority(a)-priority(b)||(a.date+a.time).localeCompare(b.date+b.time)||a.id.localeCompare(b.id));
 }
 function actorView({view,actor,users,tenantId,now=Date.now()}){
- const items=[...view.items];
+ const delegated=[];
  // Delegate projection includes only the current authorized task, never a full account.
- if(actor.role==='account_manager')for(const d of view.delegatedCallbacks||[])items.push({id:d.id,businessName:d.businessName,managerId:d.managerId,dueDate:d.date,callbackBrief:{date:d.date,time:d.time},callbackCoverage:{commitmentId:d.commitmentId,workState:d.state,schedule:d.schedule,work:{delegateId:String(actor.id),delegationId:d.delegationId,recordedAt:d.recordedAt}}});
- const result=plan({items,users,tenantId,now}).filter(n=>actor.role==='owner'?n.recipientRole==='owner':n.recipientRole==='account_manager'&&n.recipientId===String(actor.id));
+ if(actor.role==='account_manager')for(const d of view.delegatedCallbacks||[])delegated.push({id:d.id,businessName:d.businessName,managerId:d.managerId,dueDate:d.date,callbackBrief:{date:d.date,time:d.time,scheduledAt:d.scheduledAt},callbackCoverage:{commitmentId:d.commitmentId,workState:d.state,work:{delegateId:String(actor.id),delegationId:d.delegationId,recordedAt:d.recordedAt}}});
+ const own=plan({items:view.items,users,tenantId,now}),extra=plan({items:delegated,users,tenantId,now});
+ const result=[...new Map([...own,...extra].filter(n=>actor.role==='owner'?n.recipientRole==='owner':n.recipientRole==='account_manager'&&n.recipientId===String(actor.id)).map(n=>[n.id,n])).values()];
  return {source:'CURRENT_CRM_COMMITMENTS',asOf:new Date(now).toISOString(),total:result.length,items:result.slice(0,100).map(({id,accountId,businessName,date,time,kind,message})=>({id,accountId,businessName,date,time,kind,message})),truncated:result.length>100,contactSent:false};
 }
 // Only current, already-scoped projected IDs may receive historical readback.
