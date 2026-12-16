@@ -119,7 +119,7 @@ function completion({row,customer,actor,tenantId,body,now=Date.now(),users}){
  return {previousDate:due,note,actorId:String(actor.id),managerId:assigned(row),completedAt:new Date(now).toISOString(),contactSent:false,phoneCallPlaced:false,...CallbackCoverage.attribution({managerId:assigned(row),actorId:String(actor.id)}),callbackWork:callbackCoverage.work||null};
 }
 // Minimal delegated-task projection, not a second CRM portfolio.
-function delegatedTasks({rows,customers,users,tenantId,actor,now=Date.now()}){
+function delegatedTasks({rows,customers,users,tenantId,actor,now=Date.now(),rosters}){
  if(!Array.isArray(rows)||rows.length>500||!Array.isArray(customers)||!Array.isArray(users))throw Error('DELEGATION_EVIDENCE_UNAVAILABLE');
  const cache=new Map();for(const c of customers)if(tenantOf(c)===Number(tenantId)){const id=String(c.id);cache.set(id,cache.has(id)?null:c);}
  const seen=new Set(),tasks=[];
@@ -127,7 +127,7 @@ function delegatedTasks({rows,customers,users,tenantId,actor,now=Date.now()}){
   const id=String(r.id||'');if(!id||seen.has(id)||Number(r.tenant_id)!==Number(tenantId))throw Error('DELEGATION_SCOPE_UNCONFIRMED');seen.add(id);
   const work=CallbackCoverage.delegation(r,actor,tenantId,users,now);if(!work||hold(r,cache.get(id),Number(tenantId),now))continue;
   const brief=lastCallbackBrief(r,work.date);if(!brief)continue;
-  tasks.push({id,businessName:String(r.business_name||id).slice(0,220),managerId:work.managerId,date:work.date,time:work.time,commitmentId:work.commitmentId,state:work.state,expired:work.expired,withinCallWindow:work.withinCallWindow,product:brief.product,nextAction:brief.nextAction,contactAuthorized:false});
+  tasks.push({id,businessName:String(r.business_name||id).slice(0,220),managerId:work.managerId,date:work.date,time:work.time,commitmentId:work.commitmentId,state:work.state,delegationId:work.delegationId,recordedAt:work.recordedAt,schedule:CallbackCoverage.rosterFor(rosters,work.managerId,work.date),expired:work.expired,withinCallWindow:work.withinCallWindow,product:brief.product,nextAction:brief.nextAction,contactAuthorized:false});
  }
  return tasks.sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
 }

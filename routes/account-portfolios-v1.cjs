@@ -636,6 +636,7 @@ function register(app,{auth,getContext}){
  // Phase 9 — canonical CRM follow-up date, no second task store.
  const Followup=require('../enterprise/sbc-am-followup-v1.cjs');
  const CallbackWork=require('../enterprise/sbc-callback-coverage-v1.cjs');
+ const CallbackNotices=require('../enterprise/sbc-callback-notifications-v1.cjs');
  async function readCallbackRosters(conn,tenant,uid=null){
   const [rows]=await conn.query("SELECT id,tenant_id,meta_json FROM sbc_activities WHERE tenant_id=? AND activity_type=?"+(uid===null?'':" AND JSON_UNQUOTE(JSON_EXTRACT(CASE WHEN JSON_VALID(meta_json) THEN meta_json ELSE '{}' END,'$.managerId'))=?")+" ORDER BY id ASC LIMIT 2001",uid===null?[tenant,'callback_roster_360']:[tenant,'callback_roster_360',uid]);
   return CallbackWork.rosterIndex(rows,tenant);
@@ -685,6 +686,7 @@ function register(app,{auth,getContext}){
     data.callbackWorkReview=CallbackWork.workReview({rows,...evidence});
     data.unlinkedCallbackWorkReview=CallbackWork.unlinkedWorkReview({linked:data.callbackWorkReview,...evidence,rosters});
    }
+   data.callbackNotifications=CallbackNotices.actorView({view:data,actor,users:x.ctx.db?.users,tenantId:x.tenant});
    return res.json({ok:true,data});
   }catch{return fail(res,503,'FOLLOWUP_QUEUE_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
  });
