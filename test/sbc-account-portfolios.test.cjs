@@ -722,3 +722,21 @@ test('workflow alerts remain role and current assignment scoped without message 
  assert.equal(P.taskAlerts([task],2,people[0],people,Date.now(),new Set(['c1'])).length,0);
  assert.equal(P.taskAlerts([{...task,status:'Open'}],1,people[2],people)[0].kind,'research_assignment');
 });
+
+test('workday closeout distinguishes internal review from outreach and unavailable sources',()=>{
+ const R=require('../enterprise/sbc-am-workday-360.cjs');
+ const accounts=[{id:'a',status:'Lead',followUp:'2026-12-15',callQueueEligible:true,callQueueReason:'READY',activity:{complete:true,last:null}},{id:'b',status:'Lead',followUp:'2026-12-15',doNotContact:true,callQueueReason:'CONTACT_RESTRICTED',activity:{complete:true,last:null}},{id:'c',status:'Lead',followUp:'2026-12-16',callQueueReason:'LANGUAGE_REVIEW',activity:{complete:false,last:null}}];
+ const p=R.closeout(accounts,'2026-12-15');
+ assert.equal(p.dueReview,1);assert.equal(p.restrictedDue,1);assert.equal(p.upcoming,1);assert.equal(p.historyComplete,false);
+ assert.equal(p.collectedCents,null);assert.equal(p.contactAuthorized,false);
+ const audit=R.integrationAudit({portfolio:'verified',history:false,research:'ready',social:'unavailable',refill:'not_checked',messaging:'unknown'});
+ assert.equal(audit.status,'REVIEW_REQUIRED');assert.equal(audit.certified,false);assert.equal(audit.checks.social,'UNAVAILABLE');assert.equal(audit.checks.history,'PARTIAL');
+});
+test('social review preparation validates content without granting social access',()=>{
+ const R=require('../enterprise/sbc-am-workday-360.cjs');
+ const input={platform:'facebook',caption:'Visit our business to learn about our services.',mediaUrl:'',ctaUrl:'https://example.com/'};
+ assert.match(R.socialReviewNote(input),/Internal social content review/);
+ assert.throws(()=>R.socialReviewNote({...input,platform:'instagram'}));
+ assert.throws(()=>R.socialReviewNote({...input,ctaUrl:'javascript:alert(1)'}));
+ assert.throws(()=>R.socialReviewNote({...input,publish:true}));
+});
