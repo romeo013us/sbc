@@ -175,8 +175,15 @@
 /* Phase 9 — authoritative CRM commitments, separate from legacy delivery tasks. */
 function bindFollowup360(){
  const host=$('sbcAmFollowup360Results'),refreshBtn=$('sbcAmFollowup360Refresh');if(!host||!refreshBtn)return;
- let epoch=0,loading=false;
+ let epoch=0,loading=false,reminderRows=[];
+ const reminder=document.createElement('p');reminder.setAttribute('role','status');reminder.className='muted';host.before(reminder);
+ function paintCallbackReminder(){if(state.view!=='followups'||state.portfolioStatus!=='verified'||loading||!reminderRows.length){reminder.textContent='';return;}
+  const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));const current=Date.parse(p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute+':00Z');
+  const due=reminderRows.filter(x=>{const t=Date.parse(x.dueDate+'T'+x.callbackBrief.time+':00Z');return Number.isFinite(t)&&t>=current&&t<=current+30*60000;});reminder.textContent=due.length?'Callback reminder (loaded CRM snapshot; refresh to confirm): '+due.map(x=>x.businessName+' at '+x.callbackBrief.time+' ET').join(' · '):'';
+ }
+ setInterval(paintCallbackReminder,30000);
  async function refresh(){
+  reminderRows=[];reminder.textContent='';
   const n=++epoch;if(state.portfolioStatus!=='verified'||!['owner','account_manager'].includes(state.role)){host.textContent='Verified owner or Account Manager portfolio required.';return;}
   const role=state.role;
   loading=true;refreshBtn.disabled=true;host.textContent='Reading current CRM commitments…';
@@ -201,9 +208,10 @@ function bindFollowup360(){
      '<p><strong>Next action:</strong> '+escapeHtml(brief.nextAction||'Confirm decision-maker and discovery')+'</p><p class="muted">Recorded by '+escapeHtml(brief.recordedBy||'SBC team')+' · callback request, not a confirmed appointment.</p>':'<p class="muted">No structured callback brief recorded for this commitment.</p>';
     return '<article class="account-card"><strong>'+escapeHtml(a.businessName)+'</strong><p>'+escapeHtml(label[a.priority]||'Quote-stage review')+' · '+escapeHtml(a.dueDate||'No commitment date')+' · '+escapeHtml(a.stage)+' · '+escapeHtml(names.get(String(a.managerId))||'Assigned manager')+'</p>'+detail+workPanel+
      (owned.has(String(a.id))?'<button type="button" class="button secondary" data-am-open="'+escapeHtml(a.id)+'">Open account</button>':'<p class="muted">Open this business from the owner CRM; it is outside the loaded account list.</p>')+
-     (role==='account_manager'&&a.dueDate&&work!=='OWNER_ACCEPTED'?'<button type="button" class="button secondary" data-followup-complete="'+escapeHtml(a.id)+'" data-expected-date="'+escapeHtml(a.dueDate)+'">Mark resolved</button>':'')+'</article>';
+     (role==='account_manager'&&a.dueDate&&work!=='OWNER_ACCEPTED'?'<button type="button" class="button secondary" data-followup-complete="'+escapeHtml(a.id)+'" data-expected-date="'+escapeHtml(a.dueDate)+'" data-expected-commitment="'+key+'">Mark resolved</button>':'')+'</article>';
    };
    const due=rows.filter(a=>a.priority!=='upcoming'),upcoming=rows.filter(a=>a.priority==='upcoming');
+   reminderRows=rows.filter(a=>a.callbackBrief?.time&&a.callbackCoverage?.workState!=='OWNER_ACCEPTED');
    host.innerHTML='<p><strong>'+escapeHtml(d.today)+' · Miami business date</strong> · '+escapeHtml(d.counts.overdue)+' overdue · '+escapeHtml(d.counts.dueToday)+' due today · '+escapeHtml(d.counts.upcoming)+' upcoming · '+escapeHtml(d.counts.held)+' held</p>'+
     '<h4>Due commitments</h4>'+(due.length?due.map(card).join(''):'<p>No due commitments in your loaded accounts.</p>')+
     '<details><summary>Upcoming · '+upcoming.length+'</summary>'+upcoming.map(card).join('')+'</details>'+
@@ -212,13 +220,13 @@ function bindFollowup360(){
     '<p class="muted">One current CRM commitment per account. Review and resolve only after the agreed action is actually complete. No calls or messages are sent.</p>'+
     (rows.length+quote.length+held.length!==d.items.length+d.unscheduledQuotes.length+d.held.length?'<p>Some records are outside the loaded workspace. Refresh your portfolio or ask the owner to review coverage.</p>':'');
   }catch(e){if(current())host.textContent='Follow-up queue unavailable: '+String(e.message||e)+'. Missing data is not zero work.';}
-  finally{if(n===epoch){loading=false;refreshBtn.disabled=false;}}
+  finally{if(n===epoch){loading=false;refreshBtn.disabled=false;paintCallbackReminder();}}
  }
  refreshBtn.addEventListener('click',refresh);
  host.addEventListener('click',async e=>{
   const c=e.target.closest('button[data-callback-action]');
   if(c){if(loading||state.role!=='account_manager'||state.portfolioStatus!=='verified'||window.SBCCallCommandLiveV3?.isBusy())return;
-   c.disabled=true;try{const body={action:c.dataset.callbackAction,commitmentId:c.dataset.commitment};if(body.action==='link_shift'){const clock=await api('/api/v9/time/status');if(!clock?.open?.id)throw Error('Clock in using My Time Clock before linking');body.shiftId=String(clock.open.id);}
+   c.disabled=true;try{const body={action:c.dataset.callbackAction,commitmentId:c.dataset.commitment};if(body.action==='link_shift'){const response=await fetch('/api/v9/time/status',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});const clock=await response.json();if(!response.ok||!clock?.open?.id)throw Error('Clock in using My Time Clock before linking');body.shiftId=String(clock.open.id);}
     const r=await salesJson('/api/v6606/crm/account-portfolios/'+encodeURIComponent(c.dataset.callbackId)+'/callback-coverage',{method:'POST',body});if(r.durable!==true)throw Error('CALLBACK_SAVE_UNCONFIRMED');message('Callback coverage saved.');await refresh();
    }catch(err){message('Callback coverage not confirmed: '+err.message,true);}finally{c.disabled=false;}return;}
   const b=e.target.closest('button[data-followup-complete]');if(!b||loading||state.portfolioStatus!=='verified'||state.role!=='account_manager'||window.SBCCallCommandLiveV3?.isBusy())return;
@@ -227,7 +235,7 @@ function bindFollowup360(){
   if(note===null||!note.trim())return;
   b.disabled=true;
   try{
-   const result=await salesJson('/api/v6606/crm/account-portfolios/'+encodeURIComponent(account.id)+'/follow-up-complete',{method:'POST',body:{expectedDate:date,note:note.trim()}});
+   const result=await salesJson('/api/v6606/crm/account-portfolios/'+encodeURIComponent(account.id)+'/follow-up-complete',{method:'POST',body:{expectedDate:date,note:note.trim(),...(b.dataset.expectedCommitment?{expectedCommitmentId:b.dataset.expectedCommitment}:{})}});
    if(result.durable!==true||result.contactSent!==false||result.followUp!==null)throw Error('FOLLOWUP_SAVE_UNCONFIRMED');
    if(state.portfolioStatus!=='verified'||!state.accounts.includes(account))return;
    account.followUp=null;renderAccountGrid();renderProfessionalWorkspace();void loadRevenueActions();message('Follow-up resolved and audited. No customer message sent.');await refresh();

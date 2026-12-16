@@ -72,13 +72,15 @@ function build({rows,customers,users,tenantId,managerId=null,now=Date.now()}){
 function completion({row,customer,actor,tenantId,body,now=Date.now()}){
  const tenant=Number(tenantId);
  if(!row||Number(row.tenant_id)!==tenant||!actor?.id||!['owner','account_manager'].includes(actor.role)||actor.active===false||(actor.role==='account_manager'&&assigned(row)!==String(actor.id)))throw Error('FOLLOWUP_SCOPE_DENIED');
- if(!body||Object.keys(body).some(k=>!['expectedDate','note'].includes(k)))throw Error('FOLLOWUP_INPUT_INVALID');
+ if(!body||Object.keys(body).some(k=>!['expectedDate','note','expectedCommitmentId'].includes(k)))throw Error('FOLLOWUP_INPUT_INVALID');
  const due=dueDate(row.follow_up);
  if(!due||body.expectedDate!==due)throw Error('FOLLOWUP_DATE_CHANGED');
  const note=typeof body.note==='string'?body.note.trim():'';
  if(!note||note.length>500||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(note))throw Error('FOLLOWUP_NOTE_REQUIRED');
  if(hold(row,customer,tenant,now))throw Error('FOLLOWUP_INTERNAL_REVIEW_REQUIRED');
  const callbackCoverage=CallbackCoverage.current(row,due,lastCallbackBrief(row,due));
+ if(body.expectedCommitmentId!=null&&body.expectedCommitmentId!==callbackCoverage.commitmentId)throw Error('CALLBACK_COMMITMENT_CHANGED');
+ if(callbackCoverage.ownerAccepted&&actor.role!=='owner')throw Error('OWNER_CALLBACK_ACCEPTED');
  return {previousDate:due,note,actorId:String(actor.id),managerId:assigned(row),completedAt:new Date(now).toISOString(),contactSent:false,phoneCallPlaced:false,...CallbackCoverage.attribution({managerId:assigned(row),actorId:String(actor.id)}),callbackWork:callbackCoverage.work||null};
 }
 module.exports={build,completion,day,dueDate,callbackBrief,lastCallbackBrief};

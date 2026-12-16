@@ -36,7 +36,7 @@ function outside(date,time){
  return day===0||day===6||v<600||v>=960;
 }
 function current(row,date,brief){
- const base=coverage(brief),c=commitment(row,date),managerId=String(row.assigned_to||'');
+ const base=coverage(brief),managerId=String(row.assigned_to||'');let c;try{c=commitment(row,date);}catch{return {...base,commitmentId:null,requestAvailable:false,workState:'EVIDENCE_UNREADABLE'};}
  if(!c)return {...base,commitmentId:null,requestAvailable:false};
  const event=notesOf(row).find(n=>n.source==='CALLBACK_COVERAGE_360'&&n.callbackWork?.commitmentId===c.id&&n.callbackWork?.managerId===managerId)?.callbackWork;
  const state=event?.state||'NONE';
@@ -72,7 +72,8 @@ function workReview({rows,users,timeEntries,tenantId}){
  const tid=Number(tenantId),result=new Map();
  for(const row of rows){
   if(Number(row.tenant_id)!==tid)continue;
-  for(const n of notesOf(row)){
+  let notes;try{notes=notesOf(row);}catch{continue;}
+  for(const n of notes){
    const w=n.source==='CALLBACK_COVERAGE_360'&&n.callbackWork;
    if(!w||w.state!=='SHIFT_LINKED'||!w.shiftId||!w.managerId)continue;
    const key=w.managerId+'|'+w.shiftId;
