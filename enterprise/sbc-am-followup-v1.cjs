@@ -75,7 +75,7 @@ function hold(r,c,tenant,now){
  if(c.preferredContactLanguage==='es'||['spanish_callback','callback_assigned'].includes(String(c.salesQueueState||'')))return 'LANGUAGE_WORKFLOW_REVIEW';
  return '';
 }
-function build({rows,customers,users,tenantId,managerId=null,now=Date.now()}){
+function build({rows,customers,users,tenantId,managerId=null,now=Date.now(),rosters}){
  const tenant=Number(tenantId),today=day(now);
  if(!Number.isSafeInteger(tenant)||tenant<1||!Array.isArray(rows)||rows.length>5000||!Array.isArray(customers)||!Array.isArray(users))throw Error('FOLLOWUP_COVERAGE_UNCONFIRMED');
  const staff=new Map(),cache=new Map(),seen=new Set();
@@ -92,7 +92,7 @@ function build({rows,customers,users,tenantId,managerId=null,now=Date.now()}){
   if(!manager){if(r.follow_up||quote)outsideActivePortfolio++;continue;}
   if(!r.follow_up&&!quote)continue;
   const base={id,businessName:String(r.business_name||id).slice(0,220),managerId:assigned(r),dueDate:due,stage:String(r.status||'').slice(0,60),quoteStage:quote,callbackBrief:lastCallbackBrief(r,due)};
-  base.callbackCoverage=CallbackCoverage.current(r,due,base.callbackBrief);
+  base.callbackCoverage=CallbackCoverage.current(r,due,base.callbackBrief,CallbackCoverage.rosterFor(rosters,assigned(r),due||today));
   const reason=hold(r,cache.get(id),tenant,now)||(r.follow_up&&!due?'INVALID_FOLLOWUP_DATE':'');
   const inc=k=>{counts[k]++;manager[k]++;};
   if(reason){inc('held');held.push({...base,reason});continue;}
@@ -100,7 +100,7 @@ function build({rows,customers,users,tenantId,managerId=null,now=Date.now()}){
   const key=due<today?'overdue':due===today?'dueToday':'upcoming';inc(key);items.push({...base,priority:key,ownerReview:key==='overdue'});
  }
  items.sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||(a.callbackBrief?.time||'99:99').localeCompare(b.callbackBrief?.time||'99:99')||a.id.localeCompare(b.id));
- return {schema:'SBC_AM_FOLLOWUP_V1',today,timeZone:'America/New_York',counts,managers:[...byManager.values()],items,held,unscheduledQuotes,outsideActivePortfolio,readOnly:true,contactAuthorized:false,contactSent:false,aiCostCents:0};
+ return {schema:'SBC_AM_FOLLOWUP_V1',today,timeZone:'America/New_York',counts,managers:[...byManager.values()],items,held,unscheduledQuotes,outsideActivePortfolio,schedules:[...byManager.values()].map(m=>({managerId:m.managerId,current:CallbackCoverage.rosterFor(rosters,m.managerId,today),future:(rosters?.get(m.managerId)||[]).filter(s=>s.effectiveDate>today).filter((s,i,a)=>i===a.findIndex(x=>x.effectiveDate===s.effectiveDate)).slice(0,50)})),readOnly:true,contactAuthorized:false,contactSent:false,aiCostCents:0};
 }
 function completion({row,customer,actor,tenantId,body,now=Date.now()}){
  const tenant=Number(tenantId);

@@ -1,15 +1,54 @@
 'use strict';
 // Advisory coverage for the current standard AM schedule; not call or payroll authority.
-function coverage(brief){
- const result=status=>({status,timeZone:'America/New_York',extraWorkApproved:false,ownerAccepted:false,contactAuthorized:false,standardScheduleOnly:true});
+const DEFAULT_ROSTER=Object.freeze({effectiveDate:null,revision:0,days:Object.freeze([1,2,3,4,5]),start:'10:00',end:'16:00',breakStart:'13:00',breakEnd:'13:30',source:'STANDARD_REFERENCE'});
+const minute=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
+const clockTime=t=>typeof t==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(t);
+const validDay=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
+function validateRoster(v){
+ if(!v||!validDay(v.effectiveDate)||!Number.isSafeInteger(v.revision)||v.revision<1||!Array.isArray(v.days)||!v.days.length||v.days.length>7||v.days.some(d=>!Number.isInteger(d)||d<0||d>6)||new Set(v.days).size!==v.days.length||!clockTime(v.start)||!clockTime(v.end)||minute(v.start)>=minute(v.end))throw Error('CALLBACK_ROSTER_INVALID');
+ const bs=v.breakStart||'',be=v.breakEnd||'';
+ if((bs||be)&&(!clockTime(bs)||!clockTime(be)||minute(bs)<minute(v.start)||minute(be)>minute(v.end)||minute(bs)>=minute(be)))throw Error('CALLBACK_ROSTER_INVALID');
+ return {effectiveDate:v.effectiveDate,revision:v.revision,days:[...v.days].sort((a,b)=>a-b),start:v.start,end:v.end,breakStart:bs,breakEnd:be,source:'OWNER_SCHEDULE'};
+}
+function rosterIndex(rows,tenantId){
+ if(!Array.isArray(rows)||rows.length>2000)throw Error('CALLBACK_ROSTER_EVIDENCE_UNAVAILABLE');
+ const index=new Map(),seen=new Set();
+ for(const r of rows){
+  if(Number(r.tenant_id)!==Number(tenantId))throw Error('CALLBACK_ROSTER_SCOPE_INVALID');
+  const m=typeof r.meta_json==='string'?JSON.parse(r.meta_json):r.meta_json;
+  if(!m||typeof m.managerId!=='string'||!m.managerId)throw Error('CALLBACK_ROSTER_EVIDENCE_UNAVAILABLE');
+  const value=validateRoster(m),key=JSON.stringify([m.managerId,value.effectiveDate,value.revision]);
+  if(seen.has(key))throw Error('CALLBACK_ROSTER_REVISION_CONFLICT');seen.add(key);
+  if(!index.has(m.managerId))index.set(m.managerId,[]);
+  index.get(m.managerId).push(value);
+ }
+ for(const a of index.values())a.sort((x,y)=>y.effectiveDate.localeCompare(x.effectiveDate)||y.revision-x.revision);
+ return index;
+}
+function rosterFor(index,managerId,date){
+ return index?.get(String(managerId))?.find(x=>validDay(date)&&x.effectiveDate<=date)||DEFAULT_ROSTER;
+}
+function outsideRoster(date,time,roster=DEFAULT_ROSTER){
+ const day=new Date(date+'T00:00:00Z').getUTCDay(),v=minute(time);
+ return !roster.days.includes(day)||v<minute(roster.start)||v>=minute(roster.end);
+}
+function rosterChange(body,history,today){
+ if(!body||Object.keys(body).some(k=>!['managerId','effectiveDate','expectedRevision','days','start','end','breakStart','breakEnd','confirm'].includes(k))||body.confirm!=='OWNER_CONFIRMED_CALLBACK_SCHEDULE'||!validDay(today)||!validDay(body.effectiveDate)||body.effectiveDate<=today||!Number.isSafeInteger(body.expectedRevision)||body.expectedRevision<0)throw Error('CALLBACK_ROSTER_FUTURE_DATE_REQUIRED');
+ const prior=(history||[]).find(x=>x.effectiveDate===body.effectiveDate);
+ if((prior?.revision||0)!==body.expectedRevision)throw Error('CALLBACK_ROSTER_REVISION_CONFLICT');
+ return validateRoster({...body,revision:body.expectedRevision+1});
+}
+
+function coverage(brief,roster=DEFAULT_ROSTER){
+ const result=status=>({status,timeZone:'America/New_York',extraWorkApproved:false,ownerAccepted:false,contactAuthorized:false,standardScheduleOnly:roster.source==='STANDARD_REFERENCE',schedule:roster});
  const date=brief?.date,time=brief?.time;
  if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||typeof time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)||(brief.timeZone&&brief.timeZone!=='America/New_York'))return result('TIME_REVIEW_REQUIRED');
  const d=new Date(date+'T00:00:00Z');
  if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==date)return result('TIME_REVIEW_REQUIRED');
  if(brief.responsibility==='owner_help')return result('OWNER_ASSISTANCE_REQUESTED');
  if(brief.responsibility!==undefined&&brief.responsibility!=='manager')return result('TIME_REVIEW_REQUIRED');
- const [h,m]=time.split(':').map(Number),minutes=h*60+m;
- return result(d.getUTCDay()>=1&&d.getUTCDay()<=5&&minutes>=600&&minutes<960&&(minutes<780||minutes>=810)?'STANDARD_SHIFT':'COVERAGE_REQUIRED');
+ const minutes=minute(time),inBreak=roster.breakStart&&minutes>=minute(roster.breakStart)&&minutes<minute(roster.breakEnd);
+ return result(!outsideRoster(date,time,roster)&&!inBreak?'STANDARD_SHIFT':'COVERAGE_REQUIRED');
 }
 function attribution({managerId,actorId}={}){
  if(typeof managerId!=='string'||!managerId.trim()||typeof actorId!=='string'||!actorId.trim())throw Error('CALLBACK_ATTRIBUTION_UNVERIFIED');
@@ -31,27 +70,24 @@ function local(ms){
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(ms);
  const v=Object.fromEntries(parts.map(p=>[p.type,p.value]));return {date:v.year+'-'+v.month+'-'+v.day,time:v.hour+':'+v.minute,minute:Number(v.hour)*60+Number(v.minute)};
 }
-function outside(date,time){
- const day=new Date(date+'T00:00:00Z').getUTCDay(),[h,m]=time.split(':').map(Number),v=h*60+m;
- return day===0||day===6||v<600||v>=960;
-}
-function current(row,date,brief){
- const base=coverage(brief),managerId=String(row.assigned_to||'');let c;try{c=commitment(row,date);}catch{return {...base,commitmentId:null,requestAvailable:false,workState:'EVIDENCE_UNREADABLE'};}
+function outside(date,time,roster=DEFAULT_ROSTER){return outsideRoster(date,time,roster);}
+function current(row,date,brief,roster=DEFAULT_ROSTER){
+ const base=coverage(brief,roster),managerId=String(row.assigned_to||'');let c;try{c=commitment(row,date);}catch{return {...base,commitmentId:null,requestAvailable:false,workState:'EVIDENCE_UNREADABLE'};}
  if(!c)return {...base,commitmentId:null,requestAvailable:false};
  const event=notesOf(row).find(n=>n.source==='CALLBACK_COVERAGE_360'&&n.callbackWork?.commitmentId===c.id&&n.callbackWork?.managerId===managerId)?.callbackWork;
  const state=event?.state||'NONE';
- return {...base,commitmentId:c.id,requestAvailable:base.status==='COVERAGE_REQUIRED'&&outside(date,brief.time)&&['NONE','DECLINED'].includes(state),workState:state,extraWorkApproved:state==='APPROVED'||state==='SHIFT_LINKED',ownerAccepted:state==='OWNER_ACCEPTED',shiftId:event?.shiftId||null,work:event||null};
+ return {...base,commitmentId:c.id,requestAvailable:base.status==='COVERAGE_REQUIRED'&&outside(date,brief.time,roster)&&['NONE','DECLINED'].includes(state),workState:state,extraWorkApproved:state==='APPROVED'||state==='SHIFT_LINKED',ownerAccepted:state==='OWNER_ACCEPTED',shiftId:event?.shiftId||null,work:event||null};
 }
-function transition({row,date,brief,actor,tenantId,body,users,timeEntries,now=Date.now()}){
+function transition({row,date,brief,actor,tenantId,body,users,timeEntries,now=Date.now(),roster=DEFAULT_ROSTER}){
  const tid=Number(tenantId),managerId=String(row?.assigned_to||''),actorId=String(actor?.id||'');
  if(!row||Number(row.tenant_id)!==tid||!actorId||Number(actor.tenantId??actor.tenant_id)!==tid||actor.active===false||!['owner','account_manager'].includes(actor.role)||(actor.role==='account_manager'&&actorId!==managerId))throw Error('CALLBACK_SCOPE_DENIED');
  if(!body||Object.keys(body).some(k=>!['action','commitmentId','shiftId'].includes(k)))throw Error('CALLBACK_INPUT_INVALID');
- const c=current(row,date,brief),action=body.action;
+ const c=current(row,date,brief,roster),action=body.action;
  if(!c.commitmentId||body.commitmentId!==c.commitmentId)throw Error('CALLBACK_COMMITMENT_CHANGED');
  const previous=c.workState,at=local(now),future=date+'T'+brief.time>at.date+'T'+at.time;
  let state,shiftId=null;
  if(action==='request'&&actor.role==='account_manager'&&c.requestAvailable&&future)state='REQUESTED';
- else if(action==='approve'&&actor.role==='owner'&&previous==='REQUESTED'&&future)state='APPROVED';
+ else if(action==='approve'&&actor.role==='owner'&&previous==='REQUESTED'&&future&&c.status==='COVERAGE_REQUIRED'&&outside(date,brief.time,roster))state='APPROVED';
  else if(action==='decline'&&actor.role==='owner'&&['REQUESTED','APPROVED'].includes(previous))state='DECLINED';
  else if(action==='accept_owner'&&actor.role==='owner'&&['COVERAGE_REQUIRED','OWNER_ASSISTANCE_REQUESTED'].includes(c.status)&&!['SHIFT_LINKED','OWNER_ACCEPTED'].includes(previous)&&future)state='OWNER_ACCEPTED';
  else if(action==='link_shift'&&actor.role==='account_manager'&&previous==='APPROVED'){
@@ -61,7 +97,7 @@ function transition({row,date,brief,actor,tenantId,body,users,timeEntries,now=Da
   if(open?.length!==1||String(open[0].id)!==body.shiftId||open[0].mode!=='calling'||open[0].activeBreak)throw Error('CALLBACK_SHIFT_UNVERIFIED');
   const start=Date.parse(open[0].clockIn);if(!Number.isFinite(start)||start>now)throw Error('CALLBACK_SHIFT_UNVERIFIED');
   const when=local(start),[h,m]=brief.time.split(':').map(Number);
-  if(when.date!==date||!outside(when.date,when.time)||Math.abs(when.minute-h*60-m)>120)throw Error('CALLBACK_SHIFT_OUTSIDE_WINDOW');
+  if(when.date!==date||!outside(when.date,when.time,roster)||Math.abs(when.minute-h*60-m)>120)throw Error('CALLBACK_SHIFT_OUTSIDE_WINDOW');
   state='SHIFT_LINKED';shiftId=String(open[0].id);
  }else throw Error('CALLBACK_ACTION_NOT_ALLOWED');
  return {commitmentId:c.commitmentId,managerId,actorId,state,date,time:brief.time,timeZone:'America/New_York',shiftId,recordedAt:new Date(now).toISOString(),contactAuthorized:false,paymentInitiated:false,commissionAwarded:false};
@@ -90,7 +126,7 @@ function workReview({rows,users,timeEntries,tenantId}){
 }
 // Identify unlinked after-hours clock records independently of callback notes.
  // Never suppress actual worked time because approval or linkage is missing.
-function unlinkedWorkReview({linked,users,timeEntries,tenantId,now=Date.now()}){
+function unlinkedWorkReview({linked,users,timeEntries,tenantId,now=Date.now(),rosters}){
  const tid=Number(tenantId),days=30,from=now-days*86400000;
  if(!Array.isArray(linked)||!Array.isArray(users)||!Array.isArray(timeEntries)||!Number.isFinite(now)||!Number.isSafeInteger(tid)||tid<1)return {status:'TIME_EVIDENCE_UNAVAILABLE',days,items:[],complete:false};
  const keys=new Set(linked.map(x=>JSON.stringify([x.managerId,x.shiftId]))),items=[],issues=[];
@@ -103,7 +139,7 @@ function unlinkedWorkReview({linked,users,timeEntries,tenantId,now=Date.now()}){
    if(!id||ids.has(id)){issues.push({managerId:String(worker.id),reason:'SHIFT_ID_INVALID_OR_DUPLICATE'});continue;}ids.add(id);
    if(!Number.isFinite(start)||start>now){issues.push({managerId:String(worker.id),reason:'SHIFT_START_UNVERIFIED'});continue;}
    if(start<from||keys.has(JSON.stringify([String(worker.id),id])))continue;
-   const when=local(start);if(!outside(when.date,when.time))continue;
+   const when=local(start);if(!outside(when.date,when.time,rosterFor(rosters,worker.id,when.date)))continue;
    const summary=e.clockOut?Shift.summarize(e,now):null;
    const end=Date.parse(e.clockOut||'');
    const overlaps=entries.some(o=>o!==e&&Number.isFinite(Date.parse(o.clockIn))&&Math.max(start,Date.parse(o.clockIn))<Math.min(e.clockOut?end:now,o.clockOut?Date.parse(o.clockOut):now));
@@ -132,4 +168,4 @@ function creditClosure(attestation,{managerId,confirmation,termsEvidence}={}){
  }
  return {status:'MANAGER_CLOSER_ATTESTED',actualCloser:attestation.actualCloser};
 }
-module.exports=Object.freeze({coverage,attribution,current,transition,workReview,unlinkedWorkReview,saleClosure,creditClosure});
+module.exports=Object.freeze({coverage,attribution,current,transition,workReview,unlinkedWorkReview,saleClosure,creditClosure,DEFAULT_ROSTER,rosterIndex,rosterFor,rosterChange,validateRoster});

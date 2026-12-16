@@ -45,6 +45,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
      }
      return [[...groups.values()],[]];
     }
+    if(sql.startsWith('SELECT id,tenant_id,meta_json FROM sbc_activities')&&params[1]==='callback_roster_360')return [events.filter(e=>e.source==='OWNER_SCHEDULE'&&(params.length===2||e.managerId===params[2])).map(e=>({tenant_id:params[0],meta_json:JSON.stringify(e)})),[]];
     if(sql.startsWith('SELECT id,business_name,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers')){
      return [working.filter(c=>c.tenant_id===params[0]&&(params.length===1||c.assigned_to===params[1])).map(c=>({...c,business_name:c.business_name||c.id})),[]];
     }
@@ -118,6 +119,8 @@ test('owner assigns batches, customer relationship persists, transfers are audit
  const pre='/api/v6606/crm/account-portfolios';
  try{
   assert.equal((await call('GET',pre+'/summary',null,'guest')).status,401);
+  assert.equal((await call('POST',pre+'/callback-schedule',{managerId:'m1'},'m1')).status,403);
+  assert.equal((await call('POST',pre+'/callback-schedule',{managerId:'foreign'})).status,403);
   assert.equal((await call('GET',pre+'/summary',null,'m1')).status,403);
   assert.equal((await call('GET',pre+'/allocation-preview',null,'guest')).status,401);
   assert.equal((await call('GET',pre+'/allocation-preview',null,'m1')).status,403);

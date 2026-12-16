@@ -636,6 +636,31 @@ function register(app,{auth,getContext}){
  // Phase 9 — canonical CRM follow-up date, no second task store.
  const Followup=require('../enterprise/sbc-am-followup-v1.cjs');
  const CallbackWork=require('../enterprise/sbc-callback-coverage-v1.cjs');
+ async function readCallbackRosters(conn,tenant,uid=null){
+  const [rows]=await conn.query("SELECT id,tenant_id,meta_json FROM sbc_activities WHERE tenant_id=? AND activity_type=?"+(uid===null?'':" AND JSON_UNQUOTE(JSON_EXTRACT(CASE WHEN JSON_VALID(meta_json) THEN meta_json ELSE '{}' END,'$.managerId'))=?")+" ORDER BY id ASC LIMIT 2001",uid===null?[tenant,'callback_roster_360']:[tenant,'callback_roster_360',uid]);
+  return CallbackWork.rosterIndex(rows,tenant);
+ }
+ app.post('/api/v6606/crm/account-portfolios/callback-schedule',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');const x=context(req,res,true);if(x.denied)return;
+  if(req.user.role!=='owner')return fail(res,403,'OWNER_ONLY');
+  let uid;try{uid=safeId(req.body?.managerId);manager(x.ctx,uid,x.tenant)}catch{return fail(res,403,'CALLBACK_ROSTER_SCOPE_DENIED')}
+  try{
+   const result=await withTx(x.ctx,async conn=>{
+    const rosters=await readCallbackRosters(conn,x.tenant,uid);let schedule;
+    try{schedule=CallbackWork.rosterChange(req.body,rosters.get(uid),Followup.day(Date.now()))}catch(e){return {status:409,code:e.message}}
+    if(x.ctx.recoveryRequired())throw Error('CALLBACK_ROSTER_WRITE_LOCKED');
+    // A deterministic activity primary key rejects simultaneous writes for the
+    // same revision; no schema migration or mutable payroll settings.
+    const key='act_'+createHash('sha256').update(JSON.stringify([x.tenant,uid,schedule.effectiveDate,schedule.revision,'callback_roster_360'])).digest('hex').slice(0,32);
+    const meta={managerId:uid,...schedule,actorId:String(req.user.id),recordedAt:new Date().toISOString()};
+    const [saved]=await conn.query('INSERT INTO sbc_activities (id,activity_type,message,meta_json,created_at,tenant_id) VALUES (?,?,?,?,?,?)',[key,'callback_roster_360','Owner recorded future callback schedule',JSON.stringify(meta),stamp(),x.tenant]);
+    if(saved?.affectedRows!==1||x.ctx.recoveryRequired())throw Error('CALLBACK_ROSTER_SAVE_FAILED');
+    return {status:200,schedule};
+   });
+   if(result.status!==200)return fail(res,result.status,result.code);
+   return res.json({ok:true,durable:true,schedule:result.schedule,compensationChanged:false,contactAuthorized:false});
+  }catch(e){return fail(res,e?.code==='ER_DUP_ENTRY'?409:503,e?.code==='ER_DUP_ENTRY'?'CALLBACK_ROSTER_REVISION_CONFLICT':'CALLBACK_ROSTER_SAVE_FAILED')}
+ });
  function followupActor(x,req){
   if(req.user.role==='owner')return req.user;
   if(req.user.role!=='account_manager')throw Error('FOLLOWUP_SCOPE_DENIED');
@@ -649,11 +674,12 @@ function register(app,{auth,getContext}){
   let conn;try{
    conn=await x.ctx.mysqlPool.getConnection();
    const [rows]=await conn.query('SELECT id,business_name,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=?'+(uid===null?'':' AND assigned_to=?')+' ORDER BY id ASC LIMIT 5001',uid===null?[x.tenant]:[x.tenant,uid]);
-   const data=Followup.build({rows,customers:x.ctx.db?.customers,users:x.ctx.db?.users,tenantId:x.tenant,managerId:uid});
+   const rosters=await readCallbackRosters(conn,x.tenant,uid);
+   const data=Followup.build({rows,customers:x.ctx.db?.customers,users:x.ctx.db?.users,tenantId:x.tenant,managerId:uid,rosters});
    if(actor.role==='owner'){
     const evidence={users:x.ctx.db?.users||[],timeEntries:x.ctx.db?.settings?.v9?.timeEntries,tenantId:x.tenant};
     data.callbackWorkReview=CallbackWork.workReview({rows,...evidence});
-    data.unlinkedCallbackWorkReview=CallbackWork.unlinkedWorkReview({linked:data.callbackWorkReview,...evidence});
+    data.unlinkedCallbackWorkReview=CallbackWork.unlinkedWorkReview({linked:data.callbackWorkReview,...evidence,rosters});
    }
    return res.json({ok:true,data});
   }catch{return fail(res,503,'FOLLOWUP_QUEUE_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
@@ -670,9 +696,10 @@ function register(app,{auth,getContext}){
     if(actor.role!=='owner'&&String(row.assigned_to)!==String(actor.id))return {status:403,code:'CALLBACK_SCOPE_DENIED'};
     const customers=(x.ctx.db?.customers||[]).filter(c=>String(c.id)===id&&Number(c.tenantId??c.tenant_id)===x.tenant);
     // Reuse canonical follow-up eligibility, not a new outbound permission system.
-    const view=Followup.build({rows,customers,users:x.ctx.db?.users,tenantId:x.tenant,managerId:actor.role==='owner'?null:String(actor.id)});
+    const rosters=await readCallbackRosters(conn,x.tenant,String(row.assigned_to||''));
+    const view=Followup.build({rows,customers,users:x.ctx.db?.users,tenantId:x.tenant,managerId:actor.role==='owner'?null:String(actor.id),rosters});
     if(view.items.length!==1||!due)return {status:409,code:'CALLBACK_INTERNAL_REVIEW_REQUIRED'};
-    let work;try{work=CallbackWork.transition({row,date:due,brief:view.items[0].callbackBrief,actor,tenantId:x.tenant,body:req.body,users:x.ctx.db.users,timeEntries:x.ctx.db.settings?.v9?.timeEntries})}
+    let work;try{work=CallbackWork.transition({row,date:due,brief:view.items[0].callbackBrief,actor,tenantId:x.tenant,body:req.body,users:x.ctx.db.users,timeEntries:x.ctx.db.settings?.v9?.timeEntries,roster:CallbackWork.rosterFor(rosters,String(row.assigned_to||''),due)})}
     catch(e){return {status:e.message==='CALLBACK_SCOPE_DENIED'?403:409,code:String(e.message)};}
     const previous=typeof row.account_notes_json==='string'?JSON.parse(row.account_notes_json):row.account_notes_json||[];
     if(!Array.isArray(previous)||x.ctx.recoveryRequired())throw Error('CALLBACK_WRITE_LOCKED');

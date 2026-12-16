@@ -20,3 +20,23 @@ test('actual closer evidence is required and owner/joint attribution never award
 test('explicit owner or joint close blocks direct manager credit without signed terms evidence',()=>{for(const actualCloser of ['OWNER_CLOSED','JOINT_CLOSED']){const record={actualCloser,managerId:'jm'};assert.throws(()=>C.creditClosure(record,{managerId:'jm'}),/SIGNED_TERMS_CLOSER_REVIEW_REQUIRED/);assert.throws(()=>C.creditClosure(record,{managerId:'other',confirmation:'SIGNED_TERMS_SUPPORT_MANAGER_CREDIT',termsEvidence:'Signed agreement clause 4.'}),/SALE_CLOSER_RECONCILIATION_REQUIRED/);assert.equal(C.creditClosure(record,{managerId:'jm',confirmation:'SIGNED_TERMS_SUPPORT_MANAGER_CREDIT',termsEvidence:'Signed agreement clause 4.'}).status,'OWNER_ATTESTED_SIGNED_TERMS_REVIEW');}assert.equal(C.creditClosure(null).status,'LEGACY_NO_CLOSER_ATTESTATION');assert.equal(C.creditClosure({actualCloser:'MANAGER_CLOSED',managerId:'jm'},{managerId:'jm'}).status,'MANAGER_CLOSER_ATTESTED');});
 test('unlinked actual after-hours work stays visible regardless of authorization, with tenant isolation and no double count',()=>{const start='2026-12-16T23:25:00Z',end='2026-12-17T00:10:00Z',e={id:'time1',userId:'jm',tenantId:1,mode:'calling',clockIn:start,clockOut:end,breaks:[]},args={users:[jm,owner],timeEntries:[e,{...e,id:'foreign',tenantId:2},{...e,id:'day',clockIn:'2026-12-16T15:00:00Z',clockOut:'2026-12-16T21:00:00Z'}],tenantId:1,now:Date.parse('2026-12-17T01:00:00Z')};const r=C.unlinkedWorkReview({...args,linked:[]});assert.equal(r.items.length,1);assert.equal(r.items[0].paidMinutes,45);assert.equal(r.items[0].paymentInitiated,false);assert.equal(C.unlinkedWorkReview({...args,linked:[{managerId:'jm',shiftId:'time1'}]}).items.length,0);assert.equal(C.unlinkedWorkReview({...args,timeEntries:null,linked:[]}).status,'TIME_EVIDENCE_UNAVAILABLE');});
 test('overlapping unlinked shifts require review and do not provide a paid-minute estimate',()=>{const e={id:'a',userId:'jm',tenantId:1,mode:'calling',clockIn:'2026-12-16T23:00:00Z',clockOut:'2026-12-17T00:00:00Z',breaks:[]};const r=C.unlinkedWorkReview({linked:[],users:[jm],timeEntries:[e,{...e,id:'b'}],tenantId:1,now:Date.parse('2026-12-17T01:00:00Z')});assert.equal(r.items.length,2);assert(r.items.every(x=>x.paidMinutes===null&&x.flags.includes('OVERLAPPING_SHIFT')));});
+
+test('future individual schedule replaces the reference only from its effective date',()=>{
+ const schedule=C.rosterChange({effectiveDate:'2026-12-17',expectedRevision:0,days:[2,3,4,5,6],start:'12:00',end:'20:00',breakStart:'15:00',breakEnd:'15:30',confirm:'OWNER_CONFIRMED_CALLBACK_SCHEDULE'},[],'2026-12-16');
+ const index=C.rosterIndex([{tenant_id:1,meta_json:JSON.stringify({managerId:'jm',...schedule})}],1);
+ assert.equal(C.rosterFor(index,'jm','2026-12-16').source,'STANDARD_REFERENCE');
+ assert.equal(C.coverage({...brief,date:'2026-12-17'},C.rosterFor(index,'jm','2026-12-17')).status,'STANDARD_SHIFT');
+ assert.equal(C.coverage({...brief,date:'2026-12-17',time:'15:15'},schedule).status,'COVERAGE_REQUIRED');
+ assert.equal(C.rosterFor(index,'other','2026-12-17').source,'STANDARD_REFERENCE');
+ assert.throws(()=>C.rosterChange({...schedule,expectedRevision:0,confirm:'OWNER_CONFIRMED_CALLBACK_SCHEDULE'},[schedule],'2026-12-16'));
+ assert.throws(()=>C.rosterIndex([{tenant_id:2,meta_json:{managerId:'jm',...schedule}}],1));
+});
+test('custom shift coverage and future revision protect extra work requests',()=>{
+ const schedule=C.validateRoster({effectiveDate:'2026-12-17',revision:1,days:[1,2,3,4,5],start:'12:00',end:'20:00',breakStart:'',breakEnd:''});
+ assert.equal(C.current(row,date,brief,schedule).requestAvailable,false);
+ assert.throws(()=>C.transition({...input,actor:jm,roster:schedule,body:{action:'request',commitmentId:'note1'}}));
+ const prior=C.validateRoster({...schedule,revision:2});
+ const idx=C.rosterIndex([{tenant_id:1,meta_json:{managerId:'jm',...schedule}},{tenant_id:1,meta_json:{managerId:'jm',...prior}}],1);
+ assert.equal(C.rosterFor(idx,'jm','2026-12-18').revision,2);
+ assert.throws(()=>C.rosterIndex([{tenant_id:1,meta_json:{managerId:'jm',...schedule}},{tenant_id:1,meta_json:{managerId:'jm',...schedule}}],1));
+});
