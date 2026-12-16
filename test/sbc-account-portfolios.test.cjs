@@ -710,3 +710,15 @@ test('pipeline separates attempted and contacted evidence without inventing a CR
  const rows=[{id:'a',status:'Lead',activity:{complete:true,last:null}},{id:'b',status:'Lead',activity:{complete:true,last:{outcome:'No answer'}}},{id:'c',status:'Lead',activity:{complete:true,last:{outcome:'Spoke with business',source:'manager'}}},{id:'d',status:'Qualified'},{id:'e',status:'Quoted'},{id:'f',status:'Lead',doNotContact:true},{id:'g',status:'Lead'}];
  assert.deepEqual(rows.map(R.pipelineLane),['new','attempted','discovery','qualified','proposal','restricted','review']);
 });
+
+test('workflow alerts remain role and current assignment scoped without message activation permission',()=>{
+ const P=require('../enterprise/sbc-connect-policy-v1.cjs');
+ const people=[{id:'m1',role:'account_manager'},{id:'m2',role:'account_manager'},{id:'r1',role:'lead_researcher'},{id:'o1',role:'owner'}];
+ const task={id:'task1',tenantId:1,customerId:'c1',assignedTo:'r1',status:'Completed',contactAuthorized:false,amResearchV1:{schema:1,managerId:'m1',contactAuthorized:false}};
+ assert(P.allowed('GET','/api/sbc/connect/v1/workflow-alerts'));assert(!P.allowed('POST','/api/sbc/connect/v1/workflow-alerts'));
+ assert.equal(P.taskAlerts([task],1,people[0],people,Date.now(),new Set(['c1']))[0].kind,'research_review');
+ assert.equal(P.taskAlerts([task],1,people[0],people,Date.now(),new Set()).length,0);
+ assert.equal(P.taskAlerts([task],1,people[1],people,Date.now(),new Set(['c1'])).length,0);
+ assert.equal(P.taskAlerts([task],2,people[0],people,Date.now(),new Set(['c1'])).length,0);
+ assert.equal(P.taskAlerts([{...task,status:'Open'}],1,people[2],people)[0].kind,'research_assignment');
+});
