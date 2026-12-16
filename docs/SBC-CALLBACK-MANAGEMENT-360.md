@@ -1,5 +1,5 @@
 # Appointment & Callback Management 360
-Current standard AM reference: Monday–Friday 10:00–16:00 Eastern with protected paid lunch 13:00–13:30. Confirm the customer's local time and enter its Eastern equivalent; this is not a configurable roster or a verified customer timezone.
+Current standard AM reference: Monday–Friday 10:00–16:00 Eastern with protected paid lunch 13:00–13:30. After confirming the customer's timezone, managers may enter local date/time in one of eight supported US timezones. The client previews conversion and the server independently validates it before saving canonical Eastern date/time and UTC instant. DST gaps and overlaps fail closed; legacy Eastern-only records remain supported and timezone evidence is manager-reported, not independently verified. This is not a configurable roster.
 
 Existing structured CRM callbacks show coverage, and a manager can request additional paid work outside the standard shift. Owner can approve, decline or accept responsibility for the callback. Decisions are bound to the exact saved note and current manager. A reschedule or transfer invalidates approval. Owner acceptance does not transfer account ownership; manager should not mark it resolved. Owner can record actual callback resolution. Requests do not permit outreach through any restricted contact path.
 

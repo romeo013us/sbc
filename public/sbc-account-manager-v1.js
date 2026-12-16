@@ -9,6 +9,33 @@
  const escapeHtml=v=>String(v??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
  const blockedAccount=a=>a?.doNotContact===true||a?.doNotCall===true||a?.salesSuppressed===true||
   /^(?:do not call|do not contact|dnc|opt.?out|unsubscribe|lost|deleted|bad number|wrong number)$/i.test(String(a?.status||'').trim());
+ const CALLBACK_ZONES=['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','America/Phoenix','America/Anchorage','Pacific/Honolulu','America/Puerto_Rico'];
+ function callbackWall(ms,zone){
+  const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(ms).map(x=>[x.type,x.value]));
+  return {date:p.year+'-'+p.month+'-'+p.day,time:p.hour+':'+p.minute};
+ }
+ function callbackInstant(date,time,zone){
+  if(!CALLBACK_ZONES.includes(zone)||typeof date!=='string'||typeof time!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))throw Error('CALLBACK_LOCAL_TIME_INVALID');
+  const naive=Date.parse(date+'T'+time+':00Z');
+  if(!Number.isFinite(naive)||new Date(naive).toISOString().slice(0,16)!==date+'T'+time)throw Error('CALLBACK_LOCAL_TIME_INVALID');
+  const offsets=new Set(),matches=new Set();
+  // Sample both sides of any US DST transition, then test the exact wall time.
+  for(let delta=-36;delta<=36;delta+=6){
+   const sample=naive+delta*3600000,wall=callbackWall(sample,zone);
+   offsets.add(Date.parse(wall.date+'T'+wall.time+':00Z')-sample);
+  }
+  for(const offset of offsets){const instant=naive-offset,wall=callbackWall(instant,zone);if(wall.date===date&&wall.time===time)matches.add(instant);}
+  if(matches.size!==1)throw Error(matches.size?'CALLBACK_LOCAL_TIME_AMBIGUOUS':'CALLBACK_LOCAL_TIME_NONEXISTENT');
+  return [...matches][0];
+ }
+ function customerCallbackTime(date,time,zone){
+  const instant=callbackInstant(date,time,zone),eastern=callbackWall(instant,'America/New_York');
+  // The existing queue is keyed by Eastern wall time. Reject an ambiguous Eastern
+  // time rather than silently select the wrong occurrence during fall-back.
+  if(callbackInstant(eastern.date,eastern.time,'America/New_York')!==instant)throw Error('CALLBACK_EASTERN_TIME_AMBIGUOUS');
+  return {...eastern,scheduledAt:new Date(instant).toISOString(),customerLocalDate:date,customerLocalTime:time,customerTimeZone:zone};
+ }
+ 
  const localToday=()=>miamiToday();
  let pendingQuick=null,quickDrafts=null,quickDraftOwner='';
  const draftStore=()=>quickDrafts||(quickDrafts=window.SBCCallCommand?.createOutcomeDraftStore?.());
@@ -19,14 +46,14 @@
   if(form.dataset.saving==='yes')return false;
   if(state.portfolioStatus!=='verified'||!account)return false;
   const store=draftStore();
-  if(!store)return !['outcome','note','dueDate','callbackTime','callbackContact','callbackRole','callbackResponsibility','callbackProduct','callbackNextAction','callbackCorrection'].some(k=>String(form.elements[k]?.value||'').trim());
+  if(!store)return !['outcome','note','dueDate','callbackTime','callbackZone','callbackContact','callbackRole','callbackResponsibility','callbackProduct','callbackNextAction','callbackCorrection'].some(k=>String(form.elements[k]?.value||'').trim());
   if(!store.capture(account.id,form,pendingQuick))return false;
   account.outcomeDraftPending=store.has(account.id);
   return true;
  }
  function hasUnsavedQuickDraft(){
   const form=$('sbcManagerOutcomeForm');
-  return Boolean(quickDrafts?.count()||(state.view==='account'&&state.selected&&form&&!$('sbcManagerQuickActions')?.hidden&&['outcome','note','dueDate','callbackTime','callbackContact','callbackRole','callbackResponsibility','callbackProduct','callbackNextAction','callbackCorrection'].some(k=>String(form.elements[k]?.value||'').trim())));
+  return Boolean(quickDrafts?.count()||(state.view==='account'&&state.selected&&form&&!$('sbcManagerQuickActions')?.hidden&&['outcome','note','dueDate','callbackTime','callbackZone','callbackContact','callbackRole','callbackResponsibility','callbackProduct','callbackNextAction','callbackCorrection'].some(k=>String(form.elements[k]?.value||'').trim())));
  }
  window.addEventListener('beforeunload',event=>{if(state.portfolioStatus==='verified'&&hasUnsavedQuickDraft()){event.preventDefault();event.returnValue='';}});
  function updateQuickForm(){
@@ -37,7 +64,8 @@
    date=form.elements.dueDate;
   dateField.hidden=!['CONNECTED','FOLLOW_UP_REQUESTED'].includes(outcome);
   date.required=outcome==='FOLLOW_UP_REQUESTED';
-  date.min=localToday();
+  const zone=outcome==='FOLLOW_UP_REQUESTED'?form.elements.callbackZone?.value:'';
+  date.min=zone&&CALLBACK_ZONES.includes(zone)?callbackWall(Date.now(),zone).date:localToday();
   const callbackFields=$('sbcCallbackBriefFields');if(callbackFields)callbackFields.hidden=outcome!=='FOLLOW_UP_REQUESTED';
   if(dateField.hidden)date.value='';
   const status=$('sbcQuickStatus');
@@ -124,6 +152,12 @@
   const due=String(form.elements.dueDate.value||'');
   if(due&&['CONNECTED','FOLLOW_UP_REQUESTED'].includes(body.outcome))body.dueDate=due;
   if(body.outcome==='FOLLOW_UP_REQUESTED')body.callbackBrief=Object.fromEntries(Object.entries({time:'callbackTime',contactName:'callbackContact',contactRole:'callbackRole',responsibility:'callbackResponsibility',product:'callbackProduct',nextAction:'callbackNextAction',businessCorrection:'callbackCorrection'}).map(([key,field])=>[key,String(form.elements[field]?.value||'').trim()]));
+  const zone=body.outcome==='FOLLOW_UP_REQUESTED'?String(form.elements.callbackZone?.value||''):'';
+  if(zone&&body.callbackBrief){
+   if(!body.dueDate||!body.callbackBrief.time){status.textContent='Enter the customer-local date and time, or choose Eastern/date-only if the exact time is unknown.';return;}
+   try{const converted=customerCallbackTime(body.dueDate,body.callbackBrief.time,zone);body.dueDate=converted.date;Object.assign(body.callbackBrief,{time:converted.time,customerLocalDate:converted.customerLocalDate,customerLocalTime:converted.customerLocalTime,customerTimeZone:converted.customerTimeZone});}
+   catch(e){status.textContent='Time cannot be resolved uniquely: '+e.message+'. Confirm another time with the customer.';return;}
+  }
   if(!['CONNECTED','NO_ANSWER','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(body.outcome)||
    !body.note.length||body.note.length>1000||revenuePlays.some(([title])=>body.note===title+':')||(body.outcome==='FOLLOW_UP_REQUESTED'&&!body.dueDate)){
    window.SBCCallCommand?.failed(String(account.id));status.textContent='Choose an outcome, write a clear account note, and supply the required date.';
@@ -137,7 +171,8 @@
   if(body.callbackBrief?.time&&body.dueDate&&(!pendingQuick||pendingQuick.id!==id||pendingQuick.signature!==signature)){
    const day=new Date(body.dueDate+'T00:00:00Z').getUTCDay(),[h,m]=body.callbackBrief.time.split(':').map(Number),mins=h*60+m;
    const outside=day===0||day===6||mins<600||mins>=960||(mins>=780&&mins<810);
-   if(outside&&!window.confirm('This requested callback falls outside standard selling hours (Monday–Friday 10 AM–4 PM Eastern; paid lunch 1–1:30). Offer an in-shift time first. Save the customer request as needing coverage only? Do not promise an appointment until covered.'))return;
+   const converted=zone?'Customer-local '+body.callbackBrief.customerLocalDate+' '+body.callbackBrief.customerLocalTime+' ('+zone+') = '+body.dueDate+' '+body.callbackBrief.time+' Eastern. ':'';
+   if((outside||zone)&&!window.confirm(converted+(outside?'Outside standard selling hours (Mon–Fri 10 AM–4 PM Eastern; paid lunch 1–1:30). Offer an in-shift time first. Save as needing coverage only; do not promise an appointment until covered.':'Confirm this requested callback time? This is not contact authorization.')))return;
   }
   if(!pendingQuick||pendingQuick.id!==id||pendingQuick.signature!==signature){
    pendingQuick={id,signature,requestId:'sbc-action-'+window.crypto.randomUUID().replace(/-/g,'')};
@@ -184,7 +219,7 @@ function bindFollowup360(){
  const reminder=document.createElement('p');reminder.setAttribute('role','status');reminder.className='muted';host.before(reminder);
  function paintCallbackReminder(){if(state.view!=='followups'||state.portfolioStatus!=='verified'||loading||!reminderRows.length){reminder.textContent='';return;}
   const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));const current=Date.parse(p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute+':00Z');
-  const due=reminderRows.filter(x=>{const t=Date.parse(x.dueDate+'T'+x.callbackBrief.time+':00Z');return Number.isFinite(t)&&t>=current&&t<=current+30*60000;});reminder.textContent=due.length?'Callback reminder (loaded CRM snapshot; refresh to confirm): '+due.map(x=>x.businessName+' at '+x.callbackBrief.time+' ET').join(' · '):'';
+  const due=reminderRows.filter(x=>{if(x.callbackBrief.scheduledAt){const t=Date.parse(x.callbackBrief.scheduledAt),n=Date.now();return Number.isFinite(t)&&t>=n&&t<=n+30*60000;}const t=Date.parse(x.dueDate+'T'+x.callbackBrief.time+':00Z');return Number.isFinite(t)&&t>=current&&t<=current+30*60000;});reminder.textContent=due.length?'Callback reminder (loaded CRM snapshot; refresh to confirm): '+due.map(x=>x.businessName+' at '+x.callbackBrief.time+' ET').join(' · '):'';
  }
  setInterval(paintCallbackReminder,30000);
  async function refresh(){
@@ -205,7 +240,7 @@ function bindFollowup360(){
     const cv=a.callbackCoverage||{},work=cv.workState||'NONE',key=escapeHtml(cv.commitmentId||'');
     const action=(verb,label)=>'<button type="button" class="button secondary" data-callback-action="'+verb+'" data-callback-id="'+escapeHtml(a.id)+'" data-commitment="'+key+'">'+label+'</button>';
     const workPanel='<p><strong>Callback coverage:</strong> '+escapeHtml(({STANDARD_SHIFT:'Within standard shift',COVERAGE_REQUIRED:'Outside standard selling hours — arrange coverage',OWNER_ASSISTANCE_REQUESTED:'Owner assistance requested',TIME_REVIEW_REQUIRED:'Confirm time in Eastern'})[cv.status]||'Review required')+' · '+escapeHtml(work)+'</p>'+(role==='account_manager'&&cv.requestAvailable?action('request','Request paid callback time'):'')+(role==='account_manager'&&work==='APPROVED'?'<p>Approved for additional work. Clock in using My Time Clock in calling mode, then link the shift here. Clock out after all callback work.</p>'+action('link_shift','Link current callback shift'):'')+(work==='OWNER_ACCEPTED'?'<p>Owner accepted callback responsibility. This does not award sales commission.</p>':'');
-    const detail=brief?'<p><strong>Last recorded callback:</strong> '+escapeHtml(brief.time?brief.time+' ET':'Time unconfirmed')+' · '+escapeHtml(brief.responsibility==='owner_help'?'Owner assistance requested — not yet accepted':'Account Manager responsibility')+'</p>'+
+    const detail=brief?(brief.customerTimeZone?'<p><strong>Customer-local time (manager reported):</strong> '+escapeHtml(brief.customerLocalDate+' '+brief.customerLocalTime+' · '+brief.customerTimeZone)+'</p>':'<p class="muted">Customer timezone not independently confirmed.</p>')+'<p><strong>Last recorded callback:</strong> '+escapeHtml(brief.time?brief.time+' ET':'Time unconfirmed')+' · '+escapeHtml(brief.responsibility==='owner_help'?'Owner assistance requested — not yet accepted':'Account Manager responsibility')+'</p>'+
      '<p><strong>Contact:</strong> '+escapeHtml(brief.contactName||'Unknown')+' · '+escapeHtml(brief.contactRole||'unknown')+'</p>'+
      '<p><strong>Conversation:</strong> '+escapeHtml(brief.summary||'Not recorded')+'</p>'+
      '<p><strong>Product / need:</strong> '+escapeHtml(brief.product||'Not yet established')+'</p>'+
@@ -1449,6 +1484,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
  document.addEventListener('sbc:spanish-language-report',e=>reportSpanishBarrier(e.detail?.accountId));
 
  $('sbcManagerOutcomeForm').elements.outcome.addEventListener('change',()=>{ $('sbcQuickStatus').dataset.saved='';updateQuickForm();});
+ $('sbcManagerOutcomeForm').elements.callbackZone?.addEventListener('change',()=>{ $('sbcQuickStatus').dataset.saved='';updateQuickForm();});
  $('socialCustomer').addEventListener('change',()=>{if(state.portfolioStatus==='verified')socialLoad().catch(e=>message(e.message,true));});
  $('socialForm').addEventListener('submit',async e=>{e.preventDefault();if(state.portfolioStatus!=='verified'){message('Exploration only · no social draft was saved.',true);return;}try{const f=e.target;
   await api('/api/account-social/v1/posts',{method:'POST',body:{channelId:f.elements.channelId.value,body:f.elements.body.value,mediaUrl:f.elements.mediaUrl.value,ctaUrl:f.elements.ctaUrl.value}});

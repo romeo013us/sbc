@@ -15,13 +15,46 @@ function dueDate(v){
  return s;
 }
 
+const CALLBACK_ZONES=['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','America/Phoenix','America/Anchorage','Pacific/Honolulu','America/Puerto_Rico'];
+function callbackWall(ms,zone){
+ const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(ms).map(x=>[x.type,x.value]));
+ return {date:p.year+'-'+p.month+'-'+p.day,time:p.hour+':'+p.minute};
+}
+function callbackInstant(date,time,zone){
+ if(!CALLBACK_ZONES.includes(zone)||typeof date!=='string'||typeof time!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))throw Error('CALLBACK_LOCAL_TIME_INVALID');
+ const naive=Date.parse(date+'T'+time+':00Z');
+ if(!Number.isFinite(naive)||new Date(naive).toISOString().slice(0,16)!==date+'T'+time)throw Error('CALLBACK_LOCAL_TIME_INVALID');
+ const offsets=new Set(),matches=new Set();
+ // Sample both sides of any US DST transition, then test the exact wall time.
+ for(let delta=-36;delta<=36;delta+=6){
+  const sample=naive+delta*3600000,wall=callbackWall(sample,zone);
+  offsets.add(Date.parse(wall.date+'T'+wall.time+':00Z')-sample);
+ }
+ for(const offset of offsets){const instant=naive-offset,wall=callbackWall(instant,zone);if(wall.date===date&&wall.time===time)matches.add(instant);}
+ if(matches.size!==1)throw Error(matches.size?'CALLBACK_LOCAL_TIME_AMBIGUOUS':'CALLBACK_LOCAL_TIME_NONEXISTENT');
+ return [...matches][0];
+}
+function customerCallbackTime(date,time,zone){
+ const instant=callbackInstant(date,time,zone),eastern=callbackWall(instant,'America/New_York');
+ // The existing queue is keyed by Eastern wall time. Reject an ambiguous Eastern
+ // time rather than silently select the wrong occurrence during fall-back.
+ if(callbackInstant(eastern.date,eastern.time,'America/New_York')!==instant)throw Error('CALLBACK_EASTERN_TIME_AMBIGUOUS');
+ return {...eastern,scheduledAt:new Date(instant).toISOString(),customerLocalDate:date,customerLocalTime:time,customerTimeZone:zone};
+}
+
 function callbackBrief(value,date){
  if(value==null)return null;
- if(typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['time','contactName','contactRole','responsibility','product','nextAction','businessCorrection'].includes(k))||!dueDate(date))throw Error('CALLBACK_BRIEF_INVALID');
+ if(typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['time','contactName','contactRole','responsibility','product','nextAction','businessCorrection','customerLocalDate','customerLocalTime','customerTimeZone'].includes(k))||!dueDate(date))throw Error('CALLBACK_BRIEF_INVALID');
  const field=(k,max)=>{const v=value[k]??'';if(typeof v!=='string'||v.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(v))throw Error('CALLBACK_BRIEF_INVALID');return v.trim();};
  const time=field('time',5),contactName=field('contactName',160),contactRole=field('contactRole',24)||'unknown',responsibility=field('responsibility',24)||'manager',product=field('product',80),nextAction=field('nextAction',500),businessCorrection=field('businessCorrection',300);
  if(time&&!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)||!['unknown','owner','manager','employee','other'].includes(contactRole)||!['manager','owner_help'].includes(responsibility))throw Error('CALLBACK_BRIEF_INVALID');
- return {date,time,timeZone:time?'America/New_York':null,contactName,contactRole,responsibility,product,nextAction,businessCorrection};
+ const result={date,time,timeZone:time?'America/New_York':null,contactName,contactRole,responsibility,product,nextAction,businessCorrection};
+ if(['customerLocalDate','customerLocalTime','customerTimeZone'].some(k=>Object.hasOwn(value,k))){
+  const local=customerCallbackTime(value.customerLocalDate,value.customerLocalTime,value.customerTimeZone);
+  if(local.date!==date||local.time!==time)throw Error('CALLBACK_TIME_CONVERSION_MISMATCH');
+  Object.assign(result,{customerLocalDate:local.customerLocalDate,customerLocalTime:local.customerLocalTime,customerTimeZone:local.customerTimeZone,scheduledAt:local.scheduledAt,customerTimeZoneSource:'MANAGER_REPORTED_CUSTOMER_CONFIRMATION'});
+ }
+ return result;
 }
 function lastCallbackBrief(row,due){
  if(!due)return null;
@@ -29,8 +62,8 @@ function lastCallbackBrief(row,due){
  if(!Array.isArray(notes))return null;
  const n=notes.find(n=>n&&(n.followUp||n.outcome==='FOLLOW_UP_COMPLETED'));
  if(!n||n.followUp!==due||!n.callbackBrief||n.callbackBrief.date!==due||n.outcome!=='FOLLOW_UP_REQUESTED')return null;
- const {time,contactName,contactRole,responsibility,product,nextAction,businessCorrection}=n.callbackBrief;
- try{return {...callbackBrief({time,contactName,contactRole,responsibility,product,nextAction,businessCorrection},due),summary:String(n.note||'').slice(0,1000),recordedBy:String(n.authorName||n.authorId||'').slice(0,160),recordedAt:String(n.createdAt||'').slice(0,45)};}catch{return null;}
+ const {time,contactName,contactRole,responsibility,product,nextAction,businessCorrection,customerLocalDate,customerLocalTime,customerTimeZone}=n.callbackBrief;
+ try{return {...callbackBrief({time,contactName,contactRole,responsibility,product,nextAction,businessCorrection,...(customerTimeZone?{customerLocalDate,customerLocalTime,customerTimeZone}:{})},due),summary:String(n.note||'').slice(0,1000),recordedBy:String(n.authorName||n.authorId||'').slice(0,160),recordedAt:String(n.createdAt||'').slice(0,45)};}catch{return null;}
 }
 
 const assigned=r=>String(r?.assigned_to||'');
@@ -83,4 +116,4 @@ function completion({row,customer,actor,tenantId,body,now=Date.now()}){
  if(callbackCoverage.ownerAccepted&&actor.role!=='owner')throw Error('OWNER_CALLBACK_ACCEPTED');
  return {previousDate:due,note,actorId:String(actor.id),managerId:assigned(row),completedAt:new Date(now).toISOString(),contactSent:false,phoneCallPlaced:false,...CallbackCoverage.attribution({managerId:assigned(row),actorId:String(actor.id)}),callbackWork:callbackCoverage.work||null};
 }
-module.exports={build,completion,day,dueDate,callbackBrief,lastCallbackBrief};
+module.exports={build,completion,day,dueDate,callbackBrief,lastCallbackBrief,customerCallbackTime};
