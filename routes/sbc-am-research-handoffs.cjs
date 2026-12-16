@@ -37,8 +37,17 @@ function register(app,{auth,getDb,tenantForRead,ownership,unique,writerReady,rea
    if((db.tasks||[]).some(t=>String(t.id)===id)||stored.some(t=>String(t.id)===id))return send(res,409,'Research task identity needs reconciliation.');
    const at=new Date().toISOString(),name=String(row.business_name||c.businessName||'Business').slice(0,200);
    const task={id,tenantId:tenant,customerId:input.customerId,customerName:name,title:ISSUES[input.issue]+' · '+name,type:'Research',priority:'High',status:'Open',notes:input.note+'\nVerify public business information, record source URL and date checked; report findings for owner review. No contact, CRM overwrite, assignment transfer or consent is authorized.',dueAt:new Date(Date.parse(at)+86400000).toISOString(),assignedTo:String(researcher.id),assignedToName:String(researcher.name||researcher.username||'Lead Researcher').slice(0,100),createdBy:String(actor.id),createdAt:at,updatedAt:at,contactAuthorized:false,...(phoneIssue?{phoneResearchHandoff:true}:{}),amResearchV1:{schema:1,issue:input.issue,managerId:String(row.assigned_to||''),note:input.note,contactAuthorized:false}};
-   db.tasks.unshift(task);const result=await save();if(result?.skipped===true||result?.ok===false||result?.persisted===false)throw Error('RESEARCH_SAVE_UNCONFIRMED');
-   const confirmed=(await readTasks()).filter(t=>String(t.id)===id);if(confirmed.length!==1||!sameTask(confirmed[0],task))throw Error('RESEARCH_SAVE_UNCONFIRMED');
+   db.tasks.unshift(task);
+   // A failed save is not proof that storage rejected the write. Read back under
+   // the serialized writer lane; remove only our exact optimistic task when
+   // authoritative storage proves absence. Unknown outcomes remain fenced.
+   try{await save();}catch{/* durable readback decides */}
+   const confirmed=(await readTasks()).filter(t=>String(t.id)===id);
+   if(confirmed.length===0&&getDb()===db&&writerReady()){
+    const index=db.tasks.indexOf(task);
+    if(index>=0)db.tasks.splice(index,1);
+   }
+   if(confirmed.length!==1||!sameTask(confirmed[0],task))throw Error('RESEARCH_SAVE_UNCONFIRMED');
    return res.status(201).json({ok:true,data:{durable:true,duplicate:false,item:view(confirmed[0]),contactAuthorized:false}});
   }catch{return send(res,503,'Research handoff not confirmed. Refresh or retry the same request; do not create a duplicate.');}
  }));
