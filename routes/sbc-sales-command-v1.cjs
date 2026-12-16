@@ -752,6 +752,31 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
    return res.status(result.existing?200:201).json({ok:true,...result,month,managerId:m,tier});
   }catch(e){return error(res,e)}
  });
+ // Separate owner-attested closer review. The existing signed commission ledger
+ // is not changed, and the same captured order cannot silently change attribution.
+ app.post('/api/owner/sales-command/closure-attribution',auth,async(req,res)=>{
+  try{
+   const {ctx,t,actor}=gate(req,'owner',true),b=req.body||{},m=CALC.id(b.managerId),orderId=CALC.id(b.orderId);
+   staff(ctx,t,m);if(b.confirm!=='OWNER_ATTESTED_ACTUAL_CLOSER')throw Error('SALE_CLOSER_CONFIRMATION_REQUIRED');
+   const closure=require('../enterprise/sbc-callback-coverage-v1.cjs').saleClosure(b);
+   const {order,proof}=findOrder(ctx,t,orderId),customerId=CALC.id(order.customerId),month=CALC.miamiMonth(proof.completedAt);
+   const result=await inTx(ctx,async conn=>{
+    const [customers]=await conn.query('SELECT id,assigned_to FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1 FOR UPDATE',[t,customerId]);
+    if(customers.length!==1||String(customers[0].assigned_to||'')!==m)throw Error('AUTHORITATIVE_ACCOUNT_ASSIGNMENT_MISMATCH');
+    const [persisted]=await conn.query('SELECT id,customer_id FROM sbc_orders WHERE tenant_id=? AND id=? LIMIT 1 FOR UPDATE',[t,orderId]);
+    if(persisted.length!==1||String(persisted[0].customer_id)!==customerId)throw Error('PERSISTED_ORDER_CUSTOMER_MISMATCH');
+    const [previous]=await conn.query("SELECT detail_json FROM sbc_commission_audit_v1 WHERE tenant_id=? AND action='ACTUAL_SALE_CLOSER_ATTESTED' AND JSON_UNQUOTE(JSON_EXTRACT(detail_json,'$.orderId'))=? LIMIT 2",[t,orderId]);
+    if(previous.length>1)throw Error('SALE_CLOSER_RECONCILIATION_REQUIRED');
+    if(previous.length){const p=typeof previous[0].detail_json==='string'?JSON.parse(previous[0].detail_json):previous[0].detail_json;
+     if(p.actualCloser!==closure.actualCloser||p.managerId!==m||p.closureEvidence!==closure.closureEvidence)throw Error('SALE_CLOSER_RECONCILIATION_REQUIRED');
+     return {existing:true};
+    }
+    await audit(conn,t,m,month,'ACTUAL_SALE_CLOSER_ATTESTED',actor,{...closure,orderId,customerId,managerId:m,providerProofHash:HASH(proof.id)});
+    return {existing:false};
+   });
+   return res.status(result.existing?200:201).json({ok:true,durable:true,...result,orderId,managerId:m,actualCloser:closure.actualCloser,commissionAwarded:false,paymentInitiated:false});
+  }catch(e){return error(res,e)}
+ });
  // Owner reconciles a real, provider-captured order with documented direct costs.
  // This never creates, approves, fulfills or charges an order.
  app.post('/api/owner/sales-command/credits',auth,async(req,res)=>{

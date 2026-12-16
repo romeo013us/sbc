@@ -134,6 +134,11 @@
   }
   if(body.outcome==='DO_NOT_CONTACT'&&!window.confirm('Suppress this account from future outreach? This is an immediate CRM safety change.')){window.SBCCallCommand?.failed(String(account.id));return;}
   const signature=JSON.stringify(body),id=String(account.id);
+  if(body.callbackBrief?.time&&body.dueDate&&(!pendingQuick||pendingQuick.id!==id||pendingQuick.signature!==signature)){
+   const day=new Date(body.dueDate+'T00:00:00Z').getUTCDay(),[h,m]=body.callbackBrief.time.split(':').map(Number),mins=h*60+m;
+   const outside=day===0||day===6||mins<600||mins>=960||(mins>=780&&mins<810);
+   if(outside&&!window.confirm('This requested callback falls outside standard selling hours (Monday–Friday 10 AM–4 PM Eastern; paid lunch 1–1:30). Offer an in-shift time first. Save the customer request as needing coverage only? Do not promise an appointment until covered.'))return;
+  }
   if(!pendingQuick||pendingQuick.id!==id||pendingQuick.signature!==signature){
    pendingQuick={id,signature,requestId:'sbc-action-'+window.crypto.randomUUID().replace(/-/g,'')};
   }

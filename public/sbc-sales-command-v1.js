@@ -431,10 +431,20 @@
    });
   },'Monthly terms recorded for owner review.');
  });
+ async function attestCloser(){
+  const actualCloser=$('actualCloser').value,closureEvidence=$('closureEvidence').value.trim();
+  if(!actualCloser||closureEvidence.length<12)throw Error('Select actual closer and enter at least 12 characters of evidence.');
+  const data=await api('/api/owner/sales-command/closure-attribution','POST',{orderId:$('creditOrder').value,managerId:$('creditManager').value,actualCloser,closureEvidence,confirm:'OWNER_ATTESTED_ACTUAL_CLOSER'});
+  if(data.durable!==true||data.commissionAwarded!==false)throw Error('SALE_CLOSER_NOT_CONFIRMED');
+  return actualCloser;
+ }
+ $('recordCloser').addEventListener('click',()=>safeRun(async()=>{if(!ask('Record the actual closer only? No commission or payroll payment is created.'))return;await attestCloser();},'Actual closer recorded. No commission awarded.'));
  $('creditForm').addEventListener('submit',event=>{
   event.preventDefault();
   safeRun(async()=>{
    if(!ask('Verify Square capture, credited account ownership, vendor invoices, delivery labor and payment fees before recording?'))return;
+   const actualCloser=await attestCloser();
+   if(actualCloser!=='MANAGER_CLOSED'&&!ask('The owner or both parties closed this order. Only proceed if the actual signed commission terms explicitly support this manager credit. Otherwise cancel; closer attribution is saved without awarding credit. Confirm signed terms reviewed?'))throw Error('Closer attribution recorded; commission credit not created.');
    await api('/api/owner/sales-command/credits','POST',{
     orderId:$('creditOrder').value,managerId:$('creditManager').value,source:$('saleSource').value,
     directCostCents:cents('directCost'),laborCents:cents('laborCost'),

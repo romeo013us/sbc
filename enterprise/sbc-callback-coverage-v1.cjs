@@ -88,4 +88,10 @@ function workReview({rows,users,timeEntries,tenantId}){
  }
  return [...result.values()];
 }
-module.exports=Object.freeze({coverage,attribution,current,transition,workReview});
+// Actual sales closer is a separate owner-attested fact, not a commission decision.
+function saleClosure(input){
+ const type=input?.actualCloser,evidence=typeof input?.closureEvidence==='string'?input.closureEvidence.trim():'';
+ if(!['MANAGER_CLOSED','OWNER_CLOSED','JOINT_CLOSED'].includes(type)||evidence.length<12||evidence.length>500)throw Error('SALE_CLOSER_EVIDENCE_REQUIRED');
+ return {actualCloser:type,closureEvidence:evidence,commissionAwarded:false,ownerAttested:true};
+}
+module.exports=Object.freeze({coverage,attribution,current,transition,workReview,saleClosure});
