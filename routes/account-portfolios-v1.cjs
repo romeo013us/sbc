@@ -650,7 +650,11 @@ function register(app,{auth,getContext}){
    conn=await x.ctx.mysqlPool.getConnection();
    const [rows]=await conn.query('SELECT id,business_name,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=?'+(uid===null?'':' AND assigned_to=?')+' ORDER BY id ASC LIMIT 5001',uid===null?[x.tenant]:[x.tenant,uid]);
    const data=Followup.build({rows,customers:x.ctx.db?.customers,users:x.ctx.db?.users,tenantId:x.tenant,managerId:uid});
-   if(actor.role==='owner')data.callbackWorkReview=CallbackWork.workReview({rows,users:x.ctx.db?.users||[],timeEntries:x.ctx.db?.settings?.v9?.timeEntries,tenantId:x.tenant});
+   if(actor.role==='owner'){
+    const evidence={users:x.ctx.db?.users||[],timeEntries:x.ctx.db?.settings?.v9?.timeEntries,tenantId:x.tenant};
+    data.callbackWorkReview=CallbackWork.workReview({rows,...evidence});
+    data.unlinkedCallbackWorkReview=CallbackWork.unlinkedWorkReview({linked:data.callbackWorkReview,...evidence});
+   }
    return res.json({ok:true,data});
   }catch{return fail(res,503,'FOLLOWUP_QUEUE_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
  });

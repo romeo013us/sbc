@@ -88,6 +88,32 @@ function workReview({rows,users,timeEntries,tenantId}){
  }
  return [...result.values()];
 }
+// Identify unlinked after-hours clock records independently of callback notes.
+ // Never suppress actual worked time because approval or linkage is missing.
+function unlinkedWorkReview({linked,users,timeEntries,tenantId,now=Date.now()}){
+ const tid=Number(tenantId),days=30,from=now-days*86400000;
+ if(!Array.isArray(linked)||!Array.isArray(users)||!Array.isArray(timeEntries)||!Number.isFinite(now)||!Number.isSafeInteger(tid)||tid<1)return {status:'TIME_EVIDENCE_UNAVAILABLE',days,items:[],complete:false};
+ const keys=new Set(linked.map(x=>JSON.stringify([x.managerId,x.shiftId]))),items=[],issues=[];
+ for(const worker of users.filter(u=>u?.role==='account_manager'&&Number(u.tenantId??u.tenant_id)===tid)){
+  const entries=Shift.scope(timeEntries,users,worker,tid);
+  if(!entries){issues.push({managerId:String(worker.id),reason:'WORKER_SCOPE_UNVERIFIED'});continue;}
+  const ids=new Set();
+  for(const e of entries){
+   const id=String(e.id||''),start=Date.parse(e.clockIn);
+   if(!id||ids.has(id)){issues.push({managerId:String(worker.id),reason:'SHIFT_ID_INVALID_OR_DUPLICATE'});continue;}ids.add(id);
+   if(!Number.isFinite(start)||start>now){issues.push({managerId:String(worker.id),reason:'SHIFT_START_UNVERIFIED'});continue;}
+   if(start<from||keys.has(JSON.stringify([String(worker.id),id])))continue;
+   const when=local(start);if(!outside(when.date,when.time))continue;
+   const summary=e.clockOut?Shift.summarize(e,now):null;
+   const end=Date.parse(e.clockOut||'');
+   const overlaps=entries.some(o=>o!==e&&Number.isFinite(Date.parse(o.clockIn))&&Math.max(start,Date.parse(o.clockIn))<Math.min(e.clockOut?end:now,o.clockOut?Date.parse(o.clockOut):now));
+   const flags=[...(summary?.flags||[]),...(e.clockOut&&end>now?['FUTURE_CLOCK_OUT']:[]),...(overlaps?['OVERLAPPING_SHIFT']:[])];
+   items.push({managerId:String(worker.id),shiftId:id,clockIn:e.clockIn,clockOut:e.clockOut||null,mode:e.mode||null,paidMinutes:flags.length?null:summary?.paidMinutes??null,flags,status:flags.length?'TIME_REVIEW_REQUIRED':!e.clockOut?'OPEN_SHIFT':'UNLINKED_TIME_REVIEW',paymentInitiated:false});
+  }
+ }
+ items.sort((a,b)=>Date.parse(b.clockIn)-Date.parse(a.clockIn));
+ return {status:issues.length?'PARTIAL_TIME_EVIDENCE':'REVIEW_REQUIRED',days,items:items.slice(0,200),issues:issues.slice(0,100),complete:false,truncated:items.length>200||issues.length>100,paymentInitiated:false};
+}
 // Actual sales closer is a separate owner-attested fact, not a commission decision.
 function saleClosure(input){
  const type=input?.actualCloser,evidence=typeof input?.closureEvidence==='string'?input.closureEvidence.trim():'';
@@ -106,4 +132,4 @@ function creditClosure(attestation,{managerId,confirmation,termsEvidence}={}){
  }
  return {status:'MANAGER_CLOSER_ATTESTED',actualCloser:attestation.actualCloser};
 }
-module.exports=Object.freeze({coverage,attribution,current,transition,workReview,saleClosure,creditClosure});
+module.exports=Object.freeze({coverage,attribution,current,transition,workReview,unlinkedWorkReview,saleClosure,creditClosure});
