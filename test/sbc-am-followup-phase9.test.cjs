@@ -49,3 +49,13 @@ test('date-only reschedule on the same date invalidates the older exact-time bri
  assert.equal(lastCallbackBrief({account_notes_json:JSON.stringify([{followUp:due,outcome:'FOLLOW_UP_SCHEDULED'},old])},due),null);
  assert.equal(lastCallbackBrief({account_notes_json:JSON.stringify([{outcome:'FOLLOW_UP_COMPLETED'},old])},due),null);
 });
+
+test('callback queue flags uncovered commitments and records completion actor without granting sale credit',()=>{
+ const due='2026-12-15',brief=require('../enterprise/sbc-am-followup-v1.cjs').callbackBrief({time:'18:30',responsibility:'manager'},due);
+ const a=row('a',due,{account_notes_json:JSON.stringify([{followUp:due,outcome:'FOLLOW_UP_REQUESTED',callbackBrief:brief,note:'Requested evening callback.'}])});
+ const data=build({rows:[a],customers:[cache(a)],users,tenantId,managerId:'m',now});
+ assert.equal(data.items[0].callbackCoverage.status,'COVERAGE_REQUIRED');
+ assert.equal(data.items[0].callbackCoverage.extraWorkApproved,false);
+ const receipt=completion({row:a,customer:cache(a),actor:{id:'owner',role:'owner'},tenantId,body:{expectedDate:due,note:'Callback resolved.'},now});
+ assert.equal(receipt.assignedManagerId,'m');assert.equal(receipt.callbackCompletedBy,'owner');assert.equal(receipt.commissionAwarded,false);
+});
