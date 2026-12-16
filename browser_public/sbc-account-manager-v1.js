@@ -341,6 +341,11 @@ function bindFollowup360(){
    '<p class="muted">Counts reflect the loaded authorized portfolio (up to 500 accounts), not revenue or permission to call.</p><div class="controls sbc-am-activity-filters" aria-label="Open account worklist">'+['untouched','called','today','followups','review'].map(key=>'<button type="button" class="button secondary" data-am-activity="'+key+'">'+escapeHtml(activityLabels[key])+' · '+activity[key].length+'</button>').join('')+'</div>'+
    (next?'<button type="button" class="button" data-am-open="'+escapeHtml(next.id)+'">Open next recorded follow-up for internal review</button>':'<p>No overdue or due-today follow-up in the loaded portfolio. Review server revenue priorities below.</p>')+
    (state.role==='account_manager'?'<section class="panel"><h3>Lead Recovery 360</h3><div class="sbc-am-pro-grid">'+stat('Ready for review',work.ready)+stat('Research / language',work.research)+stat('Spanish handoff',work.spanish)+stat('Restricted',work.restricted)+'</div><p role="status">'+escapeHtml(refillStatus)+'</p><div class="controls"><button type="button" class="button secondary" data-am-go="calls">Review call queue</button><button type="button" class="button secondary" data-am-go="handoffs">Review research requests</button></div></section><section class="panel"><h3>Sales Performance 360 · today</h3><div class="sbc-am-pro-grid">'+stat('Accounts worked by you',work.workedToday)+stat('Accounts with your recorded call today',work.calledToday)+stat('Accounts with latest reported conversation today',work.conversationsReported)+stat('Provider-recorded call legs started today',provider?.recordedLegs??'Evidence unavailable')+'</div><p class="muted">Account-level lower bounds from latest recorded evidence; '+(work.historyComplete?'loaded history coverage available':'history coverage partial')+'. Provider legs are distinct recorded outbound legs in loaded assigned accounts, not all dial attempts. These are not total conversations or a certified score. Coaching targets: 50–70 attempts, 8–12 meaningful conversations, 3–5 opportunities, 2–3 quotes, $100 average daily collected; $500 initial weekly target. Verify actual revenue and signed terms in My Sales.</p><button type="button" class="button secondary" data-am-go="sales">My Sales &amp; verified ledger</button></section>':'');
+  const close=state.workday?.day===miamiToday()?state.workday:null;
+  if(state.role==='account_manager'){
+   const checks=[['Portfolio',state.portfolioStatus],['History',work.historyComplete?'observed':'partial'],['Research',state.handoffStatus||'not checked'],['Social',state.socialStatus||'not checked'],['Refill',refillStatus],['Messaging',document.getElementById('sbcConnectEntry')?.dataset.connectAttention||'not checked']];
+   summary.insertAdjacentHTML('beforeend','<section class="panel"><h3>End-of-day Intelligence 360</h3><p>Review before the end of your paid shift. These are account-level observations, not a timesheet or commission statement.</p><div class="sbc-am-pro-grid">'+stat('Due internal reviews',close?.dueReview??'Refresh required')+stat('Restricted due records',close?.restrictedDue??'Refresh required')+stat('Upcoming follow-ups',close?.upcoming??'Refresh required')+stat('Qualified accounts',close?.qualifiedAccounts??'Refresh required')+stat('Proposal-stage accounts',close?.proposalAccounts??'Refresh required')+'</div><p>Review actual receipts in My Sales; no revenue inferred from CRM stage. Copy an account-free summary into your existing EOS report, then review and submit yourself.</p><div class="controls"><button type="button" class="button secondary" data-action="copy-closeout">Copy closeout summary</button><button type="button" class="button secondary" data-action="open-eos">Open EOS / Messaging</button></div><p id="sbcAmCloseoutStatus" role="status"></p></section><details class="panel"><summary>Integrated automation audit · observed workspace evidence</summary>'+checks.map(([key,value])=>'<p><strong>'+escapeHtml(key)+':</strong> '+escapeHtml(value)+'</p>').join('')+'<p>Diagnostic only. No certification, publishing, customer outreach or owner settings changes.</p><button type="button" class="button secondary" data-am-go="handoffs">Review handoffs</button> <button type="button" class="button secondary" data-am-go="social">Review social readiness</button></details>');
+  }
   const term=String($('sbcAmPipelineSearch')?.value||'').trim().toLowerCase();
   const lanes=[['new','New · no recorded work'],['attempted','Attempted / worked'],['discovery','Contacted / discovery'],['qualified','Qualified / appointments'],['proposal','Proposal / decision'],['customer','Existing customers'],['restricted','Restricted / closed'],['review','Evidence review']];
   const groups=Object.fromEntries(lanes.map(([key])=>[key,[]]));
@@ -907,7 +912,7 @@ async function load(){
  workspaceLoad=loadWorkspace().finally(()=>{workspaceLoad=null;});
  return workspaceLoad;
 }
-async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return message('End the active call before refreshing.',true);if($('sbcAmIndependentPhoneHost')?.children.length)window.SBCCallCommandLiveV3?.close();message('');state.portfolioStatus='pending';state.workday=null;refillStatus='Refill status not yet checked.';++revenueActionsRequest;++handoffRead;++socialRead;apexRows=null;if(state.view!=='account')apexIndex=0;renderApexStart();renderProfessionalWorkspace();try{
+async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return message('End the active call before refreshing.',true);if($('sbcAmIndependentPhoneHost')?.children.length)window.SBCCallCommandLiveV3?.close();message('');state.portfolioStatus='pending';state.workday=null;state.socialStatus='pending';refillStatus='Refill status not yet checked.';++revenueActionsRequest;++handoffRead;++socialRead;apexRows=null;if(state.view!=='account')apexIndex=0;renderApexStart();renderProfessionalWorkspace();try{
   const me=await fetch('/api/me',{credentials:'same-origin',headers:{Accept:'application/json'}});
   const identity=await me.json().catch(()=>({}));
   if(me.status===429){const e=Error('SBC API rate limit reached. Try again later.');e.status=429;e.retryAfterSeconds=Number(me.headers?.get('Retry-After')||identity.retryAfterSeconds||900);throw e;}
@@ -1363,7 +1368,12 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   catch(error){if(!current())return;state.handoffs=[];state.handoffStatus='unavailable';}
   renderHandoffs();
  }
- function showSocialUnavailable(){state.channels=[];state.posts=[];$('socialChannel').replaceChildren();$('socialList').textContent='Social Studio unavailable. Owner must configure the authorized integration.';}
+ function renderSocialReview(){
+ const host=$('sbcAmSocialReview');if(!host)return;host.hidden=state.portfolioStatus!=='verified'||!['owner','account_manager'].includes(state.role);
+ const button=$('sbcAmSocialReviewSubmit');if(button)button.disabled=host.hidden||!state.accounts.some(a=>String(a.id)===$('socialCustomer').value);
+ const status=$('sbcAmSocialReadiness');if(status)status.textContent=state.socialStatus==='ready'?(state.channels.length?'Channel records loaded; publishing capability is not verified.':'No authorized channel returned. Internal review only.'):state.socialStatus==='unavailable'?'Social integration unavailable; use internal content review.':'Channel availability not yet verified.';
+ }
+ function showSocialUnavailable(){state.channels=[];state.posts=[];state.socialStatus='unavailable';$('socialChannel').replaceChildren();$('socialList').textContent='Social Studio unavailable. Owner must configure the authorized integration. Internal content review remains available.';renderSocialReview();}
  function renderHandoffs(){const list=$('handoffList');if(state.portfolioStatus!=='verified'||state.handoffStatus==='pending'){list.textContent='Checking assigned research requests…';return;}if(state.handoffStatus==='unavailable'){list.textContent='Research handoffs unavailable. Native workforce requests could not be verified. Refresh before resubmitting.';return;}
   list.innerHTML='<p class="muted">Native research tasks linked to your currently assigned CRM accounts. Completed research requires review; it does not authorize outreach.'+(state.handoffTruncated?' Showing a bounded subset.':'')+'</p><button class="button secondary" type="button" data-action="refresh-research">Refresh research requests</button>'+ (state.handoffs.length?state.handoffs.map(h=>'<article class="handoff-row"><div><h3>'+escapeHtml(h.businessName||h.customerId)+'</h3><span class="tag">'+escapeHtml(h.status)+'</span><p>'+escapeHtml(h.issue)+'</p><p class="muted">Researcher: '+escapeHtml(h.researcher||'Not recorded')+(h.reviewRequired?' · Owner review required':'')+'</p></div><button class="button secondary" data-action="open-revenue-account" data-id="'+escapeHtml(h.customerId)+'">Open account</button></article>').join(''):'<p class="empty">No research requests found. Open an account and choose Return to Research.</p>')+(state.legacyResearchAvailable?'<details><summary>Existing research integration</summary>'+renderLegacyResearch(state.legacyResearch||[])+'</details>':'');
  }
@@ -1372,7 +1382,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   if(!select.value&&state.accounts.length)select.value=state.accounts[0].id;
   const id=select.value,request=++socialRead,role=state.role;
   const current=()=>request===socialRead&&state.portfolioStatus==='verified'&&state.role===role&&select.value===id;
-  state.channels=[];state.posts=[];$('socialChannel').innerHTML='';
+  state.channels=[];state.posts=[];state.socialStatus='pending';$('socialChannel').innerHTML='';renderSocialReview();
   if(!id){$('socialList').innerHTML='<p class="empty">Assign a customer account first.</p>';return;}
   $('socialList').innerHTML='<p class="empty">Checking authorized social accounts…</p>';
   let channels,posts;
@@ -1380,14 +1390,16 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   catch(error){if(current())throw error;return;}
   if(!current())return;
   if(!Array.isArray(channels)||!Array.isArray(posts))throw Error('SOCIAL_RESPONSE_INVALID');
-  state.channels=channels;state.posts=posts;
+  state.channels=channels;state.posts=posts;state.socialStatus='ready';renderSocialReview();
   $('socialChannel').innerHTML=state.channels.length?state.channels.map(c=>`<option value="${escapeHtml(c.id)}">${escapeHtml(c.platform)} · ${escapeHtml(c.providerAccountId)} · ${escapeHtml(c.status)}</option>`).join(''):'<option value="">No authorized social account</option>';
   $('socialList').innerHTML=state.posts.length?state.posts.map(p=>`<article class="post-row"><div><span class="tag">${escapeHtml(p.platform)} · ${escapeHtml(p.status)}</span><p>${escapeHtml(p.body)}</p><p class="muted">Created ${escapeHtml(p.createdAt||'')} · Approval ${escapeHtml(p.approvedBy||'Required')}</p></div><div class="controls">${p.status==='DRAFT'?`<button class="button secondary" data-action="submit" data-id="${escapeHtml(p.id)}">Submit for approval</button>`:''}${p.status==='PENDING_APPROVAL'&&state.role==='owner'?`<button class="button secondary" data-action="approve" data-id="${escapeHtml(p.id)}">Owner approve</button>`:''}${p.status==='APPROVED'&&state.role==='owner'?`<button class="button" data-action="schedule" data-id="${escapeHtml(p.id)}">Schedule</button>`:''}</div></article>`).join(''):'<p class="empty">No posts for this customer. Create a draft only after you have verified the business details.</p>';
  }
  async function action(name,id){if(state.portfolioStatus!=='verified'){message('Exploration only · live actions require certification.',true);return;}try{state.busy=true;message('');
   if(['approve','schedule','assign'].includes(name)&&state.role!=='owner')throw Error('OWNER_APPROVAL_REQUIRED');if(name==='open-revenue-account'){openWorkspaceAccount(id);return;}if(name==='review-held-account'){if(window.SBCCallCommandLiveV3?.isBusy())return;page('accounts');openAccount(id);return;}if(name==='open-account'){openAccount(id);return;}if(name==='generate-website'){await openAccountWebsite(id);return;}
   if(name==='refresh-revenue-actions'){await loadRevenueActions();return;}
-  if(name==='refresh-research'){await loadHandoffs();return;}
+  if(name==='refresh-research'){await loadHandoffs();renderProfessionalWorkspace();return;}
+  if(name==='open-eos'){window.SBCConnect360?.open();return;}
+  if(name==='copy-closeout'){const w=state.workday;if(!w||w.day!==miamiToday())throw Error('Refresh workday evidence first');const text='SBC workday '+w.day+' | Accounts worked '+w.workedToday+' | Recorded call accounts '+w.calledToday+' | Reported conversations '+w.conversationsReported+' | Due internal reviews '+w.dueReview+' | Restricted due '+w.restrictedDue+' | Upcoming '+w.upcoming+' | Qualified '+w.qualifiedAccounts+' | Proposal '+w.proposalAccounts+' | History '+(w.historyComplete?'observed':'partial')+' | Revenue: review My Sales. No automatic outreach.';await navigator.clipboard.writeText(text);const el=$('sbcAmCloseoutStatus');if(el)el.textContent='Summary copied. Review and paste into EOS.';return;}
   if(name==='research-account'){if(window.SBCCallCommandLiveV3?.isBusy())return message('End the active call first.',true);page('accounts');openAccount(id);if(String(state.selected)===String(id))openAmAccountEditor('research',id);return;}
   if(name==='book-zoom'){await openBookingEditor(id);return;}
   if(name==='reschedule-zoom'){await openBookingEditor(state.selected,id);return;}
@@ -1481,7 +1493,18 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
  document.addEventListener('sbc:spanish-language-report',e=>reportSpanishBarrier(e.detail?.accountId));
 
  $('sbcManagerOutcomeForm').elements.outcome.addEventListener('change',()=>{ $('sbcQuickStatus').dataset.saved='';updateQuickForm();});
- $('socialCustomer').addEventListener('change',()=>{if(state.portfolioStatus==='verified')socialLoad().catch(e=>message(e.message,true));});
+ $('socialCustomer').addEventListener('change',()=>{if(state.portfolioStatus==='verified'){renderSocialReview();socialLoad().catch(showSocialUnavailable);}});
+ $('sbcAmSocialReviewSubmit')?.addEventListener('click',async()=>{
+  const button=$('sbcAmSocialReviewSubmit'),status=$('sbcAmSocialReviewStatus'),form=$('socialForm'),id=$('socialCustomer').value;
+  if(state.portfolioStatus!=='verified'||!state.accounts.some(a=>String(a.id)===id)||button.disabled)return;
+  const payload={kind:'social_review',customerId:id,platform:$('sbcAmReviewPlatform').value,caption:form.elements.body.value.trim(),mediaUrl:form.elements.mediaUrl.value.trim(),ctaUrl:form.elements.ctaUrl.value.trim()};
+  if(payload.caption.length<12||payload.caption.length>650){status.textContent='Internal review requires 12–650 caption characters.';return;}
+  const owner=state.role,accounts=state.accounts;button.disabled=true;status.textContent='Saving internal owner review…';
+  try{const receipt=await salesJson('/api/workforce/account-handoffs',{method:'POST',body:payload});
+   if(receipt.durable!==true||receipt.handoffSaved!==true||receipt.kind!=='social_review'||receipt.contactSent!==false||receipt.quoteCreated!==false||receipt.paymentCreated!==false)throw Error('Review storage not confirmed');
+   if(state.portfolioStatus==='verified'&&state.accounts===accounts&&state.role===owner&&$('socialCustomer').value===id)status.textContent=(receipt.duplicate?'Existing review confirmed: ':'Owner review saved: ')+receipt.taskId+'. No social post was created, scheduled or published.';
+  }catch(e){if(state.accounts===accounts)status.textContent='Review not confirmed: '+e.message+'. Retry unchanged after recovery.';}finally{renderSocialReview();}
+ });
  $('socialForm').addEventListener('submit',async e=>{e.preventDefault();if(state.portfolioStatus!=='verified'){message('Exploration only · no social draft was saved.',true);return;}try{const f=e.target;
   await api('/api/account-social/v1/posts',{method:'POST',body:{channelId:f.elements.channelId.value,body:f.elements.body.value,mediaUrl:f.elements.mediaUrl.value,ctaUrl:f.elements.ctaUrl.value}});
   f.elements.body.value='';f.elements.mediaUrl.value='';f.elements.ctaUrl.value='';await socialLoad();message('Draft saved. No public post was sent.');}catch(error){message('Draft not saved: '+error.message,true)}});
