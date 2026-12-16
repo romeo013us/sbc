@@ -615,3 +615,38 @@ test('owner prospect review allocation can assign 25 existing records without fa
  assert.equal(p.executionAllowed,false);
  assert.equal(register.queueEvidence(rows[0],customers[0],[],5,args.now).eligible,false);
 });
+
+test('account activity is independent of call readiness, uses Miami dates, and does not invent calls',()=>{
+ const {portfolioActivity}=register;
+ const now=Date.parse('2026-12-16T02:00:00Z'),tenant=5;
+ const row={id:'a',tenant_id:tenant,assigned_to:'m1',status:'Lead',account_notes_json:JSON.stringify([{source:'MANUAL_MANAGER_REPORTED',outcome:'NO_ANSWER',createdAt:'2026-12-15T19:00:00Z',authorId:'m1'}])};
+ const p=portfolioActivity(row,[],[],true,now);
+ assert.equal(p.last.outcome,'No answer');assert.equal(p.last.source,'manager');assert.equal(p.last.day,'2026-12-15');assert.equal(p.last.byAssignedManager,true);
+ assert.equal(p.lastCall,null,'manual report is not a provider call');
+ const event={tenant_id:5,meta_json:JSON.stringify({tenantId:5,customerId:'a',actorId:'m1',childCallSid:'CA'+'a'.repeat(32),providerStatus:'completed',endedAt:'2026-12-15T20:00:00Z'})};
+ const call=portfolioActivity(row,[],[event],true,now);
+ assert.equal(call.last.source,'provider');assert.equal(call.lastCall.outcome,'Call completed');
+ const clean={...row,account_notes_json:'[]'};
+ assert.equal(portfolioActivity(clean,[],[{...event,tenant_id:9}],true,now).last,null);
+ assert.equal(portfolioActivity(clean,[],[],false,now).complete,false);
+ assert.equal(portfolioActivity({...clean,account_notes_json:'not-json'},[],[],true,now).complete,false);
+ assert.equal(portfolioActivity(clean,[],[{tenant_id:5,meta_json:JSON.stringify({tenantId:5,customerId:'a',status:'PREPARED',createdAt:'2026-12-15T20:00:00Z'})}],true,now).last,null);
+ assert.equal(portfolioActivity(clean,[],[],true,now).complete,true);
+});
+test('worklist filters preserve history when readiness is held and distinguish missing evidence',()=>{
+ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+ const js=fs.readFileSync(path.join(__dirname,'../public/sbc-account-manager-v1.js'),'utf8');
+ const start=js.indexOf(' function accountActivityModel('),end=js.indexOf(' function renderAccountActivityFilters(',start);
+ assert.ok(start>=0&&end>start);
+ const model=vm.runInNewContext(js.slice(start,end)+'\naccountActivityModel',{});
+ const day='2026-12-15',worked={id:'a',status:'Lead',callQueueReason:'LANGUAGE_REVIEW',activity:{complete:true,last:{day,outcome:'No answer',source:'manager'}}};
+ const old={id:'b',activity:{complete:true,last:{day:'2026-12-14',outcome:'Call completed',source:'provider'}}};
+ const fresh={id:'c',activity:{complete:true,last:null}};
+ const unknown={id:'d'};
+ const follow={id:'e',followUp:'2026-12-16',activity:{complete:true,last:null}};
+ const groups=model([worked,old,fresh,unknown,follow],day);
+ assert.equal(groups.today.length,1);assert.equal(groups.worked.length,2);assert.equal(groups.untouched.length,2);
+ assert.ok(groups.review.includes(worked));assert.ok(groups.review.includes(unknown));assert.ok(groups.followups.includes(follow));
+ assert.equal(groups.all.length,5);
+ assert.equal(js,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-manager-v1.js'),'utf8'));
+});
