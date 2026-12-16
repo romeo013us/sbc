@@ -374,7 +374,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   const date='2026-11-30',commitmentId='commit-delegated',work={state:'DELEGATE_OFFERED',managerId:'m1',delegateId:'m2',delegationId:'delegation-a',commitmentId,date,time:'12:00'};
   const briefing={id:commitmentId,followUp:date,outcome:'FOLLOW_UP_REQUESTED',callbackBrief:{date,time:'12:00',timeZone:'America/New_York'}};
   const delegated={id:'delegated',tenant_id:7,assigned_to:'m1',phone:'3055550146',status:'Lead',follow_up:date,account_notes_json:null};
-  const setGrant=(grantState,delegationId='delegation-a')=>{state.customers.find(c=>c.id==='delegated').account_notes_json=JSON.stringify([{source:'CALLBACK_COVERAGE_360',callbackWork:{...work,state:grantState,delegationId}},briefing]);};
+  const setGrant=(grantState,delegationId='delegation-a')=>{state.customers.find(c=>c.id==='delegated').account_notes_json=JSON.stringify([{source:'CALLBACK_COVERAGE_360',callbackWork:{...work,state:grantState,actorId:grantState==='DELEGATE_ACCEPTED'?'m2':'owner',delegationId}},briefing]);};
   state.customers.push(delegated);ctx.db.customers.push({id:'delegated',tenantId:7,assignedTo:'m1',salesQueueState:'available',phone:'3055550146'});
   const delegatedUrl='/api/v6606/crm/account-portfolios/delegated';
   setGrant('DELEGATE_OFFERED');

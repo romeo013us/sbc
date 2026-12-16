@@ -87,7 +87,7 @@ function delegation(row,actor,tenantId,users,now=Date.now()){
  let note;try{note=commitment(row,date)}catch{return null;}
  if(!note||!clockTime(note.callbackBrief?.time))return null;
  const v=current(row,date,note.callbackBrief),work=v.work,owner=String(row.assigned_to||''),id=String(actor.id||'');
- if(!work||!['DELEGATE_OFFERED','DELEGATE_ACCEPTED'].includes(work.state)||work.delegateId!==id||work.managerId!==owner||!work.delegationId||work.date!==date||work.time!==note.callbackBrief.time||id===owner||!activeManager(users,owner,tenantId)||!activeManager(users,id,tenantId))return null;
+ if(!work||!['DELEGATE_OFFERED','DELEGATE_ACCEPTED'].includes(work.state)||work.delegateId!==id||work.managerId!==owner||typeof work.delegationId!=='string'||!work.delegationId||!work.actorId||(work.state==='DELEGATE_ACCEPTED'&&work.actorId!==id)||work.date!==date||work.time!==note.callbackBrief.time||id===owner||!activeManager(users,owner,tenantId)||!activeManager(users,id,tenantId))return null;
  const when=local(now),delta=when.minute-minute(work.time);
  const expired=when.date>date||(when.date===date&&delta>90);
  return {...work,expired,withinCallWindow:work.state==='DELEGATE_ACCEPTED'&&!expired&&when.date===date&&delta>=-30&&delta<=90,contactAuthorized:false};

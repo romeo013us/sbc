@@ -368,6 +368,25 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   const mine=await call('GET',pre+'/followup-queue',null,'m2');assert.equal(mine.data.data.schedules.length,1);assert.equal(mine.data.data.schedules[0].future[0].end,'19:00');assert.equal(mine.data.data.schedules[0].current.source,'STANDARD_REFERENCE');
   const peer=await call('GET',pre+'/followup-queue',null,'m1');assert.equal(peer.data.data.schedules[0].future.length,0);
   recovery=true;assert.equal((await call('POST',pre+'/callback-schedule',{...schedule,expectedRevision:2})).status,423);recovery=false;
+  let future=new Date(Date.now()+8*86400000);while([0,6].includes(future.getUTCDay()))future=new Date(+future+86400000);
+  const delegatedDay=future.toISOString().slice(0,10),delegatedId='delegation-fixture',commitmentId='commit-delegation-fixture';
+  rows.push({id:delegatedId,tenant_id:5,assigned_to:'m2',status:'Lead',phone:'3055550193',follow_up:delegatedDay,account_notes_json:JSON.stringify([{id:commitmentId,outcome:'FOLLOW_UP_REQUESTED',followUp:delegatedDay,callbackBrief:{date:delegatedDay,time:'12:00',responsibility:'owner_help',timeZone:'America/New_York'},note:'Requested assistance at noon.'}])});
+  cachedCustomers.push({id:delegatedId,tenantId:5,assignedTo:'m2',status:'Lead',phone:'3055550193',followUp:delegatedDay});
+  const path=pre+'/'+delegatedId+'/callback-coverage',offer={action:'offer_delegate',commitmentId,delegateId:'m1'};
+  assert.equal((await call('POST',path,offer,'m2')).status,409);
+  assert.equal((await call('POST',path,{...offer,delegateId:'foreign'})).status,409);
+  const offered=await call('POST',path,offer);assert.equal(offered.status,200,JSON.stringify(offered.data));assert.equal(offered.data.work.state,'DELEGATE_OFFERED');
+  const offeredQueue=await call('GET',pre+'/followup-queue',null,'m1');const task=offeredQueue.data.data.delegatedCallbacks.find(x=>x.id===delegatedId);
+  assert.equal(task.state,'DELEGATE_OFFERED');assert.equal(task.contactAuthorized,false);assert.equal(task.phone,undefined);
+  assert(!offeredQueue.data.data.items.some(x=>x.id===delegatedId));
+  assert.notEqual((await call('POST',path,{action:'accept_delegate',commitmentId},'m2')).status,200);
+  const accepted=await call('POST',path,{action:'accept_delegate',commitmentId},'m1');assert.equal(accepted.status,200,JSON.stringify(accepted.data));assert.equal(accepted.data.work.state,'DELEGATE_ACCEPTED');
+  assert.equal(rows.find(x=>x.id===delegatedId).assigned_to,'m2');
+  const acceptedQueue=await call('GET',pre+'/followup-queue',null,'m1');assert.equal(acceptedQueue.data.data.delegatedCallbacks.find(x=>x.id===delegatedId).state,'DELEGATE_ACCEPTED');
+  assert.equal((await call('POST',path,{action:'revoke_delegate',commitmentId},'m1')).status,403);
+  assert.equal((await call('POST',path,{action:'revoke_delegate',commitmentId})).status,200);
+  assert(!(await call('GET',pre+'/followup-queue',null,'m1')).data.data.delegatedCallbacks.some(x=>x.id===delegatedId));
+  assert.equal(rows.find(x=>x.id===delegatedId).assigned_to,'m2');
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
 
