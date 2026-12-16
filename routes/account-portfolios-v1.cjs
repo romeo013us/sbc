@@ -143,6 +143,36 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
  // routing agree. Miami business-day boundaries prevent same-shift recycling.
  const queueDayFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
  const queueDay=value=>{const d=new Date(value);if(!Number.isFinite(+d))return '';return queueDayFormatter.format(d);};
+
+ // Read-only activity evidence: independent of language, phone and contact holds.
+ // Manual outcomes are not provider calls. Never infer work from a CRM stage alone.
+ function portfolioActivity(row,logs,events,providerComplete,now=Date.now()){
+  const id=String(row.id),tenant=Number(row.tenant_id),manager=String(row.assigned_to||'');
+  let complete=providerComplete===true&&Array.isArray(logs),notes;
+  const found=[],calls=[];
+  const add=(at,outcome,source,actor,isCall=false)=>{
+   const time=Date.parse(at||'');
+   if(!Number.isFinite(time)||time>now){complete=false;return;}
+   const record={at:new Date(time).toISOString(),day:queueDay(time),outcome,source,byAssignedManager:actor&&manager?String(actor)===manager:null};
+   found.push(record);if(isCall)calls.push(record);
+  };
+  const manual={CONNECTED:'Spoke with business',NO_ANSWER:'No answer',FOLLOW_UP_REQUESTED:'Follow-up requested',BAD_NUMBER:'Bad number',DO_NOT_CONTACT:'Do not contact'};
+  try{notes=typeof row.account_notes_json==='string'?JSON.parse(row.account_notes_json):row.account_notes_json||[];}catch{notes=null;}
+  if(!Array.isArray(notes)||notes.some(n=>!n||typeof n!=='object'||Array.isArray(n)))complete=false;
+  else for(const n of notes){if(Object.hasOwn(manual,n.outcome))add(n.createdAt,manual[n.outcome],'manager',n.authorId);}
+  const legacy=Routing.lastAttempt({id},logs,tenant);
+  if(legacy)add(legacy.endedAt||legacy.updatedAt||legacy.createdAt,String(legacy.outcome&&legacy.outcome!=='Pending'?legacy.outcome:legacy.status||'Call recorded').slice(0,80),'call_log',legacy.actorId||legacy.userId||legacy.callerId,true);
+  const labels={completed:'Call completed','no-answer':'No answer',busy:'Busy',failed:'Call failed',canceled:'Call canceled',initiated:'Call initiated',ringing:'Ringing','in-progress':'Call connected'};
+  for(const e of Array.isArray(events)?events:[]){
+   if(Number(e.tenant_id)!==tenant)continue;
+   let m;try{m=typeof e.meta_json==='string'?JSON.parse(e.meta_json):e.meta_json;}catch{complete=false;continue;}
+   if(!m||Number(m.tenantId)!==tenant||String(m.customerId||'')!==id)continue;
+   if(!/^CA[a-f0-9]{32}$/i.test(String(m.childCallSid||''))||!Object.hasOwn(labels,m.providerStatus))continue;
+   add(m.endedAt||m.lastProviderEventAt||m.answeredAt||m.ringingAt||m.initiatedAt||m.startedAt||m.createdAt,labels[m.providerStatus],'provider',m.actorId,true);
+  }
+  const latest=list=>list.sort((a,b)=>b.at.localeCompare(a.at)||(a.source==='manager'?-1:b.source==='manager'?1:0))[0]||null;
+  return {complete,last:latest(found),lastCall:latest(calls)};
+ }
  function queueEvidence(row,c,logs,tenantId,now=Date.now(),ownershipReview=false){
   const held=reason=>({eligible:false,reason});
   const st=String(row?.status||'').trim().toLowerCase(),today=queueDay(now);
@@ -299,6 +329,26 @@ function register(app,{auth,getContext}){
     (!ownerView&&String(row.assigned_to||'')!==uid)))throw Error('CRM_ACCOUNT_ASSIGNMENT_MISMATCH');
    const parity=ownerView?{accounts:[],health:null}:require('../enterprise/sbc-workstation-parity.cjs')({rows:records,customers:Array.isArray(x.ctx.db?.customers)?x.ctx.db.customers:[],tenantId:x.tenant,managerId:uid});
    const parityById=new Map(parity.accounts.map(a=>[a.id,a.status]));
+   // One bounded query for the already authorized portfolio, never one request per account.
+   let activityComplete=false,providerById=new Map();
+   if(req.user.role!=='caller'&&records.length){
+    try{
+     const json="CASE WHEN JSON_VALID(meta_json) THEN meta_json ELSE '{}' END";
+     const [events]=await conn.query("SELECT id,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND JSON_UNQUOTE(JSON_EXTRACT("+json+", '$.customerId')) IN ("+records.map(()=>'?').join(',')+") ORDER BY created_at DESC LIMIT 5001",[x.tenant,'sbc_call_command_v3',...records.map(r=>String(r.id))]);
+     if(Array.isArray(events)){
+      activityComplete=events.length<=5000;
+      const assignedIds=new Set(records.map(r=>String(r.id)));
+      for(const e of events.slice(0,5000)){
+       try{
+        const m=typeof e.meta_json==='string'?JSON.parse(e.meta_json):e.meta_json,id=String(m?.customerId||'');
+        if(Number(e.tenant_id)!==x.tenant||Number(m?.tenantId)!==x.tenant||!assignedIds.has(id)){activityComplete=false;continue;}
+        if(!providerById.has(id))providerById.set(id,[]);providerById.get(id).push(e);
+       }catch{activityComplete=false;}
+      }
+     }
+    }catch{/* Missing activity evidence must not hide assigned CRM accounts. */}
+   }
+   const activityNow=Date.now();
    const accounts=records.map(row=>{
     const cached=(x.ctx.db?.customers||[]).find(c=>String(c.id)===String(row.id)&&
      Number(c.tenantId??c.tenant_id)===x.tenant);
@@ -315,6 +365,7 @@ function register(app,{auth,getContext}){
      spanishCallbackCallable:cached?.salesQueueState==='callback_assigned'&&String(cached?.salesCallbackAssignedTo||'')===uid&&Routing.isSpanishApproved(req.user),
      callQueueEligible:queue&&!spanishAssigned?queue.eligible:undefined,
      callQueueReason:queue?(spanishAssigned?'SPANISH_ASSIGNED':spanishHeld&&!['CONTACT_RESTRICTED','CRM_RECONCILIATION_REQUIRED','PHONE_RESEARCH_REQUIRED'].includes(queue.reason)?'SPANISH_HANDOFF':queue.reason):undefined,
+     ...(req.user.role!=='caller'?{activity:portfolioActivity(row,x.ctx.db?.callLogs,providerById.get(String(row.id))||[],activityComplete,activityNow)}:{}),
      productionFollowups:req.user.role==='account_manager'?ProductionFollowup.forAccount(x.ctx.db?.tasks,x.tenant,String(row.id),uid):[],
      timeline:[]};
    });
@@ -837,7 +888,7 @@ function register(app,{auth,getContext}){
     if(prior){
      if(prior.fingerprint!==fingerprint)return {status:409,code:'ACCOUNT_INTERACTION_IDEMPOTENCY_CONFLICT'};
      return {status:200,readOnly:true,duplicate:true,outcome:prior.outcome,accountStatus:String(c.status||''),
-      followUp:c.follow_up||null,researchRequired:prior.outcome==='BAD_NUMBER'};
+      followUp:c.follow_up||null,recordedAt:prior.createdAt,researchRequired:prior.outcome==='BAD_NUMBER'};
     }
     const cached=(x.ctx.db?.customers||[]).find(z=>String(z.id)===id&&
      Number(z.tenantId??z.tenant_id)===x.tenant);
@@ -864,7 +915,7 @@ function register(app,{auth,getContext}){
      x.tenant);
     await conn.query(activity.sql,activity.params);
     return {status:200,duplicate:false,record,notes,outcome,accountStatus:nextStatus,
-     followUp:nextDue,researchRequired:outcome==='BAD_NUMBER',retryNotBefore};
+     followUp:nextDue,recordedAt:createdAt,researchRequired:outcome==='BAD_NUMBER',retryNotBefore};
    });
    if(result.status!==200)return fail(res,result.status,result.code);
    if(!result.duplicate){
@@ -878,7 +929,7 @@ function register(app,{auth,getContext}){
     }
    }
    return res.json({ok:true,durable:true,duplicate:result.duplicate,id,
-    outcome:result.outcome,status:result.accountStatus,followUp:result.followUp,
+    outcome:result.outcome,status:result.accountStatus,followUp:result.followUp,recordedAt:result.recordedAt,
     researchRequired:result.researchRequired,retryNotBefore:result.retryNotBefore||null,
     contactSent:false,phoneCallPlaced:false,autoRetryScheduled:false});
   }catch{return fail(res,503,'ACCOUNT_INTERACTION_SAVE_FAILED')}
@@ -890,3 +941,5 @@ module.exports.planAllocation=planAllocation;
 module.exports.queueEvidence=queueEvidence;
 module.exports.replenishmentPlan=replenishmentPlan;
 module.exports.portfolioSupply=portfolioSupply;
+
+module.exports.portfolioActivity=portfolioActivity;

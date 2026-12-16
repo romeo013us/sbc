@@ -184,8 +184,8 @@ async function main() {
   const ownerUser={id:'owner',role:'owner',active:true,tenantId:1},staffUser={id:'manager',role:'account_manager',active:true,tenantId:1};
   const tenantRows=[{id:'owner-test-1',business_name:'Synthetic business',phone:'3055550147',status:'Lead',assigned_to:'manager',tenant_id:1}];
   registerCRM(portfolioApp,{auth:(req,res,next)=>next(),getContext:()=>({
-   db:{users:[ownerUser,staffUser],customers:[{id:'owner-test-1',tenantId:1,assignedTo:'manager',phone:'3055550147'}]},
-   mysqlPool:{getConnection:async()=>({release(){},query:async(sql,params)=>{calls.push({sql,params});return [tenantRows,[]];}})},recoveryRequired:()=>false
+   db:{users:[ownerUser,staffUser],callLogs:[],customers:[{id:'owner-test-1',tenantId:1,assignedTo:'manager',phone:'3055550147'}]},
+   mysqlPool:{getConnection:async()=>({release(){},query:async(sql,params)=>{calls.push({sql,params});if(sql.includes('FROM sbc_activities')){assert.match(sql,/WHERE tenant_id=\? AND activity_type=\?/);assert.deepEqual(params,[1,'sbc_call_command_v3','owner-test-1']);return [[],[]];}return [tenantRows,[]];}})},recoveryRequired:()=>false
   })});
   const portfolio=findHandler(portfolioApp,'GET','/api/v6606/crm/account-portfolios/mine');
   const ownerView=mockResponse();
@@ -196,10 +196,14 @@ async function main() {
   const staffView=mockResponse();
   await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>portfolio({user:staffUser},staffView));
   assert.equal(staffView.statusCode,200);
-  assert.deepEqual(calls[1].params,[1,'manager'],'employee portfolio must stay assigned-only');
+  assert.deepEqual(calls[1].params,[1,'sbc_call_command_v3','owner-test-1'],'owner activity is limited to returned account IDs');
+  assert.deepEqual(calls[2].params,[1,'manager'],'employee portfolio must stay assigned-only');
+  assert.deepEqual(calls[3].params,[1,'sbc_call_command_v3','owner-test-1'],'employee activity is limited to assigned account IDs');
+  assert.equal(staffView.body.data.accounts[0].activity.complete,true);
+  assert.equal(staffView.body.data.accounts[0].activity.last,null);
   const deniedOwner=mockResponse();
   await portfolio({user:ownerUser},deniedOwner);
-  assert.equal(deniedOwner.statusCode,403);assert.equal(calls.length,2);
+  assert.equal(deniedOwner.statusCode,403);assert.equal(calls.length,4);
   tenantRows[0].tenant_id=2;
   const wrongTenant=mockResponse();
   await runWithTenantContext({tenantId:1,actorId:'owner',role:'owner'},()=>portfolio({user:ownerUser},wrongTenant));

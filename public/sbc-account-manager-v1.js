@@ -150,6 +150,7 @@
    if(String(state.selected)!==id)return;
    pendingQuick=null;
    account.status=data.status;account.followUp=data.followUp;
+   applyRecordedActivity(account,data.recordedAt,({CONNECTED:'Spoke with business',NO_ANSWER:'No answer',FOLLOW_UP_REQUESTED:'Follow-up requested',BAD_NUMBER:'Bad number',DO_NOT_CONTACT:'Do not contact'})[data.outcome]||'Recorded outcome','manager',data.duplicate?null:state.role==='account_manager'?true:null);
    account.doNotContact=data.outcome==='DO_NOT_CONTACT'||account.doNotContact===true;
    account.salesSuppressed=data.outcome==='BAD_NUMBER'||account.salesSuppressed===true;
    if(blockedAccount(account)){showRevenuePlays(account);void loadCloseDesk(account);}
@@ -333,8 +334,9 @@ function bindFollowup360(){
   const m=amWorkspaceModel(state.accounts,miamiToday());
   const stat=(label,value)=>'<article><div class="muted">'+escapeHtml(label)+'</div><p class="sbc-am-pro-stat">'+escapeHtml(value)+'</p></article>';
   const next=m.overdue[0]||m.today[0];
+  const activity=accountActivityModel(state.accounts,miamiToday());
   summary.innerHTML='<h3>Your portfolio at a glance</h3><div class="sbc-am-pro-grid">'+stat('Assigned accounts',m.total)+stat('Existing customers',m.customers)+stat('Overdue follow-ups',m.overdue.length)+stat('Due today',m.today.length)+stat('Contact restricted',m.restricted)+stat('Post-delivery reviews',m.delivery.length)+'</div>'+
-   '<p class="muted">Counts reflect the loaded authorized portfolio (up to 500 accounts), not revenue or permission to call.</p>'+
+   '<p class="muted">Counts reflect the loaded authorized portfolio (up to 500 accounts), not revenue or permission to call.</p><div class="controls sbc-am-activity-filters" aria-label="Open account worklist">'+['untouched','called','today','followups','review'].map(key=>'<button type="button" class="button secondary" data-am-activity="'+key+'">'+escapeHtml(activityLabels[key])+' · '+activity[key].length+'</button>').join('')+'</div>'+
    (next?'<button type="button" class="button" data-am-open="'+escapeHtml(next.id)+'">Open next recorded follow-up</button>':'<p>No overdue or due-today follow-up in the loaded portfolio. Review server revenue priorities below.</p>');
   const term=String($('sbcAmPipelineSearch')?.value||'').trim().toLowerCase();
   let matches=0;
@@ -635,6 +637,68 @@ function bindFollowup360(){
   const spanish=state.lang==='es',label=spanish?'Revisión de satisfacción y crecimiento después de la entrega':'Post-delivery satisfaction & growth review';
   return reviews.map(x=>'<div class="meta"><strong>'+escapeHtml(label)+'</strong> · '+escapeHtml(spanish?'Fecha límite':'Due')+': '+escapeHtml(String(x.dueAt||'').slice(0,10))+' · '+escapeHtml(x.orderId||'')+'<br>'+escapeHtml(account.doNotContact?(spanish?'Contacto bloqueado; consulte al propietario.':'Contact suppressed; refer to owner.'):(spanish?'Revisar la satisfacción y las oportunidades; no autoriza contacto.':'Review satisfaction and service opportunities; this is not contact permission.'))+'</div>').join('');
  }
+
+ let activityFilter='all';
+ const activityLabels={all:'All accounts',untouched:'Not worked',worked:'Worked',called:'Recorded calls',today:'Worked today',followups:'Follow-ups',review:'Needs review',unknown:'History unverified'};
+ function accountActivityModel(accounts,day){
+  const groups={all:[],untouched:[],worked:[],called:[],today:[],followups:[],review:[],unknown:[]};
+  for(const a of accounts){
+   groups.all.push(a);
+   const evidence=a.activity,last=evidence?.last;
+   if(last){groups.worked.push(a);if(last.day===day)groups.today.push(a);}
+   else if(evidence?.complete===true)groups.untouched.push(a);
+   else groups.unknown.push(a);
+   if(evidence?.lastCall)groups.called.push(a);
+   if(/^\d{4}-\d{2}-\d{2}$/.test(String(a.followUp||'').slice(0,10)))groups.followups.push(a);
+   if(evidence?.complete!==true||a.doNotContact||a.salesSuppressed||a.outcomeDraftPending||['missing','invalid'].includes(a.phoneStatus)||a.preferredContactLanguage==='es'||(a.callQueueReason&&!['READY','FOLLOWUP_DUE','ALREADY_WORKED_TODAY','FUTURE_FOLLOWUP'].includes(a.callQueueReason)))groups.review.push(a);
+  }
+  const recent=(field)=>(a,b)=>String(b.activity?.[field]?.at||b.activity?.[field]?.day||'').localeCompare(String(a.activity?.[field]?.at||a.activity?.[field]?.day||''))||String(a.businessName||a.id).localeCompare(String(b.businessName||b.id));
+  groups.worked.sort(recent('last'));groups.today.sort(recent('last'));groups.called.sort(recent('lastCall'));
+  groups.followups.sort((a,b)=>String(a.followUp).slice(0,10).localeCompare(String(b.followUp).slice(0,10))||String(a.businessName||a.id).localeCompare(String(b.businessName||b.id)));
+  return groups;
+ }
+ function renderAccountActivityFilters(queueView){
+  const grid=$('accountGrid');if(!grid)return null;
+  let host=$('sbcAmAccountActivity360');
+  if(queueView!=='accounts'||state.portfolioStatus!=='verified'){if(host){host.hidden=true;host.replaceChildren();}return null;}
+  if(!host){host=document.createElement('section');host.id='sbcAmAccountActivity360';host.className='panel';host.setAttribute('aria-label','Account Activity 360');grid.before(host);}
+  host.hidden=false;
+  const groups=accountActivityModel(state.accounts,miamiToday());
+  host.innerHTML='<div class="section-head"><div><h3>Account activity</h3><p>Choose your worklist · '+escapeHtml(miamiToday())+' Eastern business date</p></div><strong>'+groups.worked.length+' / '+groups.all.length+' with recorded work</strong></div><div class="controls sbc-am-activity-filters" role="group" aria-label="Filter assigned accounts">'+Object.entries(activityLabels).map(([key,label])=>'<button type="button" class="button '+(activityFilter===key?'':'secondary')+'" aria-pressed="'+(activityFilter===key)+'" data-activity-filter="'+key+'">'+escapeHtml(label)+' · '+groups[key].length+'</button>').join('')+'</div><p class="muted">Not worked = no activity in loaded records. Recorded calls require a call record. Filters may overlap; neither work history nor a follow-up grants permission to call.</p>';
+  host.querySelectorAll('[data-activity-filter]').forEach(button=>button.onclick=()=>{if(!Object.hasOwn(groups,button.dataset.activityFilter))return;activityFilter=button.dataset.activityFilter;apexIndex=0;renderAccountGrid();host.querySelector('[aria-pressed="true"]')?.focus();});
+  return groups;
+ }
+ function accountActivityNext(a,day){
+  if(a.doNotContact||a.doNotCall||a.salesSuppressed||/^(?:do not call|do not contact|dnc|opt.?out|unsubscribe|bad number|wrong number|lost|deleted|closed)$/i.test(String(a.status||'').trim()))return {label:'Restricted · review only',tone:'restricted'};
+  if(a.outcomeDraftPending)return {label:'Finish unsaved outcome',tone:'review'};
+  const reason=a.callQueueReason||'';
+  const reasons={PHONE_RESEARCH_REQUIRED:'Verify phone / research',LANGUAGE_REVIEW:'Verify language',SPANISH_HANDOFF:'Spanish handoff',RESEARCH_UNVERIFIED:'Verify research',CRM_RECONCILIATION_REQUIRED:'Reconcile CRM',INTERACTION_EVIDENCE_UNREADABLE:'Review history',RELATIONSHIP_REVIEW:'Review relationship',ROUTING_HOLD:'Review routing hold',CONTACT_RESTRICTED:'Restricted · review only'};
+  if(Object.hasOwn(reasons,reason))return {label:reasons[reason],tone:'review'};
+  if(a.phoneStatus==='missing'||a.phoneStatus==='invalid')return {label:'Verify phone / research',tone:'review'};
+  const due=String(a.followUp||'').slice(0,10);
+  if(/^\d{4}-\d{2}-\d{2}$/.test(due))return {label:due<day?'Overdue follow-up':due===day?'Follow-up due today':'Future follow-up',tone:'followup'};
+  if(a.activity?.last?.day===day||reason==='ALREADY_WORKED_TODAY')return {label:'Worked today · review next step',tone:'today'};
+  if(a.activity?.complete!==true)return {label:'Verify history',tone:'review'};
+  return {label:reason==='READY'?'Ready for call review':a.activity?.last?'Review next step':'Review new account',tone:'neutral'};
+ }
+ function accountActivityMarkup(a){
+  const evidence=a.activity,last=evidence?.last,call=evidence?.lastCall;
+  const fmt=record=>record?escapeHtml(record.day||'Date unavailable')+' · '+escapeHtml(record.outcome||'Outcome not recorded')+' · '+escapeHtml(({manager:'Manager reported',provider:'Provider recorded',call_log:'Call log'})[record.source]||'Recorded activity')+(record.byAssignedManager===false?' · Prior staff':''):'';
+  const label=last?(last.day===miamiToday()?'Worked today':'Previously worked'):evidence?.complete===true?'Not worked · no record':'History unverified';
+  const due=String(a.followUp||'').slice(0,10);
+  const tone=last?(last.day===miamiToday()?'today':'worked'):evidence?.complete===true?'untouched':'unknown';
+  const next=accountActivityNext(a,miamiToday());
+  return '<div class="sbc-am-activity-detail"><strong class="sbc-am-activity-label" data-work-state="'+tone+'">'+escapeHtml(label)+'</strong>'+(last?'<div class="muted">'+fmt(last)+'</div>':'')+(call&&call.at!==last?.at?'<div class="muted">Last recorded call: '+fmt(call)+'</div>':'')+(/^\d{4}-\d{2}-\d{2}$/.test(due)?'<div class="muted">Follow-up: '+escapeHtml(due)+'</div>':'')+(evidence?.complete!==true&&last?'<div class="muted">History coverage partial</div>':'')+'<div class="sbc-am-activity-next" data-next-state="'+next.tone+'">'+escapeHtml(next.label)+'</div></div>';
+ }
+ function applyRecordedActivity(account,at,outcome,source='manager',byAssignedManager=null){
+  const time=Date.parse(at||'');if(!Number.isFinite(time))return;
+  const iso=new Date(time).toISOString(),day=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(time));
+  const activity=account.activity||{complete:false,last:null,lastCall:null};
+  const record={at:iso,day,outcome,source,byAssignedManager};
+  if(!activity.last||iso>=activity.last.at)activity.last=record;
+  if(source==='provider'&&(!activity.lastCall||iso>=activity.lastCall.at))activity.lastCall=record;
+  account.activity=activity;
+ }
  const recoveryLabels={ready:'Ready for call review',scheduled:'Future callbacks',worked:'Worked today',spanish:'Spanish-language handoffs',phone:'Phone research needed',language:'Language review',research:'Research verification needed',restricted:'Restricted · do not contact',review:'Other internal review'};
  let recoveryFilter='ready';
  function renderCallQueueRecovery(queueView){
@@ -646,7 +710,8 @@ function bindFollowup360(){
   host.hidden=false;
   const report=window.SBCCallCommand?.queueRecovery?.(state.accounts);
   if(!report){host.textContent='Call queue diagnostics unavailable. Refresh the verified workspace.';return null;}
-  host.innerHTML='<h3>Call Queue Recovery 360</h3><p>'+report.total+' assigned records · '+report.groups.ready.length+' ready for review. Review eligibility is not permission to place a call. No restricted account is released.</p>'+
+  report.groups.worked=accountActivityModel(state.accounts,miamiToday()).today;
+  host.innerHTML='<h3>Call Queue Recovery 360</h3><p>'+report.total+' assigned records · '+report.groups.ready.length+' ready for review. Review eligibility is not permission to place a call. No restricted account is released. Worked today may overlap other categories.</p>'+
    '<label for="sbcCallRecoveryFilter">Choose a work queue</label><select id="sbcCallRecoveryFilter">'+Object.entries(recoveryLabels).map(([k,label])=>'<option value="'+k+'"'+(recoveryFilter===k?' selected':'')+'>'+escapeHtml(label)+' · '+report.groups[k].length+'</option>').join('')+'</select>'+
    '<p class="muted">'+(recoveryFilter==='ready'?'Open a call console to verify live readiness.':'Internal review only. Correct or escalate evidence through existing account workflows; do not call from a held queue.')+'</p>';
   $('sbcCallRecoveryFilter').onchange=e=>{if(window.SBCCallCommandLiveV3?.isBusy()){e.target.value=recoveryFilter;return;}if(!Object.hasOwn(recoveryLabels,e.target.value))return;recoveryFilter=e.target.value;apexIndex=0;renderAccountGrid();$('sbcCallRecoveryFilter')?.focus();};
@@ -654,7 +719,7 @@ function bindFollowup360(){
  }
  function renderAccountGrid(){
   const pager=$('sbcApexAccountPager');if(pager)pager.hidden=true;
-  if(state.portfolioStatus!=='verified'){const host=$('sbcCallQueueRecovery360');if(host){host.hidden=true;host.replaceChildren();}}
+  if(state.portfolioStatus!=='verified'){for(const id of ['sbcCallQueueRecovery360','sbcAmAccountActivity360']){const host=$(id);if(host){host.hidden=true;host.replaceChildren();}}}
   if(state.portfolioStatus==='training'){
    $('sbcAccountCount').textContent='Exploration mode · live records are not loaded.';
    $('accountGrid').innerHTML='<article class="account-card"><h3>Example workflow · no customer record</h3><p>After clearance, select an assigned account to review its contact, conversation history, next action, quotation and delivery. You can practice those steps in Academy 360.</p></article>';return;
@@ -662,9 +727,10 @@ function bindFollowup360(){
   const term=String($('sbcAccountSearch')?.value||'').trim().toLowerCase();
   const queueView=state.view==='account'?accountOrigin:state.view;
   const recovery=renderCallQueueRecovery(queueView),heldQueue=Boolean(recovery&&recoveryFilter!=='ready');
-  const source=queueView==='calls'?(recovery?recovery.groups[recoveryFilter]:(window.SBCCallCommand?.reviewQueue(state.accounts)||[])):state.accounts;
+  const activityGroups=renderAccountActivityFilters(queueView);
+  const source=queueView==='calls'?(recovery?recovery.groups[recoveryFilter]:(window.SBCCallCommand?.reviewQueue(state.accounts)||[])):(activityGroups?.[activityFilter]||state.accounts);
   const matches=source.filter(a=>!term||
-   [a.businessName,a.contactName,a.phone,a.id,a.city].some(v=>String(v??'').toLowerCase().includes(term)));
+   [a.businessName,a.contactName,a.phone,a.id,a.city,a.status,a.activity?.last?.outcome,a.activity?.lastCall?.outcome,a.callQueueReason].some(v=>String(v??'').toLowerCase().includes(term)));
   const page=apexPage(matches,apexIndex,10),shown=page.rows,count=matches.length,spanish=state.lang==='es';apexIndex=page.index;
   if(pager&&state.portfolioStatus==='verified'&&page.total>1){pager.hidden=false;$('sbcApexPrev').disabled=page.index===0;$('sbcApexNext').disabled=page.index>=page.total-1;$('sbcApexPageStatus').textContent=(spanish?'Página ':'Page ')+(page.index+1)+' / '+page.total+' · '+count+' loaded matches';}
   if(state.portfolioStatus!=='verified'){
@@ -690,7 +756,7 @@ function bindFollowup360(){
   $('accountGrid').innerHTML=shown.map(a=>
    '<article class="account-card sbc-am-account-row"><div class="sbc-am-row-business"><h3>'+escapeHtml(a.businessName||'Business name not recorded')+'</h3>'+productionReview(a)+'</div>'+
    '<div class="meta sbc-am-row-phone">'+escapeHtml(a.phoneStatus==='invalid'?'Invalid phone · needs research':a.phone||'Phone not recorded')+'</div>'+
-   '<span class="status">'+escapeHtml(a.status||'Account')+'</span>'+(a.outcomeDraftPending?'<p class="muted">Unsaved draft · reopen to resolve before calling</p>':'')+
+   '<div><span class="status">'+escapeHtml(a.status||'Account')+'</span>'+accountActivityMarkup(a)+'</div>'+(a.outcomeDraftPending?'<p class="muted">Unsaved draft · reopen to resolve before calling</p>':'')+
    (heldQueue?'<p class="muted">'+escapeHtml(recoveryLabels[recoveryFilter])+' · '+escapeHtml(a.callQueueReason||'Evidence review required')+'</p>':'')+
    '<button class="button secondary" data-action="'+(heldQueue?'review-held-account':'open-account')+'" data-id="'+escapeHtml(a.id)+'" aria-label="'+escapeHtml((heldQueue?'Review account internally: ':queueView==='calls'?'Open call console for ':'Open account for ')+(a.businessName||'business'))+'">'+(heldQueue?'Review account internally':queueView==='calls'?'Open call console':'Open account')+'</button></article>'
   ).join('');
@@ -1141,6 +1207,10 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
    const data=await response.json().catch(()=>({}));
    if(!current())return;
    if(!response.ok||data.ok!==true||!Array.isArray(data.history))throw Error('CALL_HISTORY_UNAVAILABLE');
+   const account=state.accounts.find(a=>String(a.id)===String(id));
+   const providerLabels={completed:'Call completed','no-answer':'No answer',busy:'Busy',failed:'Call failed',canceled:'Call canceled',initiated:'Call initiated',ringing:'Ringing','in-progress':'Call connected'};
+   const confirmed=data.history.find(h=>/^CA[a-f0-9]{32}$/i.test(String(h.callSid||''))&&Object.hasOwn(providerLabels,h.providerStatus));
+   if(account&&confirmed)applyRecordedActivity(account,confirmed.endedAt||confirmed.startedAt,providerLabels[confirmed.providerStatus],'provider');
    const latest=data.history[0];host.textContent=latest?'Last provider call: '+[latest.startedAt,latest.providerStatus||latest.status,Number.isInteger(latest.durationSeconds)?latest.durationSeconds+' seconds':'Duration not verified'].filter(Boolean).join(' · '):'No provider-confirmed call attempts recorded.';
   }catch{if(current())host.textContent='Provider history unavailable — see Call Console for a retry.';}
  }
@@ -1379,7 +1449,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
  $('sbcAmProductSearch').addEventListener('input',renderProductPlaybook);
  $('sbcAmTeamHelp').addEventListener('click',()=>{if(window.SBCConnect360?.open)window.SBCConnect360.open();else message('Use the Messaging 360 sidebar entry to contact the team.');});
  document.addEventListener('click',e=>{const b=e.target.closest('[data-am-execution]');if(b&&!state.busy)runExecutionAction(b.dataset.amExecution,b.dataset.id);});
- document.addEventListener('click',e=>{const go=e.target.closest('[data-am-go]'),open=e.target.closest('[data-am-open]'),act=e.target.closest('[data-am-account-action]');if(go)page(go.dataset.amGo);else if(open)openWorkspaceAccount(open.dataset.amOpen);else if(act)openAmAccountEditor(act.dataset.amAccountAction,act.dataset.amId);});
+ document.addEventListener('click',e=>{const go=e.target.closest('[data-am-go]'),open=e.target.closest('[data-am-open]'),act=e.target.closest('[data-am-account-action]'),work=e.target.closest('[data-am-activity]');if(work){if(state.portfolioStatus!=='verified'||window.SBCCallCommandLiveV3?.isBusy()||!Object.hasOwn(activityLabels,work.dataset.amActivity))return;activityFilter=work.dataset.amActivity;apexIndex=0;const search=$('sbcAccountSearch');if(search)search.value='';page('accounts');}else if(go)page(go.dataset.amGo);else if(open)openWorkspaceAccount(open.dataset.amOpen);else if(act)openAmAccountEditor(act.dataset.amAccountAction,act.dataset.amId);});
  renderProductPlaybook();page('today');load();
 })();
 
