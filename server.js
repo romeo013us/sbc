@@ -5794,6 +5794,8 @@ app.post('/api/workforce/account-handoffs',auth,async(req,res)=>sbcTaskSerialize
   return res.status(201).json({...receipt(committed),duplicate:false});
  }catch{return sbcTaskError(res,503,'Handoff not confirmed. Retry the identical request or ask the owner to reconcile; do not create a second task.');}
 }));
+// AM research requests use the same serialized workforce task lane and writer guard.
+require('./routes/sbc-am-research-handoffs.cjs').register(app,{auth,getDb:()=>db,tenantForRead:sbcTaskRequestTenant,ownership:sbcTaskOwnership,unique:sbcTaskUnique,writerReady:sbcTaskWriterReady,readReady:()=>MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&Boolean(mysqlPool),serialize:sbcTaskSerialize,save:saveData,getPool:()=>mysqlPool});
 // Employee Feedback 360 uses the existing serialized owner task store.
 function sbcFeedbackInput(b){
  if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).some(k=>!['category','title','detail','requestId'].includes(k)))throw Error('INVALID_FEEDBACK');
