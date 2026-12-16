@@ -18,7 +18,9 @@ function harness(accounts,language='en'){
    .replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]))};
  const helperStart=ui.indexOf(' function apexNext('),helperEnd=ui.indexOf(' function renderProfessionalWorkspace()',helperStart);
  assert(helperStart>=0&&helperEnd>helperStart);
- vm.runInNewContext(ui.slice(helperStart,helperEnd)+'\n'+ui.slice(start,end)+'\n;globalThis.setPage=i=>{apexIndex=i;};',scope,{filename:'sbc-manager-search-extracted.js'});
+ const dateStart=ui.indexOf(' function miamiToday()'),dateEnd=ui.indexOf(' const amProducts=',dateStart);
+ assert(dateStart>=0&&dateEnd>dateStart,'real Miami date helper is required');
+ vm.runInNewContext(ui.slice(helperStart,helperEnd)+'\n'+ui.slice(dateStart,dateEnd)+'\n'+ui.slice(start,end)+'\n;globalThis.setPage=i=>{apexIndex=i;};',scope,{filename:'sbc-manager-search-extracted.js'});
  return {render:scope.renderAccountGrid,setPage:scope.setPage,nodes,state};
 }
 
@@ -112,3 +114,9 @@ test('pagination reaches later assigned records, bounds rendering and resets for
  assert.doesNotMatch(h.nodes.accountGrid.innerHTML,/Business 0<\/h3>/);
  h.nodes.sbcAccountSearch.value='Business 12';h.setPage(0);h.render();assert.match(h.nodes.accountGrid.innerHTML,/Business 12<\/h3>/);
 });
+
+ test('account cards display recorded outcomes and next actions without opening a customer',()=>{
+ const h=harness([{id:'c1',businessName:'Worked account',status:'Lead',activity:{complete:true,last:{day:'2026-12-15',outcome:'No answer',source:'manager'}},callQueueReason:'LANGUAGE_REVIEW'},{id:'c2',businessName:'Fresh account',activity:{complete:true,last:null}},{id:'c3',businessName:'Unknown account'}]);
+ h.render();assert.match(h.nodes.accountGrid.innerHTML,/No answer/);assert.match(h.nodes.accountGrid.innerHTML,/Verify language/);assert.match(h.nodes.accountGrid.innerHTML,/Not worked · no record/);assert.match(h.nodes.accountGrid.innerHTML,/History unverified/);
+ h.nodes.sbcAccountSearch.value='No answer';h.render();assert.match(h.nodes.accountGrid.innerHTML,/Worked account/);assert.doesNotMatch(h.nodes.accountGrid.innerHTML,/Fresh account/);
+ });
