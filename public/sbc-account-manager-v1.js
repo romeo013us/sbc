@@ -449,7 +449,7 @@ function bindFollowup360(){
    '<label>'+ (kind==='followup'?'Purpose':kind==='quote'?'Requested scope, assets and confirmed customer need':kind==='support'?'Issue, customer impact and requested next action':kind==='research'?'What is wrong and what should the researcher verify?':kind==='stage'?'Actual evidence for this stage change':'Internal note')+'<textarea name="note" rows="5" required minlength="12" maxlength="'+(kind==='followup'?500:1000)+'"></textarea></label>'+
    '<p class="muted">'+(kind==='research'?'Create a durable internal research task for the active researcher. No customer contact, reassignment or CRM change.':handoff?'Save an account-linked internal owner-review task. No quote, payment, refund or customer message is created automatically.':'Saves to the existing authorized CRM record. No customer message or call will be sent.')+'</p><p role="alert" id="sbcAmProfessionalError"></p><button type="button" class="button secondary" id="sbcAmProfessionalCancel">Cancel</button> <button class="button" type="submit">'+(handoff?'Submit internal request':'Save to CRM')+'</button></form>';
   dialog.showModal();$('sbcAmProfessionalCancel').onclick=()=>dialog.close();
-  const form=dialog.querySelector('form');form.onsubmit=async e=>{
+  const form=dialog.querySelector('form');if(kind==='research'){const issue=account.callQueueReason==='PHONE_RESEARCH_REQUIRED'?(account.phoneStatus==='missing'?'MISSING_CONTACT':'BAD_NUMBER'):account.callQueueReason==='LANGUAGE_REVIEW'?'LANGUAGE_REVIEW':account.callQueueReason==='RESEARCH_UNVERIFIED'?'SOURCE_CONFLICT':'';form.elements.issue.value=issue;}form.onsubmit=async e=>{
    e.preventDefault();const submit=form.querySelector('[type=submit]'),err=$('sbcAmProfessionalError');
    if(state.portfolioStatus!=='verified'||String(state.selected)!==String(id)||!state.accounts.includes(account)){err.textContent='Account session changed. Reopen the record.';return;}
    const note=form.elements.note.value.trim();if(note.length<12){err.textContent='Enter at least 12 characters.';return;}
@@ -781,7 +781,7 @@ function bindFollowup360(){
    '<div class="meta sbc-am-row-phone">'+escapeHtml(a.phoneStatus==='invalid'?'Invalid phone · needs research':a.phone||'Phone not recorded')+'</div>'+
    '<div><span class="status">'+escapeHtml(a.status||'Account')+'</span>'+accountActivityMarkup(a)+'</div>'+(a.outcomeDraftPending?'<p class="muted">Unsaved draft · reopen to resolve before calling</p>':'')+
    (heldQueue?'<p class="muted">'+escapeHtml(recoveryLabels[recoveryFilter])+' · '+escapeHtml(a.callQueueReason||'Evidence review required')+'</p>':'')+
-   '<button class="button secondary" data-action="'+(heldQueue?'review-held-account':'open-account')+'" data-id="'+escapeHtml(a.id)+'" aria-label="'+escapeHtml((heldQueue?'Review account internally: ':queueView==='calls'?'Open call console for ':'Open account for ')+(a.businessName||'business'))+'">'+(heldQueue?'Review account internally':queueView==='calls'?'Open call console':'Open account')+'</button></article>'
+   '<button class="button secondary" data-action="'+(heldQueue?'review-held-account':'open-account')+'" data-id="'+escapeHtml(a.id)+'" aria-label="'+escapeHtml((heldQueue?'Review account internally: ':queueView==='calls'?'Open call console for ':'Open account for ')+(a.businessName||'business'))+'">'+(heldQueue?'Review account internally':queueView==='calls'?'Open call console':'Open account')+'</button>'+(['PHONE_RESEARCH_REQUIRED','LANGUAGE_REVIEW','RESEARCH_UNVERIFIED'].includes(a.callQueueReason)||['missing','invalid'].includes(a.phoneStatus)?'<button class="button secondary" type="button" data-action="research-account" data-id="'+escapeHtml(a.id)+'">Send to Research</button>':'')+'</article>'
   ).join('');
  }
  async function signOut(){
@@ -856,7 +856,7 @@ async function replenishQualifiedQueue(){
  if(state.role!=='account_manager'||state.portfolioStatus!=='verified'||window.SBCCallCommandLiveV3?.isBusy())return;
  if((window.SBCCallCommand?.reviewQueue(state.accounts)||[]).length>=15){refillStatus='Queue is above the refill threshold.';renderProfessionalWorkspace();return;}
  if(replenishInFlight)return replenishInFlight;
- if(Date.now()<replenishNextAt)return;
+ if(Date.now()<replenishNextAt){refillStatus='Refill cooldown active. Refresh after the bounded retry interval; existing assignments remain available.';renderProfessionalWorkspace();return;}
  replenishNextAt=Date.now()+120000;
  const original=state.accounts;
  replenishInFlight=(async()=>{
@@ -1364,6 +1364,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   if(['approve','schedule','assign'].includes(name)&&state.role!=='owner')throw Error('OWNER_APPROVAL_REQUIRED');if(name==='open-revenue-account'){openWorkspaceAccount(id);return;}if(name==='review-held-account'){if(window.SBCCallCommandLiveV3?.isBusy())return;page('accounts');openAccount(id);return;}if(name==='open-account'){openAccount(id);return;}if(name==='generate-website'){await openAccountWebsite(id);return;}
   if(name==='refresh-revenue-actions'){await loadRevenueActions();return;}
   if(name==='refresh-research'){await loadHandoffs();return;}
+  if(name==='research-account'){if(window.SBCCallCommandLiveV3?.isBusy())return message('End the active call first.',true);page('accounts');openAccount(id);if(String(state.selected)===String(id))openAmAccountEditor('research',id);return;}
   if(name==='book-zoom'){await openBookingEditor(id);return;}
   if(name==='reschedule-zoom'){await openBookingEditor(state.selected,id);return;}
   if(name==='submit'){await api(`/api/account-social/v1/posts/${encodeURIComponent(id)}/submit`,{method:'POST'});message('Post submitted to owner approval.');await socialLoad();return;}
