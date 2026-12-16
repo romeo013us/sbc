@@ -336,24 +336,45 @@ function bindFollowup360(){
   const next=m.overdue[0]||m.today[0];
   const activity=accountActivityModel(state.accounts,miamiToday());
   const work=workdayEvidence(state.accounts,miamiToday());
+  const provider=state.workday?.day===miamiToday()?state.workday.provider:null;
   summary.innerHTML='<h3>Your portfolio at a glance</h3><div class="sbc-am-pro-grid">'+stat('Assigned accounts',m.total)+stat('Existing customers',m.customers)+stat('Overdue follow-ups',m.overdue.length)+stat('Due today',m.today.length)+stat('Contact restricted',m.restricted)+stat('Post-delivery reviews',m.delivery.length)+'</div>'+
    '<p class="muted">Counts reflect the loaded authorized portfolio (up to 500 accounts), not revenue or permission to call.</p><div class="controls sbc-am-activity-filters" aria-label="Open account worklist">'+['untouched','called','today','followups','review'].map(key=>'<button type="button" class="button secondary" data-am-activity="'+key+'">'+escapeHtml(activityLabels[key])+' · '+activity[key].length+'</button>').join('')+'</div>'+
    (next?'<button type="button" class="button" data-am-open="'+escapeHtml(next.id)+'">Open next recorded follow-up for internal review</button>':'<p>No overdue or due-today follow-up in the loaded portfolio. Review server revenue priorities below.</p>')+
-   (state.role==='account_manager'?'<section class="panel"><h3>Lead Recovery 360</h3><div class="sbc-am-pro-grid">'+stat('Ready for review',work.ready)+stat('Research / language',work.research)+stat('Spanish handoff',work.spanish)+stat('Restricted',work.restricted)+'</div><p role="status">'+escapeHtml(refillStatus)+'</p><div class="controls"><button type="button" class="button secondary" data-am-go="calls">Review call queue</button><button type="button" class="button secondary" data-am-go="handoffs">Review research requests</button></div></section><section class="panel"><h3>Sales Performance 360 · today</h3><div class="sbc-am-pro-grid">'+stat('Accounts worked by you',work.workedToday)+stat('Accounts with your recorded call today',work.calledToday)+stat('Accounts with latest reported conversation today',work.conversationsReported)+'</div><p class="muted">Account-level lower bounds from latest recorded evidence; '+(work.historyComplete?'loaded history coverage available':'history coverage partial')+'. Not dial attempts, total conversations or a certified score. Coaching targets: 50–70 attempts, 8–12 meaningful conversations, 3–5 opportunities, 2–3 quotes, $100 average daily collected; $500 initial weekly target. Verify actual revenue and signed terms in My Sales.</p><button type="button" class="button secondary" data-am-go="sales">My Sales &amp; verified ledger</button></section>':'');
+   (state.role==='account_manager'?'<section class="panel"><h3>Lead Recovery 360</h3><div class="sbc-am-pro-grid">'+stat('Ready for review',work.ready)+stat('Research / language',work.research)+stat('Spanish handoff',work.spanish)+stat('Restricted',work.restricted)+'</div><p role="status">'+escapeHtml(refillStatus)+'</p><div class="controls"><button type="button" class="button secondary" data-am-go="calls">Review call queue</button><button type="button" class="button secondary" data-am-go="handoffs">Review research requests</button></div></section><section class="panel"><h3>Sales Performance 360 · today</h3><div class="sbc-am-pro-grid">'+stat('Accounts worked by you',work.workedToday)+stat('Accounts with your recorded call today',work.calledToday)+stat('Accounts with latest reported conversation today',work.conversationsReported)+stat('Provider-recorded call legs started today',provider?.recordedLegs??'Evidence unavailable')+'</div><p class="muted">Account-level lower bounds from latest recorded evidence; '+(work.historyComplete?'loaded history coverage available':'history coverage partial')+'. Provider legs are distinct recorded outbound legs in loaded assigned accounts, not all dial attempts. These are not total conversations or a certified score. Coaching targets: 50–70 attempts, 8–12 meaningful conversations, 3–5 opportunities, 2–3 quotes, $100 average daily collected; $500 initial weekly target. Verify actual revenue and signed terms in My Sales.</p><button type="button" class="button secondary" data-am-go="sales">My Sales &amp; verified ledger</button></section>':'');
   const term=String($('sbcAmPipelineSearch')?.value||'').trim().toLowerCase();
-  let matches=0;
-  const card=a=>'<article><strong>'+escapeHtml(a.businessName||'Business name unavailable')+'</strong><p class="muted">'+escapeHtml(a.status||'Unrecorded status')+' · '+escapeHtml(String(a.followUp||'No follow-up').slice(0,10))+'</p><button type="button" class="button secondary" data-am-open="'+escapeHtml(a.id)+'">Open account</button></article>';
-  board.innerHTML=m.stages.map(s=>{
-   const rows=s.accounts.filter(a=>!term||[a.businessName,a.status,a.phone,a.id].some(v=>String(v||'').toLowerCase().includes(term)));matches+=rows.length;
-   return '<section><h3>'+escapeHtml(s.label)+' · '+rows.length+'</h3>'+ (rows.map(card).join('')||'<p class="muted">No matching accounts</p>')+'</section>';
-  }).join('');
-  count.textContent=matches+' matching accounts · Status comes from CRM; open an account to record evidence and update eligible qualification stages.';
+  const lanes=[['new','New · no recorded work'],['attempted','Attempted / worked'],['discovery','Contacted / discovery'],['qualified','Qualified / appointments'],['proposal','Proposal / decision'],['customer','Existing customers'],['restricted','Restricted / closed'],['review','Evidence review']];
+  const groups=Object.fromEntries(lanes.map(([key])=>[key,[]]));
+  for(const a of state.accounts)if(!term||[a.businessName,a.status,a.phone,a.id,a.activity?.last?.outcome].some(v=>String(v||'').toLowerCase().includes(term)))groups[pipelineLane(a)].push(a);
+  const matches=Object.values(groups).reduce((n,rows)=>n+rows.length,0);
+  const card=a=>'<article><strong>'+escapeHtml(a.businessName||a.id)+'</strong><p class="muted">'+escapeHtml(a.status||'Unrecorded status')+' · '+escapeHtml(a.followUp?String(a.followUp).slice(0,10):'No follow-up')+'</p>'+accountActivityMarkup(a)+'<button type="button" class="button secondary" data-am-open="'+escapeHtml(a.id)+'">Open account</button></article>';
+  const day=miamiToday(),rank=a=>a.followUp&&String(a.followUp).slice(0,10)<=day?0:a.followUp?1:2;
+  board.innerHTML='<div class="controls" role="group" aria-label="Pipeline lane">'+[['all','All lanes'],...lanes].map(([key,label])=>'<button type="button" class="button secondary" aria-pressed="'+(pipelineFilter===key)+'" data-am-pipeline="'+key+'">'+escapeHtml(label)+' · '+(key==='all'?matches:groups[key].length)+'</button>').join('')+'</div>'+
+   lanes.filter(([key])=>pipelineFilter==='all'||pipelineFilter===key).map(([key,label])=>{
+    const rows=groups[key].slice().sort((a,b)=>rank(a)-rank(b)||String(a.followUp||'').localeCompare(String(b.followUp||''))||String(a.businessName||a.id).localeCompare(String(b.businessName||b.id)));
+    const p=apexPage(rows,pipelinePages[key]||0,pipelineFilter==='all'?5:10);pipelinePages[key]=p.index;
+    return '<section><h3>'+escapeHtml(label)+' · '+rows.length+'</h3>'+(p.rows.map(card).join('')||'<p class="muted">No matching accounts</p>')+(p.total>1?'<div class="controls"><button type="button" class="button secondary" data-am-pipeline-page="'+key+'" data-page="'+(p.index-1)+'" '+(p.index===0?'disabled':'')+'>Previous</button><span>Page '+(p.index+1)+' / '+p.total+'</span><button type="button" class="button secondary" data-am-pipeline-page="'+key+'" data-page="'+(p.index+1)+'" '+(p.index===p.total-1?'disabled':'')+'>Next</button></div>':'')+'</section>';
+   }).join('');
+  count.textContent=matches+' matching accounts · activity lanes supplement, not change, CRM stage. Due follow-ups first; no projected revenue.';
   const filter=$('sbcAmFollowupFilter').value;
   const rows=filter==='upcoming'?m.upcoming:filter==='unscheduled'?m.unscheduled:filter==='delivery'?m.delivery:filter==='restricted'?m.restrictedAccounts:[...m.overdue,...m.today];
   fc.textContent=rows.length+' account'+(rows.length===1?'':'s')+' in this view.';
   list.innerHTML=rows.length?'<div class="sbc-am-pro-list">'+rows.map(a=>'<article><strong>'+escapeHtml(a.businessName||a.id)+'</strong><p>'+escapeHtml(a.status||'Review')+' · '+escapeHtml(String(a.followUp||'No date recorded').slice(0,10))+'</p>'+productionReview(a)+'<button class="button secondary" type="button" data-am-open="'+escapeHtml(a.id)+'">Open account &amp; review next step</button></article>').join('')+'</div>':'<p class="empty">No matching records. This is not a guarantee that no work is outstanding.</p>';
  }
+ let pipelineFilter='all',pipelinePages={};
  let refillStatus='Refill status not yet checked. Only eligible, owner-enabled inventory can be assigned.';
+function pipelineLane(a){
+ const s=String(a.status||'').trim().toLowerCase();
+ if(a.doNotContact||a.doNotCall||a.salesSuppressed||/^(?:do not call|do not contact|dnc|opt.?out|unsubscribe|lost|deleted|bad number|wrong number|not interested|not qualified|closed|duplicate)$/.test(s))return 'restricted';
+ if(s==='customer')return 'customer';
+ if(/^(?:proposal|proposal sent|quote sent|quoted|negotiation|decision|won|paid)$/.test(s))return 'proposal';
+ if(/^(?:qualified|interested|appointment set|appointment scheduled)$/.test(s))return 'qualified';
+ if(/^(?:contacted|follow up)$/.test(s))return 'discovery';
+ if(/^(?:lead|prospect|new|new lead)$/.test(s)){
+  if(a.activity?.last?.source==='manager'&&['Spoke with business','Follow-up requested'].includes(a.activity.last.outcome))return 'discovery';
+  if(a.activity?.last)return 'attempted';
+  return a.activity?.complete===true?'new':'review';
+ }return 'review';
+}
  function workdayEvidence(accounts,day){
   const p={ready:0,research:0,spanish:0,restricted:0,workedToday:0,calledToday:0,conversationsReported:0,historyComplete:true};
   for(const a of accounts){const r=a.callQueueReason;
@@ -868,6 +889,7 @@ async function replenishQualifiedQueue(){
    renderProfessionalWorkspace();if(!receipt.assigned)return;
    const p=await api('/api/v6606/crm/account-portfolios/mine');
    if(state.accounts!==original||state.portfolioStatus!=='verified')return;
+   state.workday=p.workday||null;
    const confirmed=verifiedPortfolioAccounts(p),existing=new Set(original.map(a=>String(a.id)));
    for(const a of confirmed)if(!existing.has(String(a.id))){original.push(a);existing.add(String(a.id));}
    renderAccountGrid();renderProfessionalWorkspace();window.SBCCallCommand?.refreshQueue?.();
@@ -885,7 +907,7 @@ async function load(){
  workspaceLoad=loadWorkspace().finally(()=>{workspaceLoad=null;});
  return workspaceLoad;
 }
-async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return message('End the active call before refreshing.',true);if($('sbcAmIndependentPhoneHost')?.children.length)window.SBCCallCommandLiveV3?.close();message('');state.portfolioStatus='pending';refillStatus='Refill status not yet checked.';++revenueActionsRequest;++handoffRead;++socialRead;apexRows=null;if(state.view!=='account')apexIndex=0;renderApexStart();renderProfessionalWorkspace();try{
+async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return message('End the active call before refreshing.',true);if($('sbcAmIndependentPhoneHost')?.children.length)window.SBCCallCommandLiveV3?.close();message('');state.portfolioStatus='pending';state.workday=null;refillStatus='Refill status not yet checked.';++revenueActionsRequest;++handoffRead;++socialRead;apexRows=null;if(state.view!=='account')apexIndex=0;renderApexStart();renderProfessionalWorkspace();try{
   const me=await fetch('/api/me',{credentials:'same-origin',headers:{Accept:'application/json'}});
   const identity=await me.json().catch(()=>({}));
   if(me.status===429){const e=Error('SBC API rate limit reached. Try again later.');e.status=429;e.retryAfterSeconds=Number(me.headers?.get('Retry-After')||identity.retryAfterSeconds||900);throw e;}
@@ -898,7 +920,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   const scope=[identity.user.role,identity.user.id,p.tenantId].map(String).join(':');
   if(quickDraftOwner&&quickDraftOwner!==scope){quickDrafts?.clear();pendingQuick=null;state.selected=null;$('sbcManagerOutcomeForm')?.reset();if(state.view==='account')page(accountOrigin);}
   quickDraftOwner=scope;
-  state.accounts=verifiedPortfolioAccounts(p);
+  state.accounts=verifiedPortfolioAccounts(p);state.workday=p.workday||null;pipelinePages={};
   draftStore()?.retain(state.accounts.map(a=>a.id));
   for(const a of state.accounts)a.outcomeDraftPending=Boolean(draftStore()?.has(a.id));
   state.portfolioStatus='verified';if(state.view==='followups')void refreshFollowup360?.();renderApexStart();renderProfessionalWorkspace();$('guidedLessonHost').hidden=false;if(new URLSearchParams(location.search).get('classroomHelp')==='1')setTimeout(()=>window.SBCConnect360?.open(),0);
@@ -1475,7 +1497,8 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
  });
  $('sbcApexStartDay')?.addEventListener('click',()=>{const row=apexNext(state.portfolioStatus,state.accounts,apexRows);if(row)openWorkspaceAccount(String(row.customerId));});
  for(const [id,delta] of [['sbcApexPrev',-1],['sbcApexNext',1]])$(id)?.addEventListener('click',()=>{if(state.portfolioStatus!=='verified'||window.SBCCallCommandLiveV3?.isBusy())return;apexIndex+=delta;renderAccountGrid();});
- $('sbcAmPipelineSearch').addEventListener('input',renderProfessionalWorkspace);
+ $('sbcAmPipelineSearch').addEventListener('input',()=>{pipelinePages={};renderProfessionalWorkspace();});
+  $('sbcAmPipelineBoard').addEventListener('click',e=>{const filter=e.target.closest('[data-am-pipeline]'),pager=e.target.closest('[data-am-pipeline-page]');if(state.portfolioStatus!=='verified')return;if(filter){pipelineFilter=filter.dataset.amPipeline;pipelinePages={};renderProfessionalWorkspace();}else if(pager&&!pager.disabled){pipelinePages[pager.dataset.amPipelinePage]=Number(pager.dataset.page);renderProfessionalWorkspace();}});
  $('sbcAmFollowupFilter').addEventListener('change',renderProfessionalWorkspace);
  $('sbcAmProductSearch').addEventListener('input',renderProductPlaybook);
  $('sbcAmTeamHelp').addEventListener('click',()=>{if(window.SBCConnect360?.open)window.SBCConnect360.open();else message('Use the Messaging 360 sidebar entry to contact the team.');});
