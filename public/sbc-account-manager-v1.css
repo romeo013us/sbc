@@ -141,3 +141,14 @@ body[data-am-portfolio-state="training"] .sidebar{gap:18px}body[data-am-portfoli
 #sbcAmPortfolioContent>.section-head{margin:10px 0}
 #sbcAmPortfolioContent>.section-head p{margin:5px 0}
 @media(max-width:750px){#accountGrid .sbc-am-account-row{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px}#accountGrid .sbc-am-row-business{grid-column:1}#accountGrid .sbc-am-row-phone{grid-column:1;grid-row:2}#accountGrid .sbc-am-account-row .status{grid-column:2;grid-row:1;justify-self:end}#accountGrid .sbc-am-account-row button{grid-column:2;grid-row:2}.sbc-am-section-switch .button{flex:1 1 130px}}
+
+/* Account Activity 360: status is readable without opening the account. */
+#sbcAmAccountActivity360 .controls{display:flex;flex-wrap:wrap;gap:8px}
+#sbcAmAccountActivity360 [aria-pressed="true"]{outline:2px solid currentColor;outline-offset:2px;font-weight:700}
+#accountGrid .sbc-am-activity-detail{margin-top:5px;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+#accountGrid .sbc-am-activity-label{display:inline-block;border:1px solid currentColor;border-radius:4px;padding:2px 6px;margin-bottom:3px}
+#accountGrid .sbc-am-activity-label[data-work-state="worked"]{color:var(--ob-success,#21835c)}
+#accountGrid .sbc-am-activity-label[data-work-state="unknown"]{color:var(--ob-warning,#b87914)}
+#accountGrid .sbc-am-activity-label[data-work-state="untouched"]{color:inherit}
+#accountGrid .sbc-am-account-row{grid-template-columns:minmax(0,1.4fr) minmax(115px,.8fr) minmax(155px,1.2fr) auto}
+@media(max-width:750px){#accountGrid .sbc-am-account-row{grid-template-columns:minmax(0,1fr) auto}#accountGrid .sbc-am-account-row>div:has(.sbc-am-activity-detail){grid-column:1/-1;grid-row:auto}}
