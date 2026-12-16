@@ -21,4 +21,34 @@ function project(accounts,day){
  }
  return p;
 }
-module.exports={ISSUES,researchInput,project};
+// Count distinct provider-confirmed child legs, not browser clicks or manual outcomes.
+// Only assigned accounts and the authenticated actor are included; this is a lower bound.
+function providerAttempts(events,{tenant,actorId,accountIds,day,now=Date.now(),complete=false}){
+ const ids=new Set(accountIds),legs=new Set(),format=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
+ let coverageComplete=complete===true;
+ for(const e of events||[]){
+  if(Number(e?.tenant_id)!==tenant)continue;
+  let m;try{m=typeof e.meta_json==='string'?JSON.parse(e.meta_json):e.meta_json;}catch{coverageComplete=false;continue;}
+  if(Number(m?.tenantId)!==tenant||String(m.actorId)!==actorId||!ids.has(String(m.customerId)))continue;
+  if(!/^CA[a-f0-9]{32}$/i.test(String(m.childCallSid||''))||!['initiated','ringing','in-progress','completed','no-answer','busy','failed','canceled'].includes(m.providerStatus))continue;
+  const at=Date.parse(m.startedAt||m.initiatedAt||'');
+  if(!Number.isFinite(at)||at>now){coverageComplete=false;continue;}
+  const parts=format.formatToParts(new Date(at)),d=['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');
+  if(d===day)legs.add(m.childCallSid.toLowerCase());
+ }
+ return {recordedLegs:legs.size,coverageComplete,totalAttempts:null};
+}
+function pipelineLane(a){
+ const s=String(a.status||'').trim().toLowerCase();
+ if(a.doNotContact||a.doNotCall||a.salesSuppressed||/^(?:do not call|do not contact|dnc|opt.?out|unsubscribe|lost|deleted|bad number|wrong number|not interested|not qualified|closed|duplicate)$/.test(s))return 'restricted';
+ if(s==='customer')return 'customer';
+ if(/^(?:proposal|proposal sent|quote sent|quoted|negotiation|decision|won|paid)$/.test(s))return 'proposal';
+ if(/^(?:qualified|interested|appointment set|appointment scheduled)$/.test(s))return 'qualified';
+ if(/^(?:contacted|follow up)$/.test(s))return 'discovery';
+ if(/^(?:lead|prospect|new|new lead)$/.test(s)){
+  if(a.activity?.last?.source==='manager'&&['Spoke with business','Follow-up requested'].includes(a.activity.last.outcome))return 'discovery';
+  if(a.activity?.last)return 'attempted';
+  return a.activity?.complete===true?'new':'review';
+ }return 'review';
+}
+module.exports={ISSUES,researchInput,project,providerAttempts,pipelineLane};
