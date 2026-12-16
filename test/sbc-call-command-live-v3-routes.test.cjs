@@ -368,6 +368,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   assert.equal(secondManual.status,200);
   assert.equal((await request('POST',manual+'/revoke',{phone:number},'owner')).status,200);
   assert.equal((await twilioPost(web,{...freeParams,AttemptId:secondManual.data.attemptId})).status,403,'revocation invalidates prepared manual permit');
+  {
   // Accepted callback only: exercise the actual registered readiness, preparation,
   // signed webhook and scoped history, without a live provider call.
   users.push({id:'m2',role:'account_manager',active:true,tenantId:7});
@@ -391,8 +392,9 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   assert.equal((await request('POST',cancel,{attemptId:dp.AttemptId,requestId:delegationRequest},'delegate')).data.canceled,true);
   const secondDelegate=await request('POST',delegatedUrl+'/call-start',{requestId:'9'.repeat(32)},'delegate');assert.equal(secondDelegate.status,200,JSON.stringify(secondDelegate.data));
   const delegatedDial=await twilioPost(web,{...dp,AttemptId:secondDelegate.data.attemptId});assert.equal(delegatedDial.status,200,delegatedDial.text);assert(delegatedDial.text.includes('+13055550146'));assert(!delegatedDial.text.includes(dp.To));
-  assert.equal(delegated.assigned_to,'m1');const dh=await request('GET',delegatedUrl+'/call-history',null,'delegate');assert.equal(dh.status,200);assert(dh.data.history.every(x=>x.actorId==='m2'));
+  assert.equal(state.customers.find(x=>x.id==='delegated').assigned_to,'m1');const dh=await request('GET',delegatedUrl+'/call-history',null,'delegate');assert.equal(dh.status,200);assert(dh.data.history.every(x=>x.actorId==='m2'));
   setGrant('DELEGATE_REVOKED','delegation-b');assert.equal((await request('GET',delegatedUrl+'/call-history',null,'delegate')).status,403);
+  }
 
  }finally{
   if(server)await new Promise(resolve=>server.close(resolve));
