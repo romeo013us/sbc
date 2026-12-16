@@ -361,3 +361,11 @@ test('unreadable activation vault prevents owner migration without disguising th
  await new Function('maintenance','migrateButton','migrationStatus','dialog','ownerLauncher','ownerAllowed','signingOut','migrationApi',source.slice(start,end)+';return migrationState();')(maintenance,migrateButton,migrationStatus,{open:true},true,()=>true,false,async()=>({exists:true,schemaVerified:true,enabled:false,writerReady:true,activationReadable:false}));
  assert.equal(migrateButton.hidden,true);assert.equal(migrateButton.disabled,true);assert.match(migrationStatus.textContent,/vault unreadable/i);
 });
+
+test('EOS closeout suggestions are bounded, current-day, account-free and leave personal answers unsupplied',()=>{
+ const E=require('../public/sbc-connect-v1.js');
+ const w={day:'2026-12-15',workedToday:75,calledToday:70,conversationsReported:8,dueReview:1,restrictedDue:1,upcoming:2,qualifiedAccounts:4,proposalAccounts:2,customerName:'Private customer'};
+ const answers=E.closeoutSuggestions(w,w.day);
+ assert.deepEqual(Object.keys(answers),['0','2','8']);assert(Object.values(answers).every(a=>a.length<=120&&!a.includes(w.customerName)));
+ assert.equal(E.closeoutSuggestions(w,'2026-12-16'),null);assert.equal(E.closeoutSuggestions({...w,workedToday:501},w.day),null);assert.equal(E.closeoutSuggestions({...w,workedToday:null},w.day),null);
+});
