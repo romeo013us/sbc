@@ -15,6 +15,7 @@ function taskAlerts(tasks,tenant,actor,people,now=Date.now(),assignedIds=new Set
   const research=t.amResearchV1?.schema===1&&t.amResearchV1.contactAuthorized===false&&t.contactAuthorized===false;
   if(research&&state==='completed'&&!t.researchDecision&&(actor.role==='owner'||actor.role==='account_manager'&&String(t.amResearchV1.managerId||'')===actor.id&&assignedIds.has(String(t.customerId)))){add('research_review','Research completed; review evidence and CRM before outreach.',1);continue;}
   if(['completed','cancelled','canceled'].includes(state))continue;
+  if(actor.role==='owner'&&t.accountHandoffV1?.kind==='social_review'&&t.accountHandoffV1.contactAuthorized===false){add('social_content_review','Internal social content awaiting owner review; no publication authorized.',overdue?1:3);continue;}
   if(research&&actor.role==='owner'&&(!worker||worker.role!=='lead_researcher')){add('research_routing','Research request needs active researcher assignment.',0);continue;}
   if(research&&actor.role==='lead_researcher'&&worker?.id===actor.id){add('research_assignment',overdue?'Research request overdue; review assigned evidence.':'New research request; review assigned evidence.',overdue?1:3);continue;}
   const handoff=t.caseHandoff&&Object.hasOwn(expectedRoles,t.caseHandoff.department);
