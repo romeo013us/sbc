@@ -371,7 +371,7 @@ function register(app,{auth,getContext}){
    });
    res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,data:{tenantId:x.tenant,accounts,source:ownerView?'AUTHORITATIVE_OWNER_CRM':'AUTHORITATIVE_CRM_ASSIGNMENT',
-    socialPermissionsNotInferred:true,legacyCallerReadOnly:req.user.role==='caller',phoneHealth:parity.health}});
+    socialPermissionsNotInferred:true,legacyCallerReadOnly:req.user.role==='caller',phoneHealth:parity.health,...(req.user.role==='account_manager'?{workday:require('../enterprise/sbc-am-workday-360.cjs').project(accounts,queueDay(activityNow))}:{})}});
   }catch{return fail(res,503,'ACCOUNT_PORTFOLIO_MINE_UNAVAILABLE')}
   finally{try{conn?.release()}catch(_){}}
  });
