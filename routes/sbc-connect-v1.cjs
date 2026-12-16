@@ -46,7 +46,7 @@ function register(app,{auth,getContext,tenantForRead,requireActivation=false}){
  }
  app.get(BASE+'/workflow-alerts',auth,async(req,res)=>{
   res.setHeader('Cache-Control','private, no-store');
-  try{const {ctx,tenant,actor,people}=context(req,false);return res.json({ok:true,...await workflowAlerts(ctx,tenant,actor,people),readOnly:true,messagingActivated:false});}
+  try{const {ctx,tenant,actor,people}=context(req,false);return res.json({ok:true,...await workflowAlerts(ctx,tenant,actor,people),readOnly:true,messagingAvailability:'not_checked'});}
   catch(e){return res.status(e.status||503).json({ok:false,error:e.status?e.message:'WORKFLOW_ALERTS_UNAVAILABLE'});}
  });
  endpoint('get','/inbox',false,async({ctx,tenant,actor,people})=>{
@@ -55,7 +55,9 @@ function register(app,{auth,getContext,tenantForRead,requireActivation=false}){
   const [counts]=await messageQuery(ctx.mysqlPool,'SELECT COUNT(*) AS total FROM '+TABLE+' WHERE tenant_id=? AND recipient_id=? AND read_at IS NULL',[tenant,actor.id]);
   // Internal communication is available to trainees, but customer workflow alerts are not.
   if(actor.role==='account_manager'&&!(await require('../enterprise/sbc-am-academy-gates-v1.cjs').hasCurrentClearance(ctx.db,actor.id,ctx.mysqlPool)))return {received,sent,unread:Number(counts[0].total),people:people.filter(p=>p.id!==actor.id),alerts:[],sources:{customerWorkflows:'training_required'},readOnly:typeof ctx.connectWriterReady!=='function'||ctx.connectWriterReady()!==true};
-  const workflow=await workflowAlerts(ctx,tenant,actor,people),alerts=workflow.alerts,sources={...workflow.sources,escalation:'not_applicable'};
+  const alerts=P.taskAlerts(ctx.db?.tasks,tenant,actor,people);
+  const sources={tasks:Array.isArray(ctx.db?.tasks)?'available':'unavailable',followups:'not_applicable',escalation:'not_applicable'};
+  if(actor.role==='account_manager'){try{const [rows]=await ctx.mysqlPool.query("SELECT id FROM sbc_customers WHERE tenant_id=? AND assigned_to=? AND follow_up<=UTC_DATE() AND LOWER(status) NOT IN ('deleted','archived','duplicate','lost','do not call','do not contact','dnc','opt out','closed') ORDER BY follow_up LIMIT 100",[tenant,actor.id]);for(const r of rows)alerts.push({kind:'followup',label:'Customer follow-up due; check contact permission',ref:String(r.id)});sources.followups='available';}catch(_){sources.followups='unavailable';}}
   if(actor.role==='owner'){try{const [rows]=await ctx.mysqlPool.query("SELECT COUNT(*) AS total FROM "+TABLE+" WHERE tenant_id=? AND read_at IS NULL AND priority IN ('action','urgent') AND created_at<=UTC_TIMESTAMP()-INTERVAL 24 HOUR",[tenant]);if(Number(rows[0].total)>0)alerts.push({kind:'escalation',label:Number(rows[0].total)+' action/urgent messages unread for 24 hours; check with team',ref:''});sources.escalation='available';}catch(_){sources.escalation='unavailable';}}
   const revenue=await require('../enterprise/sbc-connect-revenue-alerts.cjs').collect({pool:ctx.mysqlPool,tenant,actor});
   alerts.push(...revenue.alerts);Object.assign(sources,revenue.sources);
