@@ -94,4 +94,16 @@ function saleClosure(input){
  if(!['MANAGER_CLOSED','OWNER_CLOSED','JOINT_CLOSED'].includes(type)||evidence.length<12||evidence.length>500)throw Error('SALE_CLOSER_EVIDENCE_REQUIRED');
  return {actualCloser:type,closureEvidence:evidence,commissionAwarded:false,ownerAttested:true};
 }
-module.exports=Object.freeze({coverage,attribution,current,transition,workReview,saleClosure});
+// Existing legacy credits are not rewritten; an explicit closer attestation, once
+// present, cannot be bypassed by calling the credit API directly.
+function creditClosure(attestation,{managerId,confirmation,termsEvidence}={}){
+ if(!attestation)return {status:'LEGACY_NO_CLOSER_ATTESTATION'};
+ if(attestation.managerId!==managerId||!['MANAGER_CLOSED','OWNER_CLOSED','JOINT_CLOSED'].includes(attestation.actualCloser))throw Error('SALE_CLOSER_RECONCILIATION_REQUIRED');
+ if(attestation.actualCloser!=='MANAGER_CLOSED'){
+  const evidence=typeof termsEvidence==='string'?termsEvidence.trim():'';
+  if(confirmation!=='SIGNED_TERMS_SUPPORT_MANAGER_CREDIT'||evidence.length<12||evidence.length>500)throw Error('SIGNED_TERMS_CLOSER_REVIEW_REQUIRED');
+  return {status:'OWNER_ATTESTED_SIGNED_TERMS_REVIEW',actualCloser:attestation.actualCloser,termsEvidence:evidence};
+ }
+ return {status:'MANAGER_CLOSER_ATTESTED',actualCloser:attestation.actualCloser};
+}
+module.exports=Object.freeze({coverage,attribution,current,transition,workReview,saleClosure,creditClosure});

@@ -36,6 +36,7 @@ const expected = [
   'POST /api/v6606/crm/account-portfolios/:id/transfer',
   'POST /api/v6606/crm/account-portfolios/:id/follow-up',
   'POST /api/v6606/crm/account-portfolios/:id/follow-up-complete',
+  'POST /api/v6606/crm/account-portfolios/:id/callback-coverage',
   'GET /api/v6606/crm/account-portfolios/followup-queue',
   'GET /api/v6606/crm/account-portfolios/:id/history',
   'POST /api/v6606/crm/account-portfolios/:id/note',
@@ -96,6 +97,15 @@ async function main() {
   }) });
   const actual = bootApp.routes.map(r => `${r.method} ${r.path}`);
   assert.deepEqual(actual.slice().sort(), expected.slice().sort(), 'exact default CRM route set; no duplicate or unexpected mounts');
+
+  const callbackRoute=findHandler(bootApp,'POST','/api/v6606/crm/account-portfolios/:id/callback-coverage');
+  const cbUnscoped=mockResponse();
+  await callbackRoute({user:{id:'owner',role:'owner',tenantId:1},params:{id:'acct'}},cbUnscoped);
+  assert.equal(cbUnscoped.statusCode,403,'callback mutation requires tenant context');
+  const cbLocked=mockResponse();
+  await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>callbackRoute({user:{id:'manager',role:'account_manager',tenantId:1},params:{id:'acct'}},cbLocked));
+  assert.equal(cbLocked.statusCode,423,'callback mutation respects recovery lock');
+  assert.equal(recoveryConnections,0,'denied callback never connects to SQL');
 
   const allocationRoute=findHandler(bootApp,'GET','/api/v6606/crm/account-portfolios/allocation-preview');
   const noTenant=mockResponse();

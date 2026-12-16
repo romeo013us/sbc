@@ -526,3 +526,4 @@ test('missing commission schema leaves general onboarding policy visible without
  assert.equal(am.code,200);assert.equal(am.json.policy.signedTermsStatus,'unavailable');assert.equal(am.json.policy.activeTerms,null);assert.equal(am.json.policy.proposed.active,false);assert.equal(am.json.policy.automaticPayment,false);assert.equal(env.writes,0);
  const cross=await env.call('GET',uri,{id:'m2',tenantId:2,role:'account_manager'});assert.equal(cross.code,403);
 });
+test('closer attestation endpoint respects owner and recovery boundaries',async()=>{const env=setup(true),p='/api/owner/sales-command/closure-attribution';assert.equal((await env.call('POST',p,{id:'owner',role:'owner',tenantId:1})).code,423);assert.equal((await env.call('POST',p,{id:'m1',role:'account_manager',tenantId:1})).code,403);assert.equal(ROLE.allowed('POST',p),false);assert.equal(env.writes,0);});

@@ -444,12 +444,16 @@
   safeRun(async()=>{
    if(!ask('Verify Square capture, credited account ownership, vendor invoices, delivery labor and payment fees before recording?'))return;
    const actualCloser=await attestCloser();
-   if(actualCloser!=='MANAGER_CLOSED'&&!ask('The owner or both parties closed this order. Only proceed if the actual signed commission terms explicitly support this manager credit. Otherwise cancel; closer attribution is saved without awarding credit. Confirm signed terms reviewed?'))throw Error('Closer attribution recorded; commission credit not created.');
+   let closerTerms={};
+   if(actualCloser!=='MANAGER_CLOSED'){
+    if(!ask('The owner or both parties closed this order. Only proceed if the actual signed commission terms explicitly support this manager credit. Otherwise cancel; closer attribution is saved without awarding credit. Confirm signed terms reviewed?'))throw Error('Closer attribution recorded; commission credit not created.');
+    const evidence=window.prompt('Enter the signed agreement reference and clause supporting this manager credit (12–500 characters).','')?.trim();if(!evidence||evidence.length<12||evidence.length>500)throw Error('Closer attribution saved; signed terms evidence is required before manager credit.');closerTerms={closerTermsConfirmation:'SIGNED_TERMS_SUPPORT_MANAGER_CREDIT',closerTermsEvidence:evidence};
+   }
    await api('/api/owner/sales-command/credits','POST',{
     orderId:$('creditOrder').value,managerId:$('creditManager').value,source:$('saleSource').value,
     directCostCents:cents('directCost'),laborCents:cents('laborCost'),
     processingCents:cents('processingCost'),refundCents:0,
-    costEvidence:$('costEvidence').value.trim(),confirm:'OWNER_VERIFIED_CAPTURE_AND_COSTS'
+    costEvidence:$('costEvidence').value.trim(),...closerTerms,confirm:'OWNER_VERIFIED_CAPTURE_AND_COSTS'
    });
   },'Paid order reconciled.');
  });

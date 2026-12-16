@@ -808,9 +808,13 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
     if(locked.length)throw Error('MONTH_ALREADY_CLOSED');
     const [existing]=await conn.query('SELECT order_id FROM sbc_sales_credit_v1 WHERE tenant_id=? AND order_id=? LIMIT 1 FOR UPDATE',[t,orderId]);
     if(existing.length)return {existing:true,orderId};
+    const [closers]=await conn.query("SELECT detail_json FROM sbc_commission_audit_v1 WHERE tenant_id=? AND action='ACTUAL_SALE_CLOSER_ATTESTED' AND JSON_UNQUOTE(JSON_EXTRACT(detail_json,'$.orderId'))=? LIMIT 2",[t,orderId]);
+    if(closers.length>1)throw Error('SALE_CLOSER_RECONCILIATION_REQUIRED');
+    const closer=closers.length?(typeof closers[0].detail_json==='string'?JSON.parse(closers[0].detail_json):closers[0].detail_json):null;
+    const closerReview=require('../enterprise/sbc-callback-coverage-v1.cjs').creditClosure(closer,{managerId:m,confirmation:b.closerTermsConfirmation,termsEvidence:b.closerTermsEvidence});
     await conn.query('INSERT INTO sbc_sales_credit_v1 (tenant_id,order_id,customer_id,manager_id,source,gross_cents,direct_cost_cents,labor_cents,processing_cents,refund_cents,captured_at,square_payment_hash,owner_actor,owner_evidence) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
      [t,orderId,customerId,m,source,grossCents,direct,labor,processing,refund,dateSql(proof.completedAt),HASH(proof.id),actor,val(b.costEvidence,500)]);
-    await audit(conn,t,m,month,'PAID_ORDER_RECONCILED',actor,{orderId,customerId,grossCents,directCostCents:direct,laborCents:labor,processingCents:processing,providerProofHash:HASH(proof.id)});
+    await audit(conn,t,m,month,'PAID_ORDER_RECONCILED',actor,{orderId,customerId,grossCents,directCostCents:direct,laborCents:labor,processingCents:processing,providerProofHash:HASH(proof.id),closerReview});
     return {existing:false,orderId};
    });
    return res.status(result.existing?200:201).json({ok:true,...result,managerId:m,month,
