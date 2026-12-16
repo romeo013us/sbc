@@ -696,3 +696,17 @@ test('native AM research handoff persists once, uses existing researcher task la
  const denied=await invoke('POST',{...body,customerId:'foreign'});assert.equal(denied.statusCode,409);assert.equal(writes,1);
  assert.equal((await invoke('GET',null,researcher)).statusCode,403);
 });
+
+test('provider workday attempts deduplicate call legs and exclude unrelated or unverified records',()=>{
+ const R=require('../enterprise/sbc-am-workday-360.cjs'),day='2026-12-15',now=Date.parse('2026-12-16T04:00:00Z'),sid='CA'+'a'.repeat(32);
+ const m={tenantId:1,actorId:'m1',customerId:'c1',childCallSid:sid,providerStatus:'completed',startedAt:'2026-12-15T18:00:00Z'};
+ const event=(meta,tenant_id=1)=>({tenant_id,meta_json:JSON.stringify(meta)});
+ const events=[event(m),event({...m,providerStatus:'ringing'}),event({...m,childCallSid:'CA'+'b'.repeat(32),actorId:'m2'}),event({...m,childCallSid:'CA'+'c'.repeat(32)},2),event({...m,childCallSid:'CA'+'d'.repeat(32),customerId:'foreign'}),event({...m,childCallSid:'invalid'})];
+ const result=R.providerAttempts(events,{tenant:1,actorId:'m1',accountIds:['c1'],day,now,complete:false});
+ assert.equal(result.recordedLegs,1);assert.equal(result.coverageComplete,false);assert.equal(result.totalAttempts,null);
+});
+test('pipeline separates attempted and contacted evidence without inventing a CRM stage',()=>{
+ const R=require('../enterprise/sbc-am-workday-360.cjs');
+ const rows=[{id:'a',status:'Lead',activity:{complete:true,last:null}},{id:'b',status:'Lead',activity:{complete:true,last:{outcome:'No answer'}}},{id:'c',status:'Lead',activity:{complete:true,last:{outcome:'Spoke with business',source:'manager'}}},{id:'d',status:'Qualified'},{id:'e',status:'Quoted'},{id:'f',status:'Lead',doNotContact:true},{id:'g',status:'Lead'}];
+ assert.deepEqual(rows.map(R.pipelineLane),['new','attempted','discovery','qualified','proposal','restricted','review']);
+});
