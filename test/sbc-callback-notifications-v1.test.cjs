@@ -14,7 +14,7 @@ test('background sweep persists deduplicated receipt, rechecks row and respects 
  const getDb=()=>({users,customers:[{id:'a',tenantId:1,assignedTo:'jm',status:'Lead'}]});
  const query=async(sql,p)=>{
   if(sql.startsWith('SELECT id,business_name'))return [row?[row]:[]];
-  if(sql.startsWith('SELECT id,tenant_id,meta_json'))return [[]];
+  if(sql.startsWith('SELECT id,tenant_id,meta_json')&&sql.includes('activity_type=? ORDER BY'))return [[]];
   if(sql.startsWith('SELECT id,tenant_id FROM'))return [record.map(n=>({id:n.id,tenant_id:1}))];
   if(sql.startsWith('SELECT id,tenant_id,meta_json FROM'))return [record.filter(n=>n.id===p[1]).map(n=>({id:n.id,tenant_id:1,meta_json:n}))];
   if(sql.startsWith('INSERT INTO sbc_activities')){const n=JSON.parse(p[3]);assert.equal(n.contactSent,false);assert.equal(n.businessName,undefined);assert(!record.some(x=>x.id===n.id));record.push(n);return [{affectedRows:1}];}
@@ -26,4 +26,20 @@ test('background sweep persists deduplicated receipt, rechecks row and respects 
  at+=6*60000;assert.equal((await run(opts)).created,0);
  row=null;at+=6*60000;assert.equal((await run(opts)).eligible,0);
  enabled=false;await assert.rejects(run(opts),/AUTONOMY_WRITER_CLOSED/);
+});
+
+test('only current alert IDs receive scoped durable receipt readback',async()=>{
+ const view=N.actorView({view:{items:[item]},actor:jm,users,tenantId:1,now});
+ const recorded=N.plan(args).find(n=>n.recipientId==='jm');
+ const conn={query:async(sql,p)=>{assert.deepEqual(p,[1,N.TYPE,recorded.id]);return [[{id:recorded.id,tenant_id:1,meta_json:JSON.stringify(recorded)}]];}};
+ const result=await N.receiptView(conn,view,1);assert.equal(result.receiptStatus,'AVAILABLE');assert.equal(result.items[0].backgroundRecorded,true);
+ const noReceipt=await N.receiptView({query:async()=>[[]]},view,1);assert.equal(noReceipt.items[0].backgroundRecorded,false);
+ const foreign=await N.receiptView({query:async()=>[[{id:recorded.id,tenant_id:2,meta_json:recorded}]]},view,1);assert.equal(foreign.receiptStatus,'UNAVAILABLE');assert.equal(foreign.items[0].backgroundRecorded,null);
+});
+test('delegation receipt identity matches owner and delegate projections',()=>{
+ const work={delegateId:'bob',delegationId:'grant-a',recordedAt:'2026-12-16T22:00:00Z'};
+ const a={...item,callbackCoverage:{...item.callbackCoverage,workState:'DELEGATE_OFFERED',work,schedule:{...C.DEFAULT_ROSTER,revision:3}}};
+ const record=N.plan({...args,items:[a]}).find(n=>n.recipientId==='bob');
+ const view=N.actorView({view:{items:[],delegatedCallbacks:[{id:'a',businessName:'Synthetic business',managerId:'jm',date,time:'18:30',commitmentId:'note1',state:'DELEGATE_OFFERED',...work}]},actor:bob,users,tenantId:1,now});
+ assert.equal(view.items[0].id,record.id);
 });

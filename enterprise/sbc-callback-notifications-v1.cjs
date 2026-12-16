@@ -27,7 +27,7 @@ function plan({items,users,tenantId,now=Date.now()}){
   let ms=null;
   if(b.time){try{const canonical=F.customerCallbackTime(date,b.time,'America/New_York').scheduledAt;ms=Date.parse(canonical);if(b.scheduledAt&&b.scheduledAt!==canonical)continue;}catch{continue;}}
   const delta=ms===null?null:ms-now,state=c.workState||'NONE',delegate=active(users,w.delegateId,t)?String(w.delegateId):null;
-  const revision=JSON.stringify([c.schedule?.effectiveDate||null,c.schedule?.revision||0,w.recordedAt||null]);
+  const revision=JSON.stringify(w.delegationId?[w.recordedAt||null]:[c.schedule?.effectiveDate||null,c.schedule?.revision||0,w.recordedAt||null]);
   function emit(kind,recipientRole,recipientId=null){
    if(recipientRole==='account_manager'&&!active(users,recipientId,t))return;
    const n={tenantId:t,accountId:String(a.id),managerId,commitmentId:c.commitmentId,date,time:b.time||'',state,revision,delegationId:w.delegationId||null,recipientRole,recipientId,kind};
@@ -67,6 +67,24 @@ function actorView({view,actor,users,tenantId,now=Date.now()}){
  const result=plan({items,users,tenantId,now}).filter(n=>actor.role==='owner'?n.recipientRole==='owner':n.recipientRole==='account_manager'&&n.recipientId===String(actor.id));
  return {source:'CURRENT_CRM_COMMITMENTS',asOf:new Date(now).toISOString(),total:result.length,items:result.slice(0,100).map(({id,accountId,businessName,date,time,kind,message})=>({id,accountId,businessName,date,time,kind,message})),truncated:result.length>100,contactSent:false};
 }
+// Only current, already-scoped projected IDs may receive historical readback.
+async function receiptView(conn,view,tenantId){
+ if(!Array.isArray(view?.items)||view.items.length>100)throw Error('CALLBACK_NOTICE_VIEW_INVALID');
+ const ids=view.items.map(n=>n.id);
+ if(ids.some(id=>typeof id!=='string'||!/^cbn_[a-f0-9]{32}$/.test(id))||new Set(ids).size!==ids.length)throw Error('CALLBACK_NOTICE_VIEW_INVALID');
+ if(!ids.length)return {...view,receiptStatus:'AVAILABLE',items:[]};
+ try{
+  const [rows]=await conn.query("SELECT id,tenant_id,meta_json FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND id IN ("+ids.map(()=>'?').join(',')+") LIMIT 101",[tenantId,TYPE,...ids]);
+  if(!Array.isArray(rows)||rows.length>ids.length)throw Error('CALLBACK_NOTICE_READBACK_INVALID');
+  const keys=new Set();
+  for(const r of rows){
+   const n=typeof r.meta_json==='string'?JSON.parse(r.meta_json):r.meta_json;
+   if(Number(r.tenant_id)!==Number(tenantId)||Number(n?.tenantId)!==Number(tenantId)||!ids.includes(r.id)||keys.has(r.id)||n.id!==r.id||noticeKey(n)!==r.id||n.contactSent!==false)throw Error('CALLBACK_NOTICE_READBACK_INVALID');
+   keys.add(r.id);
+  }
+  return {...view,receiptStatus:'AVAILABLE',items:view.items.map(n=>({...n,backgroundRecorded:keys.has(n.id)}))};
+ }catch{return {...view,receiptStatus:'UNAVAILABLE',items:view.items.map(n=>({...n,backgroundRecorded:null}))};}
+}
 const rosterSql="SELECT id,tenant_id,meta_json FROM sbc_activities WHERE tenant_id=? AND activity_type=? ORDER BY id ASC LIMIT 2001";
 const select="SELECT id,business_name,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=?";
 function createSweep({clock=Date.now}={}){
@@ -99,6 +117,9 @@ function createSweep({clock=Date.now}={}){
      const {businessName,message,...meta}=n; // no prospect name, number or conversation in background activity payload
      const [saved]=await tx.query('INSERT INTO sbc_activities (id,activity_type,message,meta_json,created_at,tenant_id) VALUES (?,?,?,?,UTC_TIMESTAMP(),?)',[n.id,TYPE,'Internal callback review · '+n.kind,JSON.stringify(meta),tenant]);
      if(saved?.affectedRows!==1)throw Error('CALLBACK_NOTICE_NOT_DURABLE');
+     const [confirmed]=await tx.query('SELECT id,tenant_id,meta_json FROM sbc_activities WHERE tenant_id=? AND id=? AND activity_type=? LIMIT 1 FOR UPDATE',[tenant,n.id,TYPE]);
+     const persisted=confirmed?.length===1&&(typeof confirmed[0].meta_json==='string'?JSON.parse(confirmed[0].meta_json):confirmed[0].meta_json);
+     if(!persisted||Number(confirmed[0].tenant_id)!==tenant||persisted.id!==n.id||noticeKey(persisted)!==n.id||persisted.contactSent!==false)throw Error('CALLBACK_NOTICE_NOT_DURABLE');
      return true;
     });
     if(added)created++;
@@ -108,4 +129,4 @@ function createSweep({clock=Date.now}={}){
   return {created,eligible:planned.length,held,remaining:Math.max(0,pending.length-batch.length)+held,externalCalls:0};
  };
 }
-module.exports={plan,actorView,createSweep,noticeKey,TYPE};
+module.exports={plan,actorView,receiptView,createSweep,noticeKey,TYPE};

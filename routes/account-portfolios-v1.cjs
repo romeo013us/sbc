@@ -686,7 +686,7 @@ function register(app,{auth,getContext}){
     data.callbackWorkReview=CallbackWork.workReview({rows,...evidence});
     data.unlinkedCallbackWorkReview=CallbackWork.unlinkedWorkReview({linked:data.callbackWorkReview,...evidence,rosters});
    }
-   data.callbackNotifications=CallbackNotices.actorView({view:data,actor,users:x.ctx.db?.users,tenantId:x.tenant});
+   data.callbackNotifications=await CallbackNotices.receiptView(conn,CallbackNotices.actorView({view:data,actor,users:x.ctx.db?.users,tenantId:x.tenant}),x.tenant);
    return res.json({ok:true,data});
   }catch{return fail(res,503,'FOLLOWUP_QUEUE_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
  });
