@@ -740,3 +740,13 @@ test('social review preparation validates content without granting social access
  assert.throws(()=>R.socialReviewNote({...input,ctaUrl:'javascript:alert(1)'}));
  assert.throws(()=>R.socialReviewNote({...input,publish:true}));
 });
+
+test('social content review alerts are internal and owner scoped',()=>{
+ const P=require('../enterprise/sbc-connect-policy-v1.cjs');
+ const people=[{id:'owner',role:'owner'},{id:'m1',role:'account_manager'}];
+ const task={id:'social-review1',tenantId:1,status:'Open',accountHandoffV1:{kind:'social_review',contactAuthorized:false}};
+ assert.equal(P.taskAlerts([task],1,people[0],people)[0].kind,'social_content_review');
+ assert.equal(P.taskAlerts([task],1,people[1],people).length,0);
+ assert.equal(P.taskAlerts([task],2,people[0],people).length,0);
+ assert.equal(P.taskAlerts([{...task,status:'Completed'}],1,people[0],people).length,0);
+});
