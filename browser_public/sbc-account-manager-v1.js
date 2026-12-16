@@ -215,7 +215,7 @@
 /* Phase 9 — authoritative CRM commitments, separate from legacy delivery tasks. */
 function bindFollowup360(){
  const host=$('sbcAmFollowup360Results'),refreshBtn=$('sbcAmFollowup360Refresh');if(!host||!refreshBtn)return;
- let epoch=0,loading=false,reminderRows=[];
+ let epoch=0,loading=false,reminderRows=[],delegatedRows=[];
  const reminder=document.createElement('p');reminder.setAttribute('role','status');reminder.className='muted';host.before(reminder);
  function paintCallbackReminder(){if(state.view!=='followups'||state.portfolioStatus!=='verified'||loading||!reminderRows.length){reminder.textContent='';return;}
   const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));const current=Date.parse(p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute+':00Z');
@@ -223,7 +223,7 @@ function bindFollowup360(){
  }
  setInterval(paintCallbackReminder,30000);
  async function refresh(){
-  reminderRows=[];reminder.textContent='';
+  reminderRows=[];delegatedRows=[];reminder.textContent='';
   const n=++epoch;if(state.portfolioStatus!=='verified'||!['owner','account_manager'].includes(state.role)){host.textContent='Verified owner or Account Manager portfolio required.';return;}
   const role=state.role;
   loading=true;refreshBtn.disabled=true;host.textContent='Reading current CRM commitments…';
@@ -248,12 +248,16 @@ function bindFollowup360(){
      '<p><strong>Next action:</strong> '+escapeHtml(brief.nextAction||'Confirm decision-maker and discovery')+'</p><p class="muted">Recorded by '+escapeHtml(brief.recordedBy||'SBC team')+' · callback request, not a confirmed appointment.</p>':'<p class="muted">No structured callback brief recorded for this commitment.</p>';
     return '<article class="account-card"><strong>'+escapeHtml(a.businessName)+'</strong><p>'+escapeHtml(label[a.priority]||'Quote-stage review')+' · '+escapeHtml(a.dueDate||'No commitment date')+' · '+escapeHtml(a.stage)+' · '+escapeHtml(names.get(String(a.managerId))||'Assigned manager')+'</p>'+detail+workPanel+
      (owned.has(String(a.id))?'<button type="button" class="button secondary" data-am-open="'+escapeHtml(a.id)+'">Open account</button>':'<p class="muted">Open this business from the owner CRM; it is outside the loaded account list.</p>')+
-     (role==='account_manager'&&a.dueDate&&work!=='OWNER_ACCEPTED'?'<button type="button" class="button secondary" data-followup-complete="'+escapeHtml(a.id)+'" data-expected-date="'+escapeHtml(a.dueDate)+'" data-expected-commitment="'+key+'">Mark resolved</button>':'')+'</article>';
+     (role==='account_manager'&&a.dueDate&&!['OWNER_ACCEPTED','DELEGATE_OFFERED','DELEGATE_ACCEPTED'].includes(work)?'<button type="button" class="button secondary" data-followup-complete="'+escapeHtml(a.id)+'" data-expected-date="'+escapeHtml(a.dueDate)+'" data-expected-commitment="'+key+'">Mark resolved</button>':'')+'</article>';
    };
    const due=rows.filter(a=>a.priority!=='upcoming'),upcoming=rows.filter(a=>a.priority==='upcoming');
-   reminderRows=rows.filter(a=>a.callbackBrief?.time&&a.callbackCoverage?.workState!=='OWNER_ACCEPTED');
+   reminderRows=rows.filter(a=>a.callbackBrief?.time&&!['OWNER_ACCEPTED','DELEGATE_ACCEPTED'].includes(a.callbackCoverage?.workState));
    const ownSchedule=(role==='account_manager'&&Array.isArray(d.schedules)?d.schedules:[]).map(s=>'<p><strong>Your callback schedule:</strong> '+escapeHtml(['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].filter((_,i)=>s.current.days.includes(i)).join(', ')+' '+s.current.start+'–'+s.current.end+' ET'+(s.current.breakStart?' · protected '+s.current.breakStart+'–'+s.current.breakEnd:''))+'</p>'+s.future.map(f=>'<p class="muted">Effective '+escapeHtml(f.effectiveDate)+': '+escapeHtml(['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].filter((_,i)=>f.days.includes(i)).join(', ')+' '+f.start+'–'+f.end+' ET'+(f.breakStart?' · protected '+f.breakStart+'–'+f.breakEnd:''))+'</p>').join('')).join('');
+   delegatedRows=role==='account_manager'&&Array.isArray(d.delegatedCallbacks)?d.delegatedCallbacks:[];
+   const delegatedCard=x=>{const button=(action,label)=>'<button type="button" class="button secondary" data-delegated-action="'+action+'" data-delegated-id="'+escapeHtml(x.id)+'">'+label+'</button>';return '<article class="account-card"><strong>'+escapeHtml(x.businessName)+'</strong><p>'+escapeHtml(x.date+' '+x.time+' ET · '+x.state)+(x.expired?' · expired':'')+'</p><p>'+escapeHtml(x.product||'')+' · '+escapeHtml(x.nextAction||'Confirm requested action')+'</p><p class="muted">Callback only — no account transfer or commission credit.</p>'+(x.state==='DELEGATE_OFFERED'&&!x.expired?button('accept_delegate','Accept callback')+button('decline_delegate','Decline'):'')+(x.state==='DELEGATE_ACCEPTED'?button('call','Check delegated call readiness')+button('complete','Record completed callback'):'')+'</article>';};
    host.innerHTML=ownSchedule+'<p><strong>'+escapeHtml(d.today)+' · Miami business date</strong> · '+escapeHtml(d.counts.overdue)+' overdue · '+escapeHtml(d.counts.dueToday)+' due today · '+escapeHtml(d.counts.upcoming)+' upcoming · '+escapeHtml(d.counts.held)+' held</p>'+
+    '<h4>Delegated callbacks</h4>'+(delegatedRows.length?delegatedRows.map(delegatedCard).join(''):'<p>No delegated callbacks in your queue.</p>')+
+    '<div id="sbcDelegatedCallbackPhoneHost"></div>'+
     '<h4>Due commitments</h4>'+(due.length?due.map(card).join(''):'<p>No due commitments in your loaded accounts.</p>')+
     '<details><summary>Upcoming · '+upcoming.length+'</summary>'+upcoming.map(card).join('')+'</details>'+
     '<details><summary>Quote-stage accounts without a scheduled follow-up · '+quote.length+'</summary><p>Review the actual quote before scheduling a next step; stage is not proof of an outstanding quote.</p>'+quote.map(card).join('')+'</details>'+
@@ -265,6 +269,12 @@ function bindFollowup360(){
  }
  refreshBtn.addEventListener('click',refresh);
  host.addEventListener('click',async e=>{
+  const delegated=e.target.closest('button[data-delegated-action]');if(delegated){if(loading||state.role!=='account_manager'||state.portfolioStatus!=='verified'||window.SBCCallCommandLiveV3?.isBusy())return;
+   const x=delegatedRows.find(r=>r.id===delegated.dataset.delegatedId);if(!x)return;const action=delegated.dataset.delegatedAction;
+   if(action==='call'){window.SBCCallCommandLiveV3?.open({account:{id:x.id,businessName:x.businessName},role:state.role,lang:state.lang,delegated:true});return;}
+   let endpoint='/callback-coverage',body={action,commitmentId:x.commitmentId};if(action==='complete'){const note=window.prompt('Describe the actual completed callback. This records your report, not provider proof or sale credit.','');if(!note?.trim())return;endpoint='/follow-up-complete';body={expectedDate:x.date,expectedCommitmentId:x.commitmentId,note:note.trim()};}
+   delegated.disabled=true;try{const result=await salesJson('/api/v6606/crm/account-portfolios/'+encodeURIComponent(x.id)+endpoint,{method:'POST',body});if(result.durable!==true)throw Error('DELEGATION_NOT_CONFIRMED');message('Delegated callback updated.');await refresh();}catch(err){message('Delegated callback not confirmed: '+err.message,true);}finally{delegated.disabled=false;}return;
+  }
   const c=e.target.closest('button[data-callback-action]');
   if(c){if(loading||state.role!=='account_manager'||state.portfolioStatus!=='verified'||window.SBCCallCommandLiveV3?.isBusy())return;
    c.disabled=true;try{const body={action:c.dataset.callbackAction,commitmentId:c.dataset.commitment};if(body.action==='link_shift'){const response=await fetch('/api/v9/time/status',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});const clock=await response.json();if(!response.ok||!clock?.open?.id)throw Error('Clock in using My Time Clock before linking');body.shiftId=String(clock.open.id);}

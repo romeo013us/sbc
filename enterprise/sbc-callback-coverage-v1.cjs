@@ -76,21 +76,47 @@ function current(row,date,brief,roster=DEFAULT_ROSTER){
  if(!c)return {...base,commitmentId:null,requestAvailable:false};
  const event=notesOf(row).find(n=>n.source==='CALLBACK_COVERAGE_360'&&n.callbackWork?.commitmentId===c.id&&n.callbackWork?.managerId===managerId)?.callbackWork;
  const state=event?.state||'NONE';
- return {...base,commitmentId:c.id,requestAvailable:base.status==='COVERAGE_REQUIRED'&&outside(date,brief.time,roster)&&['NONE','DECLINED'].includes(state),workState:state,extraWorkApproved:state==='APPROVED'||state==='SHIFT_LINKED',ownerAccepted:state==='OWNER_ACCEPTED',shiftId:event?.shiftId||null,work:event||null};
+ return {...base,commitmentId:c.id,requestAvailable:base.status==='COVERAGE_REQUIRED'&&outside(date,brief.time,roster)&&['NONE','DECLINED','DELEGATE_DECLINED','DELEGATE_REVOKED'].includes(state),workState:state,extraWorkApproved:state==='APPROVED'||state==='SHIFT_LINKED',ownerAccepted:state==='OWNER_ACCEPTED',shiftId:event?.shiftId||null,work:event||null};
 }
-function transition({row,date,brief,actor,tenantId,body,users,timeEntries,now=Date.now(),roster=DEFAULT_ROSTER}){
+// An owner offer is not permission. Only the named active recipient can accept.
+const activeManager=(users,id,tid)=>Array.isArray(users)&&users.filter(u=>String(u?.id)===String(id)).length===1&&users.find(u=>String(u?.id)===String(id)&&Number(u.tenantId??u.tenant_id)===Number(tid)&&u.role==='account_manager'&&u.active!==false);
+function delegation(row,actor,tenantId,users,now=Date.now()){
+ if(!row||Number(row.tenant_id)!==Number(tenantId)||actor?.role!=='account_manager'||actor.active===false||Number(actor.tenantId??actor.tenant_id)!==Number(tenantId))return null;
+ const date=row.follow_up instanceof Date?row.follow_up.toISOString().slice(0,10):String(row.follow_up||'').slice(0,10);
+ if(!validDay(date))return null;
+ let note;try{note=commitment(row,date)}catch{return null;}
+ if(!note||!clockTime(note.callbackBrief?.time))return null;
+ const v=current(row,date,note.callbackBrief),work=v.work,owner=String(row.assigned_to||''),id=String(actor.id||'');
+ if(!work||!['DELEGATE_OFFERED','DELEGATE_ACCEPTED'].includes(work.state)||work.delegateId!==id||work.managerId!==owner||!work.delegationId||work.date!==date||work.time!==note.callbackBrief.time||id===owner||!activeManager(users,owner,tenantId)||!activeManager(users,id,tenantId))return null;
+ const when=local(now),delta=when.minute-minute(work.time);
+ const expired=when.date>date||(when.date===date&&delta>90);
+ return {...work,expired,withinCallWindow:work.state==='DELEGATE_ACCEPTED'&&!expired&&when.date===date&&delta>=-30&&delta<=90,contactAuthorized:false};
+}
+function transition({row,date,brief,actor,tenantId,body,users,timeEntries,now=Date.now(),roster=DEFAULT_ROSTER,rosters}){
  const tid=Number(tenantId),managerId=String(row?.assigned_to||''),actorId=String(actor?.id||'');
- if(!row||Number(row.tenant_id)!==tid||!actorId||Number(actor.tenantId??actor.tenant_id)!==tid||actor.active===false||!['owner','account_manager'].includes(actor.role)||(actor.role==='account_manager'&&actorId!==managerId))throw Error('CALLBACK_SCOPE_DENIED');
- if(!body||Object.keys(body).some(k=>!['action','commitmentId','shiftId'].includes(k)))throw Error('CALLBACK_INPUT_INVALID');
+ if(!row||Number(row.tenant_id)!==tid||!actorId||Number(actor.tenantId??actor.tenant_id)!==tid||actor.active===false||!['owner','account_manager'].includes(actor.role)||(actor.role==='account_manager'&&actorId!==managerId&&!delegation(row,actor,tid,users,now)))throw Error('CALLBACK_SCOPE_DENIED');
+ if(!body||Object.keys(body).some(k=>!['action','commitmentId','shiftId','delegateId'].includes(k)))throw Error('CALLBACK_INPUT_INVALID');
  const c=current(row,date,brief,roster),action=body.action;
  if(!c.commitmentId||body.commitmentId!==c.commitmentId)throw Error('CALLBACK_COMMITMENT_CHANGED');
  const previous=c.workState,at=local(now),future=date+'T'+brief.time>at.date+'T'+at.time;
- let state,shiftId=null;
- if(action==='request'&&actor.role==='account_manager'&&c.requestAvailable&&future)state='REQUESTED';
+ let state,shiftId=null,delegateId=null,delegationId=null;
+ if(action==='offer_delegate'&&actor.role==='owner'&&future&&['COVERAGE_REQUIRED','OWNER_ASSISTANCE_REQUESTED'].includes(c.status)&&['NONE','REQUESTED','DECLINED','DELEGATE_DECLINED','DELEGATE_REVOKED'].includes(previous)){
+  delegateId=String(body.delegateId||'');
+  if(delegateId===managerId||!activeManager(users,delegateId,tid)||!activeManager(users,managerId,tid))throw Error('CALLBACK_DELEGATE_INVALID');
+  if(coverage({...brief,responsibility:'manager'},rosterFor(rosters,delegateId,date)).status!=='STANDARD_SHIFT')throw Error('CALLBACK_DELEGATE_OUTSIDE_SCHEDULE');
+  delegationId=require('node:crypto').randomUUID();state='DELEGATE_OFFERED';
+ }else if(['accept_delegate','decline_delegate'].includes(action)&&actor.role==='account_manager'&&actorId!==managerId&&previous==='DELEGATE_OFFERED'){
+  const d=delegation(row,actor,tid,users,now);
+  if(!d||d.expired||!future)throw Error('CALLBACK_DELEGATE_EXPIRED');
+  if(action==='accept_delegate'&&coverage({...brief,responsibility:'manager'},rosterFor(rosters,actorId,date)).status!=='STANDARD_SHIFT')throw Error('CALLBACK_DELEGATE_OUTSIDE_SCHEDULE');
+  delegateId=d.delegateId;delegationId=d.delegationId;state=action==='accept_delegate'?'DELEGATE_ACCEPTED':'DELEGATE_DECLINED';
+ }else if(action==='revoke_delegate'&&actor.role==='owner'&&['DELEGATE_OFFERED','DELEGATE_ACCEPTED'].includes(previous)){
+  delegateId=c.work.delegateId;delegationId=c.work.delegationId;state='DELEGATE_REVOKED';
+ }else if(action==='request'&&actor.role==='account_manager'&&actorId===managerId&&c.requestAvailable&&future)state='REQUESTED';
  else if(action==='approve'&&actor.role==='owner'&&previous==='REQUESTED'&&future&&c.status==='COVERAGE_REQUIRED'&&outside(date,brief.time,roster))state='APPROVED';
  else if(action==='decline'&&actor.role==='owner'&&['REQUESTED','APPROVED'].includes(previous))state='DECLINED';
- else if(action==='accept_owner'&&actor.role==='owner'&&['COVERAGE_REQUIRED','OWNER_ASSISTANCE_REQUESTED'].includes(c.status)&&!['SHIFT_LINKED','OWNER_ACCEPTED'].includes(previous)&&future)state='OWNER_ACCEPTED';
- else if(action==='link_shift'&&actor.role==='account_manager'&&previous==='APPROVED'){
+ else if(action==='accept_owner'&&actor.role==='owner'&&['COVERAGE_REQUIRED','OWNER_ASSISTANCE_REQUESTED'].includes(c.status)&&!['SHIFT_LINKED','OWNER_ACCEPTED','DELEGATE_OFFERED','DELEGATE_ACCEPTED'].includes(previous)&&future)state='OWNER_ACCEPTED';
+ else if(action==='link_shift'&&actor.role==='account_manager'&&actorId===managerId&&previous==='APPROVED'){
   const worker=users.find(u=>String(u.id)===managerId&&Number(u.tenantId??u.tenant_id)===tid);
   const entries=Shift.scope(timeEntries,users,worker,tid);
   const open=entries?.filter(e=>!e.clockOut);
@@ -100,7 +126,7 @@ function transition({row,date,brief,actor,tenantId,body,users,timeEntries,now=Da
   if(when.date!==date||!outside(when.date,when.time,roster)||Math.abs(when.minute-h*60-m)>120)throw Error('CALLBACK_SHIFT_OUTSIDE_WINDOW');
   state='SHIFT_LINKED';shiftId=String(open[0].id);
  }else throw Error('CALLBACK_ACTION_NOT_ALLOWED');
- return {commitmentId:c.commitmentId,managerId,actorId,state,date,time:brief.time,timeZone:'America/New_York',shiftId,recordedAt:new Date(now).toISOString(),contactAuthorized:false,paymentInitiated:false,commissionAwarded:false};
+ return {commitmentId:c.commitmentId,managerId,actorId,state,date,time:brief.time,timeZone:'America/New_York',shiftId,...(delegateId?{delegateId,delegationId}:{}),recordedAt:new Date(now).toISOString(),contactAuthorized:false,paymentInitiated:false,commissionAwarded:false};
 }
 // Review unique linked actual time-clock sessions, including completed callbacks.
 // This is evidence for the existing signed payroll workflow, not additional pay.
@@ -168,4 +194,4 @@ function creditClosure(attestation,{managerId,confirmation,termsEvidence}={}){
  }
  return {status:'MANAGER_CLOSER_ATTESTED',actualCloser:attestation.actualCloser};
 }
-module.exports=Object.freeze({coverage,attribution,current,transition,workReview,unlinkedWorkReview,saleClosure,creditClosure,DEFAULT_ROSTER,rosterIndex,rosterFor,rosterChange,validateRoster});
+module.exports=Object.freeze({coverage,attribution,current,transition,workReview,unlinkedWorkReview,saleClosure,creditClosure,DEFAULT_ROSTER,rosterIndex,rosterFor,rosterChange,validateRoster,delegation});

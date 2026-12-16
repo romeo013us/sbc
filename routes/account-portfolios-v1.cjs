@@ -676,6 +676,10 @@ function register(app,{auth,getContext}){
    const [rows]=await conn.query('SELECT id,business_name,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=?'+(uid===null?'':' AND assigned_to=?')+' ORDER BY id ASC LIMIT 5001',uid===null?[x.tenant]:[x.tenant,uid]);
    const rosters=await readCallbackRosters(conn,x.tenant,uid);
    const data=Followup.build({rows,customers:x.ctx.db?.customers,users:x.ctx.db?.users,tenantId:x.tenant,managerId:uid,rosters});
+   if(uid!==null){
+    const [delegated]=await conn.query("SELECT id,business_name,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=? AND assigned_to<>? AND follow_up IS NOT NULL AND JSON_CONTAINS(JSON_EXTRACT(CASE WHEN JSON_VALID(account_notes_json) THEN account_notes_json ELSE '[]' END,'$[*].callbackWork.delegateId'),JSON_QUOTE(?)) ORDER BY id ASC LIMIT 501",[x.tenant,uid,uid]);
+    data.delegatedCallbacks=Followup.delegatedTasks({rows:delegated,customers:x.ctx.db?.customers,users:x.ctx.db?.users,tenantId:x.tenant,actor});
+   }
    if(actor.role==='owner'){
     const evidence={users:x.ctx.db?.users||[],timeEntries:x.ctx.db?.settings?.v9?.timeEntries,tenantId:x.tenant};
     data.callbackWorkReview=CallbackWork.workReview({rows,...evidence});
@@ -693,13 +697,13 @@ function register(app,{auth,getContext}){
     const [rows]=await conn.query('SELECT id,assigned_to,status,follow_up,account_notes_json,tenant_id FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1 FOR UPDATE',[x.tenant,id]);
     if(!Array.isArray(rows)||rows.length!==1)return {status:404,code:'ACCOUNT_NOT_FOUND'};
     const row=rows[0],due=Followup.dueDate(row.follow_up);
-    if(actor.role!=='owner'&&String(row.assigned_to)!==String(actor.id))return {status:403,code:'CALLBACK_SCOPE_DENIED'};
+    if(actor.role!=='owner'&&String(row.assigned_to)!==String(actor.id)&&!CallbackWork.delegation(row,actor,x.tenant,x.ctx.db?.users))return {status:403,code:'CALLBACK_SCOPE_DENIED'};
     const customers=(x.ctx.db?.customers||[]).filter(c=>String(c.id)===id&&Number(c.tenantId??c.tenant_id)===x.tenant);
     // Reuse canonical follow-up eligibility, not a new outbound permission system.
-    const rosters=await readCallbackRosters(conn,x.tenant,String(row.assigned_to||''));
-    const view=Followup.build({rows,customers,users:x.ctx.db?.users,tenantId:x.tenant,managerId:actor.role==='owner'?null:String(actor.id),rosters});
+    const rosters=await readCallbackRosters(conn,x.tenant);
+    const view=Followup.build({rows,customers,users:x.ctx.db?.users,tenantId:x.tenant,managerId:actor.role==='owner'||String(row.assigned_to)!==String(actor.id)?null:String(actor.id),rosters});
     if(view.items.length!==1||!due)return {status:409,code:'CALLBACK_INTERNAL_REVIEW_REQUIRED'};
-    let work;try{work=CallbackWork.transition({row,date:due,brief:view.items[0].callbackBrief,actor,tenantId:x.tenant,body:req.body,users:x.ctx.db.users,timeEntries:x.ctx.db.settings?.v9?.timeEntries,roster:CallbackWork.rosterFor(rosters,String(row.assigned_to||''),due)})}
+    let work;try{work=CallbackWork.transition({row,date:due,brief:view.items[0].callbackBrief,actor,tenantId:x.tenant,body:req.body,users:x.ctx.db.users,timeEntries:x.ctx.db.settings?.v9?.timeEntries,roster:CallbackWork.rosterFor(rosters,String(row.assigned_to||''),due),rosters})}
     catch(e){return {status:e.message==='CALLBACK_SCOPE_DENIED'?403:409,code:String(e.message)};}
     const previous=typeof row.account_notes_json==='string'?JSON.parse(row.account_notes_json):row.account_notes_json||[];
     if(!Array.isArray(previous)||x.ctx.recoveryRequired())throw Error('CALLBACK_WRITE_LOCKED');
@@ -727,7 +731,7 @@ function register(app,{auth,getContext}){
     const [rows]=await conn.query('SELECT id,assigned_to,status,follow_up,account_notes_json,tenant_id FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1 FOR UPDATE',[x.tenant,id]);
     if(!Array.isArray(rows)||rows.length!==1)return {status:404,code:'ACCOUNT_NOT_FOUND'};
     const matches=(x.ctx.db?.customers||[]).filter(c=>String(c.id)===id&&Number(c.tenantId??c.tenant_id)===x.tenant);
-    let receipt;try{receipt=Followup.completion({row:rows[0],customer:matches.length===1?matches[0]:null,actor,tenantId:x.tenant,body:req.body})}
+    let receipt;try{receipt=Followup.completion({row:rows[0],customer:matches.length===1?matches[0]:null,actor,tenantId:x.tenant,body:req.body,users:x.ctx.db?.users})}
     catch(e){return {status:e.message==='FOLLOWUP_SCOPE_DENIED'?403:409,code:String(e.message)};}
     if(x.ctx.recoveryRequired())throw Error('FOLLOWUP_WRITE_LOCKED');
     let oldNotes;try{oldNotes=typeof rows[0].account_notes_json==='string'?JSON.parse(rows[0].account_notes_json):rows[0].account_notes_json||[];}catch{return {status:503,code:'ACCOUNT_NOTES_UNREADABLE'};}

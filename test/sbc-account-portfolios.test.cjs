@@ -46,6 +46,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
      return [[...groups.values()],[]];
     }
     if(sql.startsWith('SELECT id,tenant_id,meta_json FROM sbc_activities')&&params[1]==='callback_roster_360')return [events.filter(e=>e.source==='OWNER_SCHEDULE'&&(params.length===2||e.managerId===params[2])).map(e=>({tenant_id:params[0],meta_json:JSON.stringify(e)})),[]];
+    if(sql.startsWith('SELECT id,business_name,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers')&&sql.includes('assigned_to<>?'))return [working.filter(c=>c.tenant_id===params[0]&&c.assigned_to!==params[1]&&c.follow_up&&JSON.parse(c.account_notes_json||'[]').some(n=>n.callbackWork?.delegateId===params[2])).map(c=>({...c,business_name:c.business_name||c.id})),[]];
     if(sql.startsWith('SELECT id,business_name,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers')){
      return [working.filter(c=>c.tenant_id===params[0]&&(params.length===1||c.assigned_to===params[1])).map(c=>({...c,business_name:c.business_name||c.id})),[]];
     }

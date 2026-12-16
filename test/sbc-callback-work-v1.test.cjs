@@ -40,3 +40,26 @@ test('custom shift coverage and future revision protect extra work requests',()=
  assert.equal(C.rosterFor(idx,'jm','2026-12-18').revision,2);
  assert.throws(()=>C.rosterIndex([{tenant_id:1,meta_json:{managerId:'jm',...schedule}},{tenant_id:1,meta_json:{managerId:'jm',...schedule}}],1));
 });
+test('owner offers only an in-schedule callback, recipient accepts, revocation and reschedule invalidate the grant',()=>{
+ const bob={id:'bob',role:'account_manager',tenantId:1},users=[jm,owner,bob],schedule=C.validateRoster({effectiveDate:date,revision:1,days:[1,2,3,4,5],start:'12:00',end:'20:00'}),rosters=new Map([['bob',[schedule]]]);
+ const base={...input,row,users,rosters};
+ const offer=C.transition({...base,actor:owner,body:{action:'offer_delegate',commitmentId:'note1',delegateId:'bob'}});
+ assert.equal(offer.state,'DELEGATE_OFFERED');assert.equal(offer.contactAuthorized,false);
+ const offered={...append(row,offer),follow_up:date};
+ assert.equal(C.delegation(offered,bob,1,users,now).withinCallWindow,false);
+ assert.throws(()=>C.transition({...base,row:offered,actor:jm,body:{action:'accept_delegate',commitmentId:'note1'}}));
+ const accepted=C.transition({...base,row:offered,actor:bob,body:{action:'accept_delegate',commitmentId:'note1'}});
+ const saved=append(offered,accepted),callTime=Date.parse('2026-12-16T23:30:00Z');
+ assert.equal(C.delegation(saved,bob,1,users,callTime).withinCallWindow,true);
+ assert.equal(C.delegation(saved,bob,1,users,now).withinCallWindow,false);
+ assert.equal(C.delegation(saved,bob,1,users,Date.parse('2026-12-17T01:01:00Z')).withinCallWindow,false);
+ assert.equal(C.delegation({...saved,assigned_to:'other'},bob,1,users,callTime),null);
+ assert.equal(C.delegation({...saved,follow_up:'2026-12-17'},bob,1,users,callTime),null);
+ assert.equal(C.delegation(saved,{...bob,tenantId:2},1,users,callTime),null);
+ const revoked=C.transition({...base,row:saved,actor:owner,body:{action:'revoke_delegate',commitmentId:'note1'}});
+ assert.equal(C.delegation(append(saved,revoked),bob,1,users,callTime),null);
+ const F=require('../enterprise/sbc-am-followup-v1.cjs'),customer={id:'acct',tenantId:1,assignedTo:'jm',status:'Lead'};
+ const args={row:{...saved,status:'Lead'},customer,tenantId:1,users,now:callTime,body:{expectedDate:date,expectedCommitmentId:'note1',note:'Callback completed.'}};
+ assert.throws(()=>F.completion({...args,actor:jm}),/CALLBACK_DELEGATED/);
+ const receipt=F.completion({...args,actor:bob});assert.equal(receipt.assignedManagerId,'jm');assert.equal(receipt.callbackCompletedBy,'bob');assert.equal(receipt.commissionAwarded,false);
+});

@@ -102,9 +102,9 @@ function build({rows,customers,users,tenantId,managerId=null,now=Date.now(),rost
  items.sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||(a.callbackBrief?.time||'99:99').localeCompare(b.callbackBrief?.time||'99:99')||a.id.localeCompare(b.id));
  return {schema:'SBC_AM_FOLLOWUP_V1',today,timeZone:'America/New_York',counts,managers:[...byManager.values()],items,held,unscheduledQuotes,outsideActivePortfolio,schedules:[...byManager.values()].map(m=>({managerId:m.managerId,current:CallbackCoverage.rosterFor(rosters,m.managerId,today),future:(rosters?.get(m.managerId)||[]).filter(s=>s.effectiveDate>today).filter((s,i,a)=>i===a.findIndex(x=>x.effectiveDate===s.effectiveDate)).slice(0,50)})),readOnly:true,contactAuthorized:false,contactSent:false,aiCostCents:0};
 }
-function completion({row,customer,actor,tenantId,body,now=Date.now()}){
+function completion({row,customer,actor,tenantId,body,now=Date.now(),users}){
  const tenant=Number(tenantId);
- if(!row||Number(row.tenant_id)!==tenant||!actor?.id||!['owner','account_manager'].includes(actor.role)||actor.active===false||(actor.role==='account_manager'&&assigned(row)!==String(actor.id)))throw Error('FOLLOWUP_SCOPE_DENIED');
+ if(!row||Number(row.tenant_id)!==tenant||!actor?.id||!['owner','account_manager'].includes(actor.role)||actor.active===false||(actor.role==='account_manager'&&assigned(row)!==String(actor.id)&&CallbackCoverage.delegation(row,actor,tenant,users,now)?.state!=='DELEGATE_ACCEPTED'))throw Error('FOLLOWUP_SCOPE_DENIED');
  if(!body||Object.keys(body).some(k=>!['expectedDate','note','expectedCommitmentId'].includes(k)))throw Error('FOLLOWUP_INPUT_INVALID');
  const due=dueDate(row.follow_up);
  if(!due||body.expectedDate!==due)throw Error('FOLLOWUP_DATE_CHANGED');
@@ -114,6 +114,21 @@ function completion({row,customer,actor,tenantId,body,now=Date.now()}){
  const callbackCoverage=CallbackCoverage.current(row,due,lastCallbackBrief(row,due));
  if(body.expectedCommitmentId!=null&&body.expectedCommitmentId!==callbackCoverage.commitmentId)throw Error('CALLBACK_COMMITMENT_CHANGED');
  if(callbackCoverage.ownerAccepted&&actor.role!=='owner')throw Error('OWNER_CALLBACK_ACCEPTED');
+ if(['DELEGATE_OFFERED','DELEGATE_ACCEPTED'].includes(callbackCoverage.workState)&&actor.role!=='owner'&&String(actor.id)!==callbackCoverage.work?.delegateId)throw Error('CALLBACK_DELEGATED');
+ if(actor.role==='account_manager'&&assigned(row)!==String(actor.id)&&(body.expectedCommitmentId!==callbackCoverage.commitmentId||callbackCoverage.workState!=='DELEGATE_ACCEPTED'))throw Error('CALLBACK_COMMITMENT_CHANGED');
  return {previousDate:due,note,actorId:String(actor.id),managerId:assigned(row),completedAt:new Date(now).toISOString(),contactSent:false,phoneCallPlaced:false,...CallbackCoverage.attribution({managerId:assigned(row),actorId:String(actor.id)}),callbackWork:callbackCoverage.work||null};
 }
-module.exports={build,completion,day,dueDate,callbackBrief,lastCallbackBrief,customerCallbackTime};
+// Minimal delegated-task projection, not a second CRM portfolio.
+function delegatedTasks({rows,customers,users,tenantId,actor,now=Date.now()}){
+ if(!Array.isArray(rows)||rows.length>500||!Array.isArray(customers)||!Array.isArray(users))throw Error('DELEGATION_EVIDENCE_UNAVAILABLE');
+ const cache=new Map();for(const c of customers)if(tenantOf(c)===Number(tenantId)){const id=String(c.id);cache.set(id,cache.has(id)?null:c);}
+ const seen=new Set(),tasks=[];
+ for(const r of rows){
+  const id=String(r.id||'');if(!id||seen.has(id)||Number(r.tenant_id)!==Number(tenantId))throw Error('DELEGATION_SCOPE_UNCONFIRMED');seen.add(id);
+  const work=CallbackCoverage.delegation(r,actor,tenantId,users,now);if(!work||hold(r,cache.get(id),Number(tenantId),now))continue;
+  const brief=lastCallbackBrief(r,work.date);if(!brief)continue;
+  tasks.push({id,businessName:String(r.business_name||id).slice(0,220),managerId:work.managerId,date:work.date,time:work.time,commitmentId:work.commitmentId,state:work.state,expired:work.expired,withinCallWindow:work.withinCallWindow,product:brief.product,nextAction:brief.nextAction,contactAuthorized:false});
+ }
+ return tasks.sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+}
+module.exports={build,completion,day,dueDate,callbackBrief,lastCallbackBrief,customerCallbackTime,delegatedTasks};
