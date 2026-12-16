@@ -685,9 +685,9 @@ test('native AM research handoff persists once, uses existing researcher task la
  const routes={},app={get:(path,auth,fn)=>routes['GET '+path]=fn,post:(path,auth,fn)=>routes['POST '+path]=fn};
  const manager={id:'m1',tenantId:1,role:'account_manager',active:true},researcher={id:'r1',tenantId:1,role:'lead_researcher',active:true};
  const db={users:[manager,researcher],customers:[{id:'c1',tenantId:1,assignedTo:'m1',status:'Lead',businessName:'Synthetic test'}],tasks:[]};
- let durable=[],writes=0;
- const pool={query:async(sql,params)=>sql.includes('sbc_workspace')?[[{tasks:JSON.stringify(durable)}]]:[params[0]===1&&params[1]==='m1'&&(params.length===2||params[2]==='c1')?[{id:'c1',tenant_id:1,assigned_to:'m1',status:'Lead',business_name:'Synthetic test',phone:''}]:[]]};
- require('../routes/sbc-am-research-handoffs.cjs').register(app,{auth:()=>{},getDb:()=>db,tenantForRead:r=>r.user.tenantId,ownership:t=>t?.tenantId,unique:(rows,id)=>rows.filter(r=>r.id===id).length===1?rows.find(r=>r.id===id):null,writerReady:()=>true,readReady:()=>true,serialize:f=>f(),save:async()=>{writes++;durable=JSON.parse(JSON.stringify(db.tasks));return {ok:true};},getPool:()=>pool});
+ let durable=[],writes=0,saveMode='ok',readFail=false;
+ const pool={query:async(sql,params)=>sql.includes('sbc_workspace')?(readFail?Promise.reject(Error('readback unavailable')):[[{tasks:JSON.stringify(durable)}]]):[params[0]===1&&params[1]==='m1'&&(params.length===2||params[2]==='c1')?[{id:'c1',tenant_id:1,assigned_to:'m1',status:'Lead',business_name:'Synthetic test',phone:''}]:[]]};
+ require('../routes/sbc-am-research-handoffs.cjs').register(app,{auth:()=>{},getDb:()=>db,tenantForRead:r=>r.user.tenantId,ownership:t=>t?.tenantId,unique:(rows,id)=>rows.filter(r=>r.id===id).length===1?rows.find(r=>r.id===id):null,writerReady:()=>true,readReady:()=>true,serialize:f=>f(),save:async()=>{writes++;if(saveMode==='reject')return {ok:false};if(saveMode==='unknown'){readFail=true;throw Error('unknown save outcome');}durable=JSON.parse(JSON.stringify(db.tasks));return {ok:true};},getPool:()=>pool});
  const invoke=async(method,body,user=manager)=>{const r={statusCode:200,setHeader(){},status(s){this.statusCode=s;return this;},json(b){this.body=b;return this;}};await routes[method+' /api/workforce/am-research-handoffs']({user,body},r);return r;};
  const body={customerId:'c1',issue:'MISSING_CONTACT',note:'Business number is missing; verify listing.'};
  const first=await invoke('POST',body);assert.equal(first.statusCode,201);assert.equal(first.body.data.durable,true);assert.equal(durable[0].assignedTo,'r1');assert.equal(durable[0].phoneResearchHandoff,true);assert.equal(durable[0].contactAuthorized,false);
@@ -695,6 +695,12 @@ test('native AM research handoff persists once, uses existing researcher task la
  const get=await invoke('GET');assert.equal(get.body.data.total,1);assert.equal(get.body.data.items[0].customerId,'c1');
  const denied=await invoke('POST',{...body,customerId:'foreign'});assert.equal(denied.statusCode,409);assert.equal(writes,1);
  assert.equal((await invoke('GET',null,researcher)).statusCode,403);
+ const second={...body,issue:'INCORRECT_BUSINESS',note:'Listing appears to show the wrong business type.'};
+ saveMode='reject';const rejected=await invoke('POST',second);assert.equal(rejected.statusCode,503);assert.equal(db.tasks.length,1,'known absent durable task must not remain in memory');
+ saveMode='ok';const repaired=await invoke('POST',second);assert.equal(repaired.statusCode,201);assert.equal(durable.length,2);
+ const third={...body,issue:'SOURCE_CONFLICT',note:'Two business listings contain conflicting details.'};
+ saveMode='unknown';const unknown=await invoke('POST',third);assert.equal(unknown.statusCode,503);assert.equal(db.tasks.length,3,'unreadable commit state must stay fenced');readFail=false;saveMode='ok';
+ const retryUnknown=await invoke('POST',third);assert.equal(retryUnknown.statusCode,409);assert.equal(durable.length,2,'unknown outcome must not create a duplicate');
 });
 
 test('provider workday attempts deduplicate call legs and exclude unrelated or unverified records',()=>{
