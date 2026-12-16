@@ -428,6 +428,8 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
     const p=await calculateTrialPayroll(ctx,t,m,b,conn);
     await conn.query('INSERT INTO sbc_am_base_payroll_v2 (tenant_id,manager_id,period_index,tier,period_start,period_end,training_minutes,other_paid_minutes,hourly_cents,base_pay_cents,evidence_hash,approved_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',[t,m,p.periodIndex,p.tier,p.periodStart,p.periodEnd,p.trainingMinutes,p.otherPaidMinutes,p.hourlyCents,p.basePayCents,HASH(b.evidenceReference.trim()),actor]);
     await audit(conn,t,m,p.periodEnd.slice(0,7),'TRIAL_BASE_PAY_APPROVED',actor,{periodIndex:p.periodIndex,basePayCents:p.basePayCents,hoursOwnerReviewed:true,otherObligationsReviewed:true,legacyPayrollChecked:true,...(p.minutesSource==='V9_CLOCK_IMPORT'?{minutesSource:p.minutesSource,clockEvidenceHash:p.clockEvidenceHash,clockShiftCount:p.clockShiftCount}:{})});
+    if(p.minutesSource==='V9_CLOCK_IMPORT')ClockPayroll.verifyImport(clockEvidence(ctx,t,m,p),b);
+    if(ctx.recoveryRequired()!==false)throw Error('SALES_COMMAND_RECOVERY_HOLD');
     return p;
    });
    return res.status(201).json({ok:true,payroll,status:'APPROVED',paymentInitiated:false});

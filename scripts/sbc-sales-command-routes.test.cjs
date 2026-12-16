@@ -347,6 +347,13 @@ test('trial base payroll persists reviewed accrual once and records only an alre
  assert.equal(state.runs[0].status,'EXTERNAL_BASE_PAY_RECORDED');assert.equal(state.audit.length,2);
  const view=await call('GET',root,{},owner,{managerId:'m1'});assert.equal(view.code,200);assert.equal(view.json.records[0].basePayCents,30000);assert.equal(view.json.records[0].paymentInitiated,false);assert.equal(view.json.records[0].paymentHash,undefined);
  assert.equal((await call('GET',root,{},owner,{managerId:'m2'})).code,422);
+ db.settings={v9:{timeEntries:[{id:'later',userId:'m1',tenantId:1,mode:'calling',clockIn:'2020-11-16T23:30:00Z',clockOut:'2020-11-17T00:15:00Z',breaks:[]}]}};
+ const clock=await call('GET','/api/owner/sales-command/workforce/clock-reconciliation',{},owner,{managerId:'m1',periodIndex:'1'});assert.equal(clock.code,200);const evidence=clock.json.evidence;assert.equal(evidence.otherPaidMinutes,45);
+ const imported={...b,periodIndex:1,trainingMinutes:0,otherPaidMinutes:45,minutesSource:'V9_CLOCK_IMPORT',clockEvidenceHash:evidence.evidenceHash};
+ db.settings.v9.timeEntries[0].clockOut='2020-11-17T00:30:00Z';
+ assert.equal((await call('POST',root+'/approve',imported)).code,422);assert.equal(state.runs.length,1);
+ db.settings.v9.timeEntries[0].clockOut='2020-11-17T00:15:00Z';
+ const approved=await call('POST',root+'/approve',imported);assert.equal(approved.code,201,JSON.stringify(approved.json));assert.equal(approved.json.payroll.basePayCents,375);assert.equal(state.runs.length,2);assert.equal((await call('POST',root+'/approve',imported)).code,409);
 });
 
 test('owner coaching uses persisted Academy and trial data, not submitted performance or automatic employment actions',async()=>{

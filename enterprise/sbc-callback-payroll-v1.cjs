@@ -13,10 +13,10 @@ function reconcile({entries,users,worker,tenantId,period,now=Date.now()}={}){
  if(!Array.isArray(entries)||entries.length>100000||!Array.isArray(users)||worker?.role!=='account_manager')return unavailable('CLOCK_EVIDENCE_UNAVAILABLE');
  const scoped=Shift.scope(entries,users,worker,tenant);
  if(!scoped)return unavailable('WORKER_SCOPE_UNVERIFIED');
- const issues=[],shifts=[],valid=[],ids=new Set();
+ const issues=[],shifts=[],valid=[],ids=new Set(),scopedSet=new Set(scoped);
  const issue=(reason,id)=>issues.push({reason,shiftId:id||null});
  // A same-worker conflicting explicit tenant tag is not silently discarded.
- for(const e of entries)if(e&&String(e.userId)===String(worker.id)&&!scoped.includes(e))issue('CLOCK_TENANT_CONFLICT',String(e.id||''));
+ for(const e of entries)if(e&&String(e.userId)===String(worker.id)&&!scopedSet.has(e))issue('CLOCK_TENANT_CONFLICT',String(e.id||''));
  for(const e of scoped){
   const id=String(e.id||''),start=Date.parse(e.clockIn),end=e.clockOut?Date.parse(e.clockOut):null;
   if(!Number.isFinite(start)){issue('INVALID_CLOCK_IN',id);continue;}

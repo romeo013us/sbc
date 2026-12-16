@@ -314,7 +314,7 @@
  }
  $('trialClockImport').addEventListener('click',async()=>{
   const managerId=$('trialPayrollManager').value,periodIndex=$('trialPayrollPeriod').value;
-  resetPayrollPreview();const seq=payrollEpoch,button=$('trialClockImport'),out=$('trialClockEvidence');button.disabled=true;
+  resetPayrollPreview();$('trialPayrollTraining').value='';$('trialPayrollOther').value='';const seq=payrollEpoch,button=$('trialClockImport'),out=$('trialClockEvidence');button.disabled=true;
   try{
    if(!managerId)throw Error('SELECT_ENROLLED_MANAGER');
    const d=await api('/api/owner/sales-command/workforce/clock-reconciliation?managerId='+encodeURIComponent(managerId)+'&periodIndex='+encodeURIComponent(periodIndex));
