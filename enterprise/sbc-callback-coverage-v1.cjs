@@ -15,4 +15,76 @@ function attribution({managerId,actorId}={}){
  if(typeof managerId!=='string'||!managerId.trim()||typeof actorId!=='string'||!actorId.trim())throw Error('CALLBACK_ATTRIBUTION_UNVERIFIED');
  return {assignedManagerId:managerId,callbackCompletedBy:actorId,completedByAssignedManager:managerId===actorId,saleClosed:false,commissionAwarded:false};
 }
-module.exports=Object.freeze({coverage,attribution});
+// Store authorization in the existing durable account notes, tied to one immutable
+// callback commitment and assigned manager. A reschedule or transfer invalidates it.
+const Shift=require('./sbc-shift-time.cjs');
+function notesOf(row){
+ const n=typeof row.account_notes_json==='string'?JSON.parse(row.account_notes_json):row.account_notes_json||[];
+ if(!Array.isArray(n)||n.some(x=>!x||typeof x!=='object'))throw Error('CALLBACK_NOTES_UNREADABLE');
+ return n;
+}
+function commitment(row,date){
+ const n=notesOf(row).find(n=>n.followUp||n.outcome==='FOLLOW_UP_COMPLETED');
+ return n&&typeof n.id==='string'&&n.id&&n.outcome==='FOLLOW_UP_REQUESTED'&&n.followUp===date&&n.callbackBrief?.date===date?n:null;
+}
+function local(ms){
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(ms);
+ const v=Object.fromEntries(parts.map(p=>[p.type,p.value]));return {date:v.year+'-'+v.month+'-'+v.day,time:v.hour+':'+v.minute,minute:Number(v.hour)*60+Number(v.minute)};
+}
+function outside(date,time){
+ const day=new Date(date+'T00:00:00Z').getUTCDay(),[h,m]=time.split(':').map(Number),v=h*60+m;
+ return day===0||day===6||v<600||v>=960;
+}
+function current(row,date,brief){
+ const base=coverage(brief),c=commitment(row,date),managerId=String(row.assigned_to||'');
+ if(!c)return {...base,commitmentId:null,requestAvailable:false};
+ const event=notesOf(row).find(n=>n.source==='CALLBACK_COVERAGE_360'&&n.callbackWork?.commitmentId===c.id&&n.callbackWork?.managerId===managerId)?.callbackWork;
+ const state=event?.state||'NONE';
+ return {...base,commitmentId:c.id,requestAvailable:base.status==='COVERAGE_REQUIRED'&&outside(date,brief.time)&&['NONE','DECLINED'].includes(state),workState:state,extraWorkApproved:state==='APPROVED'||state==='SHIFT_LINKED',ownerAccepted:state==='OWNER_ACCEPTED',shiftId:event?.shiftId||null,work:event||null};
+}
+function transition({row,date,brief,actor,tenantId,body,users,timeEntries,now=Date.now()}){
+ const tid=Number(tenantId),managerId=String(row?.assigned_to||''),actorId=String(actor?.id||'');
+ if(!row||Number(row.tenant_id)!==tid||!actorId||Number(actor.tenantId??actor.tenant_id)!==tid||actor.active===false||!['owner','account_manager'].includes(actor.role)||(actor.role==='account_manager'&&actorId!==managerId))throw Error('CALLBACK_SCOPE_DENIED');
+ if(!body||Object.keys(body).some(k=>!['action','commitmentId','shiftId'].includes(k)))throw Error('CALLBACK_INPUT_INVALID');
+ const c=current(row,date,brief),action=body.action;
+ if(!c.commitmentId||body.commitmentId!==c.commitmentId)throw Error('CALLBACK_COMMITMENT_CHANGED');
+ const previous=c.workState,at=local(now),future=date+'T'+brief.time>at.date+'T'+at.time;
+ let state,shiftId=null;
+ if(action==='request'&&actor.role==='account_manager'&&c.requestAvailable&&future)state='REQUESTED';
+ else if(action==='approve'&&actor.role==='owner'&&previous==='REQUESTED'&&future)state='APPROVED';
+ else if(action==='decline'&&actor.role==='owner'&&['REQUESTED','APPROVED'].includes(previous))state='DECLINED';
+ else if(action==='accept_owner'&&actor.role==='owner'&&['COVERAGE_REQUIRED','OWNER_ASSISTANCE_REQUESTED'].includes(c.status)&&!['SHIFT_LINKED','OWNER_ACCEPTED'].includes(previous)&&future)state='OWNER_ACCEPTED';
+ else if(action==='link_shift'&&actor.role==='account_manager'&&previous==='APPROVED'){
+  const worker=users.find(u=>String(u.id)===managerId&&Number(u.tenantId??u.tenant_id)===tid);
+  const entries=Shift.scope(timeEntries,users,worker,tid);
+  const open=entries?.filter(e=>!e.clockOut);
+  if(open?.length!==1||String(open[0].id)!==body.shiftId||open[0].mode!=='calling'||open[0].activeBreak)throw Error('CALLBACK_SHIFT_UNVERIFIED');
+  const start=Date.parse(open[0].clockIn);if(!Number.isFinite(start)||start>now)throw Error('CALLBACK_SHIFT_UNVERIFIED');
+  const when=local(start),[h,m]=brief.time.split(':').map(Number);
+  if(when.date!==date||!outside(when.date,when.time)||Math.abs(when.minute-h*60-m)>120)throw Error('CALLBACK_SHIFT_OUTSIDE_WINDOW');
+  state='SHIFT_LINKED';shiftId=String(open[0].id);
+ }else throw Error('CALLBACK_ACTION_NOT_ALLOWED');
+ return {commitmentId:c.commitmentId,managerId,actorId,state,date,time:brief.time,timeZone:'America/New_York',shiftId,recordedAt:new Date(now).toISOString(),contactAuthorized:false,paymentInitiated:false,commissionAwarded:false};
+}
+// Review unique linked actual time-clock sessions, including completed callbacks.
+// This is evidence for the existing signed payroll workflow, not additional pay.
+function workReview({rows,users,timeEntries,tenantId}){
+ const tid=Number(tenantId),result=new Map();
+ for(const row of rows){
+  if(Number(row.tenant_id)!==tid)continue;
+  for(const n of notesOf(row)){
+   const w=n.source==='CALLBACK_COVERAGE_360'&&n.callbackWork;
+   if(!w||w.state!=='SHIFT_LINKED'||!w.shiftId||!w.managerId)continue;
+   const key=w.managerId+'|'+w.shiftId;
+   if(!result.has(key)){
+    const worker=users.find(u=>String(u.id)===w.managerId&&Number(u.tenantId??u.tenant_id)===tid);
+    const entries=Shift.scope(timeEntries,users,worker,tid),matches=entries?.filter(e=>String(e.id)===w.shiftId),e=matches?.length===1?matches[0]:null;
+    const summary=e?.clockOut?Shift.summarize(e):null;
+    result.set(key,{managerId:w.managerId,shiftId:w.shiftId,clockIn:e?.clockIn||null,clockOut:e?.clockOut||null,paidMinutes:summary?.paidMinutes??null,flags:summary?.flags||[],status:!e?'TIME_EVIDENCE_UNAVAILABLE':!e.clockOut?'OPEN_SHIFT':summary?.paidMinutes==null||summary.flags.length?'TIME_REVIEW_REQUIRED':'OWNER_PAYROLL_REVIEW',accounts:[],paymentInitiated:false});
+   }
+   const item=result.get(key);if(!item.accounts.includes(String(row.id)))item.accounts.push(String(row.id));
+  }
+ }
+ return [...result.values()];
+}
+module.exports=Object.freeze({coverage,attribution,current,transition,workReview});

@@ -263,8 +263,13 @@ function bindOwnerFollowup360(){
    if(d?.schema!=='SBC_AM_FOLLOWUP_V1'||d.readOnly!==true||d.contactAuthorized!==false||!Array.isArray(d.managers)||!Array.isArray(d.items)||!Array.isArray(d.held)||!Array.isArray(d.unscheduledQuotes)||!d.counts)throw Error('FOLLOWUP_EVIDENCE_UNVERIFIED');
    const cols=['overdue','dueToday','upcoming','held','quoteStageUnscheduled'],name=id=>d.managers.find(m=>m.managerId===id)?.name||id;
    const overdue=d.items.filter(a=>a.priority==='overdue');
+   const coverage=d.items.filter(a=>a.callbackCoverage?.commitmentId&&a.callbackCoverage.status!=='STANDARD_SHIFT');
+   const button=(a,action,label)=>'<button type="button" class="btn small" data-callback-owner="'+action+'" data-id="'+esc(a.id)+'" data-commitment="'+esc(a.callbackCoverage.commitmentId)+'" data-due="'+esc(a.dueDate)+'">'+label+'</button>';
+   const review=Array.isArray(d.callbackWorkReview)?d.callbackWorkReview:[];
    host.innerHTML='<p><strong>'+esc(d.today)+' · Miami business date</strong> · Current commitments only; no automatic outbound activity.</p>'+
     '<div class="table-wrap"><table class="table"><thead><tr><th>Account manager</th><th>Overdue</th><th>Due today</th><th>Upcoming</th><th>Held</th><th>Quote-stage unscheduled</th></tr></thead><tbody>'+d.managers.map(m=>'<tr><td>'+esc(m.name)+'</td>'+cols.map(k=>'<td>'+esc(m[k])+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+
+    '<h4>Callback coverage & extra working time</h4><p>Approve a requested session or explicitly accept the callback yourself. No commission or payroll is automatically awarded.</p>'+ (coverage.length?coverage.map(a=>{const w=a.callbackCoverage.workState||'NONE';return '<p><strong>'+esc(a.businessName)+'</strong> · '+esc(name(a.managerId))+' · '+esc(a.dueDate)+' '+esc(a.callbackBrief?.time||'')+' ET · '+esc(w)+' '+(w==='REQUESTED'?button(a,'approve','Approve extra time')+button(a,'decline','Decline'):'')+(['NONE','REQUESTED','APPROVED','DECLINED'].includes(w)&&['COVERAGE_REQUIRED','OWNER_ASSISTANCE_REQUESTED'].includes(a.callbackCoverage.status)?button(a,'accept_owner','Accept owner callback'):'')+(w==='OWNER_ACCEPTED'?button(a,'complete','Mark owner callback resolved'):'')+'</p>';}).join(''):'<p>No uncovered timed commitments in this view.</p>')+
+    '<h4>Linked actual time-clock sessions · payroll review</h4><p>Deduplicated by shift ID. Include in existing reviewed payroll once; no automatic transfer. Recent account notes are not the entire payroll ledger.</p>'+(review.length?review.map(w=>'<p>'+esc(name(w.managerId))+' · '+esc(w.clockIn||'Unverified start')+' – '+esc(w.clockOut||'Open / unavailable')+' · '+esc(w.paidMinutes??'Unverified')+' paid minutes · '+esc(w.status)+' · '+esc(w.accounts.length)+' callback(s)</p>').join(''):'<p>No linked sessions in returned account notes.</p>')+
     '<h4>Overdue · owner review</h4>'+(overdue.length?overdue.slice(0,100).map(a=>'<p>'+esc(a.businessName)+' · '+esc(name(a.managerId))+' · '+esc(a.dueDate)+'</p>').join(''):'<p>No overdue eligible commitments in the returned active portfolios.</p>')+
     (overdue.length>100?'<p>Showing first 100 overdue accounts, oldest first.</p>':'')+
     '<details><summary>Held commitments · '+esc(d.counts.held)+'</summary>'+d.held.slice(0,100).map(a=>'<p>'+esc(a.businessName)+' · '+esc(name(a.managerId))+' · '+esc(a.reason)+'</p>').join('')+'</details>'+
@@ -273,6 +278,12 @@ function bindOwnerFollowup360(){
   }catch(e){if(current())host.textContent='Follow-up review unavailable: '+String(e.message||e)+'. Missing evidence is not zero work.';}
   finally{if(current())btn.disabled=false;}
  }
+ host.addEventListener('click',async e=>{const b=e.target.closest('button[data-callback-owner]');if(!b||!owner()||btn.disabled)return;const actor=window.state.me,action=b.dataset.callbackOwner;
+  let body={action,commitmentId:b.dataset.commitment},endpoint='/'+encodeURIComponent(b.dataset.id)+'/callback-coverage';
+  if(action==='complete'){const note=window.prompt('Describe the actual completed callback. This does not assign a sale or commission.','');if(!note?.trim())return;endpoint='/'+encodeURIComponent(b.dataset.id)+'/follow-up-complete';body={expectedDate:b.dataset.due,note:note.trim()};}
+  else if(!window.confirm(action==='approve'?'Approve additional paid working time for this callback?':action==='accept_owner'?'Accept responsibility for personally completing this callback?':'Decline the extra-time request? Arrange alternative coverage.'))return;
+  b.disabled=true;try{const r=await request(endpoint,{method:'POST',body:JSON.stringify(body)});if(r.durable!==true)throw Error('CALLBACK_SAVE_UNCONFIRMED');if(window.state?.me===actor)await refresh();}catch(err){if(window.state?.me===actor)window.alert('Callback update not confirmed: '+err.message);}finally{b.disabled=false;}
+ });
  btn.addEventListener('click',refresh);
  // Follow-up review is loaded on demand.
 }

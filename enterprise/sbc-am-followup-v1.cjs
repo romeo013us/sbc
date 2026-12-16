@@ -59,7 +59,7 @@ function build({rows,customers,users,tenantId,managerId=null,now=Date.now()}){
   if(!manager){if(r.follow_up||quote)outsideActivePortfolio++;continue;}
   if(!r.follow_up&&!quote)continue;
   const base={id,businessName:String(r.business_name||id).slice(0,220),managerId:assigned(r),dueDate:due,stage:String(r.status||'').slice(0,60),quoteStage:quote,callbackBrief:lastCallbackBrief(r,due)};
-  base.callbackCoverage=CallbackCoverage.coverage(base.callbackBrief);
+  base.callbackCoverage=CallbackCoverage.current(r,due,base.callbackBrief);
   const reason=hold(r,cache.get(id),tenant,now)||(r.follow_up&&!due?'INVALID_FOLLOWUP_DATE':'');
   const inc=k=>{counts[k]++;manager[k]++;};
   if(reason){inc('held');held.push({...base,reason});continue;}
@@ -78,6 +78,7 @@ function completion({row,customer,actor,tenantId,body,now=Date.now()}){
  const note=typeof body.note==='string'?body.note.trim():'';
  if(!note||note.length>500||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(note))throw Error('FOLLOWUP_NOTE_REQUIRED');
  if(hold(row,customer,tenant,now))throw Error('FOLLOWUP_INTERNAL_REVIEW_REQUIRED');
- return {previousDate:due,note,actorId:String(actor.id),managerId:assigned(row),completedAt:new Date(now).toISOString(),contactSent:false,phoneCallPlaced:false,...CallbackCoverage.attribution({managerId:assigned(row),actorId:String(actor.id)})};
+ const callbackCoverage=CallbackCoverage.current(row,due,lastCallbackBrief(row,due));
+ return {previousDate:due,note,actorId:String(actor.id),managerId:assigned(row),completedAt:new Date(now).toISOString(),contactSent:false,phoneCallPlaced:false,...CallbackCoverage.attribution({managerId:assigned(row),actorId:String(actor.id)}),callbackWork:callbackCoverage.work||null};
 }
 module.exports={build,completion,day,dueDate,callbackBrief,lastCallbackBrief};

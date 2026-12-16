@@ -190,15 +190,18 @@ function bindFollowup360(){
    const names=new Map((d.managers||[]).map(m=>[String(m.managerId),String(m.name||m.managerId)]));
    const card=a=>{
     const brief=a.callbackBrief&&typeof a.callbackBrief==='object'?a.callbackBrief:null;
+    const cv=a.callbackCoverage||{},work=cv.workState||'NONE',key=escapeHtml(cv.commitmentId||'');
+    const action=(verb,label)=>'<button type="button" class="button secondary" data-callback-action="'+verb+'" data-callback-id="'+escapeHtml(a.id)+'" data-commitment="'+key+'">'+label+'</button>';
+    const workPanel='<p><strong>Callback coverage:</strong> '+escapeHtml(({STANDARD_SHIFT:'Within standard shift',COVERAGE_REQUIRED:'Outside standard selling hours — arrange coverage',OWNER_ASSISTANCE_REQUESTED:'Owner assistance requested',TIME_REVIEW_REQUIRED:'Confirm time in Eastern'})[cv.status]||'Review required')+' · '+escapeHtml(work)+'</p>'+(role==='account_manager'&&cv.requestAvailable?action('request','Request paid callback time'):'')+(role==='account_manager'&&work==='APPROVED'?'<p>Approved for additional work. Clock in using My Time Clock in calling mode, then link the shift here. Clock out after all callback work.</p>'+action('link_shift','Link current callback shift'):'')+(work==='OWNER_ACCEPTED'?'<p>Owner accepted callback responsibility. This does not award sales commission.</p>':'');
     const detail=brief?'<p><strong>Last recorded callback:</strong> '+escapeHtml(brief.time?brief.time+' ET':'Time unconfirmed')+' · '+escapeHtml(brief.responsibility==='owner_help'?'Owner assistance requested — not yet accepted':'Account Manager responsibility')+'</p>'+
      '<p><strong>Contact:</strong> '+escapeHtml(brief.contactName||'Unknown')+' · '+escapeHtml(brief.contactRole||'unknown')+'</p>'+
      '<p><strong>Conversation:</strong> '+escapeHtml(brief.summary||'Not recorded')+'</p>'+
      '<p><strong>Product / need:</strong> '+escapeHtml(brief.product||'Not yet established')+'</p>'+
      (brief.businessCorrection?'<p><strong>Reported correction (verify):</strong> '+escapeHtml(brief.businessCorrection)+'</p>':'')+
      '<p><strong>Next action:</strong> '+escapeHtml(brief.nextAction||'Confirm decision-maker and discovery')+'</p><p class="muted">Recorded by '+escapeHtml(brief.recordedBy||'SBC team')+' · callback request, not a confirmed appointment.</p>':'<p class="muted">No structured callback brief recorded for this commitment.</p>';
-    return '<article class="account-card"><strong>'+escapeHtml(a.businessName)+'</strong><p>'+escapeHtml(label[a.priority]||'Quote-stage review')+' · '+escapeHtml(a.dueDate||'No commitment date')+' · '+escapeHtml(a.stage)+' · '+escapeHtml(names.get(String(a.managerId))||'Assigned manager')+'</p>'+detail+
+    return '<article class="account-card"><strong>'+escapeHtml(a.businessName)+'</strong><p>'+escapeHtml(label[a.priority]||'Quote-stage review')+' · '+escapeHtml(a.dueDate||'No commitment date')+' · '+escapeHtml(a.stage)+' · '+escapeHtml(names.get(String(a.managerId))||'Assigned manager')+'</p>'+detail+workPanel+
      (owned.has(String(a.id))?'<button type="button" class="button secondary" data-am-open="'+escapeHtml(a.id)+'">Open account</button>':'<p class="muted">Open this business from the owner CRM; it is outside the loaded account list.</p>')+
-     (role==='account_manager'&&a.dueDate?'<button type="button" class="button secondary" data-followup-complete="'+escapeHtml(a.id)+'" data-expected-date="'+escapeHtml(a.dueDate)+'">Mark resolved</button>':'')+'</article>';
+     (role==='account_manager'&&a.dueDate&&work!=='OWNER_ACCEPTED'?'<button type="button" class="button secondary" data-followup-complete="'+escapeHtml(a.id)+'" data-expected-date="'+escapeHtml(a.dueDate)+'">Mark resolved</button>':'')+'</article>';
    };
    const due=rows.filter(a=>a.priority!=='upcoming'),upcoming=rows.filter(a=>a.priority==='upcoming');
    host.innerHTML='<p><strong>'+escapeHtml(d.today)+' · Miami business date</strong> · '+escapeHtml(d.counts.overdue)+' overdue · '+escapeHtml(d.counts.dueToday)+' due today · '+escapeHtml(d.counts.upcoming)+' upcoming · '+escapeHtml(d.counts.held)+' held</p>'+
@@ -213,6 +216,11 @@ function bindFollowup360(){
  }
  refreshBtn.addEventListener('click',refresh);
  host.addEventListener('click',async e=>{
+  const c=e.target.closest('button[data-callback-action]');
+  if(c){if(loading||state.role!=='account_manager'||state.portfolioStatus!=='verified'||window.SBCCallCommandLiveV3?.isBusy())return;
+   c.disabled=true;try{const body={action:c.dataset.callbackAction,commitmentId:c.dataset.commitment};if(body.action==='link_shift'){const clock=await api('/api/v9/time/status');if(!clock?.open?.id)throw Error('Clock in using My Time Clock before linking');body.shiftId=String(clock.open.id);}
+    const r=await salesJson('/api/v6606/crm/account-portfolios/'+encodeURIComponent(c.dataset.callbackId)+'/callback-coverage',{method:'POST',body});if(r.durable!==true)throw Error('CALLBACK_SAVE_UNCONFIRMED');message('Callback coverage saved.');await refresh();
+   }catch(err){message('Callback coverage not confirmed: '+err.message,true);}finally{c.disabled=false;}return;}
   const b=e.target.closest('button[data-followup-complete]');if(!b||loading||state.portfolioStatus!=='verified'||state.role!=='account_manager'||window.SBCCallCommandLiveV3?.isBusy())return;
   const account=state.accounts.find(a=>String(a.id)===b.dataset.followupComplete);if(!account)return;
   const date=b.dataset.expectedDate,note=window.prompt('Describe the completed agreed action. This clears the current CRM commitment, notifies no customer, and does not delete history.','');
