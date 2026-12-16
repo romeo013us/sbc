@@ -657,3 +657,26 @@ test('worklist filters preserve history when readiness is held and distinguish m
  assert.equal(groups.all.length,6);
  assert.equal(js,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-manager-v1.js'),'utf8'));
 });
+
+test('AM recovery and coaching snapshot distinguishes actionable work from holds and missing evidence',()=>{
+ const R=require('../enterprise/sbc-am-workday-360.cjs');
+ const day='2026-12-15',accounts=[
+ {id:'a',callQueueReason:'READY',callQueueEligible:true,activity:{complete:true,last:null}},
+ {id:'b',callQueueReason:'LANGUAGE_REVIEW',activity:{complete:true,last:{day,source:'manager',outcome:'Spoke with business',byAssignedManager:true}}},
+ {id:'c',callQueueReason:'SPANISH_HANDOFF',activity:{complete:true,last:{day,source:'provider',outcome:'Call completed',byAssignedManager:true},lastCall:{day,source:'provider',byAssignedManager:true}}},
+ {id:'d',callQueueReason:'CONTACT_RESTRICTED',doNotContact:true,activity:{complete:true,last:null}},
+ {id:'e',callQueueReason:'PHONE_RESEARCH_REQUIRED',activity:{complete:false,last:null}},
+ {id:'f',callQueueReason:'ALREADY_WORKED_TODAY',activity:{complete:true,last:{day,source:'manager',outcome:'No answer',byAssignedManager:false}}}
+ ];
+ const p=R.project(accounts,day);
+ assert.equal(p.ready,1);assert.equal(p.held,5);assert.equal(p.research,2);assert.equal(p.spanish,1);assert.equal(p.restricted,1);
+ assert.equal(p.workedToday,2);assert.equal(p.calledToday,1);assert.equal(p.conversationsReported,1);
+ assert.equal(p.historyComplete,false);assert.equal(p.contactAuthorized,false);
+ assert.equal(p.attempts,null);assert.equal(p.quotes,null);assert.equal(p.collectedCents,null);
+});
+test('research handoff input requires explicit issue and evidence notes; rejects contact authorization and identity injection',()=>{
+ const R=require('../enterprise/sbc-am-workday-360.cjs');
+ const valid={customerId:'c1',issue:'BAD_NUMBER',note:'Number reached a different business.'};
+ assert.deepEqual(R.researchInput(valid),valid);
+ for(const b of [{...valid,contactAuthorized:true},{...valid,tenantId:2},{...valid,issue:'UNKNOWN'},{...valid,note:'bad'}])assert.throws(()=>R.researchInput(b));
+});
