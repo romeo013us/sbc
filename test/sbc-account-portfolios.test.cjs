@@ -360,6 +360,13 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal((await call('POST',pre+interaction,optout,'m2')).data.duplicate,true,'retry cannot duplicate DNC');
   assert.equal((await call('POST',pre+interaction,
    {requestId:'sbc-action-'+'f'.repeat(32),outcome:'CONNECTED',note:'Should never call a suppressed customer again.'},'m2')).status,409);
+  const schedule={managerId:'m2',effectiveDate:followUpDay,expectedRevision:0,days:[1,2,3,4,5,6],start:'12:00',end:'20:00',breakStart:'15:00',breakEnd:'15:30',confirm:'OWNER_CONFIRMED_CALLBACK_SCHEDULE'};
+  const savedSchedule=await call('POST',pre+'/callback-schedule',schedule);assert.equal(savedSchedule.status,200,JSON.stringify(savedSchedule.data));assert.equal(savedSchedule.data.compensationChanged,false);
+  assert.equal((await call('POST',pre+'/callback-schedule',schedule)).status,409);
+  const revision=await call('POST',pre+'/callback-schedule',{...schedule,expectedRevision:1,end:'19:00'});assert.equal(revision.status,200);assert.equal(revision.data.schedule.revision,2);
+  const mine=await call('GET',pre+'/followup-queue',null,'m2');assert.equal(mine.data.data.schedules.length,1);assert.equal(mine.data.data.schedules[0].future[0].end,'19:00');assert.equal(mine.data.data.schedules[0].current.source,'STANDARD_REFERENCE');
+  const peer=await call('GET',pre+'/followup-queue',null,'m1');assert.equal(peer.data.data.schedules[0].future.length,0);
+  recovery=true;assert.equal((await call('POST',pre+'/callback-schedule',{...schedule,expectedRevision:2})).status,423);recovery=false;
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
 

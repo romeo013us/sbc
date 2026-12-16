@@ -28,7 +28,7 @@ test('future individual schedule replaces the reference only from its effective 
  assert.equal(C.coverage({...brief,date:'2026-12-17'},C.rosterFor(index,'jm','2026-12-17')).status,'STANDARD_SHIFT');
  assert.equal(C.coverage({...brief,date:'2026-12-17',time:'15:15'},schedule).status,'COVERAGE_REQUIRED');
  assert.equal(C.rosterFor(index,'other','2026-12-17').source,'STANDARD_REFERENCE');
- assert.throws(()=>C.rosterChange({...schedule,expectedRevision:0,confirm:'OWNER_CONFIRMED_CALLBACK_SCHEDULE'},[schedule],'2026-12-16'));
+ const {revision,source,...fields}=schedule;assert.throws(()=>C.rosterChange({...fields,expectedRevision:0,confirm:'OWNER_CONFIRMED_CALLBACK_SCHEDULE'},[schedule],'2026-12-16'),/REVISION_CONFLICT/);
  assert.throws(()=>C.rosterIndex([{tenant_id:2,meta_json:{managerId:'jm',...schedule}}],1));
 });
 test('custom shift coverage and future revision protect extra work requests',()=>{
