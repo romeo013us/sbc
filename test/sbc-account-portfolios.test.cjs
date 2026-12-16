@@ -45,7 +45,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
      }
      return [[...groups.values()],[]];
     }
-    if(sql.startsWith('SELECT id,business_name,status,assigned_to,follow_up,tenant_id FROM sbc_customers')){
+    if(sql.startsWith('SELECT id,business_name,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers')){
      return [working.filter(c=>c.tenant_id===params[0]&&(params.length===1||c.assigned_to===params[1])).map(c=>({...c,business_name:c.business_name||c.id})),[]];
     }
     if(/^SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id(?:,account_notes_json)? FROM sbc_customers/.test(sql)){
@@ -287,7 +287,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   const interaction='/c/interaction';
   const body={requestId:'sbc-action-'+'a'.repeat(32),outcome:'FOLLOW_UP_REQUESTED',
    note:'Owner asked us to check their website launch and hosting renewal.',
-   dueDate:followUpDay};
+   dueDate:followUpDay,callbackBrief:{time:'17:30',contactRole:'employee',responsibility:'owner_help',product:'website',nextAction:'Ask for owner',businessCorrection:'Industry needs verification'}};
   assert.equal((await call('POST',pre+interaction,body,'guest')).status,401);
   assert.equal((await call('POST',pre+interaction,body,'legacy')).status,403);
   assert.equal((await call('POST',pre+interaction,body,'m1')).status,403,'prior manager has no access after transfer');
@@ -302,6 +302,32 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(done.data.phoneCallPlaced,false);
   assert.equal(rows.find(c=>c.id==='c').follow_up,followUpDay);
   assert.equal(JSON.parse(rows.find(c=>c.id==='c').account_notes_json)[0].outcome,'FOLLOW_UP_REQUESTED');
+  const note=JSON.parse(rows.find(c=>c.id==='c').account_notes_json)[0];
+  assert.equal(note.callbackBrief.time,'17:30');assert.equal(note.callbackBrief.timeZone,'America/New_York');assert.equal(note.callbackBrief.responsibility,'owner_help');
+  // The earlier Phase 9 fixture deliberately removed c from the reconciled cache.
+  // A persisted callback must remain held until the CRM relationship is reconciled.
+  const heldOwnerQueue=await call('GET',pre+'/followup-queue',null,'owner');
+  assert.equal(heldOwnerQueue.status,200);
+  assert.equal(heldOwnerQueue.data.data.items.some(x=>x.id==='c'),false);
+  const heldCallback=heldOwnerQueue.data.data.held.find(x=>x.id==='c');
+  assert.ok(heldCallback,'unreconciled callback is visible in the owner hold queue');
+  assert.equal(heldCallback.reason,'CRM_RECONCILIATION_REQUIRED');
+  assert.equal(heldCallback.callbackBrief.time,'17:30');
+  cachedCustomers.push({id:'c',tenantId:5,assignedTo:'m2',status:'Customer',followUp:followUpDay,accountNotes:JSON.parse(rows.find(x=>x.id==='c').account_notes_json)});
+  const ownerQueue=await call('GET',pre+'/followup-queue',null,'owner');
+  assert.equal(ownerQueue.status,200);
+  const ownerCallback=ownerQueue.data.data.items.find(x=>x.id==='c');
+  assert.ok(ownerCallback,'reconciled callback appears in the owner active queue');
+  assert.equal(ownerCallback.callbackBrief.time,'17:30');
+  assert.equal(ownerCallback.managerId,'m2');
+  assert.equal(ownerQueue.data.data.contactAuthorized,false);
+  const managerQueue=await call('GET',pre+'/followup-queue',null,'m2');
+  assert.equal(managerQueue.status,200);
+  assert.equal(managerQueue.data.data.items.find(x=>x.id==='c').callbackBrief.time,'17:30');
+  const previousManagerQueue=await call('GET',pre+'/followup-queue',null,'m1');
+  assert.equal(previousManagerQueue.status,200);
+  assert.equal([...previousManagerQueue.data.data.items,...previousManagerQueue.data.data.held].some(x=>x.id==='c'),false);
+  assert.equal((await call('POST',pre+interaction,{...body,callbackBrief:{...body.callbackBrief,time:'17:00'}},'m2')).status,409);
   const savedWrites=writes;
   const repeated=await call('POST',pre+interaction,body,'m2');
   assert.equal(repeated.status,200);assert.equal(repeated.data.duplicate,true);

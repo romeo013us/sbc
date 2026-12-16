@@ -26,3 +26,26 @@ test('explicit completion guards stale dates and restricted accounts; does not s
  assert.throws(()=>completion({...input,actor:{id:'n',role:'account_manager'}}));
  assert.throws(()=>completion({...input,customer:{...input.customer,doNotContact:true}}));
 });
+
+test('callback brief preserves requested time and unknown contact without implying owner appointment',()=>{
+ const {callbackBrief,build}=require('../enterprise/sbc-am-followup-v1.cjs');
+ const brief=callbackBrief({time:'17:30',contactName:'',contactRole:'unknown',responsibility:'owner_help',product:'website',nextAction:'Ask for owner and confirm website needs'},'2026-12-15');
+ assert.equal(brief.time,'17:30');assert.equal(brief.timeZone,'America/New_York');assert.equal(brief.contactName,'');assert.equal(brief.responsibility,'owner_help');
+ const a=row('a','2026-12-15',{account_notes_json:JSON.stringify([{id:'note-a',authorId:'m',createdAt:'2026-12-14T19:00:00Z',outcome:'FOLLOW_UP_REQUESTED',note:'Employee said owner might be available.',followUp:'2026-12-15',callbackBrief:brief}])});
+ const b=row('b','2026-12-15',{account_notes_json:JSON.stringify([{id:'note-b',authorId:'m',createdAt:'2026-12-14T19:00:00Z',outcome:'FOLLOW_UP_REQUESTED',note:'Business reports flower shop.',followUp:'2026-12-15',callbackBrief:callbackBrief({time:'17:00',contactRole:'unknown',responsibility:'owner_help',nextAction:'Introduce SBC and verify industry'},'2026-12-15')}])});
+ const result=build({rows:[a,b],customers:[a,b].map(cache),users,tenantId,now});
+ assert.deepEqual(result.items.map(x=>x.id),['b','a']);assert.equal(result.items[1].callbackBrief.summary,'Employee said owner might be available.');assert.equal(result.items[1].managerId,'m');assert.equal(result.contactAuthorized,false);
+ assert.equal(build({rows:[a],customers:[cache(a)],users,tenantId,managerId:'m',now}).items[0].callbackBrief.time,'17:30');
+ assert.throws(()=>callbackBrief({time:'25:00'},'2026-12-15'),/CALLBACK_BRIEF_INVALID/);
+ assert.throws(()=>callbackBrief({responsibility:'arbitrary_closer'},'2026-12-15'),/CALLBACK_BRIEF_INVALID/);
+ assert.throws(()=>callbackBrief({contactRole:'confirmed_sale'},'2026-12-15'),/CALLBACK_BRIEF_INVALID/);
+ assert.equal(build({rows:[{...a,follow_up:'2026-12-16'}],customers:[cache(a)],users,tenantId,now}).items[0].callbackBrief,null);
+});
+
+test('date-only reschedule on the same date invalidates the older exact-time briefing',()=>{
+ const {callbackBrief,lastCallbackBrief}=require('../enterprise/sbc-am-followup-v1.cjs');
+ const due='2026-12-15',old={followUp:due,outcome:'FOLLOW_UP_REQUESTED',callbackBrief:callbackBrief({time:'17:30'},due)};
+ assert.equal(lastCallbackBrief({account_notes_json:JSON.stringify([old])},due).time,'17:30');
+ assert.equal(lastCallbackBrief({account_notes_json:JSON.stringify([{followUp:due,outcome:'FOLLOW_UP_SCHEDULED'},old])},due),null);
+ assert.equal(lastCallbackBrief({account_notes_json:JSON.stringify([{outcome:'FOLLOW_UP_COMPLETED'},old])},due),null);
+});
