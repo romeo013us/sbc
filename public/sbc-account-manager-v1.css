@@ -152,3 +152,14 @@ body[data-am-portfolio-state="training"] .sidebar{gap:18px}body[data-am-portfoli
 #accountGrid .sbc-am-activity-label[data-work-state="untouched"]{color:inherit}
 #accountGrid .sbc-am-account-row{grid-template-columns:minmax(0,1.4fr) minmax(115px,.8fr) minmax(155px,1.2fr) auto}
 @media(max-width:750px){#accountGrid .sbc-am-account-row{grid-template-columns:minmax(0,1fr) auto}#accountGrid .sbc-am-account-row>div:has(.sbc-am-activity-detail){grid-column:1/-1;grid-row:auto}}
+
+/* AM activity: compact, accessible labels with redundant text and color. */
+.sbc-am-activity-filters{display:flex;flex-wrap:wrap;gap:8px}
+#accountGrid .sbc-am-activity-label[data-work-state="today"]{color:var(--ob-success,#21835c)}
+#accountGrid .sbc-am-activity-label[data-work-state="worked"]{color:inherit;border-style:solid}
+#accountGrid .sbc-am-activity-next{font-weight:650;margin-top:5px}
+#accountGrid .sbc-am-activity-next[data-next-state="review"],#accountGrid .sbc-am-activity-next[data-next-state="followup"]{text-decoration:underline;text-underline-offset:2px}
+#accountGrid .sbc-am-activity-next[data-next-state="restricted"]{font-weight:750}
+#sbcAmAccountActivity360 .section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#sbcAmAccountActivity360 .section-head p{margin:4px 0}
+@media(max-width:750px){.sbc-am-activity-filters .button{flex:1 1 135px;text-align:center}}
