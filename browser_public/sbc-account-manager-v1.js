@@ -223,6 +223,8 @@ function bindFollowup360(){
  }
  setInterval(paintCallbackReminder,30000);
  async function refresh(){
+  if(window.SBCCallCommandLiveV3?.isBusy())return;
+  if(document.getElementById('sbcDelegatedCallbackPhoneHost')?.querySelector('#sbcCallCommandLiveV3'))window.SBCCallCommandLiveV3?.close();
   reminderRows=[];delegatedRows=[];reminder.textContent='';
   const n=++epoch;if(state.portfolioStatus!=='verified'||!['owner','account_manager'].includes(state.role)){host.textContent='Verified owner or Account Manager portfolio required.';return;}
   const role=state.role;
