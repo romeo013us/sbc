@@ -146,6 +146,17 @@ html[data-sbc-owner-routine="true"] body #sbcConsultativeRevenueMount{display:no
 #content .sbc-owner-dashboard-detail>.sbc-owner-detail-body{padding:0 12px 12px}
 #content .sbc-owner-dashboard-detail>.sbc-owner-detail-body>.section{margin-top:0}
 @media(max-width:760px){#content .sbc-owner-dashboard-detail>.sbc-owner-detail-body{padding:0 6px 6px}}
+
+/* Master workspace cleanup: the default owner focus view has a single expandable system area.
+   Exact selectors only; all controls remain available in the full view. */
+html[data-sbc-owner-clean="true"] #app .sidebar #sbcAdvancedNav:not([open]) > .v56-legacy-tools{display:none!important}
+html[data-sbc-owner-clean="true"] #app #sbcAgentOSPanel{display:none!important}
+html[data-sbc-owner-clean="true"] #app #sbcOwnerExtraShortcuts[open] :is(#sbc-owner-qa-topbar,#sbc-launch-readiness-topbar):not([hidden]){display:inline-flex!important}
+#app #sbcOwnerExtraShortcuts .sbc-owner-shortcut-items>[hidden]{display:none!important}
+#app #sbcOwnerResearchActions{margin:0 0 14px}
+#app #sbcOwnerResearchActions .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#app #sbcOwnerResearchActions .actions :is(button,a){min-height:44px}
+@media(max-width:760px){#app #sbcOwnerResearchActions .actions :is(button,a){flex:1 1 100%}}
 </style><style id="sbc-fil-labels-inline">.sbc-fil-labels{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;max-width:100%;padding:.45rem .65rem;border:1px solid currentColor;border-radius:6px;font:inherit;font-size:.8rem}.sbc-fil-labels select{font:inherit;max-width:100%}.sbc-fil-labels small{font-size:.75rem}</style></head><body>
 <div id="toast" class="toast"></div>
 <div id="login" class="login-screen"><div class="login-card"><img class="brand-logo login-logo" src="/assets/sbc-logo.jpg" alt="Successful By Choice"><div class="eyebrow">SUCCESSFUL BY CHOICE</div><h1 data-sbc-en="Business Command Center" data-sbc-fil="Command Center ng Negosyo">Business Command Center</h1><p class="sbc-brand-promise">We build new businesses. We fix old businesses. And we help businesses find business.</p><p>Private operating system for SBC sales, customers, quotes, payments, print orders and renewals.</p><form id="loginForm"><label>Username<input id="loginUsername" autocomplete="username" value="owner" required placeholder="owner"></label><label>Password<input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Enter your SBC password"></label><button data-sbc-en="Sign in" data-sbc-fil="Mag-sign in" class="btn primary wide">Sign in</button><div id="loginError" class="form-error"></div></form></div></div>
@@ -427,7 +438,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <script defer src="/v66-129-owner-checkout-lab.js?v=66.0.129"></script>
 <script defer src="/sbc-nextday-sales-prep-v1.js?v=1"></script>
 <script id="sbc-lazy-owner-approvals">(function(){function mount(){const me=window.state?.me;if(me?.role!=='owner')return;const card=document.querySelector('#sbc-owner-daily-home [data-sbc-owner-daily-card="attention"] .card-body');if(!card||card.querySelector('[data-sbc-approval-launcher],[data-sbc-approvals360]'))return;const b=document.createElement('button');b.type='button';b.className='btn small';b.dataset.sbcApprovalLauncher='true';b.textContent='High-value approvals';b.addEventListener('click',async()=>{const actor=window.state?.me;if(actor?.role!=='owner'||b.disabled)return;b.disabled=true;try{await window.sbcLoadWorkstation('owner-approvals');if(window.state?.me!==actor||!b.isConnected)return;window.SBCOwnerApprovals?.open();b.remove();}catch(_){b.textContent='Retry high-value approvals';}finally{b.disabled=false;}});card.append(b);}if(window.MutationObserver)new MutationObserver(mount).observe(document.documentElement,{childList:true,subtree:true});mount();})();</script>
-<script defer src="/sbc-command-center-focus-v1.js?v=20261126-owner-clean-cascade-late-nav-20261129-academy-stable-20261207-press-autonomy1"></script>
+<script defer src="/sbc-command-center-focus-v1.js?v=20261217-master-workspace-cleanup"></script>
 <script>
 /* Owner-only nav visibility; API remains the authority. */
 (function(){

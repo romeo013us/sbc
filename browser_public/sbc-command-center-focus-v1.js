@@ -2,10 +2,11 @@
 (function(){
 'use strict';
 if(window.SBC_COMMAND_FOCUS)return;
-var KEY='sbc-focus-workspace-v1',OWNER_KEY='sbc-owner-clean-workspace-v2',initialized=false,settleLateNav=null;
+var KEY='sbc-focus-workspace-v1',OWNER_KEY='sbc-owner-clean-workspace-v3',initialized=false,settleLateNav=null;
+var volatilePreferences=Object.create(null);
 function owner(){return window.state?.me?.role==='owner';}
 function preferenceKey(){return owner()?OWNER_KEY:KEY;}
-function compact(){try{return localStorage.getItem(preferenceKey())!=='all';}catch(_){return true;}}
+function compact(){var key=preferenceKey();try{return (localStorage.getItem(key)||volatilePreferences[key])!=='all';}catch(_){return volatilePreferences[key]!=='all';}}
 function syncDisplay(){
  var on=compact(),isOwner=owner(),data=document.documentElement.dataset;
  var clean=isOwner&&on?'true':'false',routine=isOwner&&on&&window.state?.data?.readOnly!==true&&window.state?.data?.recovery?.required===false?'true':'false',mode=on?'focus':'all';
@@ -28,7 +29,7 @@ function reconcileTopShortcuts(){
   topSlots.clear();if(group)group.remove();return;
  }
  topSlots.forEach(function(anchor,node){if(!node.isConnected){anchor.remove();topSlots.delete(node);}});
- var ids=['sbc-website-call-desk-topbar','sbc-website-sales-pipeline-topbar','sbc-connected-journey-owner'];
+ var ids=['sbc-website-call-desk-topbar','sbc-website-sales-pipeline-topbar','sbc-connected-journey-owner','sbc-owner-qa-topbar','sbc-launch-readiness-topbar','sbc-chatgpt-os-launch','sbcFilLoadOwner'];
  ids.forEach(function(id){
   var node=document.getElementById(id);
   if(!node||node.parentElement!==top)return;
@@ -76,7 +77,8 @@ function wrapDashboardDetails(root){
 }
 
 function setCompact(on){
- try{localStorage.setItem(preferenceKey(),on?'focus':'all');}catch(_){}
+ var key=preferenceKey();volatilePreferences[key]=on?'focus':'all';
+ try{localStorage.setItem(key,volatilePreferences[key]);}catch(_){}
  syncDisplay();
  var advanced=document.getElementById('sbcAdvancedNav');
  if(advanced&&on)advanced.open=false;
@@ -84,10 +86,49 @@ function setCompact(on){
  if(settleLateNav)settleLateNav();
  simplifyPageActions();
 }
+// Owner research has a direct entry independent of the approval queue and focus preference.
+// All actions reuse the existing guarded UI and server endpoints. No research writes here.
+function mountResearchActions(root){
+ var existing=root.querySelector('#sbcOwnerResearchActions');
+ if(!owner()||window.state?.view!=='leadresearch'){if(existing)existing.remove();return;}
+ if(existing)return;
+ var card=document.createElement('section');card.id='sbcOwnerResearchActions';card.className='card section sbc-owner-research-actions';
+ card.setAttribute('aria-label','Research Recovery 360');
+ card.innerHTML='<div class="card-head"><h2>Research Recovery 360</h2></div><div class="card-body"><p>Repair existing CRM accounts with Lorna’s worksheet. Preview first; stage eligible evidence and approve verified corrections. New prospects use the separate new-lead importer.</p><div class="actions"><button type="button" class="btn primary" data-sbc-research-action="recovery">Import repaired leads</button><button type="button" class="btn" data-sbc-research-action="backlog">Assign missing phones</button><button type="button" class="btn" data-sbc-research-action="approvals">Review completed research</button><button type="button" class="btn" data-sbc-research-action="portfolios">Account Manager portfolios</button><a class="btn" href="/owner/lead-import">Import new leads</a></div></div>';
+ var actions={recovery:function(){return window.openResearchRecovery360;},backlog:function(){return window.openPhoneResearchBacklog;},approvals:function(){return window.openPhoneResearchApprovals;},portfolios:function(){return window.SBC_ACCOUNT_PORTFOLIOS?.open;}};
+ card.querySelectorAll('[data-sbc-research-action]').forEach(function(button){button.addEventListener('click',function(){
+  if(!owner()||window.state?.view!=='leadresearch')return;
+  var lookup=actions[button.dataset.sbcResearchAction],action=lookup&&lookup();
+  if(typeof action!=='function'){if(typeof window.toast==='function')window.toast('Research tools are not ready. Refresh and retry.');return;}
+  action.call(button.dataset.sbcResearchAction==='portfolios'?window.SBC_ACCOUNT_PORTFOLIOS:window);
+ });});
+ root.insertBefore(card,root.firstChild);
+}
+var ownerNavSlots=new Map(),lastOwnerKey=null;
+function reconcileOwnerDailyNav(nav,main,advanced,groups){
+ var actor=window.state?.me,key=owner()?String(actor.id||actor.username||'owner'):null;
+ if(key!==lastOwnerKey){lastOwnerKey=key;if(key&&compact())advanced.open=false;}
+ if(!key||!compact()){
+  ownerNavSlots.forEach(function(anchor,node){if(anchor.parentNode){if(node.isConnected)anchor.parentNode.insertBefore(node,anchor);anchor.remove();}});
+  ownerNavSlots.clear();return;
+ }
+ ownerNavSlots.forEach(function(anchor,node){if(!node.isConnected){anchor.remove();ownerNavSlots.delete(node);}});
+ function move(view,target,before){
+  var node=nav.querySelector('.nav-item[data-view="'+view+'"]');if(!node||node.parentElement===target)return;
+  if(!ownerNavSlots.has(node)){var anchor=document.createComment('SBC daily route '+view);node.parentNode.insertBefore(anchor,node);ownerNavSlots.set(node,anchor);}
+  target.insertBefore(node,before||null);
+ }
+ // Promote the existing role-aware destinations, not synthetic routes. Leave training
+ // with its existing Tier-1 controller to avoid competing DOM relocation observers.
+ var team=main.querySelector('.nav-item[data-view="workforce"]');
+ move('leadresearch',main,team);move('tasks',main,team);move('marketing',main,team);
+ move('acquisition',groups,null);
+}
 function simplifyPageActions(){
  var root=document.getElementById('content');if(!root)return;
  syncDisplay();
  reconcileTopShortcuts();
+ mountResearchActions(root);
  wrapDashboardDetails(root);
  // Owner actions have a curated existing primary/secondary split. Do not
  // arbitrarily bury the third action (e.g. checkout or a call control).
@@ -117,6 +158,7 @@ function watchLateNavigation(nav,main,advanced,groups){
   pending=false;
   // Late-injected legacy controls must not escape the existing More tools group.
   // Keep the original DOM nodes and event listeners, including role-hidden nodes.
+  reconcileOwnerDailyNav(nav,main,advanced,groups);
   if(!owner()||!compact())return;
   // Website Production is a daily route even if its module mounts after the shell.
   // Only relocate direct children of the nav or our own secondary group; do not
