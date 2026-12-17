@@ -267,3 +267,16 @@ test('accepted delegated callback uses a bounded grant without bypassing voice g
  assert.equal(v3.evaluate({...opts,account:{...row,follow_up:'2026-11-20'}}).allowed,false);
  assert.equal(v3.evaluate({...opts,account:{...row,account_notes_json:[{source:'CALLBACK_COVERAGE_360',callbackWork:{...work,state:'DELEGATE_REVOKED'}},...row.account_notes_json]}}).allowed,false);
 });
+test('fresh outbound token spans an ordinary sales call without widening one-use authorization',()=>{
+ const twilio=require('twilio');
+ const cfg={configured:true,accountSid:'AC'+'1'.repeat(32),apiKeySid:'SK'+'2'.repeat(32),apiKeySecret:'test-only',appSid:'AP'+'3'.repeat(32)};
+ const token=v3.voiceToken(cfg,'sbc-test-manager',twilio);
+ const claims=JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString('utf8'));
+ assert.equal(claims.exp-claims.iat,3600);
+ assert.equal(v3.VOICE_TOKEN_TTL_SECONDS,3600);
+ assert.equal(claims.grants.identity,'sbc-test-manager');
+ assert.equal(claims.grants.voice.outgoing.application_sid,cfg.appSid);
+ assert.notEqual(claims.grants.voice.incoming?.allow,true);
+ const routes=require('node:fs').readFileSync(require('node:path').join(__dirname,'../routes/sbc-call-command-live-v3.cjs'),'utf8');
+ assert.equal((routes.match(/expiresIn:V3\.VOICE_TOKEN_TTL_SECONDS/g)||[]).length,2);
+});
