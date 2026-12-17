@@ -1179,8 +1179,22 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   if(!list.children.length){const p=document.createElement('p');p.textContent='No verified offer links available.';host.append(p);return;}
   host.append(list);
  }
+ // Read-only correlation to the already scoped Customer Journey payment projection.
+ function linkedPaidQuote(q,orders){
+  if(!q||!q.linkedOrderId||!Number.isSafeInteger(q.priceCents)||q.priceCents<=0||!Array.isArray(orders))return false;
+  const matches=orders.filter(o=>o&&String(o.id)===String(q.linkedOrderId));
+  return matches.length===1&&matches[0].protectedQa===false&&matches[0].paymentVerified===true&&Number.isFinite(Number(matches[0].price))&&Math.abs(Number(matches[0].price)*100-q.priceCents)<0.0001;
+ }
+ function confirmedCheckoutUrl(data,q,accountId){
+  if(data?.ok!==true||String(data.customerId)!==String(accountId)||data.createsPayment!==false||data.readOnly!==false||!Array.isArray(data.quotes)||!q?.linkedOrderId||q.state!=='CHECKOUT_RECORDED'||q.checkoutCreated!==true)return '';
+  const matches=data.quotes.filter(x=>x&&String(x.quoteId)===String(q.quoteId));
+  if(matches.length!==1)return '';
+  const fresh=matches[0];
+  if(fresh.state!=='CHECKOUT_RECORDED'||fresh.checkoutCreated!==true||String(fresh.linkedOrderId)!==String(q.linkedOrderId)||fresh.priceCents!==q.priceCents||fresh.checkoutUrl!==q.checkoutUrl)return '';
+  return typeof fresh.checkoutUrl==='string'&&/^https:\/\/square\.link\/u\/[A-Za-z0-9_-]{1,200}$/.test(fresh.checkoutUrl)?fresh.checkoutUrl:'';
+ }
  // Existing approved quotes only. Owner retains financial and provider authority.
- async function loadCheckoutHandoffs(account,host,current){
+ async function loadCheckoutHandoffs(account,host,current,orders=[]){
   host.textContent='Checking account-linked quotes…';
   try{
    const d=await salesJson('/api/sbc/sales/checkout-handoff?customerId='+encodeURIComponent(account.id));
@@ -1188,17 +1202,47 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
    if(String(d.customerId)!==String(account.id)||d.createsPayment!==false||!Array.isArray(d.quotes))throw Error('HANDOFF_SCOPE_MISMATCH');
    host.replaceChildren();
    const h=document.createElement('h4');h.textContent='Smart Checkout · owner handoff';host.append(h);
-   const note=document.createElement('p');note.className='muted';note.textContent='Request owner review of an existing sent or accepted quote. No payment link, order or charge is created by this request.';host.append(note);
+   const note=document.createElement('p');note.className='muted';note.textContent='Customer says yes? Confirm the exact scope and price, request owner review, then verify and share the recorded checkout with the intended customer. The customer pays securely. Refresh for payment evidence before onboarding. The review request itself does not create a payment link, order or charge.';host.append(note);
    if(!d.quotes.length){const p=document.createElement('p');p.textContent='No eligible account-linked quotes. Ask the owner to prepare an approved quote.';host.append(p);return;}
    for(const q of d.quotes){
     if(!Number.isSafeInteger(q.priceCents)||q.priceCents<=0)continue;
     const row=document.createElement('div'),label=document.createElement('p'),status=document.createElement('span');
     label.textContent=String(q.quoteNumber)+' · $'+(q.priceCents/100).toFixed(2)+' · '+String(q.quoteStatus);row.append(label);status.setAttribute('role','status');
-    if(q.state==='CHECKOUT_RECORDED'&&q.checkoutCreated===true){
+    if(linkedPaidQuote(q,orders)){
+     status.textContent='Payment evidence recorded — do not request another payment. Continue intake and fulfillment in Customer Journey.';
+     const a=document.createElement('a');a.className='button secondary';a.href='/sbc-customer-journey.html?account='+encodeURIComponent(account.id);a.textContent='Continue customer onboarding';row.append(a);
+    }else if(q.state==='CHECKOUT_RECORDED'&&q.checkoutCreated===true){
      let url;try{url=new URL(q.checkoutUrl)}catch{}
      if(url&&url.protocol==='https:'&&url.hostname==='square.link'&&!url.username&&!url.password&&!url.port&&!url.search&&!url.hash&&/^\/u\/[A-Za-z0-9_-]+$/.test(url.pathname)){
       const a=document.createElement('a');a.className='button secondary';a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Open recorded customer checkout';row.append(a);status.textContent='Pending customer payment — not a paid sale.';
       a.addEventListener('click',e=>{if(!current()||!row.isConnected)e.preventDefault();});
+      // Sharing is a deliberate staff action, never an automatic message. Refresh the
+      // authoritative account-linked record immediately before exposing a copyable URL.
+      if(d.readOnly===false&&q.linkedOrderId){
+       const copy=document.createElement('button');copy.type='button';copy.className='button secondary';copy.textContent='Verify & copy checkout link';row.append(copy);
+       copy.addEventListener('click',async()=>{
+        if(!current()||!row.isConnected||copy.disabled)return;
+        copy.disabled=true;status.textContent='Verifying this exact checkout is still pending…';
+        row.querySelector('[data-verified-checkout-copy]')?.remove();
+        try{
+         const latest=await salesJson('/api/sbc/sales/checkout-handoff?customerId='+encodeURIComponent(account.id));
+         if(!current()||!row.isConnected)return;
+         const verified=confirmedCheckoutUrl(latest,q,account.id);
+         if(!verified){a.remove();status.textContent='Checkout changed or could not be verified. Refresh payment evidence; do not request another payment.';return;}
+         try{
+          if(!navigator.clipboard?.writeText)throw Error('CLIPBOARD_UNAVAILABLE');
+          await navigator.clipboard.writeText(verified);
+          if(!current()||!row.isConnected)return;
+          status.textContent='Checkout link copied. Share only with the confirmed customer using an authorized channel. No message was sent; payment is still unverified.';
+         }catch{
+          if(!current()||!row.isConnected)return;
+          const field=document.createElement('input');field.type='text';field.readOnly=true;field.value=verified;field.dataset.verifiedCheckoutCopy='true';field.setAttribute('aria-label','Verified checkout link — manually copy');row.append(field);field.focus();field.select();
+          status.textContent='Clipboard unavailable. Copy the selected secure link manually. Share only with the confirmed customer; no message was sent.';
+         }
+        }catch{if(current()&&row.isConnected){a.remove();status.textContent='Checkout verification unavailable. Refresh and reconcile before sharing.';}}
+        finally{if(current()&&row.isConnected)copy.disabled=false;}
+       });
+      }
      }else status.textContent='Recorded link needs reconciliation.';
     }else if(q.state==='ORDER_REVIEW_REQUIRED')status.textContent='Existing order — reconcile with owner before requesting payment.';
     else if(q.state==='OWNER_REVIEW_REQUESTED'){
@@ -1213,7 +1257,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
        try{const r=await salesJson('/api/sbc/sales/checkout-approve',{method:'POST',body:{customerId:String(account.id),quoteId:q.quoteId,confirmCustomerAcceptance:true}});
         if(!current()||!row.isConnected)return;
         if(r.checkoutRecorded!==true||r.paymentVerified!==false)throw Error('CHECKOUT_UNCONFIRMED');
-        await loadCheckoutHandoffs(account,host,current);
+        await loadCheckoutHandoffs(account,host,current,orders);
        }catch{if(current()&&row.isConnected)status.textContent='Checkout not confirmed. Refresh and reconcile existing order; do not request another payment.';}
       });
      }
@@ -1241,34 +1285,35 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   const seq=++closeDeskEpoch,role=state.role,id=String(account.id);
   const facts=$('accountFacts');
   if(!facts||!['owner','account_manager'].includes(role))return;
-  const old=$('sbcAMCloseDeskDisclosure');if(old)old.remove();
-  const disclosure=document.createElement('details');disclosure.id='sbcAMCloseDeskDisclosure';disclosure.className='panel';const summary=document.createElement('summary');summary.textContent='Quotes, checkout & delivery';disclosure.append(summary);
+  const old=$('sbcAMCloseDeskDisclosure'),wasOpen=old?.open===true;if(old)old.remove();
+  const disclosure=document.createElement('details');disclosure.id='sbcAMCloseDeskDisclosure';disclosure.className='panel';disclosure.open=wasOpen;const summary=document.createElement('summary');summary.textContent='Quotes, checkout & delivery';disclosure.append(summary);
   const host=document.createElement('section');host.id='sbcAMCloseDesk';host.className='account-card';
   host.setAttribute('aria-live','polite');disclosure.append(host);facts.appendChild(disclosure);
   if(blockedAccount(account)){host.textContent='Close desk: contact restricted. Internal review only.';return;}
   host.textContent='Checking existing customer inquiries and order payment evidence…';
-  const current=()=>seq===closeDeskEpoch&&state.role===role&&String(state.selected)===id&&host.isConnected&&!blockedAccount(account);
+  const current=()=>seq===closeDeskEpoch&&state.role===role&&String(state.selected)===id&&host.isConnected&&state.accounts.some(a=>String(a.id)===id&&!blockedAccount(a));
   try{
    const r=await fetch('/api/sbc/journey/accounts/'+encodeURIComponent(id),{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
    const d=await r.json().catch(()=>({}));
    if(!current())return;
-   if(!r.ok||d.ok===false||String(d.account?.customerId)!==id||!Array.isArray(d.orders)||!Array.isArray(d.inquiries))throw Error('JOURNEY_NOT_VERIFIED');
+   if(!r.ok||d.ok!==true||String(d.account?.customerId)!==id||!Array.isArray(d.orders)||!Array.isArray(d.inquiries))throw Error('JOURNEY_NOT_VERIFIED');
    if(d.account.contactSuppressed){host.textContent='Close desk: contact restricted. Review internally.';return;}
    const realOrders=d.orders.filter(o=>o&&o.protectedQa===false);
    const captured=realOrders.filter(o=>o.paymentVerified===true);
    const review=realOrders.filter(o=>o.paymentVerified!==true);
    const pending=d.inquiries.filter(i=>i?.status==='Needs review');
    host.innerHTML='<h3>Close &amp; recover</h3><p class="muted">Existing customer records only. No checkout, charge, message or order is created here.</p>'+
-    '<p><strong>'+escapeHtml(pending.length)+'</strong> inquiries to verify · <strong>'+escapeHtml(review.length)+'</strong> orders requiring payment review · <strong>'+escapeHtml(captured.length)+'</strong> orders with recorded payment evidence</p>'+
+    '<p><strong>'+escapeHtml(pending.length)+'</strong> inquiries to verify · <strong>'+escapeHtml(review.length)+'</strong> orders without recorded payment evidence · <strong>'+escapeHtml(captured.length)+'</strong> orders with recorded payment evidence</p>'+
     '<p>'+escapeHtml(d.account.nextAction||'Confirm the customer need, scope and approved offer.')+'</p>'+
-    (review.length?'<p><strong>Payment review:</strong> Confirm provider evidence before delivery. An unverified order is not collected revenue.</p>':'')+
+    (review.length?'<p><strong>Payment review:</strong> A pending checkout is not a paid order. Verify provider evidence before delivery; use the recorded checkout below only when eligible.</p>':'')+
     (d.readOnly!==false?'<p>Customer Journey is read-only.</p>':'')+
     '<a class="button secondary" href="/sbc-customer-journey.html?account='+encodeURIComponent(id)+'">Open this customer’s journey</a><div id="sbcAMClosingOffers"></div>';
    $('sbcAMClosingOffers').dataset.accountId=id;
    $('sbcAMClosingOffers').dataset.paymentHold=review.length?'true':'false';
    renderClosingOffers();
    const handoff=document.createElement('section');handoff.className='account-card';host.append(handoff);
-   void loadCheckoutHandoffs(account,handoff,current);
+   const refresh=document.createElement('button');refresh.type='button';refresh.className='button secondary';refresh.textContent='Refresh payment & delivery evidence';refresh.addEventListener('click',()=>{if(current())void loadCloseDesk(state.accounts.find(a=>String(a.id)===id));});host.append(refresh);
+   void loadCheckoutHandoffs(account,handoff,current,realOrders);
   }catch(error){if(current())host.textContent='Close desk unavailable. Verify Customer Journey access before making any payment or delivery promise.';}
  }
 

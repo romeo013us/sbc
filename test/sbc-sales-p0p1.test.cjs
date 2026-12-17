@@ -273,7 +273,7 @@ test('approved quote checkout handoff is account scoped, durable and idempotent 
  h.db.quotes=[{id:'q1',tenantId:1,customerId:'one',status:'Sent',total:499,quoteNumber:'SBC-42'},{id:'draft',tenantId:1,customerId:'one',status:'Draft',total:199},{id:'otherq',tenantId:1,customerId:'other',status:'Won',total:499},{id:'expired',tenantId:1,customerId:'one',status:'Sent',total:499,validUntil:'2026-11-19'}];
  h.db.orders=[];h.db.tasks=[];
  const get='/api/sbc/sales/checkout-handoff?customerId=one',post='/api/sbc/sales/checkout-handoff';
- const view=await h.call('GET',get,'am');assert.equal(view.status,200);assert.deepEqual(view.body.quotes.map(q=>q.quoteId),['q1']);assert.equal(view.body.quotes[0].checkoutCreated,false);
+ const view=await h.call('GET',get,'am');assert.equal(view.status,200);assert.deepEqual(view.body.quotes.map(q=>q.quoteId),['q1']);assert.equal(view.body.quotes[0].checkoutCreated,false);assert.equal(view.body.quotes[0].linkedOrderId,'');
  const body={customerId:'one',quoteId:'q1'};
  const a=await h.call('POST',post,'am',body);assert.equal(a.status,201);assert.equal(a.body.durable,true);assert.equal(a.body.checkoutCreated,false);
  const b=await h.call('POST',post,'am',body);assert.equal(b.status,200);assert.equal(b.body.existing,true);assert.equal(h.db.tasks.length,1);assert.equal(h.db.tasks[0].assignedTo,'boss');assert.equal(h.db.orders.length,0);assert.equal(h.saves.length,1);
@@ -281,6 +281,7 @@ test('approved quote checkout handoff is account scoped, durable and idempotent 
  assert.equal((await h.call('POST',post,'am',{customerId:'other',quoteId:'otherq'})).status,404);
  assert.equal((await h.call('POST',post,'am',{...body,quoteId:'draft'})).status,409);
  h.db.orders.push({id:'o1',tenantId:1,customerId:'one',quoteId:'q1',price:499,paymentStatus:'Pending'});
+ assert.equal((await h.call('GET',get,'am')).body.quotes[0].linkedOrderId,'o1');
  assert.equal((await h.call('POST',post,'am',body)).status,409);
  h.setWriter(false);assert.equal((await h.call('POST',post,'am',body)).status,423);
  assert.equal(ACCESS.allowed('GET',post),true);assert.equal(ACCESS.allowed('POST',post),true);assert.equal(ACCESS.allowed('DELETE',post),false);
@@ -315,7 +316,7 @@ test('owner-approved fixed quote creates a single pending order using the existi
  const r=await h.call('POST',url,'owner',approve);assert.equal(r.status,201);assert.equal(r.body.paymentVerified,false);assert.equal(r.body.checkoutRecorded,true);assert.equal(calls,1);
  assert.equal((await h.call('POST',url,'owner',approve)).status,409);assert.equal(calls,1);
  const view=await h.call('GET','/api/sbc/sales/checkout-handoff?customerId=one','am');
- assert.equal(view.body.quotes[0].state,'CHECKOUT_RECORDED');assert.equal(view.body.quotes[0].checkoutUrl,'https://square.link/u/SYNTHETIC');
+ assert.equal(view.body.quotes[0].state,'CHECKOUT_RECORDED');assert.equal(view.body.quotes[0].checkoutUrl,'https://square.link/u/SYNTHETIC');assert.equal(view.body.quotes[0].linkedOrderId,h.db.orders[0].id);
  assert.equal(h.db.orders[0].paymentStatus,'Pending');
  assert.equal(ACCESS.allowed('POST',url),false);
 });
@@ -464,4 +465,42 @@ test('revenue-first UI reuses permitted actions, prioritizes evidence, and mirro
  assert.match(owner,/metrics\.reduce/);
  assert.match(owner,/Missing values are not zero/);
  assert.match(read('public/sbc-sales-command.html'),/id="commercialLifecycleRows"/);
+});
+
+test('checkout handoff never exposes a mismatched or ambiguous linked order ID',async()=>{
+ const h=await harness();
+ h.db.quotes=[{id:'q1',tenantId:1,customerId:'one',status:'Won',total:499}];
+ const get='/api/sbc/sales/checkout-handoff?customerId=one';
+ for(const orders of [
+  [{id:'foreign',tenantId:1,customerId:'other',quoteId:'q1',price:499}],
+  [{id:'wrongprice',tenantId:1,customerId:'one',quoteId:'q1',price:199}],
+  [{id:'a',tenantId:1,customerId:'one',quoteId:'q1',price:499},{id:'b',tenantId:1,customerId:'one',quoteId:'q1',price:499}]
+ ]){
+  h.db.orders=orders;const d=await h.call('GET',get,'am');
+  assert.equal(d.body.quotes[0].linkedOrderId,'');assert.equal(d.body.quotes[0].checkoutUrl,'');assert.equal(d.body.quotes[0].state,'ORDER_REVIEW_REQUIRED');
+ }
+});
+test('checkout copy requires a fresh, unchanged account-linked pending link and live writer evidence',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../public/sbc-account-manager-v1.js'),'utf8');
+ const helpers=ui.slice(ui.indexOf(' function linkedPaidQuote('),ui.indexOf(' // Existing approved quotes only.'));
+ const {confirmedCheckoutUrl,linkedPaidQuote}=new Function(helpers+';return {confirmedCheckoutUrl,linkedPaidQuote};')();
+ const q={quoteId:'q1',linkedOrderId:'o1',state:'CHECKOUT_RECORDED',checkoutCreated:true,priceCents:49900,checkoutUrl:'https://square.link/u/SYNTHETIC'};
+ const response={ok:true,customerId:'one',createsPayment:false,readOnly:false,quotes:[{...q}]};
+ assert.equal(confirmedCheckoutUrl(response,q,'one'),q.checkoutUrl);
+ for(const d of [
+  {...response,customerId:'other'},{...response,readOnly:true},{...response,createsPayment:true},{...response,ok:false},
+  {...response,quotes:[]},{...response,quotes:[q,q]},
+  ...[{state:'ORDER_REVIEW_REQUIRED'},{checkoutCreated:false},{linkedOrderId:'wrong'},{priceCents:19900},{checkoutUrl:'https://square.link/u/OTHER'}].map(changes=>({...response,quotes:[{...q,...changes}]}))
+ ])assert.equal(confirmedCheckoutUrl(d,q,'one'),'');
+ const evil={...q,checkoutUrl:'https://square.link.example.com/u/SYNTHETIC'};
+ assert.equal(confirmedCheckoutUrl({...response,quotes:[evil]},evil,'one'),'');
+ const paid={id:'o1',price:499,protectedQa:false,paymentVerified:true};
+ assert.equal(linkedPaidQuote(q,[paid]),true);
+ for(const orders of [[],[paid,paid],[{...paid,id:'other'}],[{...paid,protectedQa:true}],[{...paid,paymentVerified:false}],[{...paid,price:499.001}],[{...paid,price:199}]])assert.equal(linkedPaidQuote(q,orders),false);
+ assert.match(ui,/Verify & copy checkout link/);
+ assert.match(ui,/Refresh payment & delivery evidence/);
+ assert.match(ui,/if\(linkedPaidQuote\(q,orders\)\)/);
+ assert.match(ui,/navigator\.clipboard\.writeText\(verified\)/);
+ assert.match(ui,/No message was sent/);
+ assert.equal(ui,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-manager-v1.js'),'utf8'));
 });

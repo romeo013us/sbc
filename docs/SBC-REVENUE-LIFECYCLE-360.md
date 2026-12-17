@@ -66,3 +66,15 @@ Use isolated staging with synthetic contacts and sandbox payment credentials:
 - Public sbcmia.com PHP deployment, sbcwebsites.com reseller store, and Office Box application's own payment/onboarding must be independently checked with their current live sources and isolated test environments. The November installation guide documents the existing bridge; this PR does not replace those separate applications.
 
 No live customer contact, provider charges, vendor orders, database writes, or deployment are part of these source changes.
+
+## Closing desk: customer says yes
+Open the assigned account → Revenue Lifecycle → Quotes & checkout.
+
+1. Record the actual customer agreement and exact scope, one-time total and recurring terms. If the quote does not yet exist, request the scoped quote using the existing Account Manager quote editor. If an accepted/sent quote is present, request owner review in Smart Checkout.
+2. Owner confirms exact customer acceptance, economic readiness and the existing checkout rules. The existing durable order is committed before the provider is called. If checkout creation is uncertain, reconcile the original order instead of attempting another charge.
+3. Once the owner-approved account-linked checkout is recorded, the Account Manager can use **Verify & copy checkout link** in Smart Checkout. The desk refreshes the exact account, quote, linked order, amount and pending URL; it rejects changed, ambiguous, unavailable or read-only evidence. If browser clipboard access fails, manually copy the selected link. Share with the confirmed customer only through an authorized contact channel; the desk sends no messages.
+4. Customer completes payment themselves on the provider's secure hosted page. Do not take card details or promise delivery before recorded payment evidence.
+5. Use **Refresh payment & delivery evidence**. If the existing Customer Journey projection verifies the exact linked order and amount, the quote displays **Continue customer onboarding** instead of a new payment request. Unknown, conflicting, QA, unmatched or unpaid orders remain in review. The existing fulfillment/proof gates still apply.
+6. Complete the product-specific intake and delivery checklist in Customer Journey; confirm satisfaction and service handoff.
+
+Hosted acceptance must use a synthetic customer and sandbox checkout: verify pending link sharing, stale/changed link rejection, disabled/read-only behavior, clipboard fallback, paid evidence correlation, wrong-order/duplicate-order rejection, and actual one-order fulfillment. The copy action does not prove provider-link availability at the instant the customer opens it, nor does copying or sharing a link count as payment. No production customer message or payment is created by this source change.
