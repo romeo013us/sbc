@@ -155,3 +155,21 @@ test('ordinary CSV export, preamble, BOM, multiline cells and omitted trailing n
  assert.throws(()=>R.parse(csv([header,a,header])));
  assert.throws(()=>R.parse(csv([header,a])+'\\n"unterminated'));
 });
+
+
+test('Research Recovery UI accepts original text exports and rejects unsupported files',async()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
+ const source=read('public/app.js');assert.equal(source,read('browser_public/app.js'));
+ const start=source.indexOf('async function openResearchRecovery360(){'),end=source.indexOf('\nasync function openPhoneResearchApprovals',start);
+ const elements={},el=()=>({value:'',disabled:false,replaceChildren(){},querySelectorAll(){return[];}});
+ const $=id=>elements[id]??(elements[id]=el());let html='';
+ const open=new Function('openModal','$','api','esc',source.slice(start,end)+';return openResearchRecovery360;')((_title,h)=>html=h,$,async()=>{},String);
+ await open();assert.match(html,/id="sbcRecoveryFile"/);
+ const file=$('#sbcRecoveryFile'),input=$('#sbcRecoveryInput'),status=$('#sbcRecoveryStatus');
+ file.files=[{name:'research.csv',size:20,text:async()=> 'a,b\n1,2'}];await file.onchange();
+ assert.equal(input.value,'a,b\n1,2');assert.match(status.textContent,/Loaded research.csv/);
+ file.files=[{name:'wrong.xlsx',size:100,text:async()=>''}];await file.onchange();
+ assert.equal(input.value,'');assert.match(status.textContent,/Choose a CSV/);
+ assert.equal(file.disabled,false);assert.equal($('#sbcRecoveryPreview').disabled,false);
+});
