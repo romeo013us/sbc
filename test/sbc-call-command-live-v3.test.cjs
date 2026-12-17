@@ -251,3 +251,19 @@ test('assigned account console and keypad enable Call Now without approval UI an
   assert.equal(requests.some(r=>/verification|authorization/.test(r.url)),false);
  }finally{dom.window.close();}
 });
+
+test('accepted delegated callback uses a bounded grant without bypassing voice gates or account ownership',()=>{
+ const t=new Date('2026-11-19T16:00:00Z'),date='2026-11-19',brief={date,time:'11:00',timeZone:'America/New_York'},delegate={id:'manager-2',role:'account_manager',tenantId:7,active:true},staff=[actor,delegate];
+ const work={state:'DELEGATE_ACCEPTED',actorId:delegate.id,managerId:actor.id,delegateId:delegate.id,delegationId:'grant-a',commitmentId:'commit-a',date,time:'11:00'};
+ const row={...account,follow_up:date,account_notes_json:[{source:'CALLBACK_COVERAGE_360',callbackWork:work},{id:'commit-a',followUp:date,outcome:'FOLLOW_UP_REQUESTED',callbackBrief:brief}]};
+ const opts={account:row,user:delegate,tenantId:7,staff,providerReady:true,loggingReady:true,enabled:true,now:t,prospectTimeZone:'America/New_York'};
+ const grant=v3.delegatedCallGrant(delegate,row,7,staff,+t);assert(grant);assert.equal(v3.evaluate(opts).allowed,true);assert.equal(v3.validateActor(delegate,row,7,staff),false,'no full account access');
+ assert.notEqual(v3.callBinding(row,grant),v3.callBinding(row));
+ assert.equal(v3.evaluate({...opts,now:new Date('2026-11-19T18:00:00Z')}).allowed,false);
+ assert.equal(v3.evaluate({...opts,suppressed:true}).allowed,false);
+ assert.equal(v3.evaluate({...opts,enabled:false}).allowed,false);
+ assert.equal(v3.evaluate({...opts,revoked:true}).allowed,false);
+ assert.equal(v3.evaluate({...opts,staff:[actor,{...delegate,active:false}]}).allowed,false);
+ assert.equal(v3.evaluate({...opts,account:{...row,follow_up:'2026-11-20'}}).allowed,false);
+ assert.equal(v3.evaluate({...opts,account:{...row,account_notes_json:[{source:'CALLBACK_COVERAGE_360',callbackWork:{...work,state:'DELEGATE_REVOKED'}},...row.account_notes_json]}}).allowed,false);
+});

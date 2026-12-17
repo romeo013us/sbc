@@ -1838,27 +1838,49 @@ window.state=state; window.render=render; window.sbcPrimaryRender = render; wind
 // SBC_V6560_LIVE_CALL_NOTES: in-call notes autosave into persisted callLogs.
 
 async function openResearchRecovery360(){
- openModal('Research Recovery 360','<p>Copy the Phone research worksheet from A4:N247 (header plus records), then paste below. Preview never changes CRM. Select up to 25 eligible reports for the existing owner approval queue.</p><label>Worksheet TSV<textarea id="sbcRecoveryInput" rows="9" maxlength="750000" style="width:100%"></textarea></label><div class="actions"><button class="btn primary" id="sbcRecoveryPreview">Preview evidence</button><button class="btn" id="sbcRecoveryBack">Back to research approvals</button></div><p id="sbcRecoveryStatus" role="status"></p><div id="sbcRecoveryResults"></div>');
- const input=$('#sbcRecoveryInput'),status=$('#sbcRecoveryStatus'),out=$('#sbcRecoveryResults'),preview=$('#sbcRecoveryPreview');let busy=false;
+ openModal('Research Recovery 360','<p>Choose Lorna’s original CSV or TSV file, or paste the Phone research worksheet below. Header detection handles the title rows automatically. Preview never changes CRM. Stage up to 25 eligible reports at a time.</p><label>Upload research file <input id="sbcRecoveryFile" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"></label><label>Worksheet CSV / TSV<textarea id="sbcRecoveryInput" rows="9" maxlength="750000" style="width:100%"></textarea></label><div class="actions"><button class="btn primary" id="sbcRecoveryPreview">Preview evidence</button><button class="btn" id="sbcRecoveryBack">Back to research approvals</button></div><p id="sbcRecoveryStatus" role="status"></p><div id="sbcRecoveryResults"></div>');
+ const input=$('#sbcRecoveryInput'),status=$('#sbcRecoveryStatus'),out=$('#sbcRecoveryResults'),preview=$('#sbcRecoveryPreview'),file=$('#sbcRecoveryFile');let busy=false;
  $('#sbcRecoveryBack').onclick=()=>{if(!busy)openPhoneResearchApprovals();};
  input.oninput=()=>{out.replaceChildren();status.textContent='Preview required after edits.';};
- preview.onclick=async()=>{if(busy)return;busy=true;preview.disabled=true;input.disabled=true;out.replaceChildren();status.textContent='Reconciling existing CRM records…';
+ file.onchange=async()=>{
+  const selected=file.files?.[0];if(!selected||busy)return;
+  busy=true;file.disabled=true;preview.disabled=true;input.disabled=true;out.replaceChildren();input.value='';
+  try{
+   if(!/\.(csv|tsv|txt)$/i.test(selected.name)||selected.size>3000000)throw Error('Choose a CSV, TSV or TXT research file (maximum 3 MB).');
+   const value=await selected.text();if(!value.trim()||value.length>750000||value.includes('\0'))throw Error('File is empty, too large or not text. Export the Phone research tab as CSV.');
+   input.value=value;status.textContent='Loaded '+selected.name+'. Click Preview evidence.';
+  }catch(e){status.textContent=String(e.message||e);}
+  finally{busy=false;file.disabled=false;preview.disabled=false;input.disabled=false;file.value='';}
+ };
+ preview.onclick=async()=>{if(busy)return;busy=true;preview.disabled=true;input.disabled=true;file.disabled=true;out.replaceChildren();status.textContent='Reconciling existing CRM records…';
   try{
    const value=input.value,d=await api('/api/owner/research-recovery-360',{method:'POST',body:JSON.stringify({input:value})});
    if(d.ok!==true||!Array.isArray(d.items)||!Array.isArray(d.staff)||typeof d.revision!=='string')throw Error('Preview not verified.');
-   out.innerHTML='<p>'+Object.entries(d.counts||{}).map(([k,v])=>esc(k)+': '+esc(v)).join(' · ')+'</p><label>Researcher who prepared the worksheet<select id="sbcRecoveryStaff"><option value="">Choose researcher</option>'+d.staff.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>').join('')+'</select></label><div style="max-height:380px;overflow:auto">'+d.items.map((i,n)=>'<div class="list-card"><label>'+(['READY_FOR_OWNER_REVIEW','READY_FOR_EXISTING_ASSIGNMENT'].includes(i.state)&&!d.readOnly?'<input type="checkbox" data-recovery-index="'+n+'"> ':'')+esc(i.businessName)+' · '+esc(i.customerId)+' · '+esc(i.state)+(i.researcherId?' · Original researcher ID '+esc(i.researcherId):'')+(i.evidence?' · '+esc(i.evidence.phone)+' · '+esc(i.evidence.sourceUrl):'')+'</label></div>').join('')+'</div><button class="btn primary" id="sbcRecoveryStage" '+(d.readOnly?'disabled':'')+'>Stage selected reports (1–25)</button>';
+   out.innerHTML='<p>'+Object.entries(d.counts||{}).map(([k,v])=>esc(k)+': '+esc(v)).join(' · ')+'</p><label>Researcher who prepared the worksheet<select id="sbcRecoveryStaff"><option value="">Choose researcher</option>'+d.staff.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>').join('')+'</select></label><div class="actions"><button class="btn" id="sbcRecoverySelect" '+(d.readOnly?'disabled':'')+'>Select next 25 eligible</button><button class="btn" id="sbcRecoveryClear">Clear selection</button></div><div style="max-height:380px;overflow:auto">'+d.items.map((i,n)=>'<div class="list-card"><label>'+(['READY_FOR_OWNER_REVIEW','READY_FOR_EXISTING_ASSIGNMENT'].includes(i.state)&&!d.readOnly?'<input type="checkbox" data-recovery-index="'+n+'"> ':'')+esc(i.businessName)+' · '+esc(i.customerId)+' · '+esc(i.state)+(i.researcherId?' · Original researcher ID '+esc(i.researcherId):'')+(i.evidence?' · '+esc(i.evidence.phone)+' · '+esc(i.evidence.sourceUrl):'')+'</label></div>').join('')+'</div><button class="btn primary" id="sbcRecoveryStage" '+(d.readOnly?'disabled':'')+'>Stage selected reports (1–25)</button>';
    status.textContent=d.readOnly?'Preview verified; published writer required to stage.':'Preview verified. Select evidence you reviewed; no CRM changes yet.';
+   const selection=()=>Array.from(out.querySelectorAll('[data-recovery-index]'));
+   $('#sbcRecoverySelect').onclick=()=>{
+    const assigneeId=$('#sbcRecoveryStaff').value;
+    if(!assigneeId){status.textContent='Choose the researcher first.';return;}
+    let count=0;for(const box of selection()){
+     const item=d.items[Number(box.dataset.recoveryIndex)];
+     box.checked=(!item.researcherId||item.researcherId===assigneeId)&&count<25;
+     if(box.checked)count++;
+    }
+    status.textContent=count+' eligible reports selected. Review before staging.';
+   };
+   $('#sbcRecoveryClear').onclick=()=>{for(const box of selection())box.checked=false;status.textContent='Selection cleared.';};
    $('#sbcRecoveryStage').onclick=async()=>{if(busy)return;const chosen=Array.from(out.querySelectorAll('[data-recovery-index]:checked')).map(x=>d.items[Number(x.dataset.recoveryIndex)].customerId),assigneeId=$('#sbcRecoveryStaff').value;
     if(!assigneeId||chosen.length<1||chosen.length>25){status.textContent='Choose the researcher and 1–25 eligible reports.';return;}
     if(!window.confirm('Stage '+chosen.length+' reports for owner review? No existing phone or contact permission changes.'))return;
-    busy=true;preview.disabled=true;input.disabled=true;$('#sbcRecoveryStage').disabled=true;
+    busy=true;preview.disabled=true;input.disabled=true;file.disabled=true;$('#sbcRecoveryStage').disabled=true;
     try{const receipt=await api('/api/owner/research-recovery-360',{method:'POST',body:JSON.stringify({input:value,assigneeId,customerIds:chosen,revision:d.revision,approved:true})});
      if(receipt.ok!==true||receipt.persistence?.verified!==true||receipt.staged!==chosen.length)throw Error('Staging not confirmed.');
      out.replaceChildren();status.textContent=receipt.staged+' reports staged and verified. Preview again for the next batch or open research approvals.';
     }catch(e){out.replaceChildren();status.textContent=String(e.message||e)+' Re-preview before retrying.';}
-    finally{busy=false;input.disabled=false;preview.disabled=false;}
+    finally{busy=false;input.disabled=false;preview.disabled=false;file.disabled=false;}
    };
-  }catch(e){status.textContent=String(e.message||e);}finally{busy=false;preview.disabled=false;input.disabled=false;}
+  }catch(e){status.textContent=String(e.message||e);}finally{busy=false;preview.disabled=false;input.disabled=false;file.disabled=false;}
  };
 }
 

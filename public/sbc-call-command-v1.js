@@ -107,7 +107,7 @@
  }
  // Session-memory drafts only: never persist customer notes in browser storage.
  function createOutcomeDraftStore(){
-  const drafts=new Map(),fields=['outcome','note','dueDate','callbackTime','callbackContact','callbackRole','callbackResponsibility','callbackProduct','callbackNextAction','callbackCorrection'];
+  const drafts=new Map(),fields=['outcome','note','dueDate','callbackTime','callbackZone','callbackContact','callbackRole','callbackResponsibility','callbackProduct','callbackNextAction','callbackCorrection'];
   return Object.freeze({
    capture(id,form,pending){
     id=String(id||'');if(!id||!form||form.dataset?.saving==='yes')return false;

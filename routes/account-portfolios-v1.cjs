@@ -635,6 +635,33 @@ function register(app,{auth,getContext}){
  });
  // Phase 9 — canonical CRM follow-up date, no second task store.
  const Followup=require('../enterprise/sbc-am-followup-v1.cjs');
+ const CallbackWork=require('../enterprise/sbc-callback-coverage-v1.cjs');
+ const CallbackNotices=require('../enterprise/sbc-callback-notifications-v1.cjs');
+ async function readCallbackRosters(conn,tenant,uid=null){
+  const [rows]=await conn.query("SELECT id,tenant_id,meta_json FROM sbc_activities WHERE tenant_id=? AND activity_type=?"+(uid===null?'':" AND JSON_UNQUOTE(JSON_EXTRACT(CASE WHEN JSON_VALID(meta_json) THEN meta_json ELSE '{}' END,'$.managerId'))=?")+" ORDER BY id ASC LIMIT 2001",uid===null?[tenant,'callback_roster_360']:[tenant,'callback_roster_360',uid]);
+  return CallbackWork.rosterIndex(rows,tenant);
+ }
+ app.post('/api/v6606/crm/account-portfolios/callback-schedule',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');const x=context(req,res,true);if(x.denied)return;
+  if(req.user.role!=='owner')return fail(res,403,'OWNER_ONLY');
+  let uid;try{uid=safeId(req.body?.managerId);manager(x.ctx,uid,x.tenant)}catch{return fail(res,403,'CALLBACK_ROSTER_SCOPE_DENIED')}
+  try{
+   const result=await withTx(x.ctx,async conn=>{
+    const rosters=await readCallbackRosters(conn,x.tenant,uid);let schedule;
+    try{schedule=CallbackWork.rosterChange(req.body,rosters.get(uid),Followup.day(Date.now()))}catch(e){return {status:409,code:e.message}}
+    if(x.ctx.recoveryRequired())throw Error('CALLBACK_ROSTER_WRITE_LOCKED');
+    // A deterministic activity primary key rejects simultaneous writes for the
+    // same revision; no schema migration or mutable payroll settings.
+    const key='act_'+createHash('sha256').update(JSON.stringify([x.tenant,uid,schedule.effectiveDate,schedule.revision,'callback_roster_360'])).digest('hex').slice(0,32);
+    const meta={managerId:uid,...schedule,actorId:String(req.user.id),recordedAt:new Date().toISOString()};
+    const [saved]=await conn.query('INSERT INTO sbc_activities (id,activity_type,message,meta_json,created_at,tenant_id) VALUES (?,?,?,?,?,?)',[key,'callback_roster_360','Owner recorded future callback schedule',JSON.stringify(meta),stamp(),x.tenant]);
+    if(saved?.affectedRows!==1||x.ctx.recoveryRequired())throw Error('CALLBACK_ROSTER_SAVE_FAILED');
+    return {status:200,schedule};
+   });
+   if(result.status!==200)return fail(res,result.status,result.code);
+   return res.json({ok:true,durable:true,schedule:result.schedule,compensationChanged:false,contactAuthorized:false});
+  }catch(e){return fail(res,e?.code==='ER_DUP_ENTRY'?409:503,e?.code==='ER_DUP_ENTRY'?'CALLBACK_ROSTER_REVISION_CONFLICT':'CALLBACK_ROSTER_SAVE_FAILED')}
+ });
  function followupActor(x,req){
   if(req.user.role==='owner')return req.user;
   if(req.user.role!=='account_manager')throw Error('FOLLOWUP_SCOPE_DENIED');
@@ -648,9 +675,54 @@ function register(app,{auth,getContext}){
   let conn;try{
    conn=await x.ctx.mysqlPool.getConnection();
    const [rows]=await conn.query('SELECT id,business_name,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=?'+(uid===null?'':' AND assigned_to=?')+' ORDER BY id ASC LIMIT 5001',uid===null?[x.tenant]:[x.tenant,uid]);
-   const data=Followup.build({rows,customers:x.ctx.db?.customers,users:x.ctx.db?.users,tenantId:x.tenant,managerId:uid});
+   const rosters=await readCallbackRosters(conn,x.tenant,uid);
+   const data=Followup.build({rows,customers:x.ctx.db?.customers,users:x.ctx.db?.users,tenantId:x.tenant,managerId:uid,rosters});
+   if(uid!==null){
+    const [delegated]=await conn.query("SELECT id,business_name,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=? AND assigned_to<>? AND follow_up IS NOT NULL AND JSON_CONTAINS(JSON_EXTRACT(CASE WHEN JSON_VALID(account_notes_json) THEN account_notes_json ELSE '[]' END,'$[*].callbackWork.delegateId'),JSON_QUOTE(?)) ORDER BY id ASC LIMIT 501",[x.tenant,uid,uid]);
+    data.delegatedCallbacks=Followup.delegatedTasks({rows:delegated,customers:x.ctx.db?.customers,users:x.ctx.db?.users,tenantId:x.tenant,actor});
+   }
+   if(actor.role==='owner'){
+    const evidence={users:x.ctx.db?.users||[],timeEntries:x.ctx.db?.settings?.v9?.timeEntries,tenantId:x.tenant};
+    data.callbackWorkReview=CallbackWork.workReview({rows,...evidence});
+    data.unlinkedCallbackWorkReview=CallbackWork.unlinkedWorkReview({linked:data.callbackWorkReview,...evidence,rosters});
+   }
+   data.callbackNotifications=await CallbackNotices.receiptView(conn,CallbackNotices.actorView({view:data,actor,users:x.ctx.db?.users,tenantId:x.tenant}),x.tenant);
    return res.json({ok:true,data});
   }catch{return fail(res,503,'FOLLOWUP_QUEUE_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
+ });
+ app.post('/api/v6606/crm/account-portfolios/:id/callback-coverage',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const x=context(req,res,true);if(x.denied)return;
+  let actor,id;try{actor=followupActor(x,req);id=safeId(req.params.id)}catch{return fail(res,403,'CALLBACK_SCOPE_DENIED')}
+  try{
+   const result=await withTx(x.ctx,async conn=>{
+    const [rows]=await conn.query('SELECT id,assigned_to,status,follow_up,account_notes_json,tenant_id FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1 FOR UPDATE',[x.tenant,id]);
+    if(!Array.isArray(rows)||rows.length!==1)return {status:404,code:'ACCOUNT_NOT_FOUND'};
+    const row=rows[0],due=Followup.dueDate(row.follow_up);
+    if(actor.role!=='owner'&&String(row.assigned_to)!==String(actor.id)&&!CallbackWork.delegation(row,actor,x.tenant,x.ctx.db?.users))return {status:403,code:'CALLBACK_SCOPE_DENIED'};
+    const customers=(x.ctx.db?.customers||[]).filter(c=>String(c.id)===id&&Number(c.tenantId??c.tenant_id)===x.tenant);
+    // Reuse canonical follow-up eligibility, not a new outbound permission system.
+    const rosters=await readCallbackRosters(conn,x.tenant);
+    const view=Followup.build({rows,customers,users:x.ctx.db?.users,tenantId:x.tenant,managerId:actor.role==='owner'||String(row.assigned_to)!==String(actor.id)?null:String(actor.id),rosters});
+    if(view.items.length!==1||!due)return {status:409,code:'CALLBACK_INTERNAL_REVIEW_REQUIRED'};
+    let work;try{work=CallbackWork.transition({row,date:due,brief:view.items[0].callbackBrief,actor,tenantId:x.tenant,body:req.body,users:x.ctx.db.users,timeEntries:x.ctx.db.settings?.v9?.timeEntries,roster:CallbackWork.rosterFor(rosters,String(row.assigned_to||''),due),rosters})}
+    catch(e){return {status:e.message==='CALLBACK_SCOPE_DENIED'?403:409,code:String(e.message)};}
+    const previous=typeof row.account_notes_json==='string'?JSON.parse(row.account_notes_json):row.account_notes_json||[];
+    if(!Array.isArray(previous)||x.ctx.recoveryRequired())throw Error('CALLBACK_WRITE_LOCKED');
+    const record={id:'anote_'+randomUUID().replace(/-/g,''),customerId:id,authorId:String(actor.id),authorName:String(actor.name||actor.username||'SBC team').slice(0,160),createdAt:work.recordedAt,note:'Callback coverage: '+work.state,source:'CALLBACK_COVERAGE_360',outcome:'CALLBACK_COVERAGE_RECORDED',callbackWork:work};
+    const notes=[record,...previous].slice(0,100);
+    const [updated]=await conn.query('UPDATE sbc_customers SET account_notes_json=?,updated_at=? WHERE tenant_id=? AND id=? AND assigned_to=?',[JSON.stringify(notes),stamp(),x.tenant,id,work.managerId]);
+    if(updated?.affectedRows!==1)throw Error('CALLBACK_SAVE_FAILED');
+    const ev=eventData(id,'callback_coverage_recorded','Callback coverage decision recorded',work,x.tenant);
+    const [saved]=await conn.query(ev.sql,ev.params);
+    if(saved?.affectedRows!==1||x.ctx.recoveryRequired())throw Error('CALLBACK_SAVE_FAILED');
+    return {status:200,work,notes};
+   });
+   if(result.status!==200)return fail(res,result.status,result.code);
+   const cache=(x.ctx.db?.customers||[]).filter(c=>String(c.id)===id&&Number(c.tenantId??c.tenant_id)===x.tenant&&String(c.assignedTo??c.assigned_to??'')===result.work.managerId);
+   if(cache.length===1)cache[0].accountNotes=result.notes;
+   return res.json({ok:true,durable:true,work:result.work,contactSent:false,paymentInitiated:false});
+  }catch{return fail(res,503,'CALLBACK_SAVE_FAILED')}
  });
  app.post('/api/v6606/crm/account-portfolios/:id/follow-up-complete',auth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
@@ -661,12 +733,12 @@ function register(app,{auth,getContext}){
     const [rows]=await conn.query('SELECT id,assigned_to,status,follow_up,account_notes_json,tenant_id FROM sbc_customers WHERE tenant_id=? AND id=? LIMIT 1 FOR UPDATE',[x.tenant,id]);
     if(!Array.isArray(rows)||rows.length!==1)return {status:404,code:'ACCOUNT_NOT_FOUND'};
     const matches=(x.ctx.db?.customers||[]).filter(c=>String(c.id)===id&&Number(c.tenantId??c.tenant_id)===x.tenant);
-    let receipt;try{receipt=Followup.completion({row:rows[0],customer:matches.length===1?matches[0]:null,actor,tenantId:x.tenant,body:req.body})}
+    let receipt;try{receipt=Followup.completion({row:rows[0],customer:matches.length===1?matches[0]:null,actor,tenantId:x.tenant,body:req.body,users:x.ctx.db?.users})}
     catch(e){return {status:e.message==='FOLLOWUP_SCOPE_DENIED'?403:409,code:String(e.message)};}
     if(x.ctx.recoveryRequired())throw Error('FOLLOWUP_WRITE_LOCKED');
     let oldNotes;try{oldNotes=typeof rows[0].account_notes_json==='string'?JSON.parse(rows[0].account_notes_json):rows[0].account_notes_json||[];}catch{return {status:503,code:'ACCOUNT_NOTES_UNREADABLE'};}
     if(!Array.isArray(oldNotes)||oldNotes.some(n=>!n||typeof n!=='object'))return {status:503,code:'ACCOUNT_NOTES_UNREADABLE'};
-    const record={id:'anote_'+randomUUID().replace(/-/g,''),customerId:id,authorId:receipt.actorId,authorName:String(actor.name||actor.username||'SBC team').slice(0,160),createdAt:receipt.completedAt,note:'Follow-up resolved ('+receipt.previousDate+'): '+receipt.note,source:'FOLLOWUP_COMPLETION',outcome:'FOLLOW_UP_COMPLETED'};
+    const record={id:'anote_'+randomUUID().replace(/-/g,''),customerId:id,authorId:receipt.actorId,authorName:String(actor.name||actor.username||'SBC team').slice(0,160),createdAt:receipt.completedAt,note:'Follow-up resolved ('+receipt.previousDate+'): '+receipt.note,source:'FOLLOWUP_COMPLETION',outcome:'FOLLOW_UP_COMPLETED',callbackCompletedBy:receipt.callbackCompletedBy,assignedManagerId:receipt.assignedManagerId,callbackWork:receipt.callbackWork};
     const notes=[record,...oldNotes].slice(0,100);
     const [updated]=await conn.query('UPDATE sbc_customers SET account_notes_json=?,status=?,follow_up=?,updated_at=? WHERE tenant_id=? AND id=? AND assigned_to=?',[JSON.stringify(notes),rows[0].status,null,stamp(),x.tenant,id,receipt.managerId]);
     if(updated?.affectedRows!==1)throw Error('FOLLOWUP_SAVE_FAILED');

@@ -12,20 +12,42 @@ const name=x=>text(x).replace(/\s+/g,' ').toLowerCase();
 const scope=(x,t)=>x&&Number(x.tenantId??x.tenant_id)===t&&!(x.tenantId!=null&&x.tenant_id!=null&&Number(x.tenantId)!==Number(x.tenant_id));
 function parse(input){
  if(typeof input!=='string'||!input.length||input.length>750000)throw Error('RESEARCH_INPUT_LIMIT');
- const rows=[];let row=[],cell='',quoted=false,closed=false;
- const end=()=>{row.push(cell);cell='';closed=false;};
- const next=()=>{end();if(row.some(x=>text(x)))rows.push(row);row=[];};
- for(let i=0;i<input.length;i++){const c=input[i];
-  if(quoted){if(c==='"'){if(input[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}}else cell+=c;continue;}
-  if(c==='\t'){end();continue;}
-  if(c==='\n'||c==='\r'){if(c==='\r'&&input[i+1]==='\n')i++;next();continue;}
-  if(closed)throw Error('RESEARCH_TSV_INVALID');
-  if(c==='"'&&!cell){quoted=true;continue;}
-  cell+=c;
+ input=input.replace(/^\uFEFF/,'');
+ const norm=v=>text(v).replace(/\s+/g,' ').toLowerCase();
+ const required=['Business','Status','Verified phone','Public source URL','Checked on','CRM ID'];
+ function read(delimiter){
+  const rows=[];let row=[],cell='',quoted=false,closed=false;
+  const end=()=>{row.push(cell);cell='';closed=false;};
+  const next=()=>{end();if(row.some(x=>text(x)))rows.push(row);row=[];};
+  for(let i=0;i<input.length;i++){const c=input[i];
+   if(quoted){if(c==='"'){if(input[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}}else cell+=c;continue;}
+   if(c===delimiter){end();continue;}
+   if(c==='\n'||c==='\r'){if(c==='\r'&&input[i+1]==='\n')i++;next();continue;}
+   if(closed)throw Error('RESEARCH_DELIMITED_INVALID');
+   if(c==='"'&&!cell){quoted=true;continue;}
+   cell+=c;
+  }
+  if(quoted)throw Error('RESEARCH_DELIMITED_INVALID');next();
+  const wanted=HEAD.map(norm),headers=[];
+  for(let i=0;i<Math.min(rows.length,12);i++){
+   const candidate=rows[i].map(norm);
+   while(candidate.length>HEAD.length&&!candidate.at(-1))candidate.pop();
+   if(candidate.length===HEAD.length&&new Set(candidate).size===HEAD.length&&wanted.every(h=>candidate.includes(h)))headers.push({i,candidate});
+  }
+  if(headers.length!==1)throw Error('RESEARCH_HEADER_OR_ROW_INVALID');
+  const {i,candidate}=headers[0],data=rows.slice(i+1);
+  if(!data.length||data.length>500)throw Error('RESEARCH_HEADER_OR_ROW_INVALID');
+  const indices=wanted.map(h=>candidate.indexOf(h)),min=Math.max(...required.map(h=>candidate.indexOf(norm(h))))+1;
+  return data.map(r=>{
+   if(r.length<min||r.slice(HEAD.length).some(v=>text(v)))throw Error('RESEARCH_HEADER_OR_ROW_INVALID');
+   if(indices.every((idx,n)=>norm(r[idx])===wanted[n]))throw Error('RESEARCH_HEADER_OR_ROW_INVALID');
+   return indices.map(idx=>r[idx]??'');
+  });
  }
- if(quoted)throw Error('RESEARCH_TSV_INVALID');next();
- if(rows.length<2||rows.length>501||JSON.stringify(rows[0].map(text))!==JSON.stringify(HEAD)||rows.slice(1).some(r=>r.length!==14))throw Error('RESEARCH_HEADER_OR_ROW_INVALID');
- return rows.slice(1);
+ const matches=[];
+ for(const delimiter of ['\t',',']){try{matches.push(read(delimiter));}catch{}}
+ if(matches.length!==1)throw Error('RESEARCH_HEADER_OR_ROW_INVALID');
+ return matches[0];
 }
 function date(v){const s=text(v);if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s;
  if(!/^[A-Za-z]{3,9} \d{1,2}, \d{4}$/.test(s))throw Error('RESEARCH_DATE_INVALID');
