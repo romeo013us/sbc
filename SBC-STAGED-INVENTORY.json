@@ -2082,7 +2082,7 @@
     "scripts/sbc-call-routing-v1.test.cjs": "b7f7685d927acdccc4ef88864edb1c4a7f7417017478cabc6f70298271081fea",
     "scripts/sbc-calling-integration-v1.test.cjs": "74f58473f253100ea48fa85ad3643f11f6d433aed53112d2658516d3510f6102",
     "scripts/sbc-checkout-saga-guard.test.cjs": "33cc25f5e129bdd80334dbd457efaa8efbff11f264ccc14b079c8710db040990",
-    "scripts/sbc-connect-mysql.test.cjs": "774a0e6214aec3ce83e5b9bd03e23b9dd6533050bb02bd2f781eca6a28e51072",
+    "scripts/sbc-connect-mysql.test.cjs": "55030b92ed314b974564b0fab0cc7c308a59d9a06917a0516a5f04ce3f4ddb3c",
     "scripts/sbc-core-contract.test.cjs": "315bd664d8991eb1f4e2a2306108749abf53a0b0f157fd588de75844df5b6800",
     "scripts/sbc-cross-system-federation-contract.cjs": "f34ddad06057e1deee2d2590ed24ef25fcf1f127a39d859133bb06e9f46d6abc",
     "scripts/sbc-domain-extraction.test.cjs": "dba51c719ff16bffd4dcb43f2b504f6e6bbd9c28de2ebf95f7d7131c8bdb1030",
