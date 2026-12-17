@@ -2444,7 +2444,7 @@
     "scripts/verify-v66-release-gate.cjs": "2ad180912cde099c729c181f8a102a625a4f818f999ed453576508c265514067",
     "scripts/workforce-brand-parity.test.cjs": "a22bc8f0d0af8af72daf320d5359da2e70d27643a7469d44b19725f90c3c4cbb",
     "scripts/workforce-theme-v6698.test.cjs": "90a17caa41513ed9f8f4d12c41134e5a52baed356b80ba5174ae3dd4b2a5d723",
-    "server.js": "c9c8bfcd3ca94eeca23b03be9cb71feb4839a4f7de1a7382af82bf19367d1670",
+    "server.js": "d98fe1be11c5b127d85f187bd31114a3b6559ce7d288e36afba57e6486db625d",
     "shared/sbc-core/LEDGER.md": "9b91a9cd28e4b7db92188c5cb3ec9dc431f4fb384cda55e363f7cb703f4b06f1",
     "shared/sbc-core/MIGRATIONS.md": "d756e1a122bbcf3b8964a3772719d9fbdf8ad0368b94d0a8a77ca0430144430b",
     "shared/sbc-core/PROVIDER-CAPTURE.md": "0a7fb4568b7ec69a09aefd6f0807292dd459b61b86fe368635b76f3e2f275440",
