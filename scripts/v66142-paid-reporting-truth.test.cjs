@@ -147,3 +147,73 @@ test('owner revenue reconciliation holds conflicting receipt aliases, shadow row
  const r=TRUTH.ownerReconciliation({orders:[good,bad,{...bad,id:'shadow',tenant_id:2}],customers:[c]},1,asOf);
  assert.equal(r.recordedCaptureCents,19900);assert.equal(r.counts.conflicts,2);
 });
+
+test('Revenue Intelligence shares strict owner capture truth and compares complete Miami calendar windows',()=>{
+ const asOf=Date.parse('2026-12-17T17:00:00Z');
+ const a={...customer('a'),industry:'Barbershop',source:'Lead Research'},b={...customer('b'),businessCategory:'Restaurant',source:'Referral'},c={...customer('c'),source:'Mystery Internal Label'},qa={...customer('qa'),isTestRecord:true},other=customer('other',2);
+ const capture=(id,cid,amount,date,product,extra={})=>({...paid(id,cid,1,amount),squarePaymentCompletedAt:date,product,...extra});
+ const orders=[
+  capture('boundary','a',199,'2026-11-17T05:00:00Z','Business Starter'),
+  capture('end','b',499,'2026-12-17T04:59:59Z','Business Custom'),
+  capture('print','c',100,'2026-12-01T15:00:00Z','Business Cards'),
+  capture('previous','a',99,'2026-11-17T04:59:59Z','Business Visibility'),
+  capture('today','b',199,'2026-12-17T05:00:00Z','Business Starter'),
+  capture('veryold','a',299,'2026-10-17T00:00:00Z','Business Starter'),
+  capture('qa','qa',999,'2026-12-02T14:00:00Z','Website'),
+  capture('sandbox','a',999,'2026-12-02T14:00:00Z','Website',{squarePaymentEnvironment:'sandbox'}),
+  capture('refunded','a',999,'2026-12-02T14:00:00Z','Website',{paymentStatus:'Refunded'}),
+  capture('unverified','a',999,'2026-12-02T14:00:00Z','Website',{squarePaymentId:''}),
+  capture('future','a',999,'2026-12-18T14:00:00Z','Website'),
+  capture('dup1','a',999,'2026-12-02T14:00:00Z','Website',{squarePaymentId:'same'}),
+  capture('dup2','a',999,'2026-12-02T14:00:00Z','Website',{squarePaymentId:'same'}),
+  capture('foreign','other',999,'2026-12-02T14:00:00Z','Website',{tenantId:2})
+ ];
+ const calls=[
+  {id:'c1',tenantId:1,customerId:'a',createdAt:'2026-11-17T05:00:00Z',outcome:'Connected'},
+  {id:'c2',tenantId:1,customerId:'b',createdAt:'2026-12-17T04:59:59Z',outcome:'Follow Up Requested'},
+  {id:'c3',tenantId:1,customerId:'a',createdAt:'2026-12-02T14:00:00Z',outcome:'NO ANSWER'},
+  {id:'c4',tenantId:1,customerId:'c',createdAt:'2026-12-02T14:00:00Z',outcome:'Bad Number'},
+  {id:'dup',tenantId:1,customerId:'a',createdAt:'2026-12-02T14:00:00Z',outcome:'Connected'},
+  {id:'dup',tenantId:1,customerId:'b',createdAt:'2026-12-02T14:00:00Z',outcome:'Follow Up Requested'},
+  {id:'today',tenantId:1,customerId:'a',createdAt:'2026-12-17T05:00:00Z',outcome:'Connected'},
+  {id:'foreign',tenantId:2,customerId:'other',createdAt:'2026-12-02T14:00:00Z',outcome:'Connected'},
+  {id:'qa',tenantId:1,customerId:'qa',createdAt:'2026-12-02T14:00:00Z',outcome:'Connected'},
+  {id:'bad',tenantId:1,customerId:'missing',createdAt:'2026-12-02T14:00:00Z',outcome:'Connected'}
+ ];
+ const db={customers:[a,b,c,qa,other],orders,callLogs:calls},before=JSON.stringify(db),d=TRUTH.ownerRevenueIntelligence(db,1,asOf);
+ const truth=TRUTH.ownerReconciliation(db,1,asOf);
+ assert.equal(d.coverage,'PARTIAL');assert.deepEqual(d.census,{totalOrders:truth.totalOrders,...truth.counts});
+ assert.deepEqual(d.current,{start:'2026-11-17',endExclusive:'2026-12-17',days:30,orders:3,capturedCents:79800});
+ assert.deepEqual(d.previous,{start:'2026-10-18',endExclusive:'2026-11-17',days:30,orders:1,capturedCents:9900});
+ assert.equal(d.today.capturedCents,truth.todayCents);assert.equal(d.today.orders,1);
+ assert.equal(d.changeCents,69900);
+ assert.deepEqual(d.products,[{label:'Website builds',orders:2,capturedCents:69800},{label:'Print & signage',orders:1,capturedCents:10000}]);
+ for(const rows of [d.products,d.sources,d.industries])assert.equal(rows.reduce((n,r)=>n+r.capturedCents,0),d.current.capturedCents);
+ assert.ok(d.industries.some(r=>r.label==='Industry not recorded'));assert.ok(d.sources.some(r=>r.label==='Other recorded source'));
+ assert.equal(d.activity.status,'PARTIAL');assert.equal(d.activity.recordedOutcomes,4);assert.equal(d.activity.outcomes.CONNECTED,1);assert.equal(d.activity.outcomes.FOLLOW_UP_REQUESTED,1);assert.equal(d.activity.duplicateRows,2);assert.equal(d.activity.unverifiedRows,1);
+ assert.equal(d.netProfitCents,null);assert.equal(d.settlementCents,null);assert.equal(d.conversionRate,null);assert.equal(d.customerAcquisitionCostCents,null);assert.equal(d.automaticActions,false);
+ assert.equal(JSON.stringify(db),before);assert.doesNotMatch(JSON.stringify(d),/Mystery Internal Label|spayment-|Real Neighborhood Shop/);
+});
+test('intelligence marks missing, unverified-only and classified QA-only records accurately',()=>{
+ const asOf=Date.parse('2026-12-17T17:00:00Z'),a=customer('real');
+ assert.equal(TRUTH.ownerRevenueIntelligence({},1,asOf),null);
+ const empty=TRUTH.ownerRevenueIntelligence({customers:[a],orders:[]},1,asOf);
+ assert.equal(empty.coverage,'NO_RECORDS');assert.equal(empty.current.capturedCents,null);assert.equal(empty.current.orders,null);assert.equal(empty.activity.status,'UNAVAILABLE');
+ const unpaid=TRUTH.ownerRevenueIntelligence({customers:[a],orders:[{id:'p',customerId:'real',tenantId:1,price:499,paymentStatus:'Paid'}],callLogs:[]},1,asOf);
+ assert.equal(unpaid.coverage,'PARTIAL');assert.equal(unpaid.current.capturedCents,null);assert.equal(unpaid.activity.recordedOutcomes,0);
+ const qa=TRUTH.ownerRevenueIntelligence({customers:[a],orders:[{...paid('qaorder_1','real'),squarePaymentCompletedAt:'2026-12-01T12:00:00Z'}]},1,asOf);
+ assert.equal(qa.coverage,'CLASSIFIED');assert.equal(qa.current.capturedCents,0);assert.equal(qa.changePercent,null);
+ assert.equal(TRUTH.ownerRevenueIntelligence({customers:[a],orders:[]},0,asOf),null);
+});
+test('intelligence owner UI refuses inconsistent breakdown, cohort, missing and unsafe evidence',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const ui=fs.readFileSync(path.join(__dirname,'../public/sbc-sales-hiring-v1.js'),'utf8'),html=fs.readFileSync(path.join(__dirname,'../public/sbc-sales-command.html'),'utf8');
+ const snippet=ui.slice(ui.indexOf(' function revenueIntelligenceValid('),ui.indexOf(' function clearRevenueIntelligence('));
+ const valid=new Function(snippet+';return revenueIntelligenceValid;')();
+ const asOf=Date.parse('2026-12-17T17:00:00Z'),a=customer('a');
+ const d=TRUTH.ownerRevenueIntelligence({customers:[a],orders:[{...paid('real','a'),squarePaymentCompletedAt:'2026-12-02T14:00:00Z',product:'Business Starter'}],callLogs:[]},1,asOf);
+ assert.equal(valid(d),true);
+ assert.equal(valid(TRUTH.ownerRevenueIntelligence({customers:[],orders:[]},1,asOf)),true);
+ for(const bad of [null,{...d,automaticActions:true},{...d,conversionRate:0},{...d,products:[]},{...d,current:{...d.current,capturedCents:999}},{...d,activity:{...d.activity,recordedOutcomes:3}},{...d,previous:{...d.previous,endExclusive:'2026-11-18'}},{...d,census:{...d.census,totalOrders:20}}])assert.equal(valid(bad),false);
+ assert.match(html,/Revenue Intelligence 360/);assert.match(html,/revenueIntelligenceIndustry/);assert.equal(ui,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-sales-hiring-v1.js'),'utf8'));assert.equal(html,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-sales-command.html'),'utf8'));
+});

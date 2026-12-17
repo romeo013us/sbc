@@ -496,6 +496,9 @@ test('commercial execution refuses non-owner and incomplete source snapshots',as
  Object.assign(env.db,{customers:[],orders:[],revenueContactEvents:[]});
  const r=await env.call('GET',uri,owner);
  assert.equal(r.code,200);assert.equal(r.json.result.workforce.activeManagers,1);assert.equal(r.json.result.automaticHiring,false);assert.equal(r.cache,'no-store');assert.equal(env.writes,0);
+ assert.equal(r.json.revenueIntelligence.coverage,'NO_RECORDS');assert.equal(r.json.revenueIntelligence.current.capturedCents,null);assert.equal(r.json.revenueIntelligence.executionAllowed,false);
+ const held=setup(true);Object.assign(held.db,{customers:[],orders:[],revenueContactEvents:[]});const h=await held.call('GET',uri,owner);assert.equal(h.code,200);assert.equal(h.json.revenueIntelligence,null);assert.equal(held.writes,0);
+ assert.equal((await env.call('GET',uri,{id:'owner',tenant_id:2,role:'owner'})).code,403);
  assert.equal((await env.call('GET',uri,{id:'m1',tenantId:1,role:'account_manager'})).code,403);
  assert.equal((await env.call('GET',uri,{id:'owner',tenantId:2,role:'owner'})).code,403);
 });

@@ -106,7 +106,7 @@ function revenueWindows(summary,asOf=Date.now()){
 
 // Owner read model. Reconcile the original population before excluding any
 // duplicate, QA or refund rows so a shadow row cannot revive a capture.
-function ownerReconciliation(db,tenantId,asOf=Date.now()){
+function ownerCaptureProjection(db,tenantId,asOf=Date.now(),includeAccepted=false){
  const t=Number(tenantId);
  if(!Number.isSafeInteger(t)||t<=0||!Number.isSafeInteger(asOf)||!Array.isArray(db?.orders)||!Array.isArray(db?.customers))return null;
  // Keep contradictory tenant aliases in the primary tenant's evidence census.
@@ -129,14 +129,14 @@ function ownerReconciliation(db,tenantId,asOf=Date.now()){
   const id=text(c.id);
   if(id)byId.set(id,byId.has(id)||tenantConflict(c)?null:c);
  }
- const synthetic=o=>o?.isTest===true||o?.sbcTest===true||o?.testMode===true||o?.isDemo===true||o?.demo===true||o?.sandbox===true||
+ const synthetic=o=>o?.isTest===true||o?.isTestRecord===true||o?.test===true||o?.testOnly===true||o?.sbcTest===true||o?.testMode===true||o?.isDemo===true||o?.demo===true||o?.sandbox===true||o?.qaMode===true||o?.protectedQa===true||Boolean(o?.sbcLaunchQa)||
   [o?.environment,o?.squareEnvironment,o?.squarePaymentEnvironment].some(value=>/^(sandbox|test|demo|development)$/i.test(text(value)));
  for(const o of orders){
   for(const id of new Set(values(o,'squareOrderId')))byProviderOrder.set(id,(byProviderOrder.get(id)||0)+1);
  }
  const paid=new Set(paidSummary(orders,customers,{tenantId:t}).orders);
  const counts={recordedCaptures:0,qaOrDemo:0,reversed:0,legacy:0,unverified:0,conflicts:0};
- let capturedCents=0,todayCents=0;
+ let capturedCents=0,todayCents=0;const accepted=[];
  for(const o of orders){
   const proof=PAYMENT.proofFields(o),customer=byId.get(text(o.customerId??o.customer_id)),at=Date.parse(proof.completedAt);
   if(isQaOrder(o,customer)||synthetic(o)||synthetic(customer)||synthetic(o.parsed)||synthetic(o.metadata)||synthetic(parseNotes(o))){counts.qaOrDemo++;continue;}
@@ -151,14 +151,112 @@ function ownerReconciliation(db,tenantId,asOf=Date.now()){
   const cents=Math.round(Number(o.price??o.total)*100);
   capturedCents+=cents;
   if(localDay(at)===businessDay)todayCents+=cents;
-  counts.recordedCaptures++;
+  counts.recordedCaptures++;if(includeAccepted)accepted.push({order:o,customer,at,cents,day:localDay(at)});
  }
  if(!Number.isSafeInteger(capturedCents))return null;
  const unknown=counts.unverified+counts.conflicts+counts.legacy;
  const unavailable=(!orders.length||unknown>0)&&!counts.recordedCaptures;
- return {businessDay,observedAt:new Date(asOf).toISOString(),totalOrders:orders.length,counts,
+ return {accepted,summary:{businessDay,observedAt:new Date(asOf).toISOString(),totalOrders:orders.length,counts,
   coverage:!orders.length?'NO_RECORDS':unknown?'PARTIAL':'CLASSIFIED',
   recordedCaptureCents:unavailable?null:capturedCents,todayCents:unavailable?null:todayCents,
-  settlementCents:null,netProfitCents:null,providerVerified:false,executionAllowed:false};
+  settlementCents:null,netProfitCents:null,providerVerified:false,executionAllowed:false}};
 }
-module.exports={ownerReconciliation,parseNotes,isQaCustomer,isQaOrder,providerPaid,paidSummary,revenueWindows};
+function ownerReconciliation(db,tenantId,asOf=Date.now()){return ownerCaptureProjection(db,tenantId,asOf)?.summary??null;}
+
+// Revenue Intelligence 360 — aggregate only; shares the strict owner capture projection.
+// Explicit category buckets avoid exposing customer names, unstructured labels or receipt IDs.
+function intelligenceLabel(value,rules,missing,other){
+ if(typeof value!=='string'||!value.trim())return missing;
+ const v=value.trim().slice(0,200).toLowerCase().replace(/[_-]+/g,' ').replace(/\s+/g,' ');
+ for(const [label,pattern] of rules)if(pattern.test(v))return label;
+ return other;
+}
+const productBucket=o=>intelligenceLabel(o?.product,[
+ ['Office Box',/\boffice\s*box\b/],
+ ['Website care',/\b(?:website care|web maintenance|website maintenance|website management)\b/],
+ ['Visibility & local marketing',/\b(?:business visibility|google business profile|gbp|local visibility|seo|local presence|quickstart)\b/],
+ ['Website builds',/\b(?:business starter|business custom|business advanced|business growth|website|web design|custom business platform)\b/],
+ ['Print & signage',/\b(?:print(?:ing)?|business cards?|dtf|shirts?|signage|signs?|neon|flyers?|banners?)\b/],
+ ['Email',/\b(?:email|microsoft 365|m365)\b/],
+ ['Domains & hosting',/\b(?:domains?|hosting|ssl|wordpress|backup)\b/],
+ ['Notary',/\bnotary\b/]
+ ],'Product not recorded','Other recorded product');
+const industryBucket=c=>intelligenceLabel(c?.industry||c?.businessCategory,[
+ ['Beauty & personal care',/\b(?:barber\w*|salons?|beauty|nails?|spa|hair)\b/],
+ ['Food & hospitality',/\b(?:restaurants?|food|caf[eé]|coffee|bakery|catering|hotels?|hospitality|tacos?|pizzerias?)\b/],
+ ['Automotive',/\b(?:auto\w*|cars?|tire\w*|tint\w*|mechanic\w*|body shop|detail\w*)\b/],
+ ['Home & trade services',/\b(?:contractor\w*|construction|hvac|plumbing|electric\w*|landscap\w*|roof\w*|cleaning|pest control|pools?)\b/],
+ ['Retail & ecommerce',/\b(?:retail|ecommerce|e commerce|store|shop|boutique)\b/],
+ ['Professional services',/\b(?:accounting|tax|legal|finance|financial|insurance|consult\w*|real estate|marketing|professional services)\b/],
+ ['Health & wellness',/\b(?:health|wellness|medical|dental|dentist|clinic|fitness|therapy)\b/]
+ ],'Industry not recorded','Other recorded industry');
+const sourceBucket=c=>intelligenceLabel(c?.source,[
+ ['Project Zero',/\bproject zero\b/],
+ ['Referral',/\breferral\w*\b/],
+ ['Website inquiry',/\b(?:website inquiry|website lead|website form|web inquiry|web lead|sbcmia|public website|inbound website)\b/],
+ ['Research / directory',/\b(?:research|google maps|directory|business listing)\b/],
+ ['Social media',/\b(?:facebook|instagram|linkedin|social media|social)\b/],
+ ['Outbound',/\b(?:cold call|outbound|cold outreach)\b/],
+ ['Import / manual entry',/\b(?:import\w*|manual|csv)\b/],
+ ['Partner / reseller',/\b(?:partner|reseller)\b/],
+ ['Existing account',/\b(?:existing customer|existing account|returning customer)\b/]
+ ],'Source not recorded','Other recorded source');
+function ownerRevenueIntelligence(db,tenantId,asOf=Date.now()){
+ if(!Array.isArray(db?.orders)||!Array.isArray(db?.customers)||db.orders.length>50000||db.customers.length>50000)return null;
+ const projection=ownerCaptureProjection(db,tenantId,asOf,true);
+ if(!projection)return null;
+ const {summary,accepted}=projection,t=Number(tenantId),businessDay=summary.businessDay;
+ const dateFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
+ const day=ms=>{const p=Object.fromEntries(dateFormatter.formatToParts(ms).map(v=>[v.type,v.value]));return p.year+'-'+p.month+'-'+p.day;};
+ const shift=(value,n)=>new Date(Date.parse(value+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
+ const start=shift(businessDay,-30),priorStart=shift(businessDay,-60);
+ const current={start,endExclusive:businessDay,days:30,orders:0,capturedCents:0},previous={start:priorStart,endExclusive:start,days:30,orders:0,capturedCents:0};
+ const maps={products:new Map(),industries:new Map(),sources:new Map()};
+ const add=(map,label,cents)=>{const b=map.get(label)||{label,orders:0,capturedCents:0};b.orders++;b.capturedCents+=cents;map.set(label,b);};
+ const sort=map=>[...map.values()].sort((a,b)=>b.capturedCents-a.capturedCents||b.orders-a.orders||a.label.localeCompare(b.label));
+ const customers=new Map();
+ for(const c of db.customers.filter(c=>Number(c?.tenantId??c?.tenant_id)===t)){
+  const id=text(c.id);
+  if(id)customers.set(id,customers.has(id)||c.tenantId!=null&&c.tenant_id!=null&&Number(c.tenantId)!==Number(c.tenant_id)?null:c);
+ }
+ for(const item of accepted){
+  if(item.day>=start&&item.day<businessDay){
+   current.orders++;current.capturedCents+=item.cents;
+   add(maps.products,productBucket(item.order),item.cents);add(maps.industries,industryBucket(item.customer),item.cents);add(maps.sources,sourceBucket(item.customer),item.cents);
+  }else if(item.day>=priorStart&&item.day<start){previous.orders++;previous.capturedCents+=item.cents;}
+ }
+ const currentKnown=summary.recordedCaptureCents!==null;
+ if(!currentKnown){current.orders=null;current.capturedCents=null;previous.orders=null;previous.capturedCents=null;}
+ const activity={status:'UNAVAILABLE',recordedOutcomes:null,outcomes:null,industries:[],unverifiedRows:null,duplicateRows:null};
+ // Recorded dispositions, not calls placed. Do not compute cohort conversion rates
+ // from independent call and capture populations.
+ if(Array.isArray(db.callLogs)&&db.callLogs.length<=100000){
+  const scope=db.callLogs.filter(r=>Number(r?.tenantId??r?.tenant_id)===t);
+  const ids=new Map();
+  for(const r of scope){const id=text(r.id);if(id)ids.set(id,(ids.get(id)||0)+1);}
+  const outcomes={CONNECTED:0,NO_ANSWER:0,FOLLOW_UP_REQUESTED:0,BAD_NUMBER:0,DO_NOT_CONTACT:0,OTHER:0};
+  const sectors=new Map();let unverifiedRows=0,duplicateRows=0,recordedOutcomes=0;
+  for(const r of scope){
+   const id=text(r.id),c=customers.get(text(r.customerId??r.customer_id)),stamp=text(r.createdAt),at=Date.parse(stamp);
+   if(r.isTestRecord===true||r.test===true||r.protectedQa===true||r.testOnly===true||r.isTest===true||r.testMode===true||c&&(isQaCustomer(c)||c.isTestRecord===true||c.test===true||c.testMode===true||c.isDemo===true||c.demo===true))continue;
+   if(!id||!c||r.tenantId!=null&&r.tenant_id!=null&&Number(r.tenantId)!==Number(r.tenant_id)||!Number.isFinite(at)||!/(?:Z|[+-]\d\d:\d\d)$/i.test(stamp)||at>asOf){unverifiedRows++;continue;}
+   const d=day(at);if(d<start||d>=businessDay)continue;
+   if(ids.get(id)!==1){duplicateRows++;continue;}
+   const outcome=text(r.outcome||r.kind).toUpperCase().replace(/[ -]+/g,'_');
+   const key=Object.hasOwn(outcomes,outcome)?outcome:'OTHER';
+   outcomes[key]++;recordedOutcomes++;
+   const label=industryBucket(c),b=sectors.get(label)||{label,recordedOutcomes:0,connected:0,followUpRequested:0};
+   b.recordedOutcomes++;if(key==='CONNECTED')b.connected++;if(key==='FOLLOW_UP_REQUESTED')b.followUpRequested++;sectors.set(label,b);
+  }
+  Object.assign(activity,{status:unverifiedRows||duplicateRows?'PARTIAL':'RECORDED',recordedOutcomes,outcomes,industries:[...sectors.values()].sort((a,b)=>b.recordedOutcomes-a.recordedOutcomes||a.label.localeCompare(b.label)),unverifiedRows,duplicateRows});
+ }
+ return {version:'1',timezone:'America/New_York',observedAt:summary.observedAt,coverage:summary.coverage,census:{totalOrders:summary.totalOrders,...summary.counts},
+  current,previous,changeCents:currentKnown?current.capturedCents-previous.capturedCents:null,
+  changePercent:currentKnown&&previous.capturedCents>0?Math.round((current.capturedCents-previous.capturedCents)/previous.capturedCents*1000)/10:null,
+  today:{businessDay,capturedCents:summary.todayCents,orders:currentKnown?accepted.filter(r=>r.day===businessDay).length:null},
+  products:sort(maps.products),industries:sort(maps.industries),sources:sort(maps.sources),activity,
+  attribution:'Current recorded CRM industry and source; not historical acquisition attribution. Product based on recorded order product text.',
+  basis:'30 completed Miami calendar days compared with the preceding 30 completed days. Recorded Square capture subset only; not settlement, net income or confirmed provider readback.',
+  settlementCents:null,netProfitCents:null,conversionRate:null,customerAcquisitionCostCents:null,automaticActions:false,executionAllowed:false};
+}
+module.exports={ownerReconciliation,ownerRevenueIntelligence,parseNotes,isQaCustomer,isQaOrder,providerPaid,paidSummary,revenueWindows};
