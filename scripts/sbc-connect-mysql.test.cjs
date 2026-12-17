@@ -15,13 +15,14 @@ test('Connect migration and real MySQL messaging: five roles, isolation, replay,
  const database='sbc_connect_disposable_ci';
  const admin=await mysql.createConnection(config);
  let pool,created=false,writer=true;
+ try{
  const roles=['owner','lead_researcher','account_manager','hr_manager','fulfillment'];
  const users=roles.map((role,i)=>({id:'role'+i,role,tenantId:1,active:true}));
  users.push({...users[0],tenantId:2},{...users[1],tenantId:2},{id:'inactive',tenantId:1,role:'owner',active:false});
  const map=new Map(),auth=()=>{},app={get:(p,...h)=>map.set(p,h),post:(p,...h)=>map.set(p,h)};
  const activation={read:tenant=>A.read(pool,tenant,decrypt),activate:(conn,tenant)=>A.activate(conn,tenant,encrypt,decrypt)};
  register(app,{auth,getContext:()=>({db:{users,tasks:[]},mysqlPool:pool,connectWriterReady:()=>writer,connectActivation:activation}),tenantForRead:req=>req.user.tenantId,requireActivation:true});
- assert.equal(map.size,3);assert([...map.values()].every(h=>h[0]===auth));
+ assert.deepEqual([...map.keys()].sort(),['inbox','read','send','workflow-alerts'].map(x=>'/api/sbc/connect/v1/'+x).sort());assert([...map.values()].every(h=>h[0]===auth));
  async function invoke(route,user,body,identity=true){
   const res={code:200,status(n){this.code=n;return this;},json(v){this.body=v;return this;},setHeader(){}};
   const fn=()=>map.get('/api/sbc/connect/v1/'+route).at(-1)({user,body},res);
@@ -29,13 +30,18 @@ test('Connect migration and real MySQL messaging: five roles, isolation, replay,
   return res;
  }
  const uuid=i=>'a1234567-1234-4234-8234-'+String(i).padStart(12,'0');
- try{
   await admin.query('CREATE DATABASE '+database);created=true;
   const connect=()=>mysql.createPool({...config,database,connectionLimit:4});
   pool=connect();
   const [[db]]=await pool.query('SELECT DATABASE() AS name');assert.equal(db.name,database);
   await pool.query('CREATE TABLE sbc_secret_vault (id VARCHAR(100) PRIMARY KEY,tenant_id BIGINT NOT NULL DEFAULT 1,secret_name VARCHAR(120) NOT NULL,secret_ciphertext LONGTEXT NOT NULL,created_at DATETIME NOT NULL,updated_at DATETIME NOT NULL,UNIQUE KEY uq_vault_tenant_name(tenant_id,secret_name)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
   assert.equal((await invoke('inbox',users[0])).code,423,'Missing internal activation fails closed');
+  const alerts=await invoke('workflow-alerts',users[0]);
+  assert.equal(alerts.code,200);assert.equal(alerts.body.ok,true);assert.equal(alerts.body.readOnly,true);assert.equal(alerts.body.messagingAvailability,'not_checked');assert.deepEqual(alerts.body.alerts,[]);
+  assert.equal((await invoke('workflow-alerts',users.at(-1))).code,403,'Inactive actors cannot read workflow alerts');
+  const trainee=await invoke('workflow-alerts',users[2]);
+  assert.equal(trainee.code,200);assert.deepEqual(trainee.body.alerts,[]);assert.equal(trainee.body.sources.customerWorkflows,'training_required');
+  assert.equal((await invoke('inbox',users[0])).code,423,'Reading workflow alerts must not activate messaging');
   const migrationRoutes=new Map();
   const maintenance={get:(p,...h)=>migrationRoutes.set(p,h.at(-1)),post:(p,...h)=>migrationRoutes.set(p,h.at(-1))};
   require('../routes/sbc-connect-migration-v1.cjs').register(maintenance,{auth,getContext:()=>({db:{users},mysqlPool:pool,connectWriterReady:()=>writer,connectMigrationWriterReady:async()=>writer,connectActivation:activation}),tenantForRead:req=>req.user.tenantId,requireActivation:true});

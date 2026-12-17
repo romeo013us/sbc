@@ -28,7 +28,7 @@ for(const file of ['sbc-command-center-focus-v1.js','sbc-command-center-focus-v1
 new(require('node:vm').Script)(js,{filename:'sbc-command-center-focus-v1.js'});
 console.log('PASS focused Command Center UX: 8 daily routes, more tools, reversible full mode, no deletion, preserved links and mirrored assets');
 
-assert.match(js,/OWNER_KEY='sbc-owner-clean-workspace-v2'/,'owner preference is independent of employee view');
+assert.match(js,/OWNER_KEY='sbc-owner-clean-workspace-v3'/,'owner preference is independent of employee view');
 assert.match(js,/window\.state\?\.me\?\.role==='owner'/);
 assert.match(js,/owner\(\)\&\&compact\(\)\&\&window\.state\?\.view==='dashboard'/);
 assert.match(js,/if\(!compact\(\)\|\|owner\(\)\)/,'do not indiscriminately fold owner business actions');
@@ -49,7 +49,7 @@ const store=new Map([['sbc-focus-workspace-v1','all']]),dataset={},tog={attrs:{}
 const content={querySelectorAll:()=>[],querySelector:()=>null};
 const context={window:{state:{me:{role:'owner'},view:'dashboard'}},document:{readyState:'loading',addEventListener(){},querySelector:()=>null,documentElement:{dataset},getElementById(id){return id==='content'?content:id==='sbcFocusToggle'?tog:id==='sbcAdvancedNav'?adv:null;}},localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},console};
 require('node:vm').runInNewContext(js,context);
-context.window.SBC_COMMAND_FOCUS.enable();assert.equal(dataset.sbcOwnerClean,'true');assert.equal(dataset.sbcOwnerRoutine,'false');context.window.state.data={recovery:{required:false}};context.window.SBC_COMMAND_FOCUS.enable();assert.equal(dataset.sbcOwnerRoutine,'true');context.window.state.data.recovery.required=true;context.window.SBC_COMMAND_FOCUS.enable();assert.equal(dataset.sbcOwnerRoutine,'false');assert.equal(store.get('sbc-owner-clean-workspace-v2'),'focus');assert.equal(store.get('sbc-focus-workspace-v1'),'all');
+context.window.SBC_COMMAND_FOCUS.enable();assert.equal(dataset.sbcOwnerClean,'true');assert.equal(dataset.sbcOwnerRoutine,'false');context.window.state.data={recovery:{required:false}};context.window.SBC_COMMAND_FOCUS.enable();assert.equal(dataset.sbcOwnerRoutine,'true');context.window.state.data.recovery.required=true;context.window.SBC_COMMAND_FOCUS.enable();assert.equal(dataset.sbcOwnerRoutine,'false');assert.equal(store.get('sbc-owner-clean-workspace-v3'),'focus');assert.equal(store.get('sbc-focus-workspace-v1'),'all');
 context.window.SBC_COMMAND_FOCUS.showAll();assert.equal(dataset.sbcOwnerClean,'false');assert.equal(adv.open,true);
-context.window.state.me={role:'account_manager'};context.window.SBC_COMMAND_FOCUS.enable();assert.equal(dataset.sbcOwnerClean,'false');assert.equal(store.get('sbc-owner-clean-workspace-v2'),'all');
+context.window.state.me={role:'account_manager'};context.window.SBC_COMMAND_FOCUS.enable();assert.equal(dataset.sbcOwnerClean,'false');assert.equal(store.get('sbc-owner-clean-workspace-v3'),'all');
 console.log('PASS owner cleanup: exact dashboard scope, reversible disclosures, duplicate shortcuts, independent owner preference, employee role isolation');

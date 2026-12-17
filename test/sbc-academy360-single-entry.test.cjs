@@ -54,13 +54,13 @@ test('workstation and in-app Academy surface changes remain mirrored for GoDaddy
 });
 
 test('owner focus reconciliation leaves Academy at a stable direct sibling of Daily work',()=>{
- const vm=require('node:vm'),main={id:'sbcFocusNav'},advanced={id:'sbcAdvancedNav'},training={dataset:{view:'training'},classList:{add(){}}},extra={};
+ const vm=require('node:vm'),main={id:'sbcFocusNav',querySelector(){return null}},advanced={id:'sbcAdvancedNav'},training={dataset:{view:'training'},classList:{add(){}}},extra={};
  const nav={children:[main,training,advanced,extra],querySelector(){return null}};
  for(const n of nav.children)n.parentElement=nav;
  Object.defineProperty(main,'nextSibling',{get(){return nav.children[nav.children.indexOf(main)+1]||null;}});
  const groups={children:[],appendChild(node){node.parentElement.children=node.parentElement.children.filter(x=>x!==node);this.children.push(node);node.parentElement=this;}};
- const s=read('public/sbc-command-center-focus-v1.js'),part=s.slice(s.indexOf('function watchLateNavigation('),s.indexOf('function watchPage('));
- const ctx={nav,main,advanced,groups,owner:()=>true,compact:()=>true,document:{getElementById:()=>null},window:{addEventListener(){}},MutationObserver:class{observe(){}},settleLateNav:null,queueMicrotask:fn=>fn()};
+ const s=read('public/sbc-command-center-focus-v1.js'),part=s.slice(s.indexOf('var ownerNavSlots='),s.indexOf('function simplifyPageActions('))+s.slice(s.indexOf('function watchLateNavigation('),s.indexOf('function watchPage('));
+ const ctx={nav,main,advanced,groups,owner:()=>true,compact:()=>true,document:{getElementById:()=>null},window:{state:{me:{role:'owner',id:'owner-test'}},addEventListener(){}},MutationObserver:class{observe(){}},settleLateNav:null,queueMicrotask:fn=>fn()};
  vm.runInNewContext(part+'\nwatchLateNavigation(nav,main,advanced,groups);',ctx);
  assert.equal(training.parentElement,nav);assert.equal(main.nextSibling,training);assert.equal(extra.parentElement,groups);
  const snapshot=nav.children.slice();for(let i=0;i<20;i++)ctx.settleLateNav();assert.deepEqual(nav.children,snapshot);assert.equal(groups.children.includes(training),false);

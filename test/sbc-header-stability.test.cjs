@@ -34,3 +34,37 @@ for(const file of files){
   writes=0;ctx.syncDisplay();assert.equal(writes,0);
  });
 }
+
+
+test('owner research landing opens the guarded existing importer directly and never renders for staff',()=>{
+ const js=read(files[0]);
+ const start=js.indexOf('function mountResearchActions(root)'),end=js.indexOf('\nvar ownerNavSlots=',start);
+ assert.ok(start>=0&&end>start,'direct research landing required');
+ const calls=[],buttons=['recovery','backlog','approvals','portfolios'].map(kind=>({dataset:{sbcResearchAction:kind},addEventListener(_e,fn){this.click=fn;}}));
+ let card=null,created=0;
+ const doc={createElement(){created++;return {setAttribute(){},querySelectorAll(){return buttons;},remove(){card=null;}};}};
+ const root={querySelector(){return card;},insertBefore(el){card=el;}};
+ const win={state:{me:{role:'owner'},view:'leadresearch'},openResearchRecovery360(){calls.push('recovery');},openPhoneResearchBacklog(){calls.push('backlog');},openPhoneResearchApprovals(){calls.push('approvals');},SBC_ACCOUNT_PORTFOLIOS:{open(){calls.push('portfolios');}}};
+ const mount=new Function('window','document','owner',js.slice(start,end)+';return mountResearchActions')(win,doc,()=>win.state.me.role==='owner');
+ mount(root);mount(root);assert.equal(created,1);assert.match(card.innerHTML,/Import repaired leads/);
+ buttons.forEach(b=>b.click());assert.deepEqual(calls,['recovery','backlog','approvals','portfolios']);
+ win.state.me.role='lead_researcher';buttons[0].click();mount(root);assert.equal(card,null);assert.equal(calls.length,4);
+ win.state.me.role='owner';win.state.view='tasks';mount(root);assert.equal(card,null);
+});
+test('new owner workspace starts focused, honors explicit full-view preference and preserves staff preference',()=>{
+ const js=read(files[0]);const begin=js.indexOf("var KEY='sbc-focus-workspace-v1'"),end=js.indexOf('function syncDisplay()',begin);
+ assert.ok(begin>=0&&end>begin);
+ const store={'sbc-owner-clean-workspace-v2':'all','sbc-focus-workspace-v1':'all'};
+ const win={state:{me:{role:'owner'}}},storage={getItem:k=>store[k]??null};
+ const mode=new Function('window','localStorage',js.slice(begin,end)+';return {compact,preferenceKey}')(win,storage);
+ assert.equal(mode.compact(),true,'previous cluttered owner preference must not defeat new default');
+ store[mode.preferenceKey()]='all';assert.equal(mode.compact(),false);
+ win.state.me.role='manager';assert.equal(mode.compact(),false);
+});
+test('cleanup promotes existing research and task destinations and preserves all-tools restoration',()=>{
+ const js=read(files[0]),html=read('public/index.html');
+ assert.match(js,/move\('leadresearch',main,team\)/);assert.match(js,/move\('tasks',main,team\)/);
+ assert.match(js,/ownerNavSlots\.forEach\(function\(anchor,node\)/);
+ assert.match(html,/sbc-command-center-focus-v1\.js\?v=20261126-owner-clean[^"']*-20261217-master-workspace-cleanup/);
+ assert.equal(html,read('browser_public/index.html'));
+});
