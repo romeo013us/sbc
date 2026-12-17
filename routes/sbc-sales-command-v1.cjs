@@ -164,8 +164,14 @@ function register(app,{auth,getContext,tenantForRead,writer}={}){
   res.setHeader('Cache-Control','no-store');
   try{
    const {ctx,t}=gate(req);
-   const result=require('../enterprise/revenue-first-daily-brief.cjs').commercialExecution(ctx.db,{tenantId:t});
-   return res.json({ok:true,readOnly:true,result,recoveryRequired:typeof ctx.recoveryRequired==='function'?ctx.recoveryRequired():null,writerReady:typeof ctx.canWrite==='function'?ctx.canWrite():null});
+   if(Number(req.user?.tenantId??req.user?.tenant_id)!==t)throw Object.assign(Error('SALES_COMMAND_TENANT_MISMATCH'),{status:403});
+   const asOf=Date.now(),recoveryRequired=typeof ctx.recoveryRequired==='function'?ctx.recoveryRequired():null;
+   const result=require('../enterprise/revenue-first-daily-brief.cjs').commercialExecution(ctx.db,{tenantId:t,now:new Date(asOf).toISOString()});
+   // Same owner-only request, no extra provider call, no write. Hold on recovery
+   // or incomplete evidence without invalidating the existing planning snapshot.
+   let revenueIntelligence=null;
+   if(recoveryRequired===false)try{revenueIntelligence=TRUTH.ownerRevenueIntelligence(ctx.db,t,asOf);}catch{/* unavailable */}
+   return res.json({ok:true,readOnly:true,result,revenueIntelligence,recoveryRequired,writerReady:typeof ctx.canWrite==='function'?ctx.canWrite():null});
   }catch(e){return error(res,e)}
  });
  // Phase 16: owner-only renewal schedule and recurring checkout review.
