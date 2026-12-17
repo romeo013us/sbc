@@ -182,11 +182,14 @@ function systemReadiness({cfg=settings(),databaseReady=false,sdkReady=false,logg
  return {status:holds.length?'BLOCKED':'CONFIGURATION_READY',readOnly:true,callingAuthorized:false,liveProviderVerified:false,
   activationState:cfg.activationState,missingSettings:[...cfg.missingSettings],databaseReady:databaseReady===true,sdkReady:sdkReady===true,loggingReady:loggingReady===true,holds};
 }
+// Each human-initiated call receives a fresh token. Keep its lifetime separate
+// from the short, single-use server-side dial preparation; never reuse a token.
+const VOICE_TOKEN_TTL_SECONDS=3600;
 function voiceToken(cfg,identity,twilio=require('twilio')){
  if(!cfg?.configured||!identity)throw Error('VOICE_NOT_CONFIGURED');
  const AccessToken=twilio.jwt.AccessToken;
  const jwt=new AccessToken(cfg.accountSid,cfg.apiKeySid,cfg.apiKeySecret,
-  {identity,ttl:300});
+  {identity,ttl:VOICE_TOKEN_TTL_SECONDS});
  jwt.addGrant(new AccessToken.VoiceGrant({
   outgoingApplicationSid:cfg.appSid,incomingAllow:false
  }));
@@ -210,5 +213,5 @@ function validateActor(user,row,tenant,staff){
     Number(s.tenantId??s.tenant_id)===Number(tenant)&&s.role==='account_manager'&&s.active!==false);
 }
 module.exports=Object.freeze({authorizationRecord,evaluate,callBinding,identityFor,dialXml,
- isVoiceWebhookRequest,verifyTwilioForm,settings,runtimeSettings,ensureDedicatedApp,systemReadiness,voiceToken,parseNotes,isSuppressed,validateActor,delegatedCallGrant,phone,
+ isVoiceWebhookRequest,verifyTwilioForm,settings,runtimeSettings,ensureDedicatedApp,systemReadiness,voiceToken,VOICE_TOKEN_TTL_SECONDS,parseNotes,isSuppressed,validateActor,delegatedCallGrant,phone,
  authKind,revokedKind});
