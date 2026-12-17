@@ -137,3 +137,21 @@ test('business intelligence executes once, separates call sources and holds miss
  assert.match(html,/Recent cycle unverified/);assert.doesNotMatch(html,/Foreign|Unrelated|8,000/);
  available=false;const partial=await win.metrics11();assert.match(partial,/Call activity unverified/);assert.match(partial,/\$199\.00/);
 });
+
+
+test('ordinary CSV export, preamble, BOM, multiline cells and omitted trailing notes parse without altering CRM identity',()=>{
+ const a=line('c1');a[5]='\n1 202-555-0101 ';a[13]='Matched address\nSecond source, "quoted"';
+ const csv=rows=>rows.map(r=>r.map(s=>'"'+s.replace(/"/g,'""')+'"').join(',')).join('\r\n');
+ const exported='\uFEFF'+csv([['Phone research'],['Instructions'],['Summary'],header,a]);
+ assert.throws(()=>R.parse(exported.replace('CRM ID','Unknown ID')));
+ assert.deepEqual(R.parse(exported),[a]);
+ assert.equal(plan(exported).items[0].state,'READY_FOR_OWNER_REVIEW');
+ const trimmed=line('c1').slice(0,13);
+ assert.deepEqual(R.parse(csv([header,trimmed])),[[...trimmed,'']]);
+ const order=header.map((_,i)=>i).reverse();
+ assert.deepEqual(R.parse(csv([order.map(i=>header[i]),order.map(i=>a[i])])),[a]);
+ assert.throws(()=>R.parse(csv([header,a.slice(0,9)])));
+ assert.throws(()=>R.parse(csv([header,[...a,'unexpected']])));
+ assert.throws(()=>R.parse(csv([header,a,header])));
+ assert.throws(()=>R.parse(csv([header,a])+'\\n"unterminated'));
+});
