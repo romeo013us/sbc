@@ -31,6 +31,7 @@
  async function loadCommercial(){
   const seq=++commercialEpoch,rows=$('commercialRows'),status=$('commercialStatus');
   rows.replaceChildren();status.textContent='Reading daily operating snapshot…';
+  $('commercialLifecycleRows')?.replaceChildren();if($('commercialLifecycleStatus'))$('commercialLifecycleStatus').textContent='Awaiting current daily snapshot…';
   try{
    const response=await fetch('/api/owner/sales-command/commercial-execution',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
    const data=await response.json();
@@ -47,7 +48,24 @@
    add('Recurring revenue','Not verified in this snapshot. Review active subscriptions and renewal evidence separately; do not treat one-time sales as MRR.');
    add('Profitability','Review hiring economics, actual costs and signed compensation; no inferred net profit.');
    status.textContent=r.date+' Miami · '+r.caveat;
-  }catch(e){if(seq===commercialEpoch){rows.replaceChildren();status.textContent='Commercial snapshot unavailable: '+e.message+'; missing data is not zero.';}}
+   void loadLifecyclePriorities(seq);
+  }catch(e){if(seq===commercialEpoch){rows.replaceChildren();status.textContent='Commercial snapshot unavailable: '+e.message+'; missing data is not zero.';if($('commercialLifecycleStatus'))$('commercialLifecycleStatus').textContent='Revenue action evidence unavailable.';}}
+ }
+ async function loadLifecyclePriorities(seq){
+  const host=$('commercialLifecycleRows'),status=$('commercialLifecycleStatus');if(!host||!status)return;
+  host.replaceChildren();status.textContent='Reading scoped revenue priorities…';
+  try{
+   const response=await fetch('/api/sbc/sales/actions/today?limit=1',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
+   const d=await response.json().catch(()=>({}));
+   if(seq!==commercialEpoch)return;
+   const c=d.counts,metrics=[['paymentReviews','Payment reviews'],['inboundReviews','Inbound requests'],['dueCallbacks','Due callbacks'],['qualifiedReview','Qualified next action'],['meetingPrep','Meeting preparation'],['meetingReviews','Meeting reviews'],['checkoutRecovery','Checkout reviews'],['quoteRecovery','Quote reviews'],['renewalReview','Renewal reviews'],['newResearchLeads','Research opportunities']];
+   if(!response.ok||d.ok!==true||d.safety?.automaticOutreach!==false||d.safety?.paidTransactions!==false||!Number.isSafeInteger(d.total)||d.total<0||!Number.isFinite(Date.parse(d.generatedAt))||!c||metrics.some(([key])=>!Number.isSafeInteger(c[key])||c[key]<0)||metrics.reduce((a,[key])=>a+c[key],0)!==d.total)throw Error('INCOMPLETE_REVENUE_ACTION_EVIDENCE');
+   for(const [key,title] of metrics){
+    const box=document.createElement('article'),label=document.createElement('span'),value=document.createElement('strong');
+    box.className='kpi';label.textContent=title;value.textContent=String(c[key]);box.append(label,value);host.append(box);
+   }
+   status.textContent=d.total+' active account review priorities · '+new Date(d.generatedAt).toLocaleString('en-US',{timeZone:'America/New_York'})+' ET. No contact or payment authorized.';
+  }catch{if(seq===commercialEpoch){host.replaceChildren();status.textContent='Revenue action evidence unavailable or incomplete; refresh to retry. Missing values are not zero.';}}
  }
  if($('commercialRefresh')){$('commercialRefresh').addEventListener('click',loadCommercial);void loadCommercial();}
  const cents=id=>{const raw=$(id).value;if(!/^\d{1,8}(?:\.\d{1,2})?$/.test(raw))throw Error('Invalid amount: '+id);return Math.round(Number(raw)*100)};

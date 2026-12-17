@@ -27,7 +27,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: npm run gate:release
       - name: Certify integrated AM Workday 360 source contracts
-        run: node --test test/sbc-am-workday-acceptance.test.cjs test/sbc-account-portfolios.test.cjs test/sbc-connect-v1.test.cjs
+        run: node --test test/sbc-am-workday-acceptance.test.cjs test/sbc-account-portfolios.test.cjs test/sbc-connect-v1.test.cjs test/sbc-sales-p0p1.test.cjs test/sbc-am-workspace-focus.test.cjs
   verified-staged-zip:
     needs: [source-release-gate]
     if: github.event_name != 'push' || vars.SBC_ATOMIC_PROMOTION_ENABLED != 'true'
