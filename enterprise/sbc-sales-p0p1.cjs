@@ -338,8 +338,9 @@ function register(app,{auth,requireTenant,db,save,writerReady=()=>false,id,now=(
    const linked=(db.orders||[]).filter(o=>sameTenant(o,tid)&&String(o.quoteId||REVENUE_TRUTH.parseNotes(o).quoteId||'')===String(q.id));
    const key='checkout-handoff:'+q.id;
    const prior=(db.tasks||[]).find(t=>sameTenant(t,tid)&&t.journeyTaskKey===key&&String(t.customerId)===String(c.id));
-   const url=linked.length===1?recordedLink(linked[0],q,c,tid):'';
-   return {quoteId:q.id,quoteNumber:String(q.quoteNumber||q.id).slice(0,120),quoteStatus:q.status,priceCents:Math.round(Number(q.total)*100),state:url?'CHECKOUT_RECORDED':linked.length?'ORDER_REVIEW_REQUIRED':prior?'OWNER_REVIEW_REQUESTED':'OWNER_REVIEW_AVAILABLE',checkoutCreated:Boolean(url),checkoutUrl:url,ownerApprovalAvailable:!linked.length&&Boolean(prior)&&Boolean(fixedQuoteOffer(q))&&checkoutEnabled()===true&&writerReady()};
+   const sole=linked.length===1&&String(linked[0].customerId)===String(c.id)&&Number(linked[0].price)===Number(q.total)&&validHandoffId(linked[0].id)?linked[0]:null;
+   const url=sole?recordedLink(sole,q,c,tid):'';
+   return {linkedOrderId:sole?String(sole.id):'',quoteId:q.id,quoteNumber:String(q.quoteNumber||q.id).slice(0,120),quoteStatus:q.status,priceCents:Math.round(Number(q.total)*100),state:url?'CHECKOUT_RECORDED':linked.length?'ORDER_REVIEW_REQUIRED':prior?'OWNER_REVIEW_REQUESTED':'OWNER_REVIEW_AVAILABLE',checkoutCreated:Boolean(url),checkoutUrl:url,ownerApprovalAvailable:!linked.length&&Boolean(prior)&&Boolean(fixedQuoteOffer(q))&&checkoutEnabled()===true&&writerReady()};
 
   });
  }
