@@ -6,7 +6,7 @@
   "serverSha256": "407bf8e5feaf244a673b15d39733fd0349e224f8c5c39ca3389c7bc8d1e32029",
   "runtimePatch": "v66.0.24-static-assets-routed",
   "runtimePatchFrom": "a-sbc-master",
-  "stagedInventorySha256": "8c726c805e11c4c197b6b149b7095ed4c84e29f4dd1e64f7193149e00fd1bd55",
+  "stagedInventorySha256": "44be31eb7c952f5a886ac7f7d379db21c3b4d73c3543b50c21e3538e59eaa501",
   "candidateOnly": true,
   "baselineSourceCommit": "f5d95fbef4ce2669e0f2e7bd06e9827e652dd604",
   "productionCertified": false,
