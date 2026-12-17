@@ -543,7 +543,7 @@ function register(app,{auth,getContext}){
    // Token returned only AFTER the one-use server record committed.
    const token=V3.voiceToken(cfg,result.identity);
    res.setHeader('Cache-Control','no-store');
-   return res.json({ok:true,durable:true,attemptId:result.attemptId,token,expiresIn:300,
+   return res.json({ok:true,durable:true,attemptId:result.attemptId,token,expiresIn:V3.VOICE_TOKEN_TTL_SECONDS,
     duplicate:result.duplicate,manualOnly:true});
   }catch(e){return prepareFailure(res,e)}
  });
@@ -585,7 +585,7 @@ function register(app,{auth,getContext}){
     return prepareAttempt(conn,x,req.user,identity,requestId,a.customerId,phone,a.binding,true);
    },identity);
    const token=V3.voiceToken(cfg,result.identity);res.setHeader('Cache-Control','no-store');
-   return res.json({ok:true,durable:true,attemptId:result.attemptId,token,expiresIn:300,duplicate:result.duplicate,manualOnly:true});
+   return res.json({ok:true,durable:true,attemptId:result.attemptId,token,expiresIn:V3.VOICE_TOKEN_TTL_SECONDS,duplicate:result.duplicate,manualOnly:true});
   }catch(e){return prepareFailure(res,e)}
  });
  app.post(WEB+'/manual/history',auth,async(req,res)=>{
