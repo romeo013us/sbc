@@ -369,3 +369,32 @@ test('EOS closeout suggestions are bounded, current-day, account-free and leave 
  assert.deepEqual(Object.keys(answers),['0','2','8']);assert(Object.values(answers).every(a=>a.length<=120&&!a.includes(w.customerName)));
  assert.equal(E.closeoutSuggestions(w,'2026-12-16'),null);assert.equal(E.closeoutSuggestions({...w,workedToday:501},w.day),null);assert.equal(E.closeoutSuggestions({...w,workedToday:null},w.day),null);
 });
+
+
+test('confirmed absent vault recovery creates only the canonical missing table and refuses uncertain or existing storage',async()=>{
+ const {inspectVaultPresence,recoverMissingVault}=require('../routes/sbc-connect-migration-v1.cjs');
+ let present=false,uncertain=false,writes=0,gate=true;
+ const conn={async query(sql){
+  if(sql.startsWith('SELECT TABLE_NAME'))return [present?[{TABLE_NAME:'sbc_secret_vault'}]:[]];
+  if(sql.startsWith('SELECT 1 FROM')){if(!present||uncertain)throw Object.assign(Error('storage unavailable'),{code:uncertain?'ER_TABLEACCESS_DENIED_ERROR':'ER_NO_SUCH_TABLE'});return [[]];}
+  if(sql.startsWith('CREATE TABLE sbc_secret_vault (')){assert(!present);writes++;present=true;return [{}];}
+  throw Error('Unexpected query');
+ }};
+ const ctx={connectActivation:{verifyKey:()=>true,read:async()=>false}},writer=async()=>{if(!gate)throw Error('PUBLISHED_WRITER_REQUIRED');};
+ assert.equal(await inspectVaultPresence(conn),'MISSING');
+ await assert.rejects(recoverMissingVault(conn,ctx,writer,2),/KEY_OR_OWNER_REQUIRED/);
+ gate=false;await assert.rejects(recoverMissingVault(conn,ctx,writer,1),/WRITER_REQUIRED/);gate=true;
+ uncertain=true;assert.equal(await inspectVaultPresence(conn),'UNKNOWN');await assert.rejects(recoverMissingVault(conn,ctx,writer,1),/ABSENCE_NOT_CONFIRMED/);uncertain=false;
+ assert.equal(writes,0);await recoverMissingVault(conn,ctx,writer,1);assert.equal(writes,1);assert.equal(await inspectVaultPresence(conn),'PRESENT');
+ await assert.rejects(recoverMissingVault(conn,ctx,writer,1),/ABSENCE_NOT_CONFIRMED/);assert.equal(writes,1);
+});
+test('resilience probes distinguish missing and unreadable storage from an empty table and preserve core evidence',async()=>{
+ const source=fs.readFileSync('server.js','utf8'),start=source.indexOf('async function sbcRecoveryCount('),end=source.indexOf("app.get('/api/system/resilience-status'",start);
+ assert(start>=0&&end>start);
+ const count=new Function(source.slice(start,end)+';return sbcRecoveryCount')();
+ const pool={async query(sql){if(sql==='vault')throw Object.assign(Error('missing'),{code:'ER_NO_SUCH_TABLE'});if(sql==='denied')throw Object.assign(Error('private'),{code:'ER_TABLEACCESS_DENIED_ERROR'});return [[{c:sql==='workspace'?1:0}]];}};
+ assert.deepEqual(await count(pool,'vault'),{status:'MISSING',count:null});
+ assert.deepEqual(await count(pool,'workspace'),{status:'PRESENT',count:1});
+ assert.deepEqual(await count(pool,'denied'),{status:'UNAVAILABLE',count:null});
+ assert.deepEqual(await count(pool,'empty'),{status:'PRESENT',count:0});
+});

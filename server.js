@@ -4377,7 +4377,7 @@ app.get('/api/owner/launch-gates',auth,ownerOnly,async(req,res)=>{
  out.message=out.coreWritePrerequisitesVerified?'Core write prerequisites observed; CRM save, payments, and calling are NOT independently verified.':'Core write prerequisites not met; do not unlock recovery or run write tests.';
  res.json(out);
 });
-app.get('/api/owner/recovery/status',auth,ownerOnly,async(req,res)=>{try{let counts={};let identity={};let migrations={};if(mysqlPool){const [r]=await mysqlPool.query(`SELECT (SELECT COUNT(*) FROM sbc_customers) customers,(SELECT COUNT(*) FROM sbc_quotes) quotes,(SELECT COUNT(*) FROM sbc_orders) orders,(SELECT COUNT(*) FROM sbc_renewals) renewals,(SELECT COUNT(*) FROM sbc_activities) activities,(SELECT COUNT(*) FROM sbc_workspace WHERE id=1) workspace`);counts=r[0]||{};const [[i]]=await mysqlPool.query(`SELECT DATABASE() database_name,@@hostname server_host,@@version server_version`);identity={database:i?.database_name||null,serverHost:i?.server_host||null,serverVersion:i?.server_version||null};const [[m]]=await mysqlPool.query(`SELECT COUNT(*) applied,MAX(applied_at) lastAppliedAt FROM sbc_schema_migrations`);migrations={applied:Number(m?.applied||0),lastAppliedAt:m?.lastAppliedAt||null};}res.json({ok:true,version:BUILD_VERSION,recoveryRequired:MYSQL_RECOVERY_REQUIRED,storage:storageMode,counts,identity,migrations,verifiedBaseline:{customers:VERIFIED_PRE_CORRUPTION_CRM_COUNT,activeLeads:VERIFIED_PRE_CORRUPTION_ACTIVE_LEADS},localCoreCount:(db.customers||[]).length+(db.quotes||[]).length+(db.orders||[]).length+(db.renewals||[]).length,message:MYSQL_RECOVERY_REQUIRED?'Authoritative CRM restore/reconciliation required. No startup mutation pipeline is running. Read-only recovery census runs during startup.':'Normal storage mode.'});}catch(e){res.status(503).json({ok:false,error:'RECOVERY_STATUS_UNAVAILABLE',message:e.message});}});
+app.get('/api/owner/recovery/status',auth,ownerOnly,async(req,res)=>{try{let counts={};let identity={};let migrations={};if(mysqlPool){const [r]=await mysqlPool.query(`SELECT (SELECT COUNT(*) FROM sbc_customers) customers,(SELECT COUNT(*) FROM sbc_quotes) quotes,(SELECT COUNT(*) FROM sbc_orders) orders,(SELECT COUNT(*) FROM sbc_renewals) renewals,(SELECT COUNT(*) FROM sbc_activities) activities,(SELECT COUNT(*) FROM sbc_workspace WHERE id=1) workspace`);counts=r[0]||{};const [[i]]=await mysqlPool.query(`SELECT DATABASE() database_name,@@hostname server_host,@@version server_version`);identity={database:i?.database_name||null,serverHost:i?.server_host||null,serverVersion:i?.server_version||null};try{const [[m]]=await mysqlPool.query(`SELECT COUNT(*) applied,MAX(applied_at) lastAppliedAt FROM sbc_schema_migrations`);migrations={status:'PRESENT',applied:Number(m?.applied||0),lastAppliedAt:m?.lastAppliedAt||null};}catch(e){migrations={status:e?.code==='ER_NO_SUCH_TABLE'?'MISSING':'UNAVAILABLE',applied:null,lastAppliedAt:null};}}res.json({ok:true,version:BUILD_VERSION,recoveryRequired:MYSQL_RECOVERY_REQUIRED,storage:storageMode,counts,identity,migrations,ddlEnabled:SBC_DDL_ENABLED,verifiedBaseline:{customers:VERIFIED_PRE_CORRUPTION_CRM_COUNT,activeLeads:VERIFIED_PRE_CORRUPTION_ACTIVE_LEADS},localCoreCount:(db.customers||[]).length+(db.quotes||[]).length+(db.orders||[]).length+(db.renewals||[]).length,message:MYSQL_RECOVERY_REQUIRED?'Authoritative CRM restore/reconciliation required. No startup mutation pipeline is running. Read-only recovery census runs during startup.':migrations.status==='PRESENT'?'Normal storage mode.':'Core counts available; migration ledger missing or unreadable. Do not replay historical migrations without reconciliation.'});}catch(e){res.status(503).json({ok:false,error:'RECOVERY_STATUS_UNAVAILABLE',message:e.message});}});
 
 // V64.2.28 — SOVEREIGN RECOVERY CONTROL PLANE (READ-ONLY)
 // These endpoints deliberately perform SELECT/filesystem reads only. They never restore,
@@ -4388,7 +4388,7 @@ function recoveryScanFiles(root,maxDepth=2,depth=0,out=[]){
   for(const e of entries){
     const full=path.join(root,e.name);
     if(e.isDirectory()){if(!['node_modules','.git','runtime-spool'].includes(e.name))recoveryScanFiles(full,maxDepth,depth+1,out);continue;}
-    if(/\.(sql|sql\.gz|sql\.zip)$/i.test(e.name)){
+    if(e.isFile()&&/\.(sql|sql\.gz|sql\.zip|sql\.enc)$/i.test(e.name)){
       let st=null;try{st=fs.statSync(full);}catch{}
       out.push({path:full,name:e.name,sizeBytes:Number(st?.size||0),modifiedAt:st?.mtime?.toISOString()||null});
     }
@@ -4405,12 +4405,12 @@ function recoveryBackupEvidence(filePath){
       const core={};for(const t of ['sbc_customers','sbc_quotes','sbc_orders','sbc_renewals','sbc_activities'])core[t]=(head.match(new RegExp('INSERT INTO `'+t+'`','g'))||[]).length;
       return {ok:true,format:'sql',signature:/SBC logical backup|mysqldump|CREATE TABLE/i.test(head),coreInsertStatements:core,bytes:stat.size};
     }
-    return {ok:true,format:ext.endsWith('.gz')?'sql.gz':'sql.zip',signature:null,coreInsertStatements:null,bytes:stat.size};
+    return {ok:true,format:ext.endsWith('.enc')?'sql.enc':ext.endsWith('.gz')?'sql.gz':'sql.zip',signature:null,coreInsertStatements:null,bytes:stat.size,restoreVerified:false};
   }catch(e){return {ok:false,reason:e.message};}
 }
 app.get('/api/owner/recovery/backup-candidates',auth,ownerOnly,(req,res)=>{
   try{
-    const roots=[path.join(process.cwd(),'backups'),path.join(__dirname,'backups'),'/app/backups'];
+    const configured=String(process.env.SBC_SCHEDULED_BACKUP_ROOT||'').trim();const roots=[path.join(process.cwd(),'backups'),path.join(__dirname,'backups'),'/app/backups',...(configured&&path.isAbsolute(configured)?[path.resolve(configured)]:[])];
     const unique=[...new Set(roots)];
     const candidates=unique.flatMap(r=>recoveryScanFiles(r,2)).map(x=>({...x,evidence:recoveryBackupEvidence(x.path)})).sort((a,b)=>String(b.modifiedAt||'').localeCompare(String(a.modifiedAt||'')));
     res.setHeader('Cache-Control','no-store');res.json({ok:true,version:BUILD_VERSION,readOnly:true,roots:unique,candidates,authoritativeRestoreRequired:MYSQL_RECOVERY_REQUIRED,message:candidates.length?'Candidate backup files found; inspect before any restore.':'No SQL backup candidate was found in the application backup locations. No restore was attempted.'});
@@ -7079,12 +7079,22 @@ app.get('/api/appointments/:id/ics',auth,ownerOnly,(req,res)=>{const a=db.appoin
 app.get('/api/communications/config-help',auth,ownerOnly,(req,res)=>res.json({email:['SBC_MAIL_PROVIDER=gmail|outlook|custom','SBC_SMTP_HOST','SBC_SMTP_PORT=587','SBC_SMTP_SECURE=false','SBC_SMTP_USER','SBC_SMTP_PASS','SBC_MAIL_FROM'],sms:['SBC_TWILIO_ACCOUNT_SID or TWILIO_ACCOUNT_SID','SBC_TWILIO_AUTH_TOKEN or TWILIO_API_KEY_SID + TWILIO_API_KEY_SECRET','SBC_TWILIO_FROM or TWILIO_PHONE_NUMBER']}));
 
 
+// Each read is independent; failed optional tables must never hide healthy core rows.
+async function sbcRecoveryCount(pool,sql,args=[]){
+ if(!pool)return {status:'UNAVAILABLE',count:null};
+ try{const [rows]=await pool.query(sql,args);const raw=rows?.[0]?.c;if(rows?.length!==1||raw===null||raw===undefined||!Number.isSafeInteger(Number(raw))||Number(raw)<0)return {status:'UNVERIFIED',count:null};return {status:'PRESENT',count:Number(raw)};}
+ catch(e){return {status:e?.code==='ER_NO_SUCH_TABLE'?'MISSING':'UNAVAILABLE',count:null};}
+}
 app.get('/api/system/resilience-status',auth,ownerOnly,async(req,res)=>{
-  let dbOk=false, vaultOk=false, schemaOk=false;
-  try{if(mysqlPool){await mysqlPool.query('SELECT 1');dbOk=true;const [v]=await mysqlPool.query("SELECT COUNT(*) c FROM sbc_secret_vault WHERE tenant_id=?",[req.tenantId]);vaultOk=Number(v[0]?.c||0)>=0;const [s]=await mysqlPool.query("SELECT COUNT(*) c FROM sbc_workspace WHERE id=1");schemaOk=Number(s[0]?.c||0)>=1;}}catch(e){}
-  const snapshot=Boolean(dbOk&&schemaOk);
-  res.json({ok:true,backupVerification:{status:'EVIDENCE_REQUIRED',recorded:Boolean(db.settings?.backupVerification?.verifiedAt),lastVerifiedAt:db.settings?.backupVerification?.verifiedAt||null},drTest:{status:'EVIDENCE_REQUIRED',recorded:Boolean(db.settings?.drTest?.verifiedAt),lastTestAt:db.settings?.drTest?.verifiedAt||null},database:{connected:dbOk,workspacePresent:schemaOk},vault:{configured:Boolean(process.env.SBC_VAULT_KEY),encryptedVaultRows: vaultOk},safeReadiness:snapshot});
+  res.setHeader('Cache-Control','no-store');
+  let dbOk=false;try{if(mysqlPool){await mysqlPool.query('SELECT 1');dbOk=true;}}catch{}
+  const workspace=await sbcRecoveryCount(mysqlPool,'SELECT COUNT(*) c FROM sbc_workspace WHERE id=1');
+  const vault=await sbcRecoveryCount(mysqlPool,'SELECT COUNT(*) c FROM sbc_secret_vault WHERE tenant_id=?',[req.tenantId]);
+  const messaging=await sbcRecoveryCount(mysqlPool,'SELECT COUNT(*) c FROM sbc_connect_messages_v1 WHERE tenant_id=?',[req.tenantId]);
+  const ledger=await sbcRecoveryCount(mysqlPool,'SELECT COUNT(*) c FROM sbc_schema_migrations');
+  res.json({ok:true,backupVerification:{status:'EVIDENCE_REQUIRED',recorded:Boolean(db.settings?.backupVerification?.verifiedAt),lastVerifiedAt:db.settings?.backupVerification?.verifiedAt||null},drTest:{status:'EVIDENCE_REQUIRED',recorded:Boolean(db.settings?.drTest?.verifiedAt),lastTestAt:db.settings?.drTest?.verifiedAt||null},database:{connected:dbOk,workspacePresent:workspace.count===null?null:workspace.count>=1,workspace},vault:{configured:Boolean(String(process.env.SBC_VAULT_KEY||'').trim()||String(PORTAL_SECRET||'').trim()),encryptedVaultRows:vault.count===null?null:vault.count>0,readable:vault.status==='PRESENT',rowCount:vault.count,status:vault.status},messaging,migrationLedger:ledger,safeReadiness:Boolean(dbOk&&workspace.count>=1&&vault.status==='PRESENT'&&messaging.status==='PRESENT'&&ledger.status==='PRESENT')});
 });
+
 app.post('/api/maintenance/quarantine-system-tests',auth,ownerOnly,async(req,res)=>{
   const before=db.orders||[];
   const matches=before.filter(o=>String(o.customerName||'').trim()==='SBC SYSTEM TEST — DO NOT SERVICE' || String(o.product||'').toUpperCase().includes('SYSTEM TEST'));
@@ -11344,7 +11354,7 @@ V563_MATURITY.registerRoutes(app,{
 /* V56.4 System Guardian — additive safety, integrity, dependency audit and quarantine. */
 SBC_GUARDIAN.registerRoutes(app,{auth,ownerOnly,rootDir:__dirname,__version:'56.7.0'});
 // V56.6 Scale + Revenue Rails — public domain controllers.
-registerCRMRoutes(app,{auth,connectEnabled:process.env.SBC_CONNECT_V1!=='0',connectMigrationEnabled:process.env.SBC_CONNECT_MIGRATION_V1!=='0',connectRequireActivation:true,getContext:()=>({db,mysqlPool,audit,saveData,user:null,connectActivation:{read:tenant=>require('./enterprise/sbc-connect-activation.cjs').read(mysqlPool,tenant,decryptVault),activate:(conn,tenant)=>require('./enterprise/sbc-connect-activation.cjs').activate(conn,tenant,encryptVault,decryptVault)},connectWriterReady:sbcTaskWriterReady,connectMigrationWriterReady:async conn=>{if(!sbcTaskWriterReady()||!Number.isSafeInteger(sbcWriterLeaseConnectionId))return false;const expected=sbcWriterLeaseConnectionId;const [[lease]]=await conn.query('SELECT IS_USED_LOCK(?) AS owner',[SBC_RUNTIME_WRITER_LOCK_NAME]);return sbcTaskWriterReady()&&expected===sbcWriterLeaseConnectionId&&Number(lease?.owner)===expected;},recoveryRequired:()=>Boolean(MYSQL_RECOVERY_REQUIRED)})});
+registerCRMRoutes(app,{auth,connectEnabled:process.env.SBC_CONNECT_V1!=='0',connectMigrationEnabled:process.env.SBC_CONNECT_MIGRATION_V1!=='0',connectRequireActivation:true,getContext:()=>({db,mysqlPool,audit,saveData,user:null,connectActivation:{verifyKey:()=>{try{return decryptVault(encryptVault('sbc-connect-recovery-key-probe'))==='sbc-connect-recovery-key-probe';}catch{return false;}},read:tenant=>require('./enterprise/sbc-connect-activation.cjs').read(mysqlPool,tenant,decryptVault),activate:(conn,tenant)=>require('./enterprise/sbc-connect-activation.cjs').activate(conn,tenant,encryptVault,decryptVault)},connectWriterReady:sbcTaskWriterReady,connectMigrationWriterReady:async conn=>{if(!sbcTaskWriterReady()||!Number.isSafeInteger(sbcWriterLeaseConnectionId))return false;const expected=sbcWriterLeaseConnectionId;const [[lease]]=await conn.query('SELECT IS_USED_LOCK(?) AS owner',[SBC_RUNTIME_WRITER_LOCK_NAME]);return sbcTaskWriterReady()&&expected===sbcWriterLeaseConnectionId&&Number(lease?.owner)===expected;},recoveryRequired:()=>Boolean(MYSQL_RECOVERY_REQUIRED)})});
 /* SBC_V6606_CRM_EDIT_WORKFLOW */
 require('./routes/crm-edits-v6606')(app,{auth,getContext:()=>({db,mysqlPool,audit,recoveryRequired:()=>Boolean(MYSQL_RECOVERY_REQUIRED)})});
 registerIntelligenceRoutes(app,{auth,getContext:()=>({db,mysqlPool,audit,saveData,user:null})});
