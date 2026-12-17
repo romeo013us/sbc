@@ -173,3 +173,25 @@ test('Research Recovery UI accepts original text exports and rejects unsupported
  assert.equal(input.value,'');assert.match(status.textContent,/Choose a CSV/);
  assert.equal(file.disabled,false);assert.equal($('#sbcRecoveryPreview').disabled,false);
 });
+
+
+test('bulk phone approval validates eligible rows, reuses guarded decisions and halts on unconfirmed persistence',async()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const source=fs.readFileSync(path.resolve(__dirname,'../public/app.js'),'utf8');
+ const begin=source.indexOf('function sbcDamagedTaskIdentity('),end=source.indexOf('async function openPhoneResearchApprovals(',begin);
+ assert.ok(begin>=0&&end>begin,'bulk approval is required');
+ const {pick,run,damaged}=new Function(source.slice(begin,end)+';return {pick:sbcPhoneBatchCandidates,run:sbcApprovePhoneBatch,damaged:sbcDamagedTaskIdentity}')();
+ const row=(i)=>({id:'t'+i,customerId:'c'+i,businessName:'Business '+i,linked:true,currentPhone:'',revision:'rev'+i,evidence:{outcome:'FOUND',phone:'+13055550'+String(i).padStart(3,'0'),businessName:'Business '+i,sourceUrl:'https://example.com'}});
+ const rows=Array.from({length:23},(_,i)=>row(i));
+ assert.equal(pick(rows,false).length,23);assert.equal(pick(rows,true).length,0);
+ assert.equal(pick([...rows,{...rows[0],id:'duplicate'}],false).length,22);
+ assert.equal(pick([{...row(0),currentPhone:'existing'},{...row(1),linked:false},{...row(2),businessName:'different'},{...row(3),evidence:{...row(3).evidence,outcome:'NOT_FOUND'}}],false).length,0);
+ assert.equal(damaged('Café Álvarez'),false);assert.equal(damaged('broken\uFFFD'),true);
+ const calls=[];const send=async(url,opt)=>{const x=rows[calls.length];calls.push(url);assert.deepEqual(JSON.parse(opt.body),{decision:'APPROVE_PHONE',revision:x.revision});return {ok:true,persistence:{verified:true},contactAuthorized:false,decision:{decision:'APPROVE_PHONE',customerId:x.customerId,phone:x.evidence.phone}};};
+ const all=await run(rows,send,()=>true,()=>{});assert.equal(all.approved.length,23);assert.equal(calls.length,23);
+ calls.length=0;const halted=await run(rows,async(url,opt)=>{if(calls.length===2)throw Error('persistence unknown');return send(url,opt);},()=>true,()=>{});
+ assert.equal(halted.approved.length,2);assert.equal(halted.unconfirmed.item.id,'t2');assert.equal(halted.notAttempted.length,20);
+ const stopped=await run(rows,send,()=>false,()=>{});assert.equal(stopped.notAttempted.length,23);
+ assert.match(source,/id="sbcResearchApproveBatch"/);
+ assert.match(source,/Identity review required · damaged CRM text/);
+});

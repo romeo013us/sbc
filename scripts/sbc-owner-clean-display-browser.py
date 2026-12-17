@@ -19,6 +19,9 @@ FIXTURE="""<!doctype html><html><head><meta charset="utf-8"></head><body>
 <button class="nav-item" data-view="customers">Customers</button>
 <button class="nav-item" data-view="acquisition">Acquisition</button>
 <button class="nav-item" data-view="training">Training</button>
+<button class="nav-item" data-view="leadresearch">Lead Research</button>
+<button class="nav-item" data-view="tasks">Tasks</button>
+<button class="nav-item" data-view="marketing">Marketing</button>
 </div></details></nav><div class="sidebar-bottom"><button id="logoutBtn">Sign out</button></div></aside>
 <main><header class="topbar"><div class="top-actions">
 <button id="sbc-revenue-today-owner">Revenue today</button>
@@ -53,7 +56,15 @@ def run(browser,viewport):
     page.add_style_tag(content=(ROOT/'public/sbc-command-center-focus-v1.css').read_text()+STYLE)
     page.add_script_tag(path=str(JS))
     page.wait_for_function("document.documentElement.dataset.sbcOwnerClean==='true'")
-    assert page.locator('#sbcFocusNav > button').count()==8
+    assert page.locator('#sbcFocusNav > button').count()==10
+    for view in ['leadresearch','tasks','marketing']:
+        assert page.locator('#sbcFocusNav > [data-view="'+view+'"]').count()==1
+    assert page.locator('#sbcAdvancedNav [data-view="acquisition"]').count()==1
+    page.evaluate("window.state.view='leadresearch';window.openResearchRecovery360=()=>window.researchOpened=true;window.dispatchEvent(new Event('sbc:view-rendered'))")
+    page.get_by_role('button',name='Import repaired leads').click()
+    assert page.evaluate('window.researchOpened') is True
+    page.evaluate("window.state.view='dashboard';window.dispatchEvent(new Event('sbc:view-rendered'))")
+    assert page.locator('#sbcOwnerResearchActions').count()==0
     assert page.locator('#sbcProductionControlDashboard').is_visible()
     assert page.locator('#daily3').is_visible(), 'checkout must not be hidden by arbitrary action folding'
     assert page.evaluate('document.characterSet')=='UTF-8'
