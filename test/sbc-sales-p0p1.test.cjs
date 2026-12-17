@@ -412,3 +412,56 @@ test('renewal recovery retains overdue, contacted and unpriced services within t
  assert(!r.rows.some(x=>['foreign','other','future','closed'].includes(x.customerId)));
  assert.equal(r.rows.find(x=>x.customerId==='cold').type,'RESEARCHED_LEAD');
 });
+
+test('revenue lifecycle surfaces qualified accounts without an agreed next action before cold research',()=>{
+ const qualified=(id,extra={})=>customer(id,{status:'Qualified',leadIntelligence:{researchBrief:{websitePresence:'found',googleBusinessPresence:'found'}},...extra});
+ const customers=[qualified('warm'),qualified('interested',{status:'Interested'}),qualified('scheduled',{followUp:'2026-11-23'}),qualified('callback',{followUp:'2026-11-20'}),qualified('opted',{optedOut:true}),qualified('other',{assignedTo:'am2'}),qualified('foreign',{tenantId:2}),qualified('qa',{isTestRecord:true}),qualified('held',{salesQueueState:'phone_hold'}),customer('cold')];
+ const quotes=[{id:'sent',tenantId:1,customerId:'interested',status:'Sent',total:199,createdAt:'2026-11-20T14:00:00Z'}];
+ const r=projectActions({customers,quotes,actor:actors.am,tenantId:1,now:base});
+ assert.deepEqual(r.rows.map(x=>[x.customerId,x.type]),[['callback','DUE_CALLBACK'],['warm','QUALIFIED_REVIEW'],['cold','RESEARCHED_LEAD']]);
+ assert.equal(r.counts.qualifiedReview,1);
+ assert.equal(r.rows[1].outboundTriggered,false);
+ assert.equal(r.rows[1].offer.buyingIntentConfirmed,false);
+ assert.equal(r.safety.paidTransactions,false);
+});
+
+test('verified visibility gaps are surfaced as scoped advisory offers; unknown research, customers and suppressed accounts never become cold leads',()=>{
+ const lead=(id,websitePresence,googleBusinessPresence,extra={})=>customer(id,{leadIntelligence:{researchBrief:{websitePresence,googleBusinessPresence}},...extra});
+ const r=projectActions({actor:actors.am,tenantId:1,now:base,customers:[
+  lead('visibility','found','not_found'),lead('both','not_found','not_found'),
+  lead('unknown','found','not_checked'),lead('unchecked','not_checked','not_found'),
+  lead('unverified','found','not_found',{verificationStatus:'Unverified'}),
+  lead('customer','found','not_found',{status:'Customer'}),
+  lead('blocked','found','not_found',{doNotContact:true}),
+  lead('foreign','found','not_found',{tenantId:2})
+ ]});
+ assert.deepEqual(r.rows.map(x=>x.customerId),['both','visibility']);
+ for(const row of r.rows){
+  assert.equal(row.offer.play,'visibility');
+  assert.equal(row.offer.indicativePriceCents,9900);
+  assert.equal(row.offer.scopeOptions[0].catalogId,'quickstart');
+  assert.equal(row.offer.buyingIntentConfirmed,false);
+  assert.equal(row.offer.profitVerified,false);
+  assert.equal(row.outboundTriggered,false);
+ }
+ assert.equal(r.counts.newResearchLeads,2);
+ assert.equal(Object.values(r.counts).reduce((a,b)=>a+b,0),r.total);
+});
+
+test('revenue-first UI reuses permitted actions, prioritizes evidence, and mirrors both browser trees',()=>{
+ const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
+ for(const file of ['sbc-account-manager-v1.html','sbc-account-manager-v1.js','sbc-sales-command.html','sbc-sales-hiring-v1.js'])assert.equal(read('public/'+file),read('browser_public/'+file));
+ const html=read('public/sbc-account-manager-v1.html'),ui=read('public/sbc-account-manager-v1.js');
+ assert(html.indexOf('id="sbcAmTodayRevenueHost"')<html.indexOf('id="sbcAmTodaySummary"'));
+ assert.match(html,/id="sbcRevenueLifecycleGuide"/);
+ const method=ui.slice(ui.indexOf(' function renderExecutionDesk('),ui.indexOf(' function runExecutionAction('));
+ assert.match(method,/QUALIFIED_REVIEW/);assert.match(method,/PAYMENT_REVIEW:\['Review payment with owner','support'\]/);
+ assert.match(method,/CHECKOUT_RECOVERY:\['Review existing checkout','checkout'\]/);
+ assert.match(method,/restricted\?\['Contact restricted — internal review only','support'\]/);
+ assert(!method.includes('fetch('));assert(!method.includes('localStorage'));
+ const owner=read('public/sbc-sales-hiring-v1.js');
+ assert.match(owner,/api\/sbc\/sales\/actions\/today\?limit=1/);
+ assert.match(owner,/metrics\.reduce/);
+ assert.match(owner,/Missing values are not zero/);
+ assert.match(read('public/sbc-sales-command.html'),/id="commercialLifecycleRows"/);
+});

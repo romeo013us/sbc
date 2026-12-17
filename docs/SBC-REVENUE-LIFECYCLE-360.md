@@ -1,0 +1,68 @@
+# SBC Revenue Lifecycle 360 — selling and customer delivery
+Date: 2026-12-17. Source candidate for the existing Command Center release path.
+
+## Operating objective
+Put 90% of the owner's working attention into customer acquisition, conversion, onboarding and fulfillment; reserve 10% for maintenance. This is an operating decision, not a timer or a claim of revenue. The existing sales, permissions, payment, checkout, proof and delivery systems remain the source of truth. No new CRM, shopping cart, telephony, billing processor, automated outreach, or database migration.
+
+## Benchmark patterns applied to SBC
+These are patterns to adapt, not assertions about competitors' confidential internal processes.
+
+| Pattern | SBC implementation |
+|---|---|
+| GoDaddy: clear packaged choices, guided product selection, direct or assisted buying | Existing product playbook, approved price/scope, existing Square checkout or reseller-cart handoff |
+| Salesforce: one account, evidence-based opportunity stages and accountable follow-up | Scoped My Day priorities, Account 360 records, follow-up and quote request |
+| Wix: show the intended outcome before purchase | Existing private website preview or approved product demonstration; no nonexistent preview claims |
+| Vistaprint: guided configuration, artwork proof and order delivery | Existing print intake, approved proof, fulfillment review and status |
+| Subscription platforms: onboarding, useful first outcome and renewal | Customer Journey and existing service renewal records; never charge or renew silently |
+
+## Work the queue in its existing server priority order
+1. Reconcile uncertain payment evidence; no duplicate payment request.
+2. Review inbound checkout, quote, callback and information requests.
+3. Review past meetings and due callbacks.
+4. Recover legitimate checkout and quote opportunities; prepare confirmed meetings.
+5. Qualified / interested accounts with no agreed next step: review actual history and record a scheduled next step or scoped quote request. A CRM status alone does not confirm purchase intent.
+6. Review service renewals and then researched prospects. Use verified research as context, not proof of buying intent. A missing profile means a verified search failed to locate it, not that no profile exists.
+
+An active AM opens My Day, then the account. The lifecycle panel recommends a next action using the latest scoped queue; use the expandable journey for other approved tools. The owner opens Sales Command → Commercial Execution to see distinct queue counts, including qualified follow-ups. Missing or inconsistent evidence is reported as unavailable. Existing tenant/assignment/permission rules still govern both views.
+
+## Standard customer journey
+| Step | Staff action | Evidence to leave in the existing system |
+|---|---|---|
+| Attract | Target relevant businesses, existing inbound requests, or referrals | Source, business, channel permission, research |
+| Discover | Confirm the decision maker; ask about current process, outcome, budget, timeline | Specific need, notes, actual conversation outcome |
+| Recommend | Select a single primary solution; give approved alternatives only if needed | Product and agreed scope |
+| Demonstrate | Approved private concept, Office Box workflow, relevant print example or reseller product explanation | Appointment, approved demo/proof; no speculative claims |
+| Agree | Confirm deliverables, exclusions, one-time and recurring fees and next step | Scoped quote request/accepted quote or permitted published package |
+| Pay | Use existing account-linked Square checkout or authorized reseller cart; customer pays securely | Provider-backed payment/receipt and corresponding order; checkout open or clicked is not payment |
+| Onboard | Confirm intake, consent, requirements and agreed delivery date | Customer Journey intake and task ownership |
+| Fulfill | Use existing production and proof gates; confirm customer approval where required | QA, approval, delivery evidence |
+| Retain | Confirm satisfaction, review eligible service renewal, ask for referral when appropriate | Follow-up, service status, renewal review |
+
+### Product-specific paths
+- Website: approved Starter / Custom scope, domain ownership, content, hosting/SSL terms, preview, checkout, intake, QA, customer proof approval and delivery. Existing published fixed-price flow uses the signed website bridge for the approved $199/$499 packages.
+- Visibility: $99 approved quickstart is indicative, not a binding quote; verify profile eligibility and existing ownership, agree scope, then use the approved quote/published checkout. Never promise placement or reviews.
+- Office Box: discover lost leads or missed follow-ups; demonstrate an existing workflow with synthetic examples; confirm the actual plan, usage limits, ongoing fees, onboarding and support; use the existing authorized Office Box purchase/onboarding path. Do not infer payment or activation from an AM quote. No new cross-product billing integration in this release.
+- Print/signage: confirm quantity, dimensions, material, design, delivery and actual vendor costs; get scoped quote, then payment, artwork proof approval where required, authorized vendor submission, and confirmed delivery. Never order based on a verbal yes alone.
+- Domains/hosting/email: confirm availability, customer account ownership, approved reseller pricing and recurring terms; use existing reseller-cart delegation/checkout. Never collect passwords or payment-card data in CRM notes. Record verified account/service handoff and renewal date.
+
+### Selling cadence
+- Start: payment/inbound/overdue callback review and daily collected-revenue goal.
+- Selling blocks: callbacks and warm conversations first, then targeted prospecting. Each meaningful conversation gets a disposition and agreed next action. Address contact/language barriers in research handoff, not by guessing.
+- Midday: inspect qualified accounts, outstanding accepted quotes, demos and callbacks.
+- End: reconcile provider evidence, review delivery ownership and plan the next day's follow-ups. Track attempts, connects, qualified conversations, demonstrations, quotes, verified collected revenue, and completed deliveries separately. Open order values, projected margin and quotes are not paid sales.
+- Owner: focus coaching on bottlenecks and verify checkout/fulfillment exceptions. Do not expand the team based solely on lead counts or unverified order totals.
+
+## Acceptance / release
+Run the staged release workflow, inspect the source and artifact receipts, then preview the exact certified commit from a-sbc-master. Do not alter release identity checksums manually. The protected read-only GoDaddy preview is appropriate for UI/navigation inspection, not for proving production mutations.
+
+Use isolated staging with synthetic contacts and sandbox payment credentials:
+- Owner sees complete scoped counts; AM sees only authorized accounts. Suppression and opt-out stay in force.
+- Qualified lead with an agreed future callback does not reappear as new prospecting. An unworked qualified lead is recommended without inferred buying intent.
+- Research offer shown only for verified explicit gaps; unknown data does not trigger a fabricated recommendation.
+- Customer requests quote or callback → staff records scope → approved checkout opens.
+- Verify unpaid, canceled, duplicate and uncertain captures do not start fulfillment; valid provider capture triggers the existing order-linked delivery process exactly once.
+- Confirm product-specific intake, proof, delivery, customer portal and service handoff.
+- Verify mobile and desktop navigation; verify owner and AM roles with dummy accounts; confirm existing telephony works without changing its controls.
+- Public sbcmia.com PHP deployment, sbcwebsites.com reseller store, and Office Box application's own payment/onboarding must be independently checked with their current live sources and isolated test environments. The November installation guide documents the existing bridge; this PR does not replace those separate applications.
+
+No live customer contact, provider charges, vendor orders, database writes, or deployment are part of these source changes.

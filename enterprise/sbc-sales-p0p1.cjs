@@ -91,6 +91,14 @@ function revenueOffer(c){
    discoveryQuestions:['What would you like a new website to help your business accomplish?','Would one page meet your needs, or do separate services require multiple pages?','Do you already own a domain and have hosting or professional email?','Which information, images and contact options should be included?'],
    requiresScopeAndPriceReview:true,buyingIntentConfirmed:false,profitVerified:false};
  }
+ if(verified&&r.googleBusinessPresence==='not_found'&&['found','not_found'].includes(r.websitePresence)){
+  const item=canonicalOffer('quickstart');
+  return {play:'visibility',suggestedPackage:item.name,indicativePriceCents:item.price*100,
+   reason:'Verified research did not find a Google Business Profile. Confirm whether one exists and whether the business is eligible before recommending visibility services.',
+   scopeOptions:[{catalogId:item.id,title:item.name,priceCents:item.price*100,requiresScopeReview:true,fit:'Business profile setup or cleanup and agreed branding support; no website included.'}],
+   discoveryQuestions:['How do local customers find and contact your business?','Do you already have or manage a Google Business Profile?','Is your business eligible for a profile and who can authorize access?','What business information and marketing materials need updating?'],
+   requiresScopeAndPriceReview:true,buyingIntentConfirmed:false,profitVerified:false};
+ }
  return {play:'review',suggestedPackage:null,indicativePriceCents:null,reason:'Review the customer request and verified evidence before selecting an offer.',requiresScopeAndPriceReview:true,buyingIntentConfirmed:false,profitVerified:false};
 }
 // Count recorded CRM call outcomes, not dials, deals, cash or employee payroll.
@@ -185,6 +193,7 @@ function recoveryCandidates(c,orders,quotes,renewals,tid,n){
 }
 function demoBrief(c){
  const offer=revenueOffer(c);
+ if(offer.play==='visibility')return {previewVerified:false,suggestedPriceCents:offer.indicativePriceCents,checklist:['Confirm the actual profile search, business eligibility and authorized representative.','Review the existing profile or agreed setup scope; never promise placement or rankings.','Show approved examples only; review pricing, proof and ownership with the customer.'],automaticGeneration:false};
  return {previewVerified:false,suggestedPriceCents:offer.indicativePriceCents,checklist:['Review owner-approved research and the confirmed appointment.','Confirm the customer’s needs, contact information and scope.','Open the existing private website studio; verify an actual preview before saying a website exists.','Review the package terms, hosting and SSL with the customer.'],automaticGeneration:false};
 }
 function projectActions({customers=[],appointments=[],callLogs=[],orders=[],quotes=[],renewals=[],actor,tenantId:tid,now=new Date().toISOString(),limit=80}={}){
@@ -210,25 +219,35 @@ function projectActions({customers=[],appointments=[],callLogs=[],orders=[],quot
   if(due){rows.push({...base,type:'DUE_CALLBACK',priority:1,dueAt:due,appointmentId:'',title:'Due callback',nextAction:'Review prior notes, permissions and suppression before a manual follow-up.'});continue;}
   const recovery=recoveryCandidates(c,orders,quotes,renewals,tid,n);
   if(recovery&&recovery.priority<2){rows.push({...base,...recovery});continue;}
-  if(future&&isoDate(future.startAt)<=n+48*3600000){rows.push({...base,type:'MEETING_PREP',priority:2,dueAt:future.startAt,appointmentId:String(future.id),title:'Prepare upcoming 10-minute Zoom',nextAction:'Prepare the approved private website concept and confirm the real meeting link.',demoBrief:demoBrief(c)});continue;}
+  if(future&&isoDate(future.startAt)<=n+48*3600000){rows.push({...base,type:'MEETING_PREP',priority:2,dueAt:future.startAt,appointmentId:String(future.id),title:'Prepare upcoming 10-minute Zoom',nextAction:'Prepare the relevant approved demonstration or discovery brief and confirm the real meeting link.',demoBrief:demoBrief(c)});continue;}
   if(recovery){rows.push({...base,...recovery});continue;}
   // Verified research gaps are outreach opportunities, NOT evidence of purchase intent.
   const research=c.leadIntelligence?.researchBrief||{};
   const verified=['Sales Ready','Verified'].includes(String(c.verificationStatus||''))&&c.researchRejected!==true;
-  const websiteGap=research.websitePresence==='not_found';
-  const googlePresence=research.googleBusinessPresence==='found';
   const hasScheduledFollowUp=Boolean(last?.followUpAt||last?.callbackAt||c.followUpAt||c.followUp||c.nextFollowUp);
   const canProspect=!hasScheduledFollowUp&&!future&&(!c.salesQueueState||['new','retry'].includes(c.salesQueueState))&&
    !(Date.parse(c.salesNextAttemptAt)>n)&&!(Date.parse(c.websiteSalesBadNumberUntil)>n);
   // Do not reclassify customers with existing commercial evidence as cold leads.
   const hasCommercialEvidence=renewals.some(r=>sameTenant(r,tid)&&String(r.customerId??r.customer_id)===String(c.id))||quotes.some(q=>sameTenant(q,tid)&&String(q.customerId??q.customer_id)===String(c.id)&&['Sent','Won'].includes(q.status))||orders.some(o=>sameTenant(o,tid)&&String(o.customerId??o.customer_id)===String(c.id)&&!REVENUE_TRUTH.isQaOrder(o,c)&&!REVENUE_GATE.isSystemTestOrder(o)&&!REVENUE_GATE.isProtectedLaunchQaOrder(o));
-  if(canProspect&&!hasCommercialEvidence&&verified&&websiteGap&&googlePresence){rows.push({...base,contactVerified:research.ownerContactVerified===true,type:'RESEARCHED_LEAD',priority:3,dueAt:'',appointmentId:'',title:'Research-backed website opportunity',nextAction:'Review evidence and calling permissions; make a manual discovery call. Buying intent is not confirmed.'});}
+  // Keep warmer qualified conversations visible even when research has no public website gap.
+  // Neither status nor a suggested solution confirms purchase intent or authorizes contact.
+  const stage=String(c.status||'').trim().toLowerCase();
+  if(canProspect&&!hasCommercialEvidence&&['qualified','interested'].includes(stage)){
+   rows.push({...base,type:'QUALIFIED_REVIEW',priority:2.3,dueAt:'',appointmentId:'',title:'Qualified account needs a next step',
+    nextAction:'Review the actual discussion and permission. Confirm the decision maker, need, timing and budget; record an agreed follow-up or prepare a scoped quote request. Do not infer acceptance.'});
+   continue;
+  }
+  if(canProspect&&!hasCommercialEvidence&&verified&&['lead','prospect','new','new lead'].includes(stage)&&['website','visibility'].includes(base.offer.play)){
+   rows.push({...base,contactVerified:research.ownerContactVerified===true,type:'RESEARCHED_LEAD',priority:3,dueAt:'',appointmentId:'',
+    title:base.offer.play==='visibility'?'Research-backed visibility opportunity':'Research-backed website opportunity',
+    nextAction:'Review evidence and calling permissions; make a manual discovery call. Buying intent is not confirmed.'});
+  }
  }
  rows.sort((a,b)=>a.priority-b.priority||String(a.dueAt||'').localeCompare(String(b.dueAt||''))||Number(b.contactVerified===true)-Number(a.contactVerified===true)||a.businessName.localeCompare(b.businessName)||a.customerId.localeCompare(b.customerId));
  const capped=Math.max(1,Math.min(200,Number(limit)||80));
  return {ok:true,generatedAt:new Date(n).toISOString(),total:rows.length,rows:rows.slice(0,capped),
   salesDna:salesDnaFor(permitted,callLogs,tid,n),closingOffers:closingOffers(),captureSummary:financial.captureSummary,
-  counts:{checkoutRecovery:rows.filter(x=>x.type==='CHECKOUT_RECOVERY').length,quoteRecovery:rows.filter(x=>x.type==='QUOTE_RECOVERY').length,renewalReview:rows.filter(x=>x.type==='RENEWAL_REVIEW').length,paymentReviews:rows.filter(x=>x.type==='PAYMENT_REVIEW').length,inboundReviews:rows.filter(x=>x.type==='INBOUND_REVIEW').length,meetingReviews:rows.filter(x=>x.type==='MEETING_REVIEW').length,dueCallbacks:rows.filter(x=>x.type==='DUE_CALLBACK').length,meetingPrep:rows.filter(x=>x.type==='MEETING_PREP').length,newResearchLeads:rows.filter(x=>x.type==='RESEARCHED_LEAD').length},
+  counts:{checkoutRecovery:rows.filter(x=>x.type==='CHECKOUT_RECOVERY').length,quoteRecovery:rows.filter(x=>x.type==='QUOTE_RECOVERY').length,renewalReview:rows.filter(x=>x.type==='RENEWAL_REVIEW').length,paymentReviews:rows.filter(x=>x.type==='PAYMENT_REVIEW').length,inboundReviews:rows.filter(x=>x.type==='INBOUND_REVIEW').length,meetingReviews:rows.filter(x=>x.type==='MEETING_REVIEW').length,dueCallbacks:rows.filter(x=>x.type==='DUE_CALLBACK').length,meetingPrep:rows.filter(x=>x.type==='MEETING_PREP').length,newResearchLeads:rows.filter(x=>x.type==='RESEARCHED_LEAD').length,qualifiedReview:rows.filter(x=>x.type==='QUALIFIED_REVIEW').length},
   safety:{automaticOutreach:false,paidTransactions:false,notes:'Read-only suggested actions. Check real contact restrictions before any outreach.'}};
 }
 function safeMeetingLink(raw){try{const url=new URL(String(raw||'').trim());if(url.protocol!=='https:')return '';const h=url.hostname.toLowerCase();if(['zoom.us','us02web.zoom.us','us04web.zoom.us','meet.google.com','teams.microsoft.com'].includes(h)||h.endsWith('.zoom.us'))return url.href.slice(0,255)}catch{}return ''}
