@@ -907,38 +907,68 @@ jobs:
             echo "Master and GoDaddy were not advanced by candidate preparation." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          # Fast-forward ONLY if this exact source commit is still at branch HEAD.
-          # On an Actions rerun, a prior successful job may have ALREADY pushed
-          # the exact verified compiled release. Accept only an identical direct
-          # child with matching hashes/receipt/inventory; never overwrite newer work.
+          # Fast-forward ONLY if the tested source is still at canonical HEAD.
+          # A superseded run preserves its immutable verified ref but must never
+          # overwrite later source work or advance Preview to an obsolete build.
           remote=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
           if [ "$remote" = "$GITHUB_SHA" ]; then
-            git push origin "HEAD:refs/heads/$BRANCH"
-            echo "[SBC MASTER] Published verified compiled candidate to $BRANCH"
-          else
-            git fetch --quiet --no-tags --depth=2 origin "refs/heads/$BRANCH"
-            fetched=$(git rev-parse FETCH_HEAD)
-            test "$fetched" = "$remote" || { echo '[SBC MASTER] branch moved during verification; refusing to overwrite' >&2; exit 1; }
-            REMOTE_RELEASE_SHA="$remote" node - <<'NODE'
+            if git push origin "HEAD:refs/heads/$BRANCH"; then
+              echo "[SBC MASTER] Published verified compiled candidate to $BRANCH"
+            else
+              remote=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
+              test "$remote" != "$GITHUB_SHA" || { echo '[SBC MASTER] publication rejected with unchanged source' >&2; exit 1; }
+            fi
+          fi
+          if [ "$remote" != "$GITHUB_SHA" ]; then
+            if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
+              git fetch --quiet --no-tags --unshallow origin "refs/heads/$BRANCH"
+            else
+              git fetch --quiet --no-tags origin "refs/heads/$BRANCH"
+            fi
+            remote=$(git rev-parse FETCH_HEAD)
+            git merge-base --is-ancestor "$GITHUB_SHA" "$remote" || { echo '[SBC MASTER] branch diverged; refusing to overwrite' >&2; exit 1; }
+            disposition=$(REMOTE_RELEASE_SHA="$remote" node - <<'NODE'
           const assert=require('node:assert/strict'),fs=require('node:fs'),cp=require('node:child_process');
           const remote=process.env.REMOTE_RELEASE_SHA,source=process.env.GITHUB_SHA;
           assert.match(remote,/^[a-f0-9]{40}$/);
           const git=(...args)=>cp.execFileSync('git',args,{encoding:'utf8',maxBuffer:8*1024*1024});
-          assert.equal(git('rev-parse',remote+'^').trim(),source,
-            'Branch moved to another source/release; refusing to overwrite');
-          const files=['server.js','enterprise/v56150-revenue-autopilot.js','enterprise/sbc-unattended-notifications-v6504.cjs','public/app.js','browser_public/app.js','public/v10.js','browser_public/v10.js','SBC-FLAT-RELEASE-IDENTITY.json','SBC-STAGED-INVENTORY.json','SBC-DEPLOY-RECEIPT.json'];
-          for(const file of files){
-            assert.equal(git('show',remote+':'+file),fs.readFileSync(file,'utf8'),
-              'Previously published release differs from this exact verified ZIP: '+file);
+          // The caller has proved ancestry. Only a direct child can be this run's published release.
+          if(git('show','-s','--format=%P',remote).trim()!==source){
+            console.log('SUPERSEDED');
+          }else{
+            const remoteId=JSON.parse(git('show',remote+':SBC-FLAT-RELEASE-IDENTITY.json'));
+            const remoteReceipt=JSON.parse(git('show',remote+':SBC-DEPLOY-RECEIPT.json'));
+            if(remoteId.sourceCommit!==source&&remoteReceipt.sourceCommit!==source){
+              assert.equal(remoteId.sourceCommit,remoteReceipt.sourceCommit,'Inconsistent remote release identity');
+              console.log('SUPERSEDED');
+            }else{
+              assert.equal(remoteId.sourceCommit,source);
+              assert.equal(remoteReceipt.sourceCommit,source);
+              assert.equal(git('rev-parse',remote+'^{tree}').trim(),git('rev-parse','HEAD^{tree}').trim(),
+                'Previously published release differs from this exact verified ZIP');
+              const files=['server.js','enterprise/v56150-revenue-autopilot.js','enterprise/sbc-unattended-notifications-v6504.cjs','public/app.js','browser_public/app.js','public/v10.js','browser_public/v10.js','SBC-FLAT-RELEASE-IDENTITY.json','SBC-STAGED-INVENTORY.json','SBC-DEPLOY-RECEIPT.json'];
+              for(const file of files){
+                assert.equal(git('show',remote+':'+file),fs.readFileSync(file,'utf8'),
+                  'Previously published release differs from this exact verified ZIP: '+file);
+              }
+              const id=JSON.parse(fs.readFileSync('SBC-FLAT-RELEASE-IDENTITY.json','utf8'));
+              const receipt=JSON.parse(fs.readFileSync('SBC-DEPLOY-RECEIPT.json','utf8'));
+              assert.equal(id.sourceCommit,source);
+              assert.equal(receipt.sourceCommit,id.sourceCommit);
+              assert.equal(receipt.sourceFingerprint,id.sourceFingerprint);
+              assert.equal(receipt.artifactSha256,id.serverSha256);
+              console.log('IDENTICAL');
+            }
           }
-          const id=JSON.parse(fs.readFileSync('SBC-FLAT-RELEASE-IDENTITY.json','utf8'));
-          const receipt=JSON.parse(fs.readFileSync('SBC-DEPLOY-RECEIPT.json','utf8'));
-          assert.equal(id.sourceCommit,source);
-          assert.equal(receipt.sourceCommit,id.sourceCommit);
-          assert.equal(receipt.sourceFingerprint,id.sourceFingerprint);
-          assert.equal(receipt.artifactSha256,id.serverSha256);
-          console.log('[SBC MASTER] PASS: identical signed-off release already published; rerun is idempotent, no push needed');
           NODE
+            )
+            if [ "$disposition" = SUPERSEDED ]; then
+              echo "[SBC MASTER] Superseded by newer source; verified recovery ref retained. No master or Preview changes."
+              echo "Verified candidate $GITHUB_SHA was superseded by $remote. No deployment was performed." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            test "$disposition" = IDENTICAL
+            echo '[SBC MASTER] PASS: identical signed-off release already published; rerun is idempotent, no push needed'
           fi
           bash scripts/advance-verified-preview.sh "$GITHUB_SHA"
           echo "### GoDaddy GitHub Preview candidate" >> "$GITHUB_STEP_SUMMARY"

@@ -64,3 +64,34 @@ test('the stable Preview branch advances only to a canonical compiled release wi
   assert.equal(run('bash',[script,next]).status,0);
   assert.equal(advance(next).status,0);assert.equal(live(),second);
 });
+
+
+test('release publisher distinguishes a newer source commit from a corrupted same-source release',()=>{
+ const workflow=fs.readFileSync(path.join(__dirname,'../.github/workflows/sbc-v6606-staged-release.yml'),'utf8');
+ const start=workflow.indexOf("const assert=require('node:assert/strict'),fs=require('node:fs'),cp=require('node:child_process');",workflow.indexOf('# Fast-forward ONLY'));
+ const code=workflow.slice(start,workflow.indexOf('\n          NODE',start)).replace(/^          /gm,'');
+ const source='a'.repeat(40),remote='b'.repeat(40),old='c'.repeat(40);
+ const id={sourceCommit:source,sourceFingerprint:'f',serverSha256:'s'},receipt={sourceCommit:source,sourceFingerprint:'f',artifactSha256:'s'};
+ const local=f=>f.endsWith('IDENTITY.json')?JSON.stringify(id):f.endsWith('RECEIPT.json')?JSON.stringify(receipt):'runtime';
+ const run=(opts={})=>{
+  const output=[],git=(_cmd,args)=>{
+   if(args[0]==='show'&&args[1]==='-s')return opts.parent??source;
+   if(args[0]==='rev-parse')return args[1].startsWith('HEAD')?'tree':opts.tree??'tree';
+   const f=args[1].split(':')[1];
+   if(f.endsWith('IDENTITY.json'))return JSON.stringify({...id,sourceCommit:opts.id??source});
+   if(f.endsWith('RECEIPT.json'))return JSON.stringify({...receipt,sourceCommit:opts.receipt??source});
+   return opts.changed===f?'different runtime':'runtime';
+  };
+  const req=k=>k.includes('assert')?assert:k.includes('child_process')?{execFileSync:git}:{readFileSync:local};
+  new Function('require','process','console',code)(req,{env:{REMOTE_RELEASE_SHA:remote,GITHUB_SHA:source}},{log:v=>output.push(v)});
+  return output.at(-1);
+ };
+ assert.equal(run({id:old,receipt:old,changed:'public/app.js'}),'SUPERSEDED');
+ assert.equal(run({parent:old}),'SUPERSEDED');
+ assert.equal(run(),'IDENTICAL');
+ assert.throws(()=>run({tree:'different'}),/differs/);
+ assert.throws(()=>run({id:old}));
+ assert.throws(()=>run({changed:'public/app.js'}),/differs/);
+ assert.match(workflow,/git merge-base --is-ancestor "\$GITHUB_SHA" "\$remote"/);
+ assert.match(workflow,/if \[ "\$disposition" = SUPERSEDED \]; then[\s\S]*?exit 0[\s\S]*?bash scripts\/advance-verified-preview\.sh/);
+});

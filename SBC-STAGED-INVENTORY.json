@@ -2710,7 +2710,7 @@
     "test/sbc-staging-evidence.test.cjs": "93f5d7dfc015e1d65107ff97d50cb414d2dff9facaa073de2ed869202d203406",
     "test/sbc-static-private-paths.test.cjs": "d635386dea4baa69a02f4ca25005fe4d56358fc92db138838825358d0424d037",
     "test/sbc-twilio-voice-handlers.test.cjs": "9063193dfa5d55191ead21de83c9dff84e428bcb8a416881078aa1eec4f6d726",
-    "test/sbc-verified-ref.test.cjs": "16915bfa4efd9d1fdf4ded2be79520c06038de8a3cb1ec422b1861b9d2dbd55e",
+    "test/sbc-verified-ref.test.cjs": "6166a32461ab4dd1776e8b4701388b68154b9859ec811f633d57c525bd62ed01",
     "test/sbc-voice-dial-policy-compat.test.cjs": "1e7bfea3e23b726967264c6fe161bd60b295686dcfff7319c9f32717659664cc",
     "test/sbc-website-appointments.test.cjs": "27b2793d241f8b35ea21520da7a4818fc73f608df57fa88cb9b583b8490a2ef9",
     "test/sbc-website-call-desk.test.cjs": "3e60f9996e75a992af6f8c8aa87ff65803b2709b05743a022ae508bcfec80995",
