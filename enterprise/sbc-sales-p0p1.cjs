@@ -53,14 +53,17 @@ function latestMeeting(appointments,customer,tid){
  return (appointments||[]).filter(a=>sameTenant(a,tid)&&String(a.customerId)===String(customer.id)&&a.status==='Scheduled'&&Number.isFinite(isoDate(a.startAt)))
   .sort((a,b)=>isoDate(a.startAt)-isoDate(b.startAt));
 }
-function followUpDue(customer,latest,now){
+function followUpCommitment(customer,latest){
  const scheduled=customer.salesQueueState==='callback'?customer.salesNextAttemptAt:'';
  const best=[scheduled,latest?.followUpAt,latest?.callbackAt,customer.followUpAt,customer.followUp,customer.nextFollowUp]
   .map(value=>String(value||'').trim()).find(Boolean);
  if(!best)return '';
- if(/^\d{4}-\d{2}-\d{2}$/.test(best))return best<=etDay(now)?best:'';
- const due=dateAt(best);
- return due&&isoDate(due)<=now?due:'';
+ if(/^\d{4}-\d{2}-\d{2}$/.test(best))return Number.isFinite(isoDate(best))&&new Date(isoDate(best)).toISOString().slice(0,10)===best?best:'';
+ return dateAt(best);
+}
+function followUpDue(customer,latest,now){
+ const due=followUpCommitment(customer,latest);
+ return due&&(/^\d{4}-\d{2}-\d{2}$/.test(due)?due<=etDay(now):isoDate(due)<=now)?due:'';
 }
 // Approved storefront routes already used by the existing owner Payment Center.
 // This catalog does not create payment links, charge cards or infer payment.
@@ -172,10 +175,11 @@ function recoveryCandidates(c,orders,quotes,renewals,tid,n){
  if(pending)return {type:'CHECKOUT_RECOVERY',priority:1.25,dueAt:new Date(date(pending)).toISOString(),appointmentId:'',title:'Review pending checkout',nextAction:'Check existing Square order with the owner before contacting the customer. Never create a second checkout or assume it is unpaid at the provider.',paymentVerified:false};
  // A recorded accepted quote without a linked order is an internal owner review opportunity, not payment authority.
  const accepted=quotes.filter(q=>belongs(q)&&q.status==='Won'&&typeof q.id==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(q.id)&&quotes.filter(x=>sameTenant(x,tid)&&String(x.id)===String(q.id)).length===1&&validAmount(q.total)&&(!q.validUntil||(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(q.validUntil))?Number.isFinite(isoDate(q.validUntil))&&String(q.validUntil)>=etDay(n):isoDate(q.validUntil)>n))&&!tenantOrders.some(o=>String(o.quoteId||REVENUE_TRUTH.parseNotes(o).quoteId||'')===String(q.id))).sort((a,b)=>(date(a)||0)-(date(b)||0))[0];
- if(accepted&&!mine.some(o=>!REVENUE_TRUTH.isQaOrder(o,c)&&String(o.paymentStatus||'').trim().toUpperCase()==='PENDING'))return {type:'QUOTE_RECOVERY',priority:1.4,dueAt:Number.isFinite(date(accepted))?new Date(date(accepted)).toISOString():'',appointmentId:'',title:'Review accepted quote for checkout',nextAction:'Confirm the recorded acceptance and current scope, then use the existing checkout handoff for owner review. Do not assume payment or authorize fulfillment.',paymentVerified:false};
+ const hasPendingOrder=mine.some(o=>!REVENUE_TRUTH.isQaOrder(o,c)&&!REVENUE_GATE.isSystemTestOrder(o)&&!REVENUE_GATE.isProtectedLaunchQaOrder(o)&&String(o.paymentStatus||'').trim().toUpperCase()==='PENDING');
+ if(accepted&&!hasPendingOrder)return {type:'QUOTE_RECOVERY',priority:1.4,dueAt:Number.isFinite(date(accepted))?new Date(date(accepted)).toISOString():'',appointmentId:'',title:'Review accepted quote for checkout',nextAction:'Confirm the recorded acceptance and current scope, then use the existing checkout handoff for owner review. Do not assume payment or authorize fulfillment.',paymentVerified:false};
  // A linked order or ambiguous existing payment blocks quote recovery.
  const sent=quotes.filter(q=>belongs(q)&&q.status==='Sent'&&String(q.id||'').trim()&&quotes.filter(x=>sameTenant(x,tid)&&String(x.id)===String(q.id)).length===1&&validAmount(q.total)&&dueAge(q)&&(!q.validUntil||(/^\d{4}-\d{2}-\d{2}$/.test(String(q.validUntil))?String(q.validUntil)>=etDay(n):isoDate(q.validUntil)>n))&&!tenantOrders.some(o=>String(o.quoteId||REVENUE_TRUTH.parseNotes(o).quoteId||'')===String(q.id))).sort((a,b)=>date(a)-date(b))[0];
- if(sent)return {type:'QUOTE_RECOVERY',priority:1.5,dueAt:new Date(date(sent)).toISOString(),appointmentId:'',title:'Review existing sent quote',nextAction:'Confirm the existing scope, quote validity and customer permission. Do not treat a sent quote as accepted or paid.',paymentVerified:false};
+ if(sent&&!hasPendingOrder)return {type:'QUOTE_RECOVERY',priority:1.5,dueAt:new Date(date(sent)).toISOString(),appointmentId:'',title:'Review existing sent quote',nextAction:'Confirm the existing scope, quote validity and customer permission. Do not treat a sent quote as accepted or paid.',paymentVerified:false};
  const renewalReviews=[];
  for(const r of renewals){
   if(!belongs(r)||typeof r.id!=='string'||!r.id.trim()||renewals.filter(x=>sameTenant(x,tid)&&String(x.id)===String(r.id)).length!==1||RENEWAL_POLICY.isClosed(r.status)||!['UPCOMING','DUE','OVERDUE','CONTACTED','UPCOMING_OWNER_REVIEW','NEEDS_APPROVAL','FOLLOW_UP'].includes(String(r.status||'').trim().toUpperCase()))continue;
@@ -196,7 +200,15 @@ function demoBrief(c){
  if(offer.play==='visibility')return {previewVerified:false,suggestedPriceCents:offer.indicativePriceCents,checklist:['Confirm the actual profile search, business eligibility and authorized representative.','Review the existing profile or agreed setup scope; never promise placement or rankings.','Show approved examples only; review pricing, proof and ownership with the customer.'],automaticGeneration:false};
  return {previewVerified:false,suggestedPriceCents:offer.indicativePriceCents,checklist:['Review owner-approved research and the confirmed appointment.','Confirm the customer’s needs, contact information and scope.','Open the existing private website studio; verify an actual preview before saying a website exists.','Review the package terms, hosting and SSL with the customer.'],automaticGeneration:false};
 }
-function projectActions({customers=[],appointments=[],callLogs=[],orders=[],quotes=[],renewals=[],actor,tenantId:tid,now=new Date().toISOString(),limit=80}={}){
+const RECOVERY_FOCUS=Object.freeze({all:null,callbacks:['DUE_CALLBACK','QUALIFIED_REVIEW'],checkout:['CHECKOUT_RECOVERY','QUOTE_RECOVERY'],inbound:['INBOUND_REVIEW'],meetings:['MEETING_REVIEW','MEETING_PREP'],renewals:['RENEWAL_REVIEW'],payment:['PAYMENT_REVIEW'],research:['RESEARCHED_LEAD']});
+function revenueSelection(focus,offset,limit){
+ if(typeof focus!=='string'||!Object.hasOwn(RECOVERY_FOCUS,focus))throw Error('INVALID_REVENUE_FOCUS');
+ const integer=(value,max)=>{if(!['number','string'].includes(typeof value)||!/^\d+$/.test(String(value))||!Number.isSafeInteger(Number(value))||Number(value)>max)throw Error('INVALID_REVENUE_PAGE');return Number(value);};
+ const start=integer(offset,1000000),size=integer(limit,200);
+ if(size<1)throw Error('INVALID_REVENUE_PAGE');
+ return {focus,offset:start,limit:size};
+}
+function projectActions({customers=[],appointments=[],callLogs=[],orders=[],quotes=[],renewals=[],actor,tenantId:tid,now=new Date().toISOString(),limit=80,focus='all',offset=0}={}){
  const n=isoDate(now);if(!Number.isFinite(n))throw Error('INVALID_NOW');
  const permitted=authorizedCustomers({customers,actor,tenantId:tid});const rows=[];
  const financial=financialProjection(orders,customers,permitted,tid,n);
@@ -209,7 +221,10 @@ function projectActions({customers=[],appointments=[],callLogs=[],orders=[],quot
   const outcome=String(last?.outcome||last?.kind||'').trim().replace(/_/g,' ');
   if(DO_NOT_CONTACT.test(outcome)||/^spanish callback needed$/i.test(outcome))continue;
   const meetings=latestMeeting(appointments,c,tid),past=meetings.find(a=>isoDate(a.endAt||a.startAt)<n-60*60*1000),future=meetings.find(a=>isoDate(a.startAt)>=n);
-  const base={customerId:String(c.id),businessName:String(c.businessName||c.contactName||'Business').slice(0,140),assignedTo:String(c.assignedTo||c.assigned_to||''),outboundTriggered:false,offer:revenueOffer(c)};
+  const commitment=followUpCommitment(c,last);
+  const upcomingCommitment=commitment&&!followUpDue(c,last,n)?commitment:'';
+  const base={customerId:String(c.id),businessName:String(c.businessName||c.contactName||'Business').slice(0,140),assignedTo:String(c.assignedTo||c.assigned_to||''),outboundTriggered:false,offer:revenueOffer(c),
+   ...(upcomingCommitment?{scheduledFollowUp:upcomingCommitment,contactBeforeCommitmentAuthorized:false}:{})};
   const paymentReviewCount=financial.needsReview.get(String(c.id))||0;
   if(paymentReviewCount){rows.push({...base,type:'PAYMENT_REVIEW',priority:-5,dueAt:'',appointmentId:'',title:'Reconcile payment evidence',nextAction:'Internal review only. Check the existing payment record with the owner; do not request another payment or release fulfillment.',paymentReviewCount});continue;}
   const inbound=inboundReview(c,n);
@@ -243,9 +258,16 @@ function projectActions({customers=[],appointments=[],callLogs=[],orders=[],quot
     nextAction:'Review evidence and calling permissions; make a manual discovery call. Buying intent is not confirmed.'});
   }
  }
+ for(const row of rows)if(row.scheduledFollowUp&&row.contactBeforeCommitmentAuthorized===false)row.nextAction+=' Internal review only before the recorded future follow-up; honor the agreed commitment.';
  rows.sort((a,b)=>a.priority-b.priority||String(a.dueAt||'').localeCompare(String(b.dueAt||''))||Number(b.contactVerified===true)-Number(a.contactVerified===true)||a.businessName.localeCompare(b.businessName)||a.customerId.localeCompare(b.customerId));
- const capped=Math.max(1,Math.min(200,Number(limit)||80));
- return {ok:true,generatedAt:new Date(n).toISOString(),total:rows.length,rows:rows.slice(0,capped),
+ const page=revenueSelection(focus,offset,limit),types=RECOVERY_FOCUS[page.focus];
+ const eligible=types?rows.filter(row=>types.includes(row.type)):rows;
+ // Scope and rank BEFORE filtering and paging. Counts are always the full authorized
+ // snapshot; selection counts only the chosen work queue, never forecast revenue.
+ const start=Math.min(page.offset,eligible.length),selected=eligible.slice(start,start+page.limit);
+ return {ok:true,generatedAt:new Date(n).toISOString(),total:rows.length,rows:selected,
+  selection:{focus:page.focus,offset:start,limit:page.limit,matched:eligible.length,returned:selected.length,hasMore:start+selected.length<eligible.length},
+  primaryRows:page.focus==='all'&&start===0?selected.slice(0,30):rows.slice(0,30),
   salesDna:salesDnaFor(permitted,callLogs,tid,n),closingOffers:closingOffers(),captureSummary:financial.captureSummary,
   counts:{checkoutRecovery:rows.filter(x=>x.type==='CHECKOUT_RECOVERY').length,quoteRecovery:rows.filter(x=>x.type==='QUOTE_RECOVERY').length,renewalReview:rows.filter(x=>x.type==='RENEWAL_REVIEW').length,paymentReviews:rows.filter(x=>x.type==='PAYMENT_REVIEW').length,inboundReviews:rows.filter(x=>x.type==='INBOUND_REVIEW').length,meetingReviews:rows.filter(x=>x.type==='MEETING_REVIEW').length,dueCallbacks:rows.filter(x=>x.type==='DUE_CALLBACK').length,meetingPrep:rows.filter(x=>x.type==='MEETING_PREP').length,newResearchLeads:rows.filter(x=>x.type==='RESEARCHED_LEAD').length,qualifiedReview:rows.filter(x=>x.type==='QUALIFIED_REVIEW').length},
   safety:{automaticOutreach:false,paidTransactions:false,notes:'Read-only suggested actions. Check real contact restrictions before any outreach.'}};
@@ -285,7 +307,7 @@ function register(app,{auth,requireTenant,db,save,writerReady=()=>false,id,now=(
  const getAppointment=(aid,actor,tid)=>{const a=(db.appointments||[]).find(x=>String(x.id)===String(aid)&&sameTenant(x,tid));const c=a&&getCustomer(a.customerId,actor,tid);return c?{a,c}:null};
  const unavailable=(res)=>res.status(423).json({ok:false,code:'WRITER_UNAVAILABLE'});
  const respondError=(res,e)=>{const code=String(e?.message||e);return res.status(/UNEXPECTED_FIELD|INVALID_|CUSTOMER_REQUIRED|APPOINTMENT_MUST/.test(code)?400:503).json({ok:false,code})};
- app.get('/api/sbc/sales/actions/today',auth,(req,res)=>{const tid=scope(req,res);if(!tid)return;res.set('Cache-Control','private, no-store');try{res.json(projectActions({customers:db.customers||[],appointments:db.appointments||[],callLogs:db.callLogs||[],orders:db.orders||[],quotes:db.quotes||[],renewals:db.renewals||[],actor:req.user,tenantId:tid,now:now(),limit:req.query.limit||80}))}catch(e){respondError(res,e)}});
+ app.get('/api/sbc/sales/actions/today',auth,(req,res)=>{const tid=scope(req,res);if(!tid)return;res.set('Cache-Control','private, no-store');try{res.json(projectActions({customers:db.customers||[],appointments:db.appointments||[],callLogs:db.callLogs||[],orders:db.orders||[],quotes:db.quotes||[],renewals:db.renewals||[],actor:req.user,tenantId:tid,now:now(),limit:req.query.limit??80,focus:req.query.focus??'all',offset:req.query.offset??0}))}catch(e){respondError(res,e)}});
  // Advisory only: this endpoint never authorizes checkout or exposes internal supplier costs.
  app.get('/api/sbc/sales/profit-preview',auth,async(req,res)=>{
   const tid=scope(req,res);if(!tid)return;
