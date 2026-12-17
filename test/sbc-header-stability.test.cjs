@@ -65,6 +65,6 @@ test('cleanup promotes existing research and task destinations and preserves all
  const js=read(files[0]),html=read('public/index.html');
  assert.match(js,/move\('leadresearch',main,team\)/);assert.match(js,/move\('tasks',main,team\)/);
  assert.match(js,/ownerNavSlots\.forEach\(function\(anchor,node\)/);
- assert.match(html,/sbc-command-center-focus-v1\.js\?v=20261217-master-workspace-cleanup/);
+ assert.match(html,/sbc-command-center-focus-v1\.js\?v=20261126-owner-clean[^"']*-20261217-master-workspace-cleanup/);
  assert.equal(html,read('browser_public/index.html'));
 });
