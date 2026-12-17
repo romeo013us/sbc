@@ -10,6 +10,7 @@ const REVENUE_TRUTH=require('./sbc-revenue-reporting-truth-v66142.cjs');
 const PAYMENT=require('./v6640-payment-evidence.cjs');
 const RENEWAL_POLICY=require('./sbc-package-renewals-v20261115.cjs');
 const REVENUE_GATE=require('./v56134-god-tier-revenue.js');
+const FULFILLMENT_REVIEW=require('./sbc-am-fulfillment-review-v1.cjs');
 const snapshot=v=>JSON.parse(JSON.stringify(v||[]));
 const VALID_ROLES=new Set(['owner','account_manager']);
 const DO_NOT_CONTACT=/^(?:dnc|do not call|do not contact|not interested|opt.?out|unsubscribe|lost|bad number|wrong number)$/i;
@@ -156,7 +157,50 @@ function financialProjection(orders,customers,permitted,tid,n){
   }
  }
  if(!Number.isSafeInteger(capturedCents))throw Error('REVENUE_TOTAL_OUT_OF_RANGE');
- return {needsReview,captureSummary:{windowDays:14,orderCount,capturedCents,products:[...products.values()].sort((a,b)=>b.capturedCents-a.capturedCents||a.product.localeCompare(b.product)).slice(0,10),bankSettlementVerified:false,profitVerified:false,basis:'Reconciled SBC-recorded Square capture metadata for currently authorized accounts; not bank settlement, profit or individual sales attribution.'}};
+ return {needsReview,paidOrders:paid,captureSummary:{windowDays:14,orderCount,capturedCents,products:[...products.values()].sort((a,b)=>b.capturedCents-a.capturedCents||a.product.localeCompare(b.product)).slice(0,10),bankSettlementVerified:false,profitVerified:false,basis:'Reconciled SBC-recorded Square capture metadata for currently authorized accounts; not bank settlement, profit or individual sales attribution.'}};
+}
+// Customer Retention 360: project an existing, due aftercare task, not a new
+// subscription or a representation that the customer's satisfaction was confirmed.
+function aftercareCandidates({orders,tasks,paidOrders,tid,n,actor}){
+ const scoped=orders.filter(o=>o&&sameTenant(o,tid)),providerOrders=new Map(),taskIds=new Map(),linked=new Map(),result=new Map();
+ const increment=(map,k)=>{if(k)map.set(k,(map.get(k)||0)+1);};
+ for(const o of scoped)increment(providerOrders,PAYMENT.proofFields(o).order);
+ for(const t of tasks){
+  if(!t||!sameTenant(t,tid))continue;
+  increment(taskIds,String(t.id||'').trim());
+  const key=String(t.journeyTaskKey||''),native=key.startsWith('handoff:')?key.slice(8):'',production=String(t.productionFollowUp?.orderId||'');
+  for(const orderId of new Set([native,production].filter(Boolean))){const rows=linked.get(orderId)||[];rows.push(t);linked.set(orderId,rows);}
+ }
+ for(const o of scoped){
+  if(!paidOrders.has(o)||!o.id||!o.customerId||o.testMode===true||o.sbcTest===true)continue;
+  const proof=PAYMENT.proofFields(o),captured=isoDate(proof.completedAt);
+  if(providerOrders.get(proof.order)!==1||!Number.isFinite(captured)||captured>n||/^(?:cancelled|canceled|refunded|voided|chargeback|charged_back)$/i.test(String(o.paymentStatus||'').trim()))continue;
+  const plan=REVENUE_TRUTH.parseNotes(o).customerJourney;
+  if(plan?.status!=='Delivered')continue;
+  try{const u=new URL(plan.deliveryUrl);if(u.protocol!=='https:'||u.username||u.password)continue;}catch{continue;}
+  const reviewTasks=linked.get(String(o.id))||[];
+  if(reviewTasks.length!==1)continue;
+  const t=reviewTasks[0],due=isoDate(t.dueAt),taskId=String(t.id||'').trim();
+  if(!taskId||taskIds.get(taskId)!==1||!['open','pending','in progress'].includes(String(t.status||'').trim().toLowerCase())||!Number.isFinite(due)||due>n||
+   (actor.role==='account_manager'&&String(t.assignedTo)!==String(actor.id))||
+   (t.productionFollowUp?.orderId&&String(t.productionFollowUp.orderId)!==String(o.id))||
+   (String(t.journeyTaskKey||'').startsWith('handoff:')&&t.journeyTaskKey!=='handoff:'+o.id))continue;
+  const evidence=FULFILLMENT_REVIEW.review({order:o,tenantId:Number(tid),paid:true,qa:false,plan,tasks:reviewTasks,now:n});
+  if(evidence.status!=='DELIVERY_EVIDENCE_REVIEW'||evidence.followupStatus!=='OVERDUE')continue;
+  const delivered=isoDate(plan.steps.at(-1).at);
+  if(delivered<captured||due<delivered)continue;
+  const row={orderId:String(o.id),taskId,product:String(o.product||'Delivered service').trim().slice(0,120)||'Delivered service',playbook:plan.playbook,dueAt:new Date(due).toISOString(),deliveredAt:new Date(delivered).toISOString()};
+  const rows=result.get(String(o.customerId))||[];rows.push(row);result.set(String(o.customerId),rows);
+ }
+ return result;
+}
+function aftercareAction(c,rows){
+ if(!rows?.length||/\b(?:do not contact|do not call|unsubscribe|opt[ -]?out)\b/i.test([c.notes,c.accountNotes,c.followUp].filter(v=>typeof v==='string').join(' ')))return null;
+ const ordered=[...rows].sort((a,b)=>a.dueAt.localeCompare(b.dueAt)||a.orderId.localeCompare(b.orderId)),first=ordered[0];
+ const productGuidance={website:'If appropriate, review the existing website care, hosting or visibility needs.',print:'If appropriate, ask whether a repeat print order or related marketing materials would help.',service:'If appropriate, review the existing service renewal or a relevant add-on.'}[first.playbook];
+ return {type:'CUSTOMER_AFTERCARE',priority:2.4,dueAt:first.dueAt,appointmentId:'',title:'Review delivered order & customer satisfaction',
+  nextAction:'Review the existing aftercare task for '+first.product+'. Confirm satisfaction and resolve outstanding issues first; record the actual outcome. '+productGuidance+' Discuss optional paid support or a referral only with permission and confirmed scope. No automatic contact, renewal or charge.',
+  aftercare:{...first,openReviews:ordered.length,satisfactionVerified:false,contactAuthorized:false,automaticCharge:false},paymentVerified:true};
 }
 // Internal follow-up only: neither a pending checkout nor a renewal is permission to collect.
 function recoveryCandidates(c,orders,quotes,renewals,tid,n){
@@ -200,7 +244,7 @@ function demoBrief(c){
  if(offer.play==='visibility')return {previewVerified:false,suggestedPriceCents:offer.indicativePriceCents,checklist:['Confirm the actual profile search, business eligibility and authorized representative.','Review the existing profile or agreed setup scope; never promise placement or rankings.','Show approved examples only; review pricing, proof and ownership with the customer.'],automaticGeneration:false};
  return {previewVerified:false,suggestedPriceCents:offer.indicativePriceCents,checklist:['Review owner-approved research and the confirmed appointment.','Confirm the customer’s needs, contact information and scope.','Open the existing private website studio; verify an actual preview before saying a website exists.','Review the package terms, hosting and SSL with the customer.'],automaticGeneration:false};
 }
-const RECOVERY_FOCUS=Object.freeze({all:null,callbacks:['DUE_CALLBACK','QUALIFIED_REVIEW'],checkout:['CHECKOUT_RECOVERY','QUOTE_RECOVERY'],inbound:['INBOUND_REVIEW'],meetings:['MEETING_REVIEW','MEETING_PREP'],renewals:['RENEWAL_REVIEW'],payment:['PAYMENT_REVIEW'],research:['RESEARCHED_LEAD']});
+const RECOVERY_FOCUS=Object.freeze({all:null,callbacks:['DUE_CALLBACK','QUALIFIED_REVIEW'],checkout:['CHECKOUT_RECOVERY','QUOTE_RECOVERY'],inbound:['INBOUND_REVIEW'],meetings:['MEETING_REVIEW','MEETING_PREP'],renewals:['RENEWAL_REVIEW'],retention:['CUSTOMER_AFTERCARE'],payment:['PAYMENT_REVIEW'],research:['RESEARCHED_LEAD']});
 function revenueSelection(focus,offset,limit){
  if(typeof focus!=='string'||!Object.hasOwn(RECOVERY_FOCUS,focus))throw Error('INVALID_REVENUE_FOCUS');
  const integer=(value,max)=>{if(!['number','string'].includes(typeof value)||!/^\d+$/.test(String(value))||!Number.isSafeInteger(Number(value))||Number(value)>max)throw Error('INVALID_REVENUE_PAGE');return Number(value);};
@@ -208,10 +252,11 @@ function revenueSelection(focus,offset,limit){
  if(size<1)throw Error('INVALID_REVENUE_PAGE');
  return {focus,offset:start,limit:size};
 }
-function projectActions({customers=[],appointments=[],callLogs=[],orders=[],quotes=[],renewals=[],actor,tenantId:tid,now=new Date().toISOString(),limit=80,focus='all',offset=0}={}){
+function projectActions({customers=[],appointments=[],callLogs=[],orders=[],quotes=[],renewals=[],tasks=[],actor,tenantId:tid,now=new Date().toISOString(),limit=80,focus='all',offset=0}={}){
  const n=isoDate(now);if(!Number.isFinite(n))throw Error('INVALID_NOW');
  const permitted=authorizedCustomers({customers,actor,tenantId:tid});const rows=[];
  const financial=financialProjection(orders,customers,permitted,tid,n);
+ const aftercare=aftercareCandidates({orders,tasks,paidOrders:financial.paidOrders,tid,n,actor});
  for(const c of permitted){
   if(suppressed(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||REVENUE_TRUTH.isQaCustomer(c)||
    CALLBACK_HOLDS.has(c.salesQueueState)||/^es(?:-|$)/i.test(String(c.preferredContactLanguage||''))||
@@ -235,6 +280,8 @@ function projectActions({customers=[],appointments=[],callLogs=[],orders=[],quot
   const recovery=recoveryCandidates(c,orders,quotes,renewals,tid,n);
   if(recovery&&recovery.priority<2){rows.push({...base,...recovery});continue;}
   if(future&&isoDate(future.startAt)<=n+48*3600000){rows.push({...base,type:'MEETING_PREP',priority:2,dueAt:future.startAt,appointmentId:String(future.id),title:'Prepare upcoming 10-minute Zoom',nextAction:'Prepare the relevant approved demonstration or discovery brief and confirm the real meeting link.',demoBrief:demoBrief(c)});continue;}
+  const retention=aftercareAction(c,aftercare.get(String(c.id)));
+  if(retention){rows.push({...base,...retention});continue;}
   if(recovery){rows.push({...base,...recovery});continue;}
   // Verified research gaps are outreach opportunities, NOT evidence of purchase intent.
   const research=c.leadIntelligence?.researchBrief||{};
@@ -269,7 +316,7 @@ function projectActions({customers=[],appointments=[],callLogs=[],orders=[],quot
   selection:{focus:page.focus,offset:start,limit:page.limit,matched:eligible.length,returned:selected.length,hasMore:start+selected.length<eligible.length},
   primaryRows:page.focus==='all'&&start===0?selected.slice(0,30):rows.slice(0,30),
   salesDna:salesDnaFor(permitted,callLogs,tid,n),closingOffers:closingOffers(),captureSummary:financial.captureSummary,
-  counts:{checkoutRecovery:rows.filter(x=>x.type==='CHECKOUT_RECOVERY').length,quoteRecovery:rows.filter(x=>x.type==='QUOTE_RECOVERY').length,renewalReview:rows.filter(x=>x.type==='RENEWAL_REVIEW').length,paymentReviews:rows.filter(x=>x.type==='PAYMENT_REVIEW').length,inboundReviews:rows.filter(x=>x.type==='INBOUND_REVIEW').length,meetingReviews:rows.filter(x=>x.type==='MEETING_REVIEW').length,dueCallbacks:rows.filter(x=>x.type==='DUE_CALLBACK').length,meetingPrep:rows.filter(x=>x.type==='MEETING_PREP').length,newResearchLeads:rows.filter(x=>x.type==='RESEARCHED_LEAD').length,qualifiedReview:rows.filter(x=>x.type==='QUALIFIED_REVIEW').length},
+  counts:{retentionReview:rows.filter(x=>x.type==='CUSTOMER_AFTERCARE').length,checkoutRecovery:rows.filter(x=>x.type==='CHECKOUT_RECOVERY').length,quoteRecovery:rows.filter(x=>x.type==='QUOTE_RECOVERY').length,renewalReview:rows.filter(x=>x.type==='RENEWAL_REVIEW').length,paymentReviews:rows.filter(x=>x.type==='PAYMENT_REVIEW').length,inboundReviews:rows.filter(x=>x.type==='INBOUND_REVIEW').length,meetingReviews:rows.filter(x=>x.type==='MEETING_REVIEW').length,dueCallbacks:rows.filter(x=>x.type==='DUE_CALLBACK').length,meetingPrep:rows.filter(x=>x.type==='MEETING_PREP').length,newResearchLeads:rows.filter(x=>x.type==='RESEARCHED_LEAD').length,qualifiedReview:rows.filter(x=>x.type==='QUALIFIED_REVIEW').length},
   safety:{automaticOutreach:false,paidTransactions:false,notes:'Read-only suggested actions. Check real contact restrictions before any outreach.'}};
 }
 function safeMeetingLink(raw){try{const url=new URL(String(raw||'').trim());if(url.protocol!=='https:')return '';const h=url.hostname.toLowerCase();if(['zoom.us','us02web.zoom.us','us04web.zoom.us','meet.google.com','teams.microsoft.com'].includes(h)||h.endsWith('.zoom.us'))return url.href.slice(0,255)}catch{}return ''}
@@ -307,7 +354,7 @@ function register(app,{auth,requireTenant,db,save,writerReady=()=>false,id,now=(
  const getAppointment=(aid,actor,tid)=>{const a=(db.appointments||[]).find(x=>String(x.id)===String(aid)&&sameTenant(x,tid));const c=a&&getCustomer(a.customerId,actor,tid);return c?{a,c}:null};
  const unavailable=(res)=>res.status(423).json({ok:false,code:'WRITER_UNAVAILABLE'});
  const respondError=(res,e)=>{const code=String(e?.message||e);return res.status(/UNEXPECTED_FIELD|INVALID_|CUSTOMER_REQUIRED|APPOINTMENT_MUST/.test(code)?400:503).json({ok:false,code})};
- app.get('/api/sbc/sales/actions/today',auth,(req,res)=>{const tid=scope(req,res);if(!tid)return;res.set('Cache-Control','private, no-store');try{res.json(projectActions({customers:db.customers||[],appointments:db.appointments||[],callLogs:db.callLogs||[],orders:db.orders||[],quotes:db.quotes||[],renewals:db.renewals||[],actor:req.user,tenantId:tid,now:now(),limit:req.query.limit??80,focus:req.query.focus??'all',offset:req.query.offset??0}))}catch(e){respondError(res,e)}});
+ app.get('/api/sbc/sales/actions/today',auth,(req,res)=>{const tid=scope(req,res);if(!tid)return;res.set('Cache-Control','private, no-store');try{res.json(projectActions({customers:db.customers||[],appointments:db.appointments||[],callLogs:db.callLogs||[],orders:db.orders||[],quotes:db.quotes||[],renewals:db.renewals||[],tasks:db.tasks||[],actor:req.user,tenantId:tid,now:now(),limit:req.query.limit??80,focus:req.query.focus??'all',offset:req.query.offset??0}))}catch(e){respondError(res,e)}});
  // Advisory only: this endpoint never authorizes checkout or exposes internal supplier costs.
  app.get('/api/sbc/sales/profit-preview',auth,async(req,res)=>{
   const tid=scope(req,res);if(!tid)return;
