@@ -78,3 +78,19 @@ Open the assigned account → Revenue Lifecycle → Quotes & checkout.
 6. Complete the product-specific intake and delivery checklist in Customer Journey; confirm satisfaction and service handoff.
 
 Hosted acceptance must use a synthetic customer and sandbox checkout: verify pending link sharing, stale/changed link rejection, disabled/read-only behavior, clipboard fallback, paid evidence correlation, wrong-order/duplicate-order rejection, and actual one-order fulfillment. The copy action does not prove provider-link availability at the instant the customer opens it, nor does copying or sharing a link count as payment. No production customer message or payment is created by this source change.
+
+## Sales Recovery 360: work all authorized opportunities
+The existing Revenue Actions list previously displayed only the first 30 rows in the ranked snapshot. Sales Recovery adds scoped server-side selection and paging to the existing My Day workspace, not a second pipeline or new database. Start Day still uses the globally ranked top priorities; choosing a work queue does not reset the priority model.
+
+Choose one of these lanes:
+- **Payment review:** reconcile uncertain evidence and potential duplicate payments internally before any customer request.
+- **Inbound requests:** verify the customer's recorded request and identity, then use the existing Customer Journey.
+- **Callbacks & qualified:** honor due callbacks and review qualified accounts without agreed next steps. Use **All scheduled callbacks** for future commitments, callback coverage, completion and delegated work in the canonical Follow-ups workspace.
+- **Quotes & checkout:** review accepted or sent quotes and existing pending checkouts. A recent pending order prevents a competing quote-recovery recommendation. When an account has a future recorded follow-up, recovery is internal review only before the commitment; never treat a reminder as permission to contact.
+- **Meetings & demos:** confirm upcoming meeting details and review actual prior outcomes.
+- **Renewals:** review recorded service and terms; no automatic billing.
+- **Research opportunities:** verified research context only; no confirmed buying intent.
+
+Use Next/Previous page to reach accounts beyond the first 30. Counts are the full currently authorized snapshot, not revenue or a guaranteed number of sales. Each account appears at its highest-ranked next action; the selected queue counts are distinct account priorities, not independent opportunities that may be added together. Live CRM changes can move accounts between pages, and Refresh starts the selected lane again from its beginning. The account workflow opens existing tools; there is no automatic calling, message transmission, approval bypass, payment, task duplication or production database change in this source release.
+
+Acceptance: compare a synthetic queue of more than 30 items with the total and each lane; verify page boundaries, tenant/AM scope, invalid focus/offset rejection, suppressed/foreign account exclusion, future commitment warnings, pending-order protection, owner counts, Start Day ordering, and the canonical future callback view. Confirm stale/partial evidence is displayed as unavailable, not zero. Test in the authenticated hosted preview/staging with synthetic accounts before promotion.

@@ -504,3 +504,51 @@ test('checkout copy requires a fresh, unchanged account-linked pending link and 
  assert.match(ui,/No message was sent/);
  assert.equal(ui,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-manager-v1.js'),'utf8'));
 });
+
+test('recovery focus is ranked and scoped before pagination, preserving global priorities and counts',async()=>{
+ const h=await harness();
+ h.db.customers=[...Array.from({length:42},(_,i)=>customer('cold'+String(i).padStart(2,'0'))),
+  ...Array.from({length:35},(_,i)=>customer('warm'+String(i).padStart(2,'0'),{status:'Qualified',leadIntelligence:{}})),
+  customer('blockedwarm',{status:'Qualified',doNotContact:true}),customer('otherwarm',{status:'Qualified',assignedTo:'am2'}),customer('foreignwarm',{status:'Qualified',tenantId:2}),
+  customer('callback',{followUp:'2026-11-19'}),customer('future',{status:'Qualified',followUp:'2026-11-23'})];
+ const endpoint='/api/sbc/sales/actions/today';
+ const all=await h.call('GET',endpoint+'?limit=30','am');
+ assert.equal(all.status,200);assert.equal(all.body.total,78);assert.equal(all.body.rows[0].customerId,'callback');
+ const page1=(await h.call('GET',endpoint+'?limit=30&focus=callbacks&offset=0','am')).body;
+ const page2=(await h.call('GET',endpoint+'?limit=30&focus=callbacks&offset=30','am')).body;
+ assert.equal(page1.selection.matched,36);assert.equal(page1.selection.hasMore,true);assert.equal(page2.selection.returned,6);assert.equal(page2.selection.hasMore,false);
+ assert.equal(page1.primaryRows[0].customerId,'callback');assert.deepEqual(page1.counts,all.body.counts);
+ assert.equal(new Set([...page1.rows,...page2.rows].map(x=>x.customerId)).size,36);
+ assert.ok([...page1.rows,...page2.rows].every(x=>['DUE_CALLBACK','QUALIFIED_REVIEW'].includes(x.type)&&!['blockedwarm','otherwarm','foreignwarm','future'].includes(x.customerId)));
+ const cold=(await h.call('GET',endpoint+'?limit=30&focus=research&offset=30','am')).body;
+ assert.equal(cold.selection.matched,42);assert.equal(cold.selection.returned,12);assert.equal(cold.primaryRows[0].customerId,'callback');
+ const changed=(await h.call('GET',endpoint+'?limit=30&focus=research&offset=100','am')).body;
+ assert.equal(changed.selection.offset,42);assert.equal(changed.rows.length,0);assert.equal(changed.selection.hasMore,false);
+ for(const query of ['focus=constructor','focus=invalid','offset=-1','limit=0','limit=201','offset=1.5','offset=2000000']){
+  const bad=await h.call('GET',endpoint+'?'+query,'am');assert.equal(bad.status,400,query);
+ }
+ assert.equal((await h.call('GET',endpoint+'?focus=callbacks','researcher')).status,403);
+ assert.equal(h.saves.length,0);
+});
+test('future callback commitment accompanies internal recovery only; a recent pending order blocks competing quote recovery',()=>{
+ const customers=[customer('warmquote',{status:'Interested',followUp:'2026-11-23'}),customer('recentorder'),customer('oldorder')];
+ const quotes=[{id:'q1',tenantId:1,customerId:'warmquote',status:'Sent',total:499,createdAt:'2026-11-18T12:00:00Z'},{id:'q2',tenantId:1,customerId:'recentorder',status:'Sent',total:499,createdAt:'2026-11-18T12:00:00Z'},{id:'q3',tenantId:1,customerId:'oldorder',status:'Won',total:199,createdAt:'2026-11-18T12:00:00Z'}];
+ const orders=['recentorder','oldorder'].map((id,i)=>({id:'o'+i,tenantId:1,customerId:id,price:199,paymentStatus:'Pending',notes:JSON.stringify({squareOrderId:'sq'+i,squarePaymentLinkId:'ln'+i,squarePaymentStatus:'PENDING'}),createdAt:i?'2026-11-18T12:00:00Z':'2026-11-20T14:00:00Z'}));
+ const d=projectActions({customers,quotes,orders,actor:actors.am,tenantId:1,now:base,focus:'checkout'});
+ assert.deepEqual(d.rows.map(r=>r.customerId),['oldorder','warmquote']);
+ const warm=d.rows.find(r=>r.customerId==='warmquote');
+ assert.equal(warm.scheduledFollowUp,'2026-11-23');assert.equal(warm.contactBeforeCommitmentAuthorized,false);assert.match(warm.nextAction,/Internal review only before/);
+ assert.equal(warm.outboundTriggered,false);
+});
+test('recovery UI refuses missing, stale, foreign-focus or internally inconsistent page evidence',()=>{
+ const ui=fs.readFileSync(path.join(__dirname,'../public/sbc-account-manager-v1.js'),'utf8');
+ const helpers=ui.slice(ui.indexOf(' const recoveryGroups='),ui.indexOf(' let revenueActionsRequest='));
+ const {recoveryPageEvidence,recoveryTiming}=new Function('escapeHtml',helpers+';return {recoveryPageEvidence,recoveryTiming};')(x=>String(x));
+ const d=projectActions({customers:[customer('a',{status:'Qualified'}),customer('b')],actor:actors.am,tenantId:1,now:base,focus:'callbacks',limit:30});
+ assert.equal(recoveryPageEvidence(d,'callbacks',0,30),true);
+ for(const bad of [{...d,generatedAt:'bad'},{...d,selection:{...d.selection,matched:12}},{...d,primaryRows:[]},{...d,rows:[{...d.rows[0],outboundTriggered:true}]},{...d,rows:[{...d.rows[0],type:'RESEARCHED_LEAD'}]},{...d,counts:{...d.counts,qualifiedReview:0}},{...d,safety:{...d.safety,automaticOutreach:true}}])assert.equal(recoveryPageEvidence(bad,'callbacks',0,30),false);
+ assert.equal(recoveryPageEvidence(d,'checkout',0,30),false);
+ assert.match(recoveryTiming({type:'QUOTE_RECOVERY',scheduledFollowUp:'2026-11-23',contactBeforeCommitmentAuthorized:false}),/Internal review only before scheduled commitment/);
+ assert.match(ui,/Sales Recovery 360/);assert.match(ui,/Next page/);assert.match(ui,/All scheduled callbacks/);
+ assert.equal(ui,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-manager-v1.js'),'utf8'));
+});

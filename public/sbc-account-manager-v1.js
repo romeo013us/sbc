@@ -359,7 +359,7 @@ function bindFollowup360(){
   finally{if(stream){for(const t of stream.getTracks()){try{t.stop();}catch(_){}}}}
   return result;
  }
- let apexRows=null,apexIndex=0;
+ let apexRows=null,recoveryRows=null,apexIndex=0;
  function renderApexStart(){
   const button=$('sbcApexStartDay'),label=$('sbcApexStartStatus');if(!button||!label)return;
   const row=apexNext(state.portfolioStatus,state.accounts,apexRows);
@@ -498,7 +498,7 @@ function pipelineLane(a){
   if(state.portfolioStatus!=='verified'||!account||String(state.selected)!==String(account.id)){host.replaceChildren();return;}
   const id=escapeHtml(account.id),restricted=blockedAccount(account);
   const btn=(label,action)=>'<button type="button" class="button secondary" data-am-execution="'+action+'" data-id="'+id+'">'+label+'</button>';
-  const priority=Array.isArray(apexRows)?apexRows.find(x=>String(x.customerId)===String(account.id)):null;
+  const priority=[...(Array.isArray(recoveryRows)?recoveryRows:[]),...(Array.isArray(apexRows)?apexRows:[])].find(x=>String(x.customerId)===String(account.id));
   const actionPlan={
    PAYMENT_REVIEW:['Review payment with owner','support'],
    INBOUND_REVIEW:['Review customer request','delivery'],
@@ -516,7 +516,7 @@ function pipelineLane(a){
   const explanation=restricted?'Do not contact. Review the restriction internally.':
    (priority?.nextAction||'No current server priority is loaded for this account. Review the recorded history and next action; this does not establish permission or payment.');
   host.innerHTML='<h3>Revenue lifecycle · next action</h3><p class="muted">One account, one agreed next action. No automatic contact or payment promise.</p>'+
-   '<p><strong>'+escapeHtml(explanation)+'</strong></p><div class="controls">'+btn(guidance[0],guidance[1])+'</div>'+
+   '<p><strong>'+escapeHtml(explanation)+'</strong></p>'+recoveryTiming(priority)+'<div class="controls">'+btn(guidance[0],guidance[1])+'</div>'+
    '<details><summary>Full customer journey · as needed</summary><ol>'+
     '<li><strong>Discover:</strong> Verify decision maker, current setup, need, timing and budget. '+btn('Review research','research')+
     (restricted?'':btn('Call console','call')+btn('Record outcome','outcome')+btn('Schedule follow-up','followup'))+'</li>'+
@@ -670,20 +670,39 @@ function pipelineLane(a){
    $('sbcAmTodayRevenueHost').appendChild(host);}
   return host;
  }
- let revenueActionsRequest=0,closingCatalog=[];
- async function loadRevenueActions(){
-  if(state.portfolioStatus!=='verified'||!['owner','account_manager'].includes(state.role))return;
-  const request=++revenueActionsRequest,role=state.role;
+ const recoveryGroups={all:{label:'All priorities',types:null,keys:[]},callbacks:{label:'Callbacks & qualified',types:['DUE_CALLBACK','QUALIFIED_REVIEW'],keys:['dueCallbacks','qualifiedReview']},checkout:{label:'Quotes & checkout',types:['QUOTE_RECOVERY','CHECKOUT_RECOVERY'],keys:['quoteRecovery','checkoutRecovery']},inbound:{label:'Inbound requests',types:['INBOUND_REVIEW'],keys:['inboundReviews']},meetings:{label:'Meetings & demos',types:['MEETING_REVIEW','MEETING_PREP'],keys:['meetingReviews','meetingPrep']},renewals:{label:'Renewals',types:['RENEWAL_REVIEW'],keys:['renewalReview']},payment:{label:'Payment review',types:['PAYMENT_REVIEW'],keys:['paymentReviews']},research:{label:'Research opportunities',types:['RESEARCHED_LEAD'],keys:['newResearchLeads']}};
+ function recoveryPageEvidence(data,focus,offset,limit){
+  const p=data?.selection,counts=data?.counts,group=recoveryGroups[focus];
+  const keys=Object.values(recoveryGroups).flatMap(g=>g.keys);
+  const count=x=>Number.isSafeInteger(x)&&x>=0;
+  if(data?.ok!==true||!Object.hasOwn(recoveryGroups,focus)||!count(data.total)||!Number.isFinite(Date.parse(data.generatedAt))||!counts||keys.some(k=>!count(counts[k]))||keys.reduce((n,k)=>n+counts[k],0)!==data.total||data.safety?.automaticOutreach!==false||data.safety?.paidTransactions!==false||!p||p.focus!==focus||p.limit!==limit||!count(p.matched)||p.matched!==(group.types?group.keys.reduce((n,k)=>n+counts[k],0):data.total)||p.offset!==Math.min(offset,p.matched)||!Array.isArray(data.rows)||!Array.isArray(data.primaryRows)||data.primaryRows.length!==Math.min(data.total,30)||p.returned!==data.rows.length||p.returned!==Math.min(limit,p.matched-p.offset)||p.hasMore!==(p.offset+p.returned<p.matched))return false;
+  const allTypes=Object.values(recoveryGroups).flatMap(g=>g.types||[]);
+  const validRows=(rows,types)=>rows.every(r=>r&&typeof r.customerId==='string'&&r.customerId&&types.includes(r.type)&&r.outboundTriggered===false)&&new Set(rows.map(r=>r.customerId)).size===rows.length;
+  return validRows(data.rows,group.types||allTypes)&&validRows(data.primaryRows,allTypes);
+ }
+ function recoveryTiming(row){
+  if(!row)return '';
+  const display=value=>{if(typeof value!=='string'||!value)return '';if(/^\d{4}-\d{2}-\d{2}$/.test(value))return value+' (business date)';const ms=Date.parse(value);return Number.isFinite(ms)?new Date(ms).toLocaleString('en-US',{timeZone:'America/New_York'})+' ET':'';};
+  const due=display(row.dueAt),scheduled=display(row.scheduledFollowUp);
+  const label={DUE_CALLBACK:'Recorded callback',MEETING_PREP:'Meeting',MEETING_REVIEW:'Meeting',RENEWAL_REVIEW:'Recorded renewal date',CHECKOUT_RECOVERY:'Recorded order activity',QUOTE_RECOVERY:'Recorded quote activity',INBOUND_REVIEW:'Recorded request'}[row.type]||'Recorded date';
+  return (due?'<p class="muted">'+label+': '+escapeHtml(due)+'</p>':'')+(scheduled&&row.contactBeforeCommitmentAuthorized===false?'<p><strong>Next agreed follow-up: '+escapeHtml(scheduled)+'</strong> · Internal review only before scheduled commitment.</p>':'');
+ }
+ let revenueActionsRequest=0,closingCatalog=[],revenueFocus='all';
+ async function loadRevenueActions(focus=revenueFocus,offset=0){
+  if(state.portfolioStatus!=='verified'||!['owner','account_manager'].includes(state.role)||!Object.hasOwn(recoveryGroups,focus)||!Number.isSafeInteger(offset)||offset<0)return;
+  const request=++revenueActionsRequest,role=state.role,limit=30;
+  revenueFocus=focus;
   const host=todayActionHost();
   host.setAttribute('aria-busy','true');
-  host.textContent='Loading revenue actions…';apexRows=null;renderApexStart();renderExecutionDesk(state.accounts.find(a=>String(a.id)===String(state.selected)));
+  host.textContent='Loading revenue actions…';apexRows=null;recoveryRows=null;renderApexStart();renderExecutionDesk(state.accounts.find(a=>String(a.id)===String(state.selected)));
   try{
-   const data=await salesJson('/api/sbc/sales/actions/today?limit=30');
-   if(request!==revenueActionsRequest||state.role!==role)return;
+   const params=new URLSearchParams({limit:String(limit),focus,offset:String(offset)});
+   const data=await salesJson('/api/sbc/sales/actions/today?'+params.toString());
+   if(request!==revenueActionsRequest||state.role!==role||state.portfolioStatus!=='verified')return;
+   if(!recoveryPageEvidence(data,focus,offset,limit))throw Error('REVENUE_QUEUE_INVALID');
    closingCatalog=Array.isArray(data.closingOffers)?data.closingOffers:[];
    renderClosingOffers();
-   if(!Array.isArray(data.rows))throw Error('REVENUE_QUEUE_INVALID');
-   apexRows=data.rows;renderApexStart();renderExecutionDesk(state.accounts.find(a=>String(a.id)===String(state.selected)));
+   apexRows=data.primaryRows;recoveryRows=data.rows;renderApexStart();renderExecutionDesk(state.accounts.find(a=>String(a.id)===String(state.selected)));
    const [next,...remaining]=data.rows;
    const labels={PAYMENT_REVIEW:'Payment evidence review',INBOUND_REVIEW:'Inbound customer request',MEETING_REVIEW:'Review past meeting',DUE_CALLBACK:'Due callback',
     MEETING_PREP:'Prepare upcoming meeting',CHECKOUT_RECOVERY:'Pending checkout review',QUOTE_RECOVERY:'Sent quote review',RENEWAL_REVIEW:'Renewal review',QUALIFIED_REVIEW:'Qualified account · next action',RESEARCHED_LEAD:'Research-backed prospect'};
@@ -694,7 +713,7 @@ function pipelineLane(a){
     return '<details><summary>Compare packages and prepare discovery</summary><p>Indicative package prices, not a quote. Confirm the scope and approved terms before presenting.</p><ul>'+choices.map(x=>'<li>'+escapeHtml(x.title)+' · $'+escapeHtml((x.priceCents/100).toFixed(2))+' — '+escapeHtml(x.fit||'Confirm scope.')+'</li>').join('')+'</ul><p><strong>Discovery questions</strong></p><ul>'+offer.discoveryQuestions.filter(x=>typeof x==='string').slice(0,4).map(x=>'<li>'+escapeHtml(x)+'</li>').join('')+'</ul></details>';
    };
    const renderAction=(row,primary)=>'<article class="timeline-row"><strong>'+escapeHtml(row.businessName)+'</strong> · '+
-    escapeHtml(labels[row.type]||row.title)+'<p>'+escapeHtml(row.nextAction)+'</p>'+(['MEETING_PREP','RESEARCHED_LEAD','QUALIFIED_REVIEW'].includes(row.type)&&['website','visibility'].includes(row.offer?.play)&&Number.isSafeInteger(row.offer.indicativePriceCents)?'<p><strong>Suggested offer:</strong> '+escapeHtml(row.offer.suggestedPackage)+' · indicative $'+escapeHtml((row.offer.indicativePriceCents/100).toFixed(2))+' · confirm scope and price.</p>':'')+
+    escapeHtml(row.title||labels[row.type])+'<p>'+escapeHtml(row.nextAction)+'</p>'+recoveryTiming(row)+(['MEETING_PREP','RESEARCHED_LEAD','QUALIFIED_REVIEW'].includes(row.type)&&['website','visibility'].includes(row.offer?.play)&&Number.isSafeInteger(row.offer.indicativePriceCents)?'<p><strong>Suggested offer:</strong> '+escapeHtml(row.offer.suggestedPackage)+' · indicative $'+escapeHtml((row.offer.indicativePriceCents/100).toFixed(2))+' · confirm scope and price.</p>':'')+
     (['MEETING_PREP','RESEARCHED_LEAD','QUALIFIED_REVIEW'].includes(row.type)?scopeChoices(row.offer):'')+
     (row.demoBrief?.previewVerified===false&&Array.isArray(row.demoBrief.checklist)?'<details><summary>Prepared discovery brief</summary><p>Demo or preview not verified.</p><ul>'+row.demoBrief.checklist.map(x=>'<li>'+escapeHtml(x)+'</li>').join('')+'</ul></details>':'')+
     '<button type="button" class="button'+(primary?'':' secondary')+'" data-action="open-revenue-account" data-id="'+
@@ -703,15 +722,19 @@ function pipelineLane(a){
     (data.captureSummary&&Number.isSafeInteger(data.captureSummary.capturedCents)?'<p><strong>$'+escapeHtml((data.captureSummary.capturedCents/100).toFixed(2))+'</strong> recorded Square captures · '+escapeHtml(data.captureSummary.orderCount)+' orders · last 14 days in authorized accounts. Not bank settlement, profit, or individual commission.</p>':'')+
     (Array.isArray(data.captureSummary?.products)&&data.captureSummary.products.length?'<details><summary>Recorded captures by product · 14 days</summary><p>Portfolio capture amounts, not profit or employee commission.</p>'+data.captureSummary.products.map(x=>'<p>'+escapeHtml(x.product)+' · '+escapeHtml(x.orderCount)+' orders · $'+escapeHtml((x.capturedCents/100).toFixed(2))+'</p>').join('')+'</details>':'')+
     (data.salesDna?'<details><summary>Sales activity · last 14 days</summary><p>'+escapeHtml(data.salesDna.callRecords)+' unique recorded call outcomes · '+escapeHtml(data.salesDna.outcomes?.CONNECTED??0)+' connected · '+escapeHtml(data.salesDna.outcomes?.NO_ANSWER??0)+' no answer · '+escapeHtml(data.salesDna.outcomes?.FOLLOW_UP_REQUESTED??0)+' follow-up requested. Activity is not collected revenue.</p></details>':'')+
-    (next?'<h3>Next best action</h3>'+renderAction(next,true):'<p>No revenue actions are due.</p>')+
-    (remaining.length?'<details><summary>Upcoming in your queue ('+escapeHtml(data.total-1)+')</summary>'+
-     remaining.map(row=>renderAction(row,false)).join('')+'</details>':'')+
-    '<button type="button" class="button secondary" data-action="refresh-revenue-actions">Refresh priorities</button>';
+    '<h3>Sales Recovery 360</h3><p>Choose a work queue; priorities are ranked across your authorized accounts before paging. Review recorded evidence first, and honor future callbacks.</p>'+
+    '<div class="controls" role="group" aria-label="Recovery work queues">'+Object.entries(recoveryGroups).map(([key,g])=>'<button type="button" class="button '+(key===focus?'':'secondary')+'" aria-pressed="'+String(key===focus)+'" data-action="recovery-focus" data-id="'+key+'">'+g.label+' ('+(g.types?g.keys.reduce((n,k)=>n+data.counts[k],0):data.total)+')</button>').join('')+'</div>'+
+    '<p role="status">'+escapeHtml(data.selection.returned?((data.selection.offset+1)+'–'+(data.selection.offset+data.selection.returned)+' of '+data.selection.matched+' '+recoveryGroups[focus].label):(data.selection.matched?'This page has changed; use Previous page or refresh.':'No matching priorities in this queue.'))+' · Refreshed '+escapeHtml(new Date(data.generatedAt).toLocaleString('en-US',{timeZone:'America/New_York'}))+' ET</p>'+
+    (next?'<h3>'+((focus==='all'&&data.selection.offset===0)?'Next best action':'Selected work queue')+'</h3>'+renderAction(next,focus==='all'&&data.selection.offset===0):'')+
+    remaining.map(row=>renderAction(row,false)).join('')+
+    '<div class="controls">'+(data.selection.offset>0?'<button type="button" class="button secondary" data-action="recovery-page" data-id="'+Math.max(0,data.selection.offset-limit)+'">Previous page</button>':'')+
+    (data.selection.hasMore?'<button type="button" class="button secondary" data-action="recovery-page" data-id="'+(data.selection.offset+data.selection.returned)+'">Next page</button>':'')+
+    '<button type="button" class="button secondary" data-action="refresh-revenue-actions">Refresh priorities</button><button type="button" class="button secondary" data-action="recovery-followups">All scheduled callbacks</button></div>';
   }catch(error){
    if(request!==revenueActionsRequest||state.role!==role)return;
-   apexRows=null;renderApexStart();renderExecutionDesk(state.accounts.find(a=>String(a.id)===String(state.selected)));
+   apexRows=null;recoveryRows=null;renderApexStart();renderExecutionDesk(state.accounts.find(a=>String(a.id)===String(state.selected)));
    host.innerHTML='<p role="alert">Revenue Actions could not be loaded.</p>'+
-    '<button type="button" class="button secondary" data-action="refresh-revenue-actions">Retry</button>';
+    '<button type="button" class="button secondary" data-action="refresh-revenue-actions">Retry</button> <button type="button" class="button secondary" data-action="recovery-focus" data-id="all">Show all priorities</button>';
   }finally{
    if(request===revenueActionsRequest)host.removeAttribute('aria-busy');
   }
@@ -1539,6 +1562,9 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
  async function action(name,id){if(state.portfolioStatus!=='verified'){message('Exploration only · live actions require certification.',true);return;}try{state.busy=true;message('');
   if(['approve','schedule','assign'].includes(name)&&state.role!=='owner')throw Error('OWNER_APPROVAL_REQUIRED');if(name==='open-revenue-account'){openWorkspaceAccount(id);return;}if(name==='review-held-account'){if(window.SBCCallCommandLiveV3?.isBusy())return;page('accounts');openAccount(id);return;}if(name==='open-account'){openAccount(id);return;}if(name==='generate-website'){await openAccountWebsite(id);return;}
   if(name==='refresh-revenue-actions'){await loadRevenueActions();return;}
+  if(name==='recovery-followups'){page('followups');return;}
+  if(name==='recovery-focus'&&Object.hasOwn(recoveryGroups,id)){await loadRevenueActions(id,0);return;}
+  if(name==='recovery-page'&&/^\d+$/.test(String(id))){await loadRevenueActions(revenueFocus,Number(id));return;}
   if(name==='refresh-research'){await loadHandoffs();renderProfessionalWorkspace();return;}
   if(name==='open-eos'){if(state.workday?.day===miamiToday()&&window.SBCConnect360?.openCloseout)window.SBCConnect360.openCloseout(state.workday);else window.SBCConnect360?.open();return;}
   if(name==='copy-closeout'){const w=state.workday;if(!w||w.day!==miamiToday())throw Error('Refresh workday evidence first');const text='SBC workday '+w.day+' | Accounts worked '+w.workedToday+' | Recorded call accounts '+w.calledToday+' | Reported conversations '+w.conversationsReported+' | Due internal reviews '+w.dueReview+' | Restricted due '+w.restrictedDue+' | Upcoming '+w.upcoming+' | Qualified '+w.qualifiedAccounts+' | Proposal '+w.proposalAccounts+' | History '+(w.historyComplete?'observed':'partial')+' | Revenue: review My Sales. No automatic outreach.';await navigator.clipboard.writeText(text);const el=$('sbcAmCloseoutStatus');if(el)el.textContent='Summary copied for your notes. Review the existing EOS report questions separately.';return;}
