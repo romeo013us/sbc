@@ -104,7 +104,7 @@
    const response=await fetch('/api/sbc/sales/actions/today?limit=1',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
    const d=await response.json().catch(()=>({}));
    if(seq!==commercialEpoch)return;
-   const c=d.counts,metrics=[['paymentReviews','Payment reviews'],['inboundReviews','Inbound requests'],['dueCallbacks','Due callbacks'],['qualifiedReview','Qualified next action'],['meetingPrep','Meeting preparation'],['meetingReviews','Meeting reviews'],['checkoutRecovery','Checkout reviews'],['quoteRecovery','Quote reviews'],['renewalReview','Renewal reviews'],['newResearchLeads','Research opportunities']];
+   const c=d.counts,metrics=[['paymentReviews','Payment reviews'],['inboundReviews','Inbound requests'],['dueCallbacks','Due callbacks'],['qualifiedReview','Qualified next action'],['meetingPrep','Meeting preparation'],['meetingReviews','Meeting reviews'],['checkoutRecovery','Checkout reviews'],['quoteRecovery','Quote reviews'],['renewalReview','Renewal reviews'],['retentionReview','Customer aftercare reviews'],['newResearchLeads','Research opportunities']];
    if(!response.ok||d.ok!==true||d.safety?.automaticOutreach!==false||d.safety?.paidTransactions!==false||!Number.isSafeInteger(d.total)||d.total<0||!Number.isFinite(Date.parse(d.generatedAt))||!c||metrics.some(([key])=>!Number.isSafeInteger(c[key])||c[key]<0)||metrics.reduce((a,[key])=>a+c[key],0)!==d.total)throw Error('INCOMPLETE_REVENUE_ACTION_EVIDENCE');
    for(const [key,title] of metrics){
     const box=document.createElement('article'),label=document.createElement('span'),value=document.createElement('strong');

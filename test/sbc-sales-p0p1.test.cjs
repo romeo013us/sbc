@@ -552,3 +552,58 @@ test('recovery UI refuses missing, stale, foreign-focus or internally inconsiste
  assert.match(ui,/Sales Recovery 360/);assert.match(ui,/Next page/);assert.match(ui,/All scheduled callbacks/);
  assert.equal(ui,fs.readFileSync(path.join(__dirname,'../browser_public/sbc-account-manager-v1.js'),'utf8'));
 });
+
+const deliveredAccount=(id,extras={})=>customer(id,{status:'Customer',...extras});
+function deliveredFixture(id,playbook='website'){
+ const orderId='order_'+id,deliveredAt='2026-11-12T14:00:00Z',dueAt='2026-11-19T14:00:00Z';
+ const plan={version:1,revision:1,playbook,status:'Delivered',deliveryUrl:'https://example.com/deliverable',steps:['intake','build','qa','approval','release','delivery'].map(key=>({key,completed:true,at:deliveredAt}))};
+ return {o:{id:orderId,tenantId:1,customerId:id,product:playbook==='print'?'Business Cards':'Business Custom',price:499,paymentStatus:'Paid',notes:JSON.stringify({squareOrderId:'sq_'+id,squarePaymentId:'pay_'+id,squarePaymentStatus:'COMPLETED',squarePaymentCompletedAt:'2026-11-12T12:00:00Z',customerJourney:plan})},t:{id:'task_'+id,tenantId:1,customerId:id,assignedTo:'am1',journeyTaskKey:'handoff:'+orderId,status:'Open',dueAt},plan};
+}
+test('Customer Retention 360 surfaces only due recorded aftercare, preserves priority, and never creates tasks or charges',async()=>{
+ const h=await harness(),a=deliveredFixture('aftercare'),b=deliveredFixture('print','print'),c=deliveredFixture('later');
+ h.db.customers=[deliveredAccount('aftercare',{followUp:'2026-11-23'}),deliveredAccount('print'),deliveredAccount('later'),customer('callback',{followUp:'2026-11-20'}),customer('cold')];
+ h.db.orders=[a.o,b.o,c.o];h.db.tasks=[a.t,b.t,{...c.t,dueAt:'2026-11-22T14:00:00Z'}];
+ const before=structuredClone(h.db),result=await h.call('GET','/api/sbc/sales/actions/today?focus=retention&limit=1','am');
+ assert.equal(result.status,200);const d=result.body;assert.equal(d.counts.retentionReview,2);assert.equal(d.selection.matched,2);assert.equal(d.selection.hasMore,true);assert.equal(d.primaryRows[0].type,'DUE_CALLBACK');
+ const row=d.rows[0];assert.equal(row.type,'CUSTOMER_AFTERCARE');assert.equal(row.aftercare.orderId,a.o.id);assert.equal(row.aftercare.taskId,a.t.id);assert.equal(row.aftercare.satisfactionVerified,false);assert.equal(row.aftercare.contactAuthorized,false);assert.equal(row.aftercare.automaticCharge,false);assert.equal(row.outboundTriggered,false);assert.equal(row.contactBeforeCommitmentAuthorized,false);assert.match(row.nextAction,/website care/);assert.match(row.nextAction,/resolve outstanding issues first/);
+ const second=(await h.call('GET','/api/sbc/sales/actions/today?focus=retention&limit=1&offset=1','am')).body;assert.equal(second.rows[0].customerId,'print');assert.match(second.rows[0].nextAction,/repeat print order/);
+ assert.deepEqual(h.db,before);assert.equal(h.saves.length,0);
+});
+test('aftercare excludes missing or conflicting receipt, task, and delivery evidence, QA, foreign and suppressed accounts',()=>{
+ const ids=['valid','missing','duplicate','wrongtask','taskheld','closed','unknown','unpaid','refund','qa','testmode','future','chronology','incomplete','invalidurl','dupsquare','foreign','other','blocked','notes','wrongassignment','duptaskid','owner','bothmarkers'];
+ const f=Object.fromEntries(ids.map(id=>[id,deliveredFixture(id)]));
+ const customers=ids.map(id=>deliveredAccount(id,id==='foreign'?{tenantId:2}:id==='other'?{assignedTo:'am2'}:id==='blocked'?{doNotContact:true}:id==='notes'?{notes:'Please do not contact again'}:{}));
+ const orders=Object.values(f).map(x=>x.o),tasks=Object.values(f).filter(x=>x!==f.missing).map(x=>x.t);
+ const update=(id,fn)=>{const o=f[id].o,n=JSON.parse(o.notes);fn(n);o.notes=JSON.stringify(n);};
+ tasks.push({...f.duplicate.t,id:'another_task'});
+ f.wrongtask.t.customerId='valid';
+ f.taskheld.t.status='Cancelled';f.closed.t.status='Completed';f.unknown.t.status='unknown';
+ update('unpaid',n=>{delete n.squarePaymentId;});f.refund.o.paymentStatus='Refunded';f.qa.o.testOnly=true;f.testmode.o.testMode=true;
+ update('future',n=>n.customerJourney.steps.at(-1).at='2026-11-21T14:00:00Z');
+ update('chronology',n=>n.squarePaymentCompletedAt='2026-11-13T12:00:00Z');
+ update('incomplete',n=>n.customerJourney.steps[3].completed=false);
+ update('invalidurl',n=>n.customerJourney.deliveryUrl='https://user:secret@example.com');
+ orders.push({...f.dupsquare.o,id:'other_order',testOnly:true,notes:JSON.stringify({...JSON.parse(f.dupsquare.o.notes),squarePaymentId:'other_receipt'})});
+ f.foreign.o.tenantId=2;f.foreign.t.tenantId=2;f.other.t.assignedTo='am2';f.wrongassignment.t.assignedTo='am2';f.owner.t.assignedTo='boss';
+ tasks.push({...f.duptaskid.t,journeyTaskKey:'unrelated',customerId:'missing'});
+ f.bothmarkers.t.productionFollowUp={orderId:'unrelated',contactAuthorized:false};
+ const result=projectActions({customers,orders,tasks,actor:actors.am,tenantId:1,now:base,focus:'retention'});
+ assert.deepEqual(result.rows.map(x=>x.customerId),['valid']);
+ const owner=projectActions({customers,orders,tasks,actor:actors.owner,tenantId:1,now:base,focus:'retention'});
+ assert.deepEqual(owner.rows.map(x=>x.customerId).sort(),['other','owner','valid','wrongassignment']);
+});
+test('aftercare uses one account priority for multiple delivered orders, supports existing production review, and yields to payment checks',()=>{
+ const a=deliveredFixture('first'),b=deliveredFixture('second','print');b.o.customerId='first';b.t.customerId='first';delete b.t.journeyTaskKey;b.t.productionFollowUp={orderId:b.o.id,contactAuthorized:false};b.t.dueAt='2026-11-18T14:00:00Z';
+ const customers=[deliveredAccount('first')],orders=[a.o,b.o],tasks=[a.t,b.t];
+ const d=projectActions({customers,orders,tasks,actor:actors.am,tenantId:1,now:base,focus:'retention'});
+ assert.equal(d.total,1);assert.equal(d.rows[0].aftercare.openReviews,2);assert.equal(d.rows[0].aftercare.orderId,b.o.id);
+ const held=projectActions({customers,orders:[...orders,{id:'unverified',tenantId:1,customerId:'first',price:199,paymentStatus:'Paid'}],tasks,actor:actors.am,tenantId:1,now:base});
+ assert.equal(held.rows[0].type,'PAYMENT_REVIEW');assert.equal(held.counts.retentionReview,0);
+ const ui=fs.readFileSync(path.join(__dirname,'../public/sbc-account-manager-v1.js'),'utf8'),helpers=ui.slice(ui.indexOf(' const recoveryGroups='),ui.indexOf(' let revenueActionsRequest='));
+ const {recoveryPageEvidence,recoveryTiming}=new Function('escapeHtml',helpers+';return {recoveryPageEvidence,recoveryTiming};')(String);
+ assert.equal(recoveryPageEvidence(d,'retention',0,80),true);assert.equal(recoveryPageEvidence({...d,rows:[{...d.rows[0],aftercare:{...d.rows[0].aftercare,contactAuthorized:true}}]},'retention',0,80),false);assert.match(recoveryTiming(d.rows[0]),/Existing aftercare task due/);
+ assert.equal(recoveryPageEvidence({...d,counts:{...d.counts,retentionReview:0}},'retention',0,80),false);
+ const ownerUi=fs.readFileSync(path.join(__dirname,'../public/sbc-sales-hiring-v1.js'),'utf8');
+ assert.match(ownerUi,/\['retentionReview','Customer aftercare reviews'\]/);
+ for(const name of ['sbc-account-manager-v1.js','sbc-account-manager-v1.html','sbc-sales-hiring-v1.js','sbc-sales-command.html'])assert.equal(fs.readFileSync(path.join(__dirname,'../public',name),'utf8'),fs.readFileSync(path.join(__dirname,'../browser_public',name),'utf8'));
+});
