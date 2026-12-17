@@ -24,6 +24,31 @@ function register(app,{auth,getContext,tenantForRead,requireActivation=false}){
   }return res.json({ok:true,...await fn(c,req)});}
   catch(e){const tenantDenied=['TENANT_CONTEXT_MISSING','VALID_TENANT_CONTEXT_REQUIRED','TENANT_DATABASE_ID_INVALID','TENANT_CONTEXT_MISMATCH'].includes(e?.code);return res.status(e.status||(tenantDenied?403:503)).json({ok:false,error:e.status?e.message:tenantDenied?'CONNECT_ACCESS_DENIED':'CONNECT_UNAVAILABLE'});}
  });}
+ // Internal read-only workflow alerts use existing task/CRM evidence, independently
+ // of the optional message table. Never grants messaging activation or send access.
+ async function workflowAlerts(ctx,tenant,actor,people){
+  const sources={tasks:Array.isArray(ctx.db?.tasks)?'available':'unavailable',followups:'not_applicable',researchAssignment:'not_applicable'};
+  const assignedIds=new Set(),followups=[];
+  if(actor.role==='account_manager'){
+   if(!(await require('../enterprise/sbc-am-academy-gates-v1.cjs').hasCurrentClearance(ctx.db,actor.id,ctx.mysqlPool)))return {alerts:[],sources:{customerWorkflows:'training_required'}};
+   try{
+    const [rows]=await ctx.mysqlPool.query("SELECT id,tenant_id,assigned_to,follow_up,status FROM sbc_customers WHERE tenant_id=? AND assigned_to=? AND COALESCE(status,'')<>'Deleted' ORDER BY id LIMIT 501",[tenant,actor.id]);
+    if(!Array.isArray(rows)||rows.length>500||rows.some(r=>Number(r.tenant_id)!==tenant||String(r.assigned_to)!==actor.id)||new Set(rows.map(r=>String(r.id))).size!==rows.length)throw Error('ASSIGNMENT_UNVERIFIED');
+    const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()),day=['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');
+    for(const r of rows){assignedIds.add(String(r.id));const d=r.follow_up instanceof Date?r.follow_up.toISOString().slice(0,10):String(r.follow_up||'').slice(0,10);
+     if(/^\d{4}-\d{2}-\d{2}$/.test(d)&&d<=day&&!/^(?:deleted|archived|duplicate|lost|do not call|do not contact|dnc|opt out|closed|bad number|wrong number)$/i.test(String(r.status||'').trim()))followups.push({kind:'followup',label:'Recorded follow-up due; review account and contact eligibility.',ref:String(r.id)});
+    }
+    sources.followups='available';sources.researchAssignment='available';
+   }catch{sources.followups='unavailable';sources.researchAssignment='unavailable';}
+  }
+  const alerts=[...P.taskAlerts(ctx.db?.tasks,tenant,actor,people,Date.now(),assignedIds),...followups];
+  return {alerts:alerts.slice(0,100),sources,truncated:alerts.length>100};
+ }
+ app.get(BASE+'/workflow-alerts',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','private, no-store');
+  try{const {ctx,tenant,actor,people}=context(req,false);return res.json({ok:true,...await workflowAlerts(ctx,tenant,actor,people),readOnly:true,messagingAvailability:'not_checked'});}
+  catch(e){return res.status(e.status||503).json({ok:false,error:e.status?e.message:'WORKFLOW_ALERTS_UNAVAILABLE'});}
+ });
  endpoint('get','/inbox',false,async({ctx,tenant,actor,people})=>{
   const [received]=await messageQuery(ctx.mysqlPool,'SELECT id,sender_id,recipient_id,message,priority,created_at,read_at FROM '+TABLE+' WHERE tenant_id=? AND recipient_id=? ORDER BY created_at DESC,id DESC LIMIT 100',[tenant,actor.id]);
   const [sent]=await messageQuery(ctx.mysqlPool,'SELECT id,sender_id,recipient_id,message,priority,created_at,read_at FROM '+TABLE+' WHERE tenant_id=? AND sender_id=? ORDER BY created_at DESC,id DESC LIMIT 100',[tenant,actor.id]);

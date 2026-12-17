@@ -3,9 +3,9 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const source=fs.readFileSync(path.join(__dirname,'../public/sbc-account-manager-v1.js'),'utf8');
 function socialFixture(){
  const state={portfolioStatus:'verified',role:'account_manager',accounts:[{id:'a'},{id:'b'}],channels:[],posts:[]};
- const nodes={socialCustomer:{value:'a'},socialChannel:{innerHTML:''},socialList:{innerHTML:''}};
+ const nodes={socialCustomer:{value:'a'},socialChannel:{innerHTML:''},socialList:{innerHTML:''},sbcAmSocialReview:{hidden:false},sbcAmSocialReviewSubmit:{disabled:false},sbcAmSocialReadiness:{textContent:''}};
  const pending=[];const api=route=>new Promise((resolve,reject)=>pending.push({route,resolve,reject}));
- const start=source.indexOf(' async function socialLoad()'),end=source.indexOf(' async function action(',start);
+ const start=source.indexOf(' function renderSocialReview()'),end=source.indexOf(' async function action(',start);
  assert(start>=0&&end>start);
  const social=new Function('state','$','api','escapeHtml','let socialRead=0;'+source.slice(start,end)+';return socialLoad')(state,id=>nodes[id],api,String);
  return {state,nodes,pending,social};

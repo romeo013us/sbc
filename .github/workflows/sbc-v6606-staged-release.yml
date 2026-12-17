@@ -26,6 +26,8 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: npm run gate:release
+      - name: Certify integrated AM Workday 360 source contracts
+        run: node --test test/sbc-am-workday-acceptance.test.cjs test/sbc-account-portfolios.test.cjs test/sbc-connect-v1.test.cjs
   verified-staged-zip:
     needs: [source-release-gate]
     if: github.event_name != 'push' || vars.SBC_ATOMIC_PROMOTION_ENABLED != 'true'
@@ -544,7 +546,10 @@ jobs:
             'public/sbc-account-manager-v1.html','public/sbc-account-manager-v1.js',
             'public/sbc-account-manager-v1.css',
             'browser_public/sbc-account-manager-v1.html',
-            'browser_public/sbc-account-manager-v1.js'
+            'browser_public/sbc-account-manager-v1.js','browser_public/sbc-account-manager-v1.css',
+            'enterprise/sbc-am-workday-360.cjs','routes/sbc-am-research-handoffs.cjs',
+            'enterprise/sbc-connect-policy-v1.cjs','routes/sbc-connect-v1.cjs',
+            'public/sbc-connect-v1.js','browser_public/sbc-connect-v1.js'
           ]){
             assert.ok(inventory.files[name],'Account Manager runtime file missing from ZIP: '+name);
             assert.ok(read(name).length>100,'Empty or truncated Account Manager runtime file: '+name);
@@ -552,7 +557,12 @@ jobs:
           assert.ok(read('routes/crm.js').toString().includes("require('./account-portfolios-v1.cjs')(app,{auth,getContext})"),
             'Account Portfolios not actually registered in the packaged CRM');
           const code=read('server.js').toString();
-
+          for(const file of ['sbc-account-manager-v1.html','sbc-account-manager-v1.js','sbc-account-manager-v1.css','sbc-connect-v1.js']){
+            assert.ok(read('public/'+file).equals(read('browser_public/'+file)),'Workday asset mirror differs: '+file);
+          }
+          assert.ok(code.includes("require('./routes/sbc-am-research-handoffs.cjs').register(app,{auth"),'Native research route absent from compiled server');
+          assert.ok(read('routes/account-portfolios-v1.cjs').toString().includes("sbc-am-workday-360.cjs').closeout("),'Workday closeout missing');
+          assert.ok(read('routes/sbc-connect-v1.cjs').toString().includes("'/workflow-alerts'"),'Read-only workflow alerts missing');
           assert.ok(code.includes('SBC_ACCOUNT_MANAGER_ROLE_V2'),'Account Manager role not applied to compiled GoDaddy server');
           assert.ok(code.includes('SBC_ACCOUNT_MANAGER_ROLE_GATE.allowAccountManager(u,req.method,req.path)'),
             'Account Manager deny-by-default auth missing from packaged server');
