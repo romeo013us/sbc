@@ -127,3 +127,33 @@ test('unsupported JSON expression falls back to bounded history and respects spe
  add(target,'DIALED');
  await assert.rejects(policy.check(conn,tenant,target),/PHONE_24H_LIMIT/);
 });
+
+// Exercise the signed legacy dial reservation, not only pure policy checks.
+function legacyReservation(config={},role='owner'){
+ const {recent=[],...options}=config;
+ const base=layout({...options,allMissing:true}),events=[];
+ const conn={async query(sql,args){
+  if(sql.includes('GET_LOCK')){events.push('lock');return [[{acquired:1}]];}
+  if(sql.includes('RELEASE_LOCK')){events.push('unlock');return [[{released:1}]];}
+  if(sql.startsWith('INSERT INTO sbc_activities')){events.push('permit');const m=JSON.parse(args[1]);assert.equal(m.phone,target);assert.equal(m.actorId,'m1');assert.equal(m.status,'DIALED');return [{affectedRows:1}];}
+  if(sql.includes('FROM sbc_activities')&&sql.includes('JSON_VALID'))return [recent];
+  return base.query(sql,args);
+ },async beginTransaction(){events.push('begin');},async commit(){events.push('commit');},async rollback(){events.push('rollback');},release(){events.push('release');}};
+ const reserve=()=>policy.reserveLegacy({pool:{getConnection:async()=>conn},writerReady:()=>true,
+  verdict:{allowed:true,to:target,tenantId:tenant,role,userId:'m1'},callSid:'CA'+'a'.repeat(32)});
+ return {reserve,events};
+}
+test('owner legacy phone can reserve a signed manual call on a verified pre-migration CRM',async()=>{
+ const f=legacyReservation();await f.reserve();assert.deepEqual(f.events,['lock','begin','permit','commit','unlock','release']);
+});
+test('owner legacy reservation preserves opt-outs, installed-module failures, partial schema and the 24h limit',async()=>{
+ for(const [config,reason] of [[{legacyOptout:true},/DNC_PHONE_SUPPRESSED/],
+  [{history:[{version:foundation},{version:registryMigration}]},/unavailable/],
+  [{history:[],peer:true},/unavailable/],[{denied:true},/unavailable/],
+  [{recent:[{dial_id:'first'},{dial_id:'second'}]},/PHONE_24H_LIMIT/]]){
+  const f=legacyReservation(config);await assert.rejects(f.reserve(),reason);assert.deepEqual(f.events,['lock','begin','rollback','unlock','release']);
+ }
+});
+test('legacy non-owner reservation stays fail-closed without optional modules',async()=>{
+ for(const role of ['manager','caller']){const f=legacyReservation({},role);await assert.rejects(f.reserve(),/unavailable/);assert.deepEqual(f.events,['lock','begin','rollback','unlock','release']);}
+});
