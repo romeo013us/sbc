@@ -253,7 +253,11 @@ async function reserveLegacy({pool,writerReady,verdict,callSid}){
  if(verdict?.allowed!==true||!/^CA[0-9a-f]{32}$/i.test(callSid)||writerReady()!==true)throw Error('VOICE_WRITER_LOCKED');
  const {to,tenantId,role,userId}=verdict;
  return withLock(pool,async conn=>{
-  await check(conn,tenantId,to,{lock:true,callerId:role==='caller'?userId:null});
+  // The signed owner browser phone is interactive, just like the AM workbench.
+  // Permit the same evidence-backed pre-migration layout handling only for the
+  // authenticated owner. Installed/missing modules, unreadable evidence,
+  // suppression, call caps, writer checks and transactional logging still deny.
+  await check(conn,tenantId,to,{lock:true,callerId:role==='caller'?userId:null,interactive:role==='owner'});
   if(writerReady()!==true)throw Error('VOICE_WRITER_LOCKED');
   const meta={phone:to,actorId:userId,status:'DIALED',startedAt:new Date().toISOString()};
   const [saved]=await conn.query(`INSERT INTO sbc_activities (id,activity_type,message,meta_json,created_at,tenant_id)
