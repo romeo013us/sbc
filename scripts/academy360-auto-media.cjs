@@ -81,6 +81,10 @@ async function openSceneTab(page,scene){
 async function show(page,scene,lang){
  if(['account','notes'].includes(scene)){
   await openSceneTab(page,'accounts');
+  // The fictional training records intentionally have no callable number.
+  // Select assigned records for the training walkthrough, not the live calling queue.
+  const all=page.locator('[data-activity-filter="all"]');
+  if(await all.isVisible())await all.click();
   await page.locator('#accountGrid [data-action="open-account"]').first().click();
  }else{
   await openSceneTab(page,scene);

@@ -1987,7 +1987,7 @@
     "sbc-social-command-transport-v1.cjs": "ce29873d39eab4ab5203f6828e202082a5debf68776ff8bea6a9f07c6c2e83fa",
     "sbc-social-command-workstation-v1.cjs": "ba6514744f2377d854b2558cb4ffe3191b2fba1be0b3677d2ede0943d1cf65b2",
     "sbc-social-vault-v1.cjs": "c8abc8d20bbd07d0ef99799c398ef55d81f7456944e3c83e6b320da5c6ab8f38",
-    "scripts/academy360-auto-media.cjs": "0230de286c4980e1b877a55a42679c1c0bb81d2b252fe848ce1c458fef13a05e",
+    "scripts/academy360-auto-media.cjs": "a8b2209fdbc73833e36b4c91a306e9e93f5bc177c92e219b14a92da12d66395c",
     "scripts/academy360-auto-media.test.cjs": "78737863b09a8735241781b1cb47203a9bdd9638c3e7a612514f8abe2414bd29",
     "scripts/account-manager-role-gate.test.cjs": "f10a43991d7999a78bebc210fe2e2a18942c19b5a240d4ac3278494d810c0d7d",
     "scripts/account-manager-ui.test.cjs": "673a81a0f93d78a97c98997b3e11ef85b6fef2685b1a2c548b52d3aff516fde2",
