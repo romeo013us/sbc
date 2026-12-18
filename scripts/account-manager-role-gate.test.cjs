@@ -166,3 +166,19 @@ test('certified assigned manager can reach Spanish language report route without
  const handler=source.slice(start,source.indexOf("if(!['owner','manager','caller'].includes",start));
  for(const safeguard of ['managerReportedLanguage','ownerConfirmedLanguage','assigned_to','tenant_id','hasDnc','reportLanguageBarrier','SPANISH_HANDOFF_READBACK_UNCONFIRMED']) assert.ok(handler.includes(safeguard),safeguard);
 });
+
+test('batch lifecycle routes are available to active certified managers without owner privileges',()=>{
+ const role=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
+ const academy=require('../enterprise/sbc-am-academy-gates-v1.cjs');
+ const user={id:'am1',role:'account_manager',active:true},root='/api/v6606/crm/account-portfolios';
+ for(const [verb,path] of [['GET','/batch-requests'],['POST','/batch-request'],['POST','/release-worked']]){
+  assert.equal(role.allowAccountManager(user,verb,root+path),true,path);
+  assert.equal(role.allowAccountManager({...user,active:false},verb,root+path),false,path);
+  assert.equal(role.allowAccountManager({...user,role:'caller'},verb,root+path),false,path);
+  assert.equal(academy.isTrainingSafeRoute(verb,root+path),false,path);
+  assert.equal(role.allowed(verb,root+path+'/other-manager'),false,path);
+ }
+ assert.equal(role.allowed('POST',root+'/batch-requests'),false);
+ assert.equal(role.allowed('GET',root+'/release-worked'),false);
+ assert.equal(role.allowed('POST',root+'/assign'),false);
+});
