@@ -314,7 +314,11 @@ test('mainland CRM state opens at customer business hours rather than unknown-zo
 });
 
 test('31005 displays transport loss; precise auth codes remain visible',()=>{
- const ui=require('../public/sbc-call-command-live-v3.js');
+ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+ const source=fs.readFileSync(path.join(__dirname,'../public/sbc-call-command-live-v3.js'),'utf8');
+ const anchor='statusText,readableReason,checkMicrophone});';assert.ok(source.includes(anchor));
+ const ctx={module:{exports:{}}};vm.runInNewContext(source.replace(anchor,'statusText,readableReason,checkMicrophone,voiceErrorMessage});'),ctx);
+ const ui=ctx.module.exports;
  assert.match(ui.voiceErrorMessage({code:31005,message:'Connection error'}),/31005.*signaling.*retry manually/i);
  assert.match(ui.voiceErrorMessage({twilioError:{code:31205}}),/31205.*fresh access token/i);
  assert.match(ui.voiceErrorMessage(Error('offline device')),/offline device/);

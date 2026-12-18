@@ -385,5 +385,5 @@
  function close(){stopLocalRing();if(ringContext){try{ringContext.close().catch(()=>{})}catch{}ringContext=null;}++readinessEpoch;if(busy){readiness=null;cleanupCall();}W?.document?.removeEventListener('keydown',onShortcut);current=null;readiness=null;requestId='';if(host)host.remove();host=null}
  const isBusy=()=>busy;
  function openManual({phone,role,lang='en'}={}){if(!/^\+[1-9]\d{7,14}$/.test(String(phone||'')))return;open({account:{id:'manual:'+phone,phone,businessName:'Manual call'},role,lang,manual:true});}
- return Object.freeze({open,openManual,close,isBusy,render,statusText,readableReason,checkMicrophone,voiceErrorMessage});
+ return Object.freeze({open,openManual,close,isBusy,render,statusText,readableReason,checkMicrophone});
 });
