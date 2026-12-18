@@ -482,6 +482,98 @@ function register(app,{auth,getContext}){
   finally{try{conn?.release()}catch(_){}}
  });
 
+
+ // Lead Batch Lifecycle: return cold worked records, retaining CRM history.
+ const Batch=require('../enterprise/sbc-am-batch-lifecycle.cjs');
+ const root='/api/v6606/crm/account-portfolios';
+ const batchLedger=async(conn,tenant)=>{
+  const [events]=await conn.query("SELECT activity_type,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type IN ('am_batch_requested','am_batch_request_fulfilled') ORDER BY created_at DESC,id DESC LIMIT 5001",[tenant]);
+  if(!Array.isArray(events)||events.length>5000||events.some(e=>Number(e.tenant_id)!==tenant))throw Error('BATCH_REQUEST_LEDGER_UNAVAILABLE');
+  return Batch.pendingRequests(events);
+ };
+ app.get(root+'/batch-requests',auth,async(req,res)=>{
+  const x=context(req,res);if(x.denied)return;
+  if(!['owner','account_manager'].includes(req.user.role))return fail(res,403,'ACCOUNT_MANAGER_ROLE_REQUIRED');
+  let conn;
+  try{conn=await x.ctx.mysqlPool.getConnection();const pending=await batchLedger(conn,x.tenant);
+   const items=pending.filter(r=>req.user.role==='owner'||r.managerId===String(req.user.id)).map(r=>({...r,managerName:String((x.ctx.db?.users||[]).find(u=>String(u.id)===r.managerId&&Number(u.tenantId??u.tenant_id)===x.tenant)?.name||r.managerId)}));
+   res.setHeader('Cache-Control','no-store');return res.json({ok:true,data:{items}});
+  }catch{return fail(res,503,'BATCH_REQUESTS_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
+ });
+ app.post(root+'/batch-request',auth,async(req,res)=>{
+  const x=context(req,res,true);if(x.denied)return;
+  if(req.user.role!=='account_manager')return fail(res,403,'ACCOUNT_MANAGER_ROLE_REQUIRED');
+  try{
+   const uid=safeId(req.user.id),amount=Number(req.body?.amount??50);manager(x.ctx,uid,x.tenant);
+   if(!Number.isInteger(amount)||amount<1||amount>100)return fail(res,400,'INVALID_BATCH_SIZE');
+   const value=await withTx(x.ctx,async conn=>{
+    const [locked]=await conn.query('SELECT id FROM sbc_customers WHERE tenant_id=? ORDER BY id ASC LIMIT 1 FOR UPDATE',[x.tenant]);
+    if(!Array.isArray(locked)||!locked.length)throw Error('BATCH_INVENTORY_UNAVAILABLE');
+    const existing=(await batchLedger(conn,x.tenant)).find(r=>r.managerId===uid);
+    if(existing)return {status:200,readOnly:true,request:existing};
+    const request={requestId:'batch_'+randomUUID(),managerId:uid,requestedAt:new Date().toISOString(),amount};
+    const ev=eventData('', 'am_batch_requested','Account manager requested a fresh lead batch',request,x.tenant);
+    const [saved]=await conn.query(ev.sql,ev.params);
+    if(saved?.affectedRows!==1||x.ctx.recoveryRequired())throw Error('BATCH_REQUEST_NOT_PERSISTED');
+    return {status:200,request};
+   });
+   res.setHeader('Cache-Control','no-store');return res.json({ok:true,data:{durable:true,request:value.request}});
+  }catch{return fail(res,503,'BATCH_REQUEST_SAVE_FAILED')}
+ });
+ app.post(root+'/release-worked',auth,async(req,res)=>{
+  const x=context(req,res,true);if(x.denied)return;
+  if(!['owner','account_manager'].includes(req.user.role))return fail(res,403,'ACCOUNT_MANAGER_ROLE_REQUIRED');
+  let uid,ids,preview;
+  try{
+   uid=safeId(req.user.role==='owner'?req.body?.managerId:req.user.id);manager(x.ctx,uid,x.tenant);
+   preview=req.body?.preview===true;
+   if(req.body?.accountIds!==undefined){
+    if(!Array.isArray(req.body.accountIds)||!req.body.accountIds.length||req.body.accountIds.length>500)throw Error('INVALID_BATCH_SIZE');
+    ids=[...new Set(req.body.accountIds.map(safeId))];
+   }
+  }catch(e){return fail(res,400,String(e.message||e))}
+  try{
+   const value=await withTx(x.ctx,async conn=>{
+    const [rows]=await conn.query('SELECT id,assigned_to,status,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=? AND assigned_to=?'+(ids?' AND id IN ('+ids.map(()=>'?').join(',')+')':'')+' ORDER BY id ASC LIMIT 5001 FOR UPDATE',[x.tenant,uid,...(ids||[])]);
+    if(!Array.isArray(rows)||rows.length>5000||rows.some(r=>Number(r.tenant_id)!==x.tenant||String(r.assigned_to)!==uid))throw Error('BATCH_SCOPE_UNAVAILABLE');
+    if(!rows.length)return {status:200,readOnly:true,items:[]};
+    const db=x.ctx.db||{},cache=new Map(),events=new Map(),actor=manager(x.ctx,uid,x.tenant);
+    for(const c of db.customers||[]){if(Number(c.tenantId??c.tenant_id)!==x.tenant)continue;const id=String(c.id);cache.set(id,cache.has(id)?null:c);}
+    const j="CASE WHEN JSON_VALID(meta_json) THEN meta_json ELSE '{}' END";
+    const [history]=await conn.query("SELECT activity_type,meta_json,tenant_id,created_at FROM sbc_activities WHERE tenant_id=? AND activity_type IN ('account_assigned','account_transferred','sbc_call_command_v3') AND JSON_UNQUOTE(JSON_EXTRACT("+j+", '$.customerId')) IN ("+rows.map(()=>'?').join(',')+") ORDER BY created_at DESC LIMIT 15001",[x.tenant,...rows.map(r=>String(r.id))]);
+    if(!Array.isArray(history)||history.length>15000||history.some(e=>Number(e.tenant_id)!==x.tenant))throw Error('BATCH_HISTORY_UNAVAILABLE');
+    for(const e of history){let m;try{m=typeof e.meta_json==='string'?JSON.parse(e.meta_json):e.meta_json;}catch{throw Error('BATCH_HISTORY_UNREADABLE');}const id=String(m?.customerId||'');if(!events.has(id))events.set(id,{assignments:[],provider:[]});events.get(id)[e.activity_type==='sbc_call_command_v3'?'provider':'assignments'].push(e);}
+    const protectedIds=new Set();
+    for(const key of ['quotes','orders','appointments','tasks','renewals']){
+     for(const item of Array.isArray(db[key])?db[key]:[]){
+      if(item.tenantId!=null||item.tenant_id!=null){if(Number(item.tenantId??item.tenant_id)!==x.tenant)continue;}
+      if(['cancelled','canceled','closed','completed','done','expired','lost','declined','rejected'].includes(String(item.status||'').trim().toLowerCase()))continue;
+      const id=String(item.customerId??item.customer_id??item.accountId??item.account_id??'');if(id)protectedIds.add(id);
+     }
+    }
+    const items=[];
+    for(const row of rows){
+     const id=String(row.id),c=cache.get(id),e=events.get(id)||{};
+     const reason=Batch.releaseReason({row,customer:c,managerId:uid,tenantId:x.tenant,assignments:e.assignments,provider:e.provider,logs:db.callLogs||[],protectedAccount:protectedIds.has(id),spanishApproved:Routing.isSpanishApproved(actor)});
+     if(!reason)continue;
+     items.push({id,reason});
+     if(preview)continue;
+     if(x.ctx.recoveryRequired())throw Error('MYSQL_RECOVERY_REQUIRED');
+     const [changed]=await conn.query("UPDATE sbc_customers SET assigned_to='',updated_at=? WHERE tenant_id=? AND id=? AND assigned_to=?",[stamp(),x.tenant,id,uid]);
+     if(changed?.affectedRows!==1)throw Error('BATCH_RELEASE_CONFLICT');
+     const ev=eventData(id,'am_batch_lead_returned','Worked lead returned to owner inventory',{fromManagerId:uid,toManagerId:'',actorId:String(req.user.id),reason,returnedAt:new Date().toISOString()},x.tenant);
+     const [audit]=await conn.query(ev.sql,ev.params);if(audit?.affectedRows!==1)throw Error('BATCH_RELEASE_AUDIT_FAILED');
+    }
+    if(x.ctx.recoveryRequired())throw Error('MYSQL_RECOVERY_REQUIRED');
+    return {status:200,readOnly:preview||!items.length,items};
+   });
+   if(!preview){const returned=new Set(value.items.map(i=>i.id));
+    for(const c of x.ctx.db?.customers||[])if(Number(c.tenantId??c.tenant_id)===x.tenant&&returned.has(String(c.id))&&String(c.assignedTo??c.assigned_to)===uid){c.assignedTo='';c.assignedToName='';if(Object.hasOwn(c,'assigned_to'))c.assigned_to='';}
+   }
+   const counts={};for(const i of value.items)counts[i.reason]=(counts[i.reason]||0)+1;
+   res.setHeader('Cache-Control','no-store');return res.json({ok:true,data:{durable:!preview,preview,returned:preview?0:value.items.length,eligible:value.items.length,items:value.items,counts}});
+  }catch{return fail(res,503,'BATCH_RELEASE_UNAVAILABLE')}
+ });
  // Authenticated, opt-in self-replenishment. Never transfers existing ownership,
  // changes contact permissions, places calls or creates a parallel research queue.
  app.post('/api/v6606/crm/account-portfolios/replenish',auth,async(req,res)=>{
@@ -521,10 +613,11 @@ function register(app,{auth,getContext}){
  app.post('/api/v6606/crm/account-portfolios/assign-batch',auth,async(req,res)=>{
   const x=context(req,res,true);if(x.denied)return;
   if(req.user.role!=='owner')return fail(res,403,'OWNER_REQUIRED');
-  let target,ids,amount,purpose;
+  let target,ids,amount,purpose,batchRequestId;
   try{
    if(!req.body||typeof req.body!=='object'||Array.isArray(req.body))throw Error('INVALID_ASSIGNMENT');
    target=manager(x.ctx,safeId(req.body.managerId),x.tenant);
+    if(req.body.batchRequestId!==undefined){batchRequestId=safeId(req.body.batchRequestId);if(!/^batch_[a-f0-9-]{36}$/.test(batchRequestId))throw Error('INVALID_BATCH_REQUEST');}
    purpose=req.body.purpose??(req.body.accountIds!==undefined?'explicit':'sales');
    if(req.body.accountIds!==undefined){
     if(purpose!=='explicit')throw Error('INVALID_ASSIGNMENT_PURPOSE');
@@ -544,6 +637,12 @@ function register(app,{auth,getContext}){
   try{
    const result=await withTx(x.ctx,async conn=>{
     let selected,holds=null,reviewRequired=0;
+     if(batchRequestId){
+      const [locked]=await conn.query('SELECT id FROM sbc_customers WHERE tenant_id=? ORDER BY id ASC LIMIT 1 FOR UPDATE',[x.tenant]);
+      if(!Array.isArray(locked)||!locked.length)throw Error('BATCH_INVENTORY_UNAVAILABLE');
+      const pending=(await batchLedger(conn,x.tenant)).find(r=>r.requestId===batchRequestId&&r.managerId===String(target.id));
+      if(!pending||purpose==='relationships')return {status:409,code:'BATCH_REQUEST_NOT_PENDING'};
+     }
     if(ids){
      const holders=ids.map(()=>'?').join(',');
      [selected]=await conn.query('SELECT id,assigned_to,status,follow_up,tenant_id FROM sbc_customers WHERE tenant_id=? AND id IN ('+holders+') ORDER BY id ASC FOR UPDATE',[x.tenant,...ids]);
@@ -590,7 +689,11 @@ function register(app,{auth,getContext}){
      if(audit?.affectedRows!==1)throw Error('ACCOUNT_ASSIGNMENT_AUDIT_UNCONFIRMED');
     }
     if(x.ctx.recoveryRequired())throw Error('MYSQL_RECOVERY_REQUIRED');
-    return {status:200,holds,reviewRequired,assigned:selected.length,ids:selected.map(c=>String(c.id)),managerId:String(target.id),managerName:String(target.name||target.username||target.id)};
+    if(batchRequestId&&selected.length){
+      const ev=eventData('','am_batch_request_fulfilled','Owner assigned requested lead batch',{requestId:batchRequestId,managerId:String(target.id),assigned:selected.length,actorId:String(req.user.id),fulfilledAt:new Date().toISOString()},x.tenant);
+      const [audit]=await conn.query(ev.sql,ev.params);if(audit?.affectedRows!==1)throw Error('BATCH_REQUEST_FULFILLMENT_FAILED');
+     }
+     return {status:200,holds,reviewRequired,assigned:selected.length,ids:selected.map(c=>String(c.id)),managerId:String(target.id),managerName:String(target.name||target.username||target.id)};
    });
    if(result.status!==200)return fail(res,result.status,result.code);
    const assignedIds=new Set(result.ids);

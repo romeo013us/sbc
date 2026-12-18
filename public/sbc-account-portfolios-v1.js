@@ -337,7 +337,7 @@ function open(accountId){
  const html='<section id="sbcPortfolioDialog" style="max-width:950px;padding:12px 4px">'+
   '<h2>SBC Account Manager Portfolios</h2>'+
   '<p>Account Manager first: all new assignments go to active Account Managers. Historical caller assignments remain intact until an owner-authorized transfer. No prior CRM history is removed.</p>'+
-  '<div id="sbcPortfolioSummary" role="status">Loading authoritative portfolio counts…</div>'+
+  '<div id="sbcPortfolioSummary" role="status">Loading authoritative portfolio counts…</div><section style="padding:14px;border:1px solid currentColor;border-radius:12px;margin:16px 0"><h3>Lead Batch Lifecycle</h3><p>Review requests for new batches and return verified worked or Spanish leads to master inventory. Customers, callbacks and open commitments are retained.</p><button type="button" class="btn" id="sbcBatchRequestsRefresh">Refresh requests</button><div id="sbcBatchRequests" role="status">Loading requests…</div><label>Return worked leads for<select id="sbcBatchReleaseManager"><option value="">Select manager</option>'+options+'</select></label><button type="button" class="btn" id="sbcBatchReleasePreview">Preview eligible returns</button><div id="sbcBatchReleaseResult" role="status"></div></section>'+
   '<form id="sbcPortfolioBatch" style="padding:15px;border:1px solid #d7e1ea;border-radius:12px;margin:18px 0">'+
    '<h3>Assign a batch of business accounts</h3>'+
    '<label>Account manager<select name="managerId" required><option value="">Select account manager</option>'+options+'</select></label>'+
@@ -596,6 +596,42 @@ function open(accountId){
   finally{parityButton.disabled=false;}
  });
  const batch=document.getElementById('sbcPortfolioBatch');
+ const pendingHost=document.getElementById('sbcBatchRequests');
+ let selectedBatchRequest=null;
+ async function refreshBatchRequests(){
+  if(!pendingHost?.isConnected)return;
+  try{
+   const r=await request('/batch-requests');const items=r.data?.items||[];
+   pendingHost.innerHTML=items.length?items.map((x,i)=>'<p><strong>'+esc(x.managerName)+'</strong> · '+esc(x.amount)+' requested · '+esc(x.requestedAt)+' <button type="button" class="btn" data-batch-select="'+i+'">Prepare assignment</button></p>').join(''):'No pending batch requests.';
+   pendingHost.querySelectorAll('[data-batch-select]').forEach(b=>b.onclick=()=>{
+    const x=items[Number(b.dataset.batchSelect)];if(!x||!batch)return;
+    selectedBatchRequest=x;batch.elements.managerId.value=x.managerId;batch.elements.amount.value=x.amount;batch.elements.purpose.value='sales';batch.scrollIntoView({block:'center'});batchStatus('Request selected. Review and submit the batch to fulfill it.');
+   });
+  }catch(e){pendingHost.textContent='Unable to verify batch requests: '+String(e.message||e);}
+ }
+ document.getElementById('sbcBatchRequestsRefresh')?.addEventListener('click',refreshBatchRequests);
+ const releaseButton=document.getElementById('sbcBatchReleasePreview'),releaseResult=document.getElementById('sbcBatchReleaseResult');
+ releaseButton?.addEventListener('click',async()=>{
+  const managerId=document.getElementById('sbcBatchReleaseManager')?.value;if(!managerId){releaseResult.textContent='Select an account manager.';return;}
+  releaseButton.disabled=true;releaseResult.textContent='Checking durable account history…';
+  try{
+   const r=await request('/release-worked',{method:'POST',body:JSON.stringify({managerId,preview:true})}),d=r.data;
+   if(!d||!Array.isArray(d.items)||d.eligible!==d.items.length)throw Error('RETURN_PREVIEW_UNCONFIRMED');
+   releaseResult.innerHTML='<p>'+esc(d.eligible)+' eligible cold leads to return. '+Object.entries(d.counts||{}).map(([k,v])=>esc(k)+': '+esc(v)).join(' · ')+'</p>';
+   if(d.eligible){const b=document.createElement('button');b.type='button';b.className='btn primary';b.textContent='Return verified worked leads';releaseResult.append(b);
+    b.onclick=async()=>{b.disabled=true;try{
+      let total=0;for(let i=0;i<d.items.length;i+=500){
+       const receipt=await request('/release-worked',{method:'POST',body:JSON.stringify({managerId,accountIds:d.items.slice(i,i+500).map(x=>x.id)})});
+       if(receipt.data?.durable!==true)throw Error('RETURN_UNCONFIRMED');total+=receipt.data.returned;
+      }
+      releaseResult.textContent=total+' leads returned; history and restrictions retained. Refresh the manager workstation.';void refreshSummary();
+     }catch(e){releaseResult.textContent='Return not fully confirmed. Preview again before retrying: '+String(e.message||e);}}
+   }
+  }catch(e){releaseResult.textContent='Preview unavailable: '+String(e.message||e);}
+  finally{releaseButton.disabled=false;}
+ });
+ void refreshBatchRequests();
+ batch?.elements.managerId?.addEventListener('change',()=>{selectedBatchRequest=null;});
  const batchStatus=msg=>{if(!batch?.isConnected)return;const el=document.getElementById('sbcPortfolioBatchStatus');if(el)el.textContent=msg;status(msg);};
  batch?.addEventListener('submit',async event=>{
   event.preventDefault();
@@ -605,9 +641,9 @@ function open(accountId){
    const data=new FormData(batch),managerId=String(data.get('managerId')||''),amount=Number(data.get('amount'));
    if(!people.some(p=>String(p.id)===managerId))throw Error('Select an active account manager.');
    if(!Number.isInteger(amount)||amount<1||amount>100)throw Error('Choose 1–100 accounts.');
-   const result=await request('/assign-batch',{method:'POST',body:JSON.stringify({managerId,amount,purpose:data.get('purpose')})});
+   const result=await request('/assign-batch',{method:'POST',body:JSON.stringify({managerId,amount,purpose:data.get('purpose'),...(selectedBatchRequest?.managerId===managerId&&data.get('purpose')==='sales'?{batchRequestId:selectedBatchRequest.requestId}:{})})});
    batchStatus(formatBatchReceipt(result,managerId,amount)+' Refresh the Account Manager workstation to verify.');
-   if(batch.isConnected)void refreshSummary();
+   if(batch.isConnected){void refreshSummary();void refreshBatchRequests();if(result.assigned>0)selectedBatchRequest=null;}
   }catch(e){batchStatus('Assignment not confirmed: '+String(e.message||e)+'. Refresh the portfolio before retrying. If the database is recovering, do not repeat the write until it is ready.');}
   finally{b.disabled=false}
  });

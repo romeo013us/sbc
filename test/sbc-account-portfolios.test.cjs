@@ -786,3 +786,6 @@ test('social content review alerts are internal and owner scoped',()=>{
  assert.equal(P.taskAlerts([task],2,people[0],people).length,0);
  assert.equal(P.taskAlerts([{...task,status:'Completed'}],1,people[0],people).length,0);
 });
+
+// Batch lifecycle regression tests are part of the existing portfolio gate.
+require('./sbc-am-batch-lifecycle.test.cjs');

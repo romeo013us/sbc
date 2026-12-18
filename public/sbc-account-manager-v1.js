@@ -105,7 +105,7 @@
   if(String(state.selected)!==id)return;
   pendingQuick=null;
   draftStore()?.remove(id);account.outcomeDraftPending=false;
-  account.callQueueEligible=false;
+  account.callQueueEligible=false;account.batchHandled=true;account.callQueueReason=account.preferredContactLanguage==='es'?'SPANISH_HANDOFF':'ALREADY_WORKED_TODAY';renderBatchMetrics();
   form.reset();
   setQuickSaving(form,false,account);
   status.dataset.saved='yes';status.textContent=receipt;
@@ -114,7 +114,7 @@
   renderAccountGrid();renderProfessionalWorkspace();
   document.dispatchEvent(new Event('sbc:crm-committed'));
   window.SBCCallCommand?.saved(id);
-  void replenishQualifiedQueue();
+  void reconcileWorkedBatch([id]);
   if(String(state.selected)===id)void loadAccountHistoryV5(id);
  }
  let spanishHandoffBusy=false;
@@ -132,7 +132,7 @@
    if(!res.ok||d.ok!==true||d.durable!==true)throw Error(d.error||'LANGUAGE_HANDOFF_UNCONFIRMED');
    if(String(state.selected)!==String(account.id))return;
    account.preferredContactLanguage='es';account.salesQueueState=d.queueState;
-   finishQuickOutcome(account,form,status,'Saved. Spanish callback queued; CRM ownership and call history preserved.');
+   finishQuickOutcome(account,form,status,'Saved. Spanish callback queued; CRM account and call history preserved.');
    window.SBCSpanishCallbacks?.reload();message('Spanish callback queued. No call or message was sent.');
   }catch(e){if(String(state.selected)===String(account.id)){window.SBCCallCommand?.failed(String(account.id));status.textContent='Spanish handoff not confirmed: '+String(e.message||e)+'. Refresh or retry.';message(status.textContent,true);}}
   finally{spanishHandoffBusy=false;if(String(state.selected)===String(account.id))setQuickSaving(form,false,account);}
@@ -409,10 +409,10 @@ function bindFollowup360(){
   const activity=accountActivityModel(state.accounts,miamiToday());
   const work=workdayEvidence(state.accounts,miamiToday());
   const provider=state.workday?.day===miamiToday()?state.workday.provider:null;
-  summary.innerHTML='<h3>Your portfolio at a glance</h3><div class="sbc-am-pro-grid">'+stat('Assigned accounts',m.total)+stat('Existing customers',m.customers)+stat('Overdue follow-ups',m.overdue.length)+stat('Due today',m.today.length)+stat('Contact restricted',m.restricted)+stat('Post-delivery reviews',m.delivery.length)+'</div>'+
-   '<p class="muted">Counts reflect the loaded authorized portfolio (up to 500 accounts), not revenue or permission to call.</p><div class="controls sbc-am-activity-filters" aria-label="Open account worklist">'+['untouched','called','today','followups','review'].map(key=>'<button type="button" class="button secondary" data-am-activity="'+key+'">'+escapeHtml(activityLabels[key])+' · '+activity[key].length+'</button>').join('')+'</div>'+
+  summary.innerHTML='<h3>Your portfolio at a glance</h3><div class="sbc-am-pro-grid">'+stat('Remaining calls',activity.remaining.length)+stat('Assigned relationships / leads',m.total)+stat('Existing customers',m.customers)+stat('Overdue follow-ups',m.overdue.length)+stat('Due today',m.today.length)+stat('Contact restricted',m.restricted)+stat('Post-delivery reviews',m.delivery.length)+'</div>'+
+   '<p class="muted">Counts reflect the loaded authorized portfolio (up to 500 accounts), not revenue or permission to call.</p><div class="controls sbc-am-activity-filters" aria-label="Open account worklist">'+['remaining','called','today','followups','review'].map(key=>'<button type="button" class="button secondary" data-am-activity="'+key+'">'+escapeHtml(activityLabels[key])+' · '+activity[key].length+'</button>').join('')+'</div>'+
    (next?'<button type="button" class="button" data-am-open="'+escapeHtml(next.id)+'">Open next recorded follow-up for internal review</button>':'<p>No overdue or due-today follow-up in the loaded portfolio. Review server revenue priorities below.</p>')+
-   (state.role==='account_manager'?'<section class="panel"><h3>Lead Recovery 360</h3><div class="sbc-am-pro-grid">'+stat('Ready for review',work.ready)+stat('Research / language',work.research)+stat('Spanish handoff',work.spanish)+stat('Restricted',work.restricted)+'</div><p role="status">'+escapeHtml(refillStatus)+'</p><div class="controls"><button type="button" class="button secondary" data-am-go="calls">Review call queue</button><button type="button" class="button secondary" data-am-go="handoffs">Review research requests</button></div></section><section class="panel"><h3>Sales Performance 360 · today</h3><div class="sbc-am-pro-grid">'+stat('Accounts worked by you',work.workedToday)+stat('Accounts with your recorded call today',work.calledToday)+stat('Accounts with latest reported conversation today',work.conversationsReported)+stat('Provider-recorded call legs started today',provider?.recordedLegs??'Evidence unavailable')+'</div><p class="muted">Account-level lower bounds from latest recorded evidence; '+(work.historyComplete?'loaded history coverage available':'history coverage partial')+'. Provider legs are distinct recorded outbound legs in loaded assigned accounts, not all dial attempts. These are not total conversations or a certified score. Coaching targets: 50–70 attempts, 8–12 meaningful conversations, 3–5 opportunities, 2–3 quotes, $100 average daily collected; $500 initial weekly target. Verify actual revenue and signed terms in My Sales.</p><button type="button" class="button secondary" data-am-go="sales">My Sales &amp; verified ledger</button></section>':'');
+   (state.role==='account_manager'?'<section class="panel"><h3>Lead Recovery 360</h3><div class="sbc-am-pro-grid">'+stat('Remaining calls',activity.remaining.length)+stat('Ready for review',work.ready)+stat('Research / language',work.research)+stat('Spanish handoff',work.spanish)+stat('Restricted',work.restricted)+'</div><p role="status">'+escapeHtml(refillStatus)+'</p><div class="controls"><button type="button" class="button secondary" data-am-go="calls">Review call queue</button><button type="button" class="button secondary" data-am-go="handoffs">Review research requests</button></div></section><section class="panel"><h3>Sales Performance 360 · today</h3><div class="sbc-am-pro-grid">'+stat('Accounts worked by you',work.workedToday)+stat('Accounts with your recorded call today',work.calledToday)+stat('Accounts with latest reported conversation today',work.conversationsReported)+stat('Provider-recorded call legs started today',provider?.recordedLegs??'Evidence unavailable')+'</div><p class="muted">Account-level lower bounds from latest recorded evidence; '+(work.historyComplete?'loaded history coverage available':'history coverage partial')+'. Provider legs are distinct recorded outbound legs in loaded assigned accounts, not all dial attempts. These are not total conversations or a certified score. Coaching targets: 50–70 attempts, 8–12 meaningful conversations, 3–5 opportunities, 2–3 quotes, $100 average daily collected; $500 initial weekly target. Verify actual revenue and signed terms in My Sales.</p><button type="button" class="button secondary" data-am-go="sales">My Sales &amp; verified ledger</button></section>':'');
   const close=state.workday?.day===miamiToday()?state.workday:null;
   if(state.role==='account_manager'){
    const checks=[['Portfolio',state.portfolioStatus],['History',work.historyComplete?'observed':'partial'],['Research',state.handoffStatus||'not checked'],['Social',state.socialStatus==='ready'?'Channel records observed; publishing unverified':state.socialStatus||'not checked'],['Refill',refillStatus],['Messaging',document.getElementById('sbcConnectEntry')?.dataset.connectAvailability||'not checked']];
@@ -808,10 +808,10 @@ function pipelineLane(a){
   return reviews.map(x=>'<div class="meta"><strong>'+escapeHtml(label)+'</strong> · '+escapeHtml(spanish?'Fecha límite':'Due')+': '+escapeHtml(String(x.dueAt||'').slice(0,10))+' · '+escapeHtml(x.orderId||'')+'<br>'+escapeHtml(account.doNotContact?(spanish?'Contacto bloqueado; consulte al propietario.':'Contact suppressed; refer to owner.'):(spanish?'Revisar la satisfacción y las oportunidades; no autoriza contacto.':'Review satisfaction and service opportunities; this is not contact permission.'))+'</div>').join('');
  }
 
- let activityFilter='all';
- const activityLabels={all:'All accounts',untouched:'Not worked',worked:'Worked',called:'Recorded calls',today:'Worked today',followups:'Follow-ups',review:'Needs review',unknown:'History unverified'};
+ let activityFilter='remaining';
+ const activityLabels={remaining:'Remaining calls',all:'Assigned relationships / leads',untouched:'No recorded history',worked:'Worked',called:'Recorded calls',today:'Worked today',followups:'Follow-ups',review:'Needs review',unknown:'History unverified'};
  function accountActivityModel(accounts,day){
-  const groups={all:[],untouched:[],worked:[],called:[],today:[],followups:[],review:[],unknown:[]};
+  const groups={remaining:typeof remainingBatch==='function'?remainingBatch(accounts):[],all:[],untouched:[],worked:[],called:[],today:[],followups:[],review:[],unknown:[]};
   for(const a of accounts){
    groups.all.push(a);
    const evidence=a.activity,last=evidence?.last;
@@ -834,8 +834,8 @@ function pipelineLane(a){
   if(!host){host=document.createElement('section');host.id='sbcAmAccountActivity360';host.className='panel';host.setAttribute('aria-label','Account Activity 360');grid.before(host);}
   host.hidden=false;
   const groups=accountActivityModel(state.accounts,miamiToday());
-  host.innerHTML='<div class="section-head"><div><h3>Account activity</h3><p>Choose your worklist · '+escapeHtml(miamiToday())+' Eastern business date</p></div><strong>'+groups.worked.length+' / '+groups.all.length+' with recorded work</strong></div><div class="controls sbc-am-activity-filters" role="group" aria-label="Filter assigned accounts">'+Object.entries(activityLabels).map(([key,label])=>'<button type="button" class="button '+(activityFilter===key?'':'secondary')+'" aria-pressed="'+(activityFilter===key)+'" data-activity-filter="'+key+'">'+escapeHtml(label)+' · '+groups[key].length+'</button>').join('')+'</div><p class="muted">Not worked = no activity in loaded records. Recorded calls require a call record. Filters may overlap; neither work history nor a follow-up grants permission to call.</p>';
-  host.querySelectorAll('[data-activity-filter]').forEach(button=>button.onclick=()=>{if(!Object.hasOwn(groups,button.dataset.activityFilter))return;activityFilter=button.dataset.activityFilter;apexIndex=0;renderAccountGrid();host.querySelector('[aria-pressed="true"]')?.focus();});
+  host.innerHTML='<div class="section-head"><div><h3>Account activity</h3><p>Choose your worklist · '+escapeHtml(miamiToday())+' Eastern business date</p></div><strong>'+groups.worked.length+' / '+groups.all.length+' with recorded work</strong></div><div class="controls sbc-am-activity-filters" role="group" aria-label="Filter assigned accounts">'+Object.entries(activityLabels).map(([key,label])=>'<button type="button" class="button '+(activityFilter===key?'':'secondary')+'" aria-pressed="'+(activityFilter===key)+'" data-activity-filter="'+key+'">'+escapeHtml(label)+' · '+groups[key].length+'</button>').join('')+'</div><p class="muted">Remaining calls excludes worked or handed-off leads and future callbacks. No recorded history is not the remaining queue.</p>'+batchControlMarkup();
+  bindBatchControls(host);host.querySelectorAll('[data-activity-filter]').forEach(button=>button.onclick=()=>{if(!Object.hasOwn(groups,button.dataset.activityFilter))return;activityFilter=button.dataset.activityFilter;apexIndex=0;renderAccountGrid();host.querySelector('[aria-pressed="true"]')?.focus();});
   return groups;
  }
  function accountActivityNext(a,day){
@@ -881,9 +881,9 @@ function pipelineLane(a){
   const report=window.SBCCallCommand?.queueRecovery?.(state.accounts);
   if(!report){host.textContent='Call queue diagnostics unavailable. Refresh the verified workspace.';return null;}
   report.groups.worked=accountActivityModel(state.accounts,miamiToday()).today;
-  host.innerHTML='<h3>Call Queue Recovery 360</h3><p>'+report.total+' assigned records · '+report.groups.ready.length+' ready for review. Review eligibility is not permission to place a call. No restricted account is released. Worked today may overlap other categories.</p>'+
+  host.innerHTML='<h3>Calling queue</h3><p><strong>'+remainingBatch(state.accounts).length+' remaining</strong> · '+report.groups.ready.length+' verified ready for review. Review eligibility is not permission to place a call. No restricted account is released. Worked today may overlap other categories.</p>'+
    '<label for="sbcCallRecoveryFilter">Choose a work queue</label><select id="sbcCallRecoveryFilter">'+Object.entries(recoveryLabels).map(([k,label])=>'<option value="'+k+'"'+(recoveryFilter===k?' selected':'')+'>'+escapeHtml(label)+' · '+report.groups[k].length+'</option>').join('')+'</select>'+
-   '<p class="muted">'+(recoveryFilter==='ready'?'Open a call console to verify live readiness.':'Internal review only. Correct or escalate evidence through existing account workflows; do not call from a held queue.')+'</p>';
+   '<p class="muted">'+(recoveryFilter==='ready'?'Open a call console to verify live readiness.':'Internal review only. Correct or escalate evidence through existing account workflows; do not call from a held queue.')+'</p>'+batchControlMarkup();bindBatchControls(host);
   $('sbcCallRecoveryFilter').onchange=e=>{if(window.SBCCallCommandLiveV3?.isBusy()){e.target.value=recoveryFilter;return;}if(!Object.hasOwn(recoveryLabels,e.target.value))return;recoveryFilter=e.target.value;apexIndex=0;renderAccountGrid();$('sbcCallRecoveryFilter')?.focus();};
   return report;
  }
@@ -997,33 +997,62 @@ function pipelineLane(a){
   }catch(_){delete panel.dataset.loadedUser;status.textContent='Could not verify your profile. Retry or use Help Chat to contact the owner.';retry.hidden=false;}
   finally{delete panel.dataset.loading;}
  }
-// Request an owner-opted-in refill without placing calls or changing permissions.
-let replenishInFlight=null,replenishNextAt=0;
-async function replenishQualifiedQueue(){
- if(state.role!=='account_manager'||state.portfolioStatus!=='verified'||window.SBCCallCommandLiveV3?.isBusy())return;
- if((window.SBCCallCommand?.reviewQueue(state.accounts)||[]).length>=15){refillStatus='Queue is above the refill threshold.';renderProfessionalWorkspace();return;}
- if(replenishInFlight)return replenishInFlight;
- if(Date.now()<replenishNextAt){refillStatus='Refill cooldown active. Refresh after the bounded retry interval; existing assignments remain available.';renderProfessionalWorkspace();return;}
- replenishNextAt=Date.now()+120000;
- const original=state.accounts;
- replenishInFlight=(async()=>{
+// Owner-controlled batch supply; no automatic assignment from the workstation.
+ const batchRoot='/api/v6606/crm/account-portfolios';
+ let batchPending=null,batchBusy=false,pendingBatchReturns=new Set(),batchStatus='Fresh batches are assigned by the owner.';
+ function remainingBatch(accounts){
+  if(state.role==='owner')return accounts||[];
+  return (window.SBCCallCommand?.assignedNavigationQueue?.(accounts)||[]).filter(x=>!x.batchHandled&&!(x.activity?.last?.byAssignedManager===true&&x.activity.last.day===miamiToday()));
+ }
+ function batchControlMarkup(){
+  if(state.role!=='account_manager')return '';
+  return '<div class="controls"><strong>'+remainingBatch(state.accounts).length+' calls remaining</strong><button type="button" class="button" data-batch-request '+(batchBusy||batchPending?'disabled':'')+'>'+(batchPending?'Batch request pending':'Request new batch')+'</button><button type="button" class="button secondary" data-batch-return '+(batchBusy?'disabled':'')+'>Sync worked leads</button></div><p role="status">'+escapeHtml(batchStatus)+'</p>';
+ }
+ function bindBatchControls(host){
+  const b=host.querySelector('[data-batch-request]');if(b)b.onclick=()=>void requestNewBatch();
+  const r=host.querySelector('[data-batch-return]');if(r)r.onclick=()=>void reconcileWorkedBatch();
+ }
+ async function refreshBatchRequest(){
+  try{const data=await api(batchRoot+'/batch-requests');batchPending=data.items?.[0]||null;if(batchPending)batchStatus='Request sent to the owner for '+batchPending.amount+' fresh leads. Awaiting assignment.';}
+  catch{batchStatus='Request status unavailable. Retry after refreshing.';}
+ }
+ async function requestNewBatch(){
+  if(batchBusy||batchPending||state.role!=='account_manager'||state.portfolioStatus!=='verified'||window.SBCCallCommandLiveV3?.isBusy())return;
+  batchBusy=true;batchStatus='Sending request to owner…';renderAccountGrid();
+  try{const data=await api(batchRoot+'/batch-request',{method:'POST',body:{amount:50}});if(data?.durable!==true||!data.request)throw Error('BATCH_REQUEST_UNCONFIRMED');
+   batchPending=data.request;batchStatus='Request sent to the owner for '+batchPending.amount+' fresh leads. Awaiting assignment.';}
+  catch(e){batchStatus='Request not confirmed: '+String(e.message||e);}
+  finally{batchBusy=false;refillStatus=batchStatus;renderAccountGrid();renderProfessionalWorkspace();}
+ }
+ async function reconcileWorkedBatch(accountIds){
+  if(state.role!=='account_manager'||state.portfolioStatus!=='verified')return;
+  if(accountIds)for(const id of accountIds)pendingBatchReturns.add(String(id));
+  if(batchBusy||window.SBCCallCommandLiveV3?.isBusy())return;
+  if(accountIds){accountIds=[...pendingBatchReturns];pendingBatchReturns.clear();}
+  if(!accountIds&&hasUnsavedQuickDraft())return;
+  const original=state.accounts;batchBusy=true;
   try{
-   const receipt=await api('/api/v6606/crm/account-portfolios/replenish',{method:'POST',body:{}});
-   if(receipt?.durable!==true||!Number.isInteger(receipt.assigned)||receipt.assigned<0||receipt.contactAuthorized!==false)return;
+   const d=await api(batchRoot+'/release-worked',{method:'POST',body:accountIds?{accountIds}:{}});
+   if(d?.durable!==true||!Array.isArray(d.items)||d.returned!==d.items.length)throw Error('BATCH_RETURN_UNCONFIRMED');
    if(state.accounts!==original||state.portfolioStatus!=='verified')return;
-   refillStatus='Verified refill: '+receipt.assigned+' assigned · '+receipt.usable+' previously usable · '+receipt.shortfall+' shortfall. Review language and research blockers if supply is low.';
-   renderProfessionalWorkspace();if(!receipt.assigned)return;
-   const p=await api('/api/v6606/crm/account-portfolios/mine');
+   const returned=new Set(d.items.map(i=>String(i.id)));
+   for(let i=original.length-1;i>=0;i--)if(returned.has(String(original[i].id)))original.splice(i,1);
+   if(returned.has(String(state.selected))){window.SBCCallCommand?.clear();state.selected=null;setAccountLocation(null);if(state.view==='account')page(accountOrigin);}
+   batchStatus=d.returned?d.returned+' worked or handed-off leads returned to the master CRM. Call history preserved.':'Worked-lead sync confirmed. No eligible records to return.';
+   await refreshBatchRequest();
    if(state.accounts!==original||state.portfolioStatus!=='verified')return;
-   state.workday=p.workday||null;
-   const confirmed=verifiedPortfolioAccounts(p),existing=new Set(original.map(a=>String(a.id)));
-   for(const a of confirmed)if(!existing.has(String(a.id))){original.push(a);existing.add(String(a.id));}
-   renderAccountGrid();renderProfessionalWorkspace();window.SBCCallCommand?.refreshQueue?.();
-   message('Qualified lead queue replenished from verified CRM inventory. Existing account ownership preserved.');
-  }catch(e){if(e.status===429)replenishNextAt=Date.now()+Math.max(120000,(e.retryAfterSeconds||900)*1000);if(state.accounts===original&&state.portfolioStatus==='verified'){refillStatus=({'REPLENISHMENT_NOT_ENABLED':'Automatic refill is not enabled for this account manager. Owner configuration required.','MYSQL_RECOVERY_REQUIRED':'Refill paused for CRM recovery.','AUTOMATION_PAUSED':'Refill paused by owner.'})[e.message]||'Refill unavailable or rate limited. Existing accounts remain accessible.';renderProfessionalWorkspace();}}
- })().finally(()=>{replenishInFlight=null;});
- return replenishInFlight;
-}
+   renderBatchMetrics();$('socialCustomer').innerHTML=accountOptions();window.SBCCallCommand?.refreshQueue?.();
+  }catch(e){batchStatus='Worked-lead sync not confirmed: '+String(e.message||e)+'. Use Sync worked leads to retry.';}
+  finally{batchBusy=false;refillStatus=batchStatus;if(state.accounts===original&&state.portfolioStatus==='verified'){renderAccountGrid();renderProfessionalWorkspace();if(pendingBatchReturns.size&&!window.SBCCallCommandLiveV3?.isBusy())void reconcileWorkedBatch([...pendingBatchReturns]);}}
+ }
+ async function replenishQualifiedQueue(){
+  if(state.role!=='account_manager'||state.portfolioStatus!=='verified')return;
+  return reconcileWorkedBatch();
+ }
+ function renderBatchMetrics(){
+  if(!$('metrics'))return;
+  $('metrics').innerHTML=[['Remaining calls',remainingBatch(state.accounts).length],['Assigned relationships / leads',state.accounts.length],['Scheduled callbacks',state.accounts.filter(x=>x.followUp).length],['Contact restricted',state.accounts.filter(x=>x.doNotContact).length]].map(([label,v])=>'<div class="metric"><strong>'+escapeHtml(v)+'</strong><small>'+escapeHtml(label)+'</small></div>').join('');
+ }
 let workspaceLoad=null,handoffRead=0,socialRead=0,workspaceRetryAt=0;
 async function load(){
  if(window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before refreshing the workspace.',true);return;}
@@ -1038,7 +1067,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   const identity=await me.json().catch(()=>({}));
   if(me.status===429){const e=Error('SBC API rate limit reached. Try again later.');e.status=429;e.retryAfterSeconds=Number(me.headers?.get('Retry-After')||identity.retryAfterSeconds||900);throw e;}
   if(!me.ok||identity.ok!==true||!['owner','account_manager'].includes(identity.user?.role)||identity.user.active===false)throw Error('ACCOUNT_MANAGER_AUTHORIZATION_REQUIRED');
-  state.role=identity.user.role;
+  state.role=identity.user.role;batchPending=null;pendingBatchReturns.clear();if(state.role==='owner'&&activityFilter==='remaining')activityFilter='all';
   void loadAmOnboarding(identity.user);
   try{globalThis.SBCWorkforceTheme?.attach(identity.user.role,identity.user.id);}catch(_){/* Optional visual preference must never block account loading. */}
   const p=await api('/api/v6606/crm/account-portfolios/mine');
@@ -1055,7 +1084,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   state.handoffs=[];state.handoffStatus='pending';
   $('rolePill').textContent=(state.role==='owner'?'OWNER':'ACCOUNT MANAGER')+' · TENANT '+p.tenantId;
   $('metrics').innerHTML=[['Contacts',state.accounts.length],['Numbers on file',state.accounts.filter(x=>x.phoneStatus==='recorded'||(!x.phoneStatus&&window.SBCCallCommand?.cleanPhone(x.phone))).length],[p.phoneHealth?.status==='OWNER_RECONCILIATION_REQUIRED'?'Phone data · owner review':'Missing or invalid phone fields',state.accounts.filter(x=>x.phoneStatus==='missing'||x.phoneStatus==='invalid'||(!x.phoneStatus&&!window.SBCCallCommand?.cleanPhone(x.phone))).length],['Contact restricted',state.accounts.filter(x=>x.doNotContact).length]].map(([label,v])=>`<div class="metric"><strong>${escapeHtml(v)}</strong><small>${escapeHtml(label)}</small></div>`).join('');
-  renderAccountGrid();void replenishQualifiedQueue();void loadRevenueActions();
+  renderBatchMetrics();renderAccountGrid();void replenishQualifiedQueue();void loadRevenueActions();
   $('socialCustomer').innerHTML=accountOptions();renderHandoffs();if(state.selected){if(state.accounts.some(a=>String(a.id)===String(state.selected)))openAccount(state.selected);else{state.selected=null;setAccountLocation(null);if(state.view==='account')page(accountOrigin);}}void loadHandoffs();if(state.view==='social')void socialLoad().catch(showSocialUnavailable);
  }catch(e){
   // Access may have expired while this page was open. Clear *every* previously
