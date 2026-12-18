@@ -104,10 +104,14 @@ function callBinding(account,grant){
  if(!p)throw Error('PHONE_INVALID');
  return 'crm_'+createHash('sha256').update(JSON.stringify([account.tenant_id,account.id,account.assigned_to,p,...(grant?[grant.delegationId,grant.delegateId,grant.commitmentId]:[])])).digest('hex').slice(0,32);
 }
-function identityFor(tenant,actorId){
+function legacyIdentityFor(tenant,actorId){
  if(!Number.isSafeInteger(Number(tenant))||Number(tenant)<1||!String(actorId||''))throw Error('INVALID_IDENTITY');
  return 'sbc-cc-'+String(tenant)+'-'+createHash('sha256').update(String(actorId)).digest('hex').slice(0,20);
 }
+// Twilio Voice identities are restricted to letters, digits and underscores.
+// Keep the old value for migration of unused permits and stable lock keys.
+function identityFor(tenant,actorId){return legacyIdentityFor(tenant,actorId).replace(/-/g,'_');}
+function matchesIdentity(tenant,actorId,identity){return identity===identityFor(tenant,actorId)||identity===legacyIdentityFor(tenant,actorId);}
 function escapeXml(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));}
 function dialXml({phone:destination,from,statusUrl}={}){
  const to=phone(destination),callerId=phone(from);
@@ -228,7 +232,8 @@ function systemReadiness({cfg=settings(),databaseReady=false,sdkReady=false,logg
 // from the short, single-use server-side dial preparation; never reuse a token.
 const VOICE_TOKEN_TTL_SECONDS=3600;
 function voiceToken(cfg,identity,twilio=require('twilio')){
- if(!cfg?.configured||!identity)throw Error('VOICE_NOT_CONFIGURED');
+ if(!cfg?.configured)throw Error('VOICE_NOT_CONFIGURED');
+ if(!/^[A-Za-z0-9_]{1,121}$/.test(String(identity||'')))throw Error('VOICE_IDENTITY_INVALID');
  const AccessToken=twilio.jwt.AccessToken;
  const jwt=new AccessToken(cfg.accountSid,cfg.apiKeySid,cfg.apiKeySecret,
   {identity,ttl:VOICE_TOKEN_TTL_SECONDS});
@@ -254,6 +259,6 @@ function validateActor(user,row,tenant,staff){
   Array.isArray(staff)&&staff.some(s=>String(s.id)===String(user.id)&&
     Number(s.tenantId??s.tenant_id)===Number(tenant)&&s.role==='account_manager'&&s.active!==false);
 }
-module.exports=Object.freeze({authorizationRecord,evaluate,prospectTimeZones,callBinding,identityFor,dialXml,
+module.exports=Object.freeze({authorizationRecord,evaluate,prospectTimeZones,callBinding,identityFor,legacyIdentityFor,matchesIdentity,dialXml,
  isVoiceWebhookRequest,verifyTwilioForm,settings,runtimeSettings,ensureDedicatedApp,systemReadiness,voiceToken,VOICE_TOKEN_TTL_SECONDS,parseNotes,isSuppressed,validateActor,delegatedCallGrant,phone,
  authKind,revokedKind});

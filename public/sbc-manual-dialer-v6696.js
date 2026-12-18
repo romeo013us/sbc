@@ -102,9 +102,10 @@ async function start(){
   if(typeof conn.on==='function'){
    conn.on('accept',()=>{connected=true;controls();say('Live call to '+to+'. Enter notes as you talk.');log('in-progress').catch(()=>{});});
    conn.on('disconnect',()=>{stop('completed').catch(()=>{});});
-   conn.on('error',e=>{say('Twilio call error: '+String(e?.message||'provider failure').slice(0,130),true);stop('failed').catch(()=>{});});
+   conn.on('error',e=>{if(typeof sbcVoiceRememberError==='function')sbcVoiceRememberError(e,'manual-connection');say('Twilio call error: '+String(e?.message||'provider failure').slice(0,130),true);stop('failed').catch(()=>{});});
   }
  }catch(e){
+  if(typeof sbcVoiceRememberError==='function')sbcVoiceRememberError(e,'manual-start');
   const msg=String(e?.message||'Call could not start.');
   if(call?.stage==='preparing'){call=null;working=false;controls();say(msg,true);}
   else{await stop('failed');say(msg,true);}

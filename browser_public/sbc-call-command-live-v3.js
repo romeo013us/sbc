@@ -237,7 +237,14 @@
    }
   }catch(e){if(current&&String(current.account.id)===id)target.textContent='Call history unverified: '+e.message}
  }
- function cancelPrepared(p){
+ function voiceErrorMessage(error){
+   const code=String(error?.twilioError?.code??error?.code??'');
+   const raw=String(error?.message||error?.twilioError?.message||'Check the connection and try again.').replace(/\beyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g,'[redacted token]').slice(0,180);
+   if(['31005','31009','53000'].includes(code))return 'Twilio '+code+': signaling connection lost. Check your network and retry manually; no automatic redial.';
+   if(['31105','31204','31205'].includes(code))return 'Twilio '+code+': phone authentication failed. Retry to obtain a fresh access token.';
+   return (/^\d{5}$/.test(code)?'Twilio '+code+': ':'')+raw;
+  }
+  function cancelPrepared(p){
   if(!p?.attemptId||!p.requestId)return;
   api('/api/v6606/crm/call-command/cancel-prepared',{method:'POST',keepalive:true,body:JSON.stringify(p)}).catch(()=>{});
  }
@@ -271,7 +278,7 @@
    if(!valid()){cancelPrepared(permit);return;}
    prepared=permit;
    note('Connecting to Twilio. Allow microphone access when prompted.');
-   const attemptDevice=device=new W.Twilio.Device(d.token,{logLevel:'warn'});
+   const attemptDevice=device=new W.Twilio.Device(d.token,{logLevel:'warn',enableImprovedSignalingErrorPrecision:true,maxCallSignalingTimeoutMs:30000});
    // Disable SDK's fixed-volume outgoing sound; replace with the local adjustable alert.
    // Carrier early media and connected voice remain untouched.
    attemptDevice.audio?.outgoing?.(false);
@@ -279,7 +286,7 @@
    const failed=error=>{
     if(!valid()||device!==attemptDevice)return;
     readiness=null;cleanupCall();requestId='';
-    refresh('Phone service error. '+String(error?.message||'Check the connection and try again.')).catch(()=>{});
+    refresh('Phone service error. '+voiceErrorMessage(error)).catch(()=>{});
    };
    attemptDevice.on?.('error',failed);
    const active=await attemptDevice.connect({params:{AttemptId:d.attemptId}});
@@ -293,11 +300,13 @@
    call.on?.('accept',()=>{if(!valid()||call!==active)return;stopLocalRing();connecting=false;controls();note('Connected. Listen first, confirm the need, and agree on one next step. Save the outcome below when finished.');});
    const ended=()=>{if(!valid()||call!==active)return;readiness=null;cleanupCall();requestId='';refresh().catch(()=>{});history().catch(()=>{});};
    for(const event of ['disconnect','cancel','reject'])call.on?.(event,ended);
-   call.on?.('error',failed);
+   call.on?.('reconnecting',()=>{if(valid()&&call===active)note('Connection interrupted. Restoring this call…');});
+    call.on?.('reconnected',()=>{if(valid()&&call===active)note('Call connection restored.');});
+    call.on?.('error',failed);
   }catch(e){
    if(!valid())return;
    readiness=null;cleanupCall();requestId='';
-   refresh('Call did not connect. '+String(e?.message||e)).catch(()=>{});
+   refresh('Call did not connect. '+voiceErrorMessage(e)).catch(()=>{});
   }
  }
  function end(){if(!busy)return;note('Ending the call…');readiness=null;cleanupCall();requestId='';refresh().catch(()=>{});history().catch(()=>{})}

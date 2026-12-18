@@ -48,3 +48,35 @@ test('server retains original role and signed authorization gates before delegat
  assert.match(twiml,/if\(!verdict.allowed\)/);assert.match(twiml,/SBC_TWILIO_VOICE_HANDLERS\.authorizedTwiml\(\{body:req.body,verdict\},res\)/);
  assert.ok(twiml.indexOf('if(!verdict.allowed)')<twiml.indexOf('.authorizedTwiml('));
 });
+
+test('legacy voice token uses compatible identity and signed callback resolves only its real active user',()=>{
+ const {authorize,legacyVoiceIdentity}=require('../enterprise/v6699-outbound-authorization.cjs');
+ const f=fixture(),user={id:'owner-with-dashes',role:'owner',tenantId:7,active:true};
+ const response=f.run('token',{user});
+ assert.equal(response.code,200);
+ const identity=response.body.identity;
+ assert.match(identity,/^[A-Za-z0-9_]{1,120}$/);
+ assert.equal(identity,legacyVoiceIdentity(user.id));
+ assert.equal(response.body.token,'fixture-'+identity);
+ const base={from:'client:'+identity,to:'3055550199',users:[user],customers:[],canLiveCall:()=>true};
+ assert.equal(authorize(base).userId,user.id);
+ assert.equal(authorize({...base,users:[{...user,active:false}]}).allowed,false);
+ assert.equal(authorize({...base,users:[user,{...user,id:identity}]}).allowed,false);
+ assert.equal(authorize({...base,customers:[{tenantId:7,phone:'3055550199',status:'Do Not Call'}]}).allowed,false);
+});
+
+test('owner dialer recreates a faulted idle device with fresh token, never auto-redials or destroys active call',async()=>{
+ const vm=require('node:vm');
+ const app=fs.readFileSync(path.join(__dirname,'../public/app.js'),'utf8');
+ const start=app.indexOf('async function ensureSbcVoice(){'),end=app.indexOf('async function openSbcDialer(',start);
+ assert.ok(start>=0&&end>start);
+ let destroyed=0,tokenRequests=0,created=0,connects=0;
+ const old={destroy(){destroyed++}};
+ const ctx={sbcVoiceDevice:old,sbcVoiceDeviceFaulted:true,sbcVoiceConnection:null,sbcVoiceTokenAt:0,loadTwilioSdk:async()=>true,api:async()=>{tokenRequests++;return {token:'mock-fresh'}},Twilio:{Device:class{constructor(token,options){created++;assert.equal(token,'mock-fresh');assert.equal(options.maxCallSignalingTimeoutMs,30000);assert.equal(options.enableImprovedSignalingErrorPrecision,true);}on(){}connect(){connects++;}destroy(){destroyed++;}}}};
+ const ensure=vm.runInNewContext(app.slice(start,end)+'\nensureSbcVoice;',ctx);
+ const current=await ensure();
+ assert.equal(destroyed,1);assert.equal(created,1);assert.equal(tokenRequests,1);assert.equal(connects,0);
+ ctx.sbcVoiceDeviceFaulted=true;ctx.sbcVoiceConnection={};
+ assert.equal(await ensure(),current);
+ assert.equal(destroyed,1);assert.equal(tokenRequests,1);assert.equal(connects,0);
+});
