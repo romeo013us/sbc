@@ -22,6 +22,48 @@ function authorizationRecord(notes,account,now=new Date()){
   expiry<=now.getTime()||expiry-since>8*86400000)return null;
  return r;
 }
+// CRM calling windows follow the customer's business location, never the worker's
+// browser or server clock. For states that span zones require every possible
+// local zone to be open; a partial location must not claim a precise zone.
+const US_ZONES={
+ E:'America/New_York',C:'America/Chicago',M:'America/Denver',P:'America/Los_Angeles',
+ A:'America/Phoenix',K:'America/Anchorage',D:'America/Adak',H:'Pacific/Honolulu'
+};
+const STATE_ZONES=new Map();
+for(const [zones,states] of [
+ ['E','CT:Connecticut,DE:Delaware,DC:District of Columbia,GA:Georgia,ME:Maine,MD:Maryland,MA:Massachusetts,NH:New Hampshire,NJ:New Jersey,NY:New York,NC:North Carolina,OH:Ohio,PA:Pennsylvania,RI:Rhode Island,SC:South Carolina,VT:Vermont,VA:Virginia,WV:West Virginia'],
+ ['C','AL:Alabama,AR:Arkansas,IL:Illinois,IA:Iowa,LA:Louisiana,MN:Minnesota,MS:Mississippi,MO:Missouri,OK:Oklahoma,WI:Wisconsin'],
+ ['M','CO:Colorado,MT:Montana,NM:New Mexico,UT:Utah,WY:Wyoming'],
+ ['P','CA:California,WA:Washington'],
+ ['EC','FL:Florida,IN:Indiana,KY:Kentucky,MI:Michigan,TN:Tennessee'],
+ ['CM','KS:Kansas,NE:Nebraska,ND:North Dakota,SD:South Dakota,TX:Texas'],
+ ['MP','ID:Idaho,OR:Oregon,NV:Nevada'],['AM','AZ:Arizona'],['KD','AK:Alaska'],['H','HI:Hawaii']
+])for(const state of states.split(',')){const [abbr,name]=state.split(':');const mapped=[...zones].map(z=>US_ZONES[z]);STATE_ZONES.set(abbr.toUpperCase(),mapped);STATE_ZONES.set(name.toUpperCase(),mapped);}
+function zoneHour(now,tz){
+ if(typeof tz!=='string'||!tz||tz.length>65)return -1;
+ try{return Number(new Intl.DateTimeFormat('en-US',{timeZone:tz,hour:'2-digit',hourCycle:'h23'}).format(now))}catch{return -1}
+}
+function prospectTimeZones(number,record={}){
+ const explicit=record?.prospectTimeZone;
+ if(zoneHour(new Date(),explicit)>=0)return [explicit];
+ if(!/^\+1\d{10}$/.test(String(number||'')))return [];
+ const country=String(record?.country||record?.countryCode||'').trim().toUpperCase();
+ if(country&&!['US','USA','UNITED STATES','UNITED STATES OF AMERICA','U.S.','U.S.A.'].includes(country))return [];
+ const candidates=[];
+ const add=value=>{const key=String(value||'').trim().toUpperCase();if(STATE_ZONES.has(key))candidates.push(...STATE_ZONES.get(key));};
+ for(const value of [record?.region,record?.state,record?.stateCode,record?.address?.region,record?.address?.state])add(value);
+ for(const value of [record?.address,record?.city]){
+  if(typeof value!=='string')continue;
+  const tail=value.trim().replace(/(?:,\s*|\s+)(?:United States(?: of America)?|U\.?S\.?A?\.?)$/i,'').trim();
+  const match=tail.match(/(?:,\s*([A-Za-z ]+?)|\s+([A-Z]{2}))\s*(?:\d{5}(?:-\d{4})?)?$/);
+  if(match)add(match[1]||match[2]);
+ }
+ if(candidates.length)return [...new Set(candidates)];
+ // Preserve the existing known Eastern-number fallback, only if there is no
+ // state evidence. Unknown numbers retain the conservative nationwide window.
+ if(/^\+1(202|305|786|645|954|754|561|728|772|407|321|689|813|727|941|386|904|352)\d{7}$/.test(number))return [US_ZONES.E];
+ return [];
+}
 function evaluate({account,user,tenantId,cert,providerReady=false,loggingReady=false,
  enabled=false,now=new Date(),suppressed=false,revoked=false,prospectTimeZone,requiresPermission=false,staff}={}){
  if(requiresPermission){
@@ -37,17 +79,17 @@ function evaluate({account,user,tenantId,cert,providerReady=false,loggingReady=f
  // assert consent or DNC clearance; the durable suppression registry is checked
  // separately at readiness, preparation, and the signed provider callback.
  // When no researched time zone exists, use the narrow US-wide window.
- const timezone=typeof prospectTimeZone==='string'&&prospectTimeZone.length<=65?prospectTimeZone:'';
- let hour=-1;
- if(timezone)try{hour=Number(new Intl.DateTimeFormat('en-US',{timeZone:timezone,hour:'2-digit',hourCycle:'h23'}).format(now))}catch{}
- const easternHour=Number(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',hourCycle:'h23'}).format(now));
+ const zones=Array.isArray(prospectTimeZone)?prospectTimeZone:[prospectTimeZone];
+ const hours=zones.map(tz=>zoneHour(now,tz));
+ const hasZones=hours.length>0&&hours.every(hour=>hour>=0);
+ const easternHour=zoneHour(now,US_ZONES.E);
  const reasons=[];
  if(!user||user.active===false||!['owner','account_manager'].includes(user.role)||!String(user.id||''))reasons.push('CALLER_NOT_AUTHORIZED');
  if(!Number.isSafeInteger(Number(tenantId))||Number(tenantId)<1||Number(account?.tenant_id)!==Number(tenantId))reasons.push('ACCOUNT_TENANT_MISMATCH');
  if(user?.role==='account_manager'&&String(account?.assigned_to||'')!==String(user.id)&&!delegatedCallGrant(user,account,tenantId,staff,now.getTime()))reasons.push('ACCOUNT_NOT_ASSIGNED');
  if(!phone(account?.phone))reasons.push('PHONE_INVALID');
  if(suppressed||isSuppressed(account))reasons.push('CONTACT_SUPPRESSED');
- if(hour>=0?(hour<9||hour>=20):(easternHour<14||easternHour>=19))reasons.push('OUTSIDE_CALL_WINDOW');
+ if(hasZones?hours.some(hour=>hour<9||hour>=20):(easternHour<14||easternHour>=19))reasons.push('OUTSIDE_CALL_WINDOW');
  if(revoked)reasons.push('OWNER_REVOCATION_ACTIVE');
  if(!providerReady)reasons.push('VOICE_PROVIDER_NOT_READY');
  if(!loggingReady)reasons.push('CALL_LOG_NOT_READY');
@@ -212,6 +254,6 @@ function validateActor(user,row,tenant,staff){
   Array.isArray(staff)&&staff.some(s=>String(s.id)===String(user.id)&&
     Number(s.tenantId??s.tenant_id)===Number(tenant)&&s.role==='account_manager'&&s.active!==false);
 }
-module.exports=Object.freeze({authorizationRecord,evaluate,callBinding,identityFor,dialXml,
+module.exports=Object.freeze({authorizationRecord,evaluate,prospectTimeZones,callBinding,identityFor,dialXml,
  isVoiceWebhookRequest,verifyTwilioForm,settings,runtimeSettings,ensureDedicatedApp,systemReadiness,voiceToken,VOICE_TOKEN_TTL_SECONDS,parseNotes,isSuppressed,validateActor,delegatedCallGrant,phone,
  authKind,revokedKind});

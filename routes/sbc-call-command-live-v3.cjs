@@ -60,14 +60,11 @@ function policyReason(e){
  return 'DNC_PHONE_CHECK_INCOMPLETE';
 }
 function phoneTimeZone(phone,cache){
- if(cache?.prospectTimeZone)return cache.prospectTimeZone;
- if(/(?:\bMiami\b|\bFlorida\b|\bFL\b)/i.test(String(cache?.address||cache?.city||''))||
-    /^\+1(202|305|786|645|954|754|561|728|772|407|321|689|813|727|941|239|386|904|352)\d{7}$/.test(phone))
-  return 'America/New_York';
+ return V3.prospectTimeZones(phone,cache);
 }
 async function authorize(ctx,row,user,tenant,cfg,queryable=ctx.mysqlPool,dialing=false){
  const cache=cachedAccount(ctx,row),ev=currentEvidence(ctx,row),grant=V3.delegatedCallGrant(user,row,tenant,ctx.db?.users||[]);
- const prospectTimeZone=phoneTimeZone(V3.phone(row.phone),cache);
+ const prospectTimeZone=ev.cert?.prospectTimeZone||phoneTimeZone(V3.phone(row.phone),cache);
  const latest=ev.notes?.filter(n=>n&&(n.kind===V3.authKind||n.kind===V3.revokedKind))
   .sort((a,b)=>Date.parse(b.authorizedAt||0)-Date.parse(a.authorizedAt||0))[0];
  const scoped=V3.evaluate({account:row,user,tenantId:tenant,

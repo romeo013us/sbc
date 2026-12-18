@@ -280,3 +280,30 @@ test('fresh outbound token spans an ordinary sales call without widening one-use
  const routes=require('node:fs').readFileSync(require('node:path').join(__dirname,'../routes/sbc-call-command-live-v3.cjs'),'utf8');
  assert.equal((routes.match(/expiresIn:V3\.VOICE_TOKEN_TTL_SECONDS/g)||[]).length,2);
 });
+
+test('mainland CRM state opens at customer business hours rather than unknown-zone 2 PM ET fallback',()=>{
+ const afternoon=new Date('2026-12-18T18:37:00Z');
+ const opts={account,user:actor,tenantId:7,providerReady:true,loggingReady:true,enabled:true,now:afternoon};
+ for(const [number,location] of [
+  ['+15125550100',{region:'Texas'}],['+15125550100',{city:'Austin, TX'}],
+  ['+13105550100',{address:'100 Main St, Los Angeles, CA 90001'}],
+  ['+14155550100',{state:'CA'}],['+13055550100',{region:'FL'}],
+  ['+14065550100',{state:'Montana'}]
+ ]){
+  const zones=v3.prospectTimeZones(number,location);
+  assert.ok(zones.length,JSON.stringify(location));
+  assert.equal(v3.evaluate({...opts,prospectTimeZone:zones}).allowed,true,JSON.stringify(location));
+ }
+ const early=new Date('2026-12-18T15:00:00Z');
+ const ca=v3.prospectTimeZones('+13105550100',{region:'CA'});
+ assert.equal(v3.evaluate({...opts,now:early,prospectTimeZone:ca}).allowed,false);
+ const tx=v3.prospectTimeZones('+15125550100',{region:'TX'});
+ assert.equal(v3.evaluate({...opts,now:early,prospectTimeZone:tx}).allowed,false,'both Texas zones must be open');
+ const hi=v3.prospectTimeZones('+18085550100',{region:'HI'});
+ assert.equal(v3.evaluate({...opts,prospectTimeZone:hi}).allowed,false);
+ assert.equal(v3.evaluate({...opts,prospectTimeZone:[]}).allowed,false,'unrecognized location keeps former conservative window');
+ assert.equal(v3.evaluate({...opts,prospectTimeZone:ca,suppressed:true}).allowed,false);
+ assert.equal(v3.evaluate({...opts,prospectTimeZone:ca,revoked:true}).allowed,false);
+ assert.deepEqual(v3.prospectTimeZones('+15125550100',{region:'TX',prospectTimeZone:'America/Chicago'}),['America/Chicago']);
+ assert.deepEqual(v3.prospectTimeZones('+15125550100',{country:'CA',region:'CA'}),[]);
+});
