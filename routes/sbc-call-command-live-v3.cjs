@@ -276,7 +276,16 @@ async function prepareAttempt(conn,x,user,identity,requestId,id,phone,authorizat
      if(m.status==='DIALING')throw Error('ANOTHER_CALL_SESSION_ACTIVE');
      if(m.status!=='PREPARED'||!Number.isFinite(Date.parse(m.expiresAt)))throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
      if(Date.parse(m.expiresAt)<=now)continue;
-     if(m.requestId===requestId&&m.customerId===id&&m.phone===phone&&m.authorizationId===authorizationId&&Boolean(m.manual)===manual&&!replay){replay={attemptId:item.id,identity,duplicate:true};continue;}
+     if(m.requestId===requestId&&m.customerId===id&&m.phone===phone&&m.authorizationId===authorizationId&&Boolean(m.manual)===manual&&!replay){
+       if(!V3.matchesIdentity(x.tenant,user.id,m.identity))throw Error('CALL_SESSION_EVIDENCE_INCOMPLETE');
+       if(m.identity!==identity){
+        // Upgrade only the unused matching permit under the existing row lock.
+        m.identity=identity;
+        const [changed]=await conn.query('UPDATE sbc_activities SET meta_json=? WHERE tenant_id=? AND id=?',[JSON.stringify(m),x.tenant,item.id]);
+        if(changed?.affectedRows!==1||x.ctx.recoveryRequired())throw Error('ATTEMPT_NOT_DURABLE');
+       }
+       replay={attemptId:item.id,identity,duplicate:true};continue;
+      }
      throw Error('ANOTHER_CALL_SESSION_ACTIVE');
     }
     if(replay)return replay;
@@ -536,7 +545,7 @@ function register(app,{auth,getContext}){
     const evaluation=await authorize(x.ctx,row,req.user,x.tenant,cfg,conn);
     if(!evaluation.result.allowed)throw Object.assign(Error('CALL_PREFLIGHT_DENIED'),{reasons:evaluation.result.reasons});
     return prepareAttempt(conn,x,req.user,identity,requestId,id,V3.phone(row.phone),evaluation.cert.id);
-   },identity);
+   },V3.legacyIdentityFor(x.tenant,req.user.id));
    // Token returned only AFTER the one-use server record committed.
    const token=V3.voiceToken(cfg,result.identity);
    res.setHeader('Cache-Control','no-store');
@@ -580,7 +589,7 @@ function register(app,{auth,getContext}){
     const a=await manualAuthorize(x.ctx,conn,req.user,x.tenant,phone,cfg);
     if(!a.allowed)throw Object.assign(Error('CALL_PREFLIGHT_DENIED'),{reasons:a.reasons});
     return prepareAttempt(conn,x,req.user,identity,requestId,a.customerId,phone,a.binding,true);
-   },identity);
+   },V3.legacyIdentityFor(x.tenant,req.user.id));
    const token=V3.voiceToken(cfg,result.identity);res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,durable:true,attemptId:result.attemptId,token,expiresIn:V3.VOICE_TOKEN_TTL_SECONDS,duplicate:result.duplicate,manualOnly:true});
   }catch(e){return prepareFailure(res,e)}
@@ -606,13 +615,13 @@ function register(app,{auth,getContext}){
     const [rows]=await conn.query('SELECT id,meta_json,tenant_id FROM sbc_activities WHERE id=? AND activity_type=? LIMIT 1 FOR UPDATE',[attemptId,TYPE]);
     const meta=rows?.length===1&&parseAttempt(rows[0]);
     if(!meta||Number(rows[0].tenant_id)!==x.tenant||meta.tenantId!==x.tenant||meta.actorId!==String(req.user.id)||
-       meta.identity!==identity||meta.requestId!==requestId)throw Error('ATTEMPT_NOT_FOUND');
+       !V3.matchesIdentity(x.tenant,req.user.id,meta.identity)||meta.requestId!==requestId)throw Error('ATTEMPT_NOT_FOUND');
     if(meta.status!=='PREPARED'||meta.parentCallSid||meta.childCallSid||meta.startedAt)return false;
     meta.status='CANCELED';meta.endedAt=new Date().toISOString();
     const [out]=await conn.query('UPDATE sbc_activities SET meta_json=? WHERE tenant_id=? AND id=?',[JSON.stringify(meta),x.tenant,attemptId]);
     if(out?.affectedRows!==1||x.ctx.recoveryRequired())throw Error('CANCEL_NOT_DURABLE');
     return true;
-   },identity);
+   },V3.legacyIdentityFor(x.tenant,req.user.id));
    return res.json({ok:true,canceled});
   }catch(e){return e.message==='ATTEMPT_NOT_FOUND'?fail(res,404,'ATTEMPT_NOT_FOUND'):fail(res,503,'CANCEL_UNAVAILABLE');}
  });
@@ -672,7 +681,7 @@ function register(app,{auth,getContext}){
   const cfg=await runtimeSettings();
   if(!cfg.enabled||!cfg.configured||!signed(req,cfg))return fail(res,403,'VOICE_WEBHOOK_NOT_AUTHORIZED');
   const attemptId=String(req.body?.AttemptId||''),from=String(req.body?.From||'');
-  if(!validAttemptId(attemptId)||!/^client:sbc-cc-/.test(from)||
+  if(!validAttemptId(attemptId)||!/^client:sbc(?:_cc_[1-9]\d*_[a-f0-9]{20}|-cc-[1-9]\d*-[a-f0-9]{20})$/.test(from)||
    String(req.body?.AccountSid||'')!==cfg.accountSid)return fail(res,403,'VOICE_ATTEMPT_INVALID');
   const ctx=getContext();
   if(!ctx.mysqlPool||!ctx.recoveryRequired||ctx.recoveryRequired())return fail(res,503,'VOICE_WRITER_LOCKED');

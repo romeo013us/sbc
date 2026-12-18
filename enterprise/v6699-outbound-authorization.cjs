@@ -1,5 +1,11 @@
 'use strict';
 const SBC_PHONE_RECOVERY=require('./sbc-phone-recovery-v66137.cjs');
+const {createHash}=require('node:crypto');
+function legacyVoiceIdentity(value){
+ const id=String(value??'');if(!id)return '';
+ if(/^[A-Za-z0-9_]{1,120}$/.test(id))return id;
+ return 'sbc_voice_'+createHash('sha256').update(id).digest('hex');
+}
 /* SBC V66.99: server-side outbound Voice authorization, pure and fail closed.
  * Twilio signature verification must occur BEFORE this function is called.
  * No mutation, provider access or privileged role escalation.
@@ -20,7 +26,8 @@ function authorize({from,to,users,customers,canLiveCall,badCallLogs=[]}){
  if(!target)return {allowed:false,code:'INVALID_DESTINATION'};
  const match=String(from||'').match(/^client:([A-Za-z0-9_.:-]{1,120})$/);
  if(!match)return {allowed:false,code:'VOICE_IDENTITY_REQUIRED'};
- const actor=(users||[]).find(u=>String(u.id)===match[1]);
+ const matches=(users||[]).filter(u=>u&&u.id!=null&&(String(u.id)===match[1]||legacyVoiceIdentity(u.id)===match[1]));
+ const actor=matches.length===1?matches[0]:null;
  if(!actor||actor.active===false)return {allowed:false,code:'VOICE_USER_NOT_ACTIVE'};
  if(actor.expiresAt&&(!Number.isFinite(Date.parse(actor.expiresAt))||Date.parse(actor.expiresAt)<=Date.now()))
   return {allowed:false,code:'VOICE_ACCOUNT_EXPIRED'};
@@ -37,4 +44,4 @@ function authorize({from,to,users,customers,canLiveCall,badCallLogs=[]}){
   return {allowed:false,code:'VOICE_LEAD_NOT_ASSIGNED'};
  return {allowed:true,code:'AUTHORIZED',to:target,tenantId,role,userId:String(actor.id)};
 }
-module.exports={normPhone,suppressed,authorize};
+module.exports={normPhone,suppressed,authorize,legacyVoiceIdentity};

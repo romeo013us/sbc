@@ -30,7 +30,10 @@ test('assigned CRM calling needs no contact attestation and blocks suppressed, f
 });
 test('session identity and XML cannot be controlled by client supplied number',()=>{
  const s=v3.identityFor(7,'manager-1');
- assert.match(s,/^sbc-cc-7-[a-f0-9]{20}$/);
+ assert.match(s,/^sbc_cc_7_[a-f0-9]{20}$/);
+ assert.equal(v3.matchesIdentity(7,'manager-1',s),true);
+ assert.equal(v3.matchesIdentity(7,'manager-1',v3.legacyIdentityFor(7,'manager-1')),true);
+ assert.equal(v3.matchesIdentity(7,'manager-2',s),false);
  const xml=v3.dialXml({phone:'+13055550147',from:'+13055550198',
    statusUrl:'https://app.example.com/api/v6606/crm/call-command/status?attempt=callv3_abc'});
  assert.match(xml,/<Number/);assert.match(xml,/\+13055550147/);
@@ -221,7 +224,7 @@ test('assigned account console and keypad enable Call Now without approval UI an
    return {ok:true,json:async()=>({ok:true,liveCallAvailable:true,attemptId:'ccv3_'+'b'.repeat(32),token:'offline'})};
   };
   let connects=0;
-  w.Twilio={Device:class{on(){} destroy(){} async connect({params}){
+  w.Twilio={Device:class{constructor(_token,opts){assert.equal(opts.maxCallSignalingTimeoutMs,30000);assert.equal(opts.enableImprovedSignalingErrorPrecision,true);} on(){} destroy(){} async connect({params}){
    assert.equal(params.AttemptId,'ccv3_'+'b'.repeat(32));connects++;throw Error('offline device');
   }}};
   for(const file of ['sbc-call-command-live-v3.js','sbc-call-command-v1.js'])w.eval(read(file));
@@ -270,11 +273,13 @@ test('accepted delegated callback uses a bounded grant without bypassing voice g
 test('fresh outbound token spans an ordinary sales call without widening one-use authorization',()=>{
  const twilio=require('twilio');
  const cfg={configured:true,accountSid:'AC'+'1'.repeat(32),apiKeySid:'SK'+'2'.repeat(32),apiKeySecret:'test-only',appSid:'AP'+'3'.repeat(32)};
- const token=v3.voiceToken(cfg,'sbc-test-manager',twilio);
+ const identity=v3.identityFor(7,'sbc-test-manager');
+ const token=v3.voiceToken(cfg,identity,twilio);
+ assert.throws(()=>v3.voiceToken(cfg,'sbc-test-manager',twilio),/VOICE_IDENTITY_INVALID/);
  const claims=JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString('utf8'));
  assert.equal(claims.exp-claims.iat,3600);
  assert.equal(v3.VOICE_TOKEN_TTL_SECONDS,3600);
- assert.equal(claims.grants.identity,'sbc-test-manager');
+ assert.equal(claims.grants.identity,identity);
  assert.equal(claims.grants.voice.outgoing.application_sid,cfg.appSid);
  assert.notEqual(claims.grants.voice.incoming?.allow,true);
  const routes=require('node:fs').readFileSync(require('node:path').join(__dirname,'../routes/sbc-call-command-live-v3.cjs'),'utf8');
@@ -306,4 +311,11 @@ test('mainland CRM state opens at customer business hours rather than unknown-zo
  assert.equal(v3.evaluate({...opts,prospectTimeZone:ca,revoked:true}).allowed,false);
  assert.deepEqual(v3.prospectTimeZones('+15125550100',{region:'TX',prospectTimeZone:'America/Chicago'}),['America/Chicago']);
  assert.deepEqual(v3.prospectTimeZones('+15125550100',{country:'CA',region:'CA'}),[]);
+});
+
+test('31005 displays transport loss; precise auth codes remain visible',()=>{
+ const ui=require('../public/sbc-call-command-live-v3.js');
+ assert.match(ui.voiceErrorMessage({code:31005,message:'Connection error'}),/31005.*signaling.*retry manually/i);
+ assert.match(ui.voiceErrorMessage({twilioError:{code:31205}}),/31205.*fresh access token/i);
+ assert.match(ui.voiceErrorMessage(Error('offline device')),/offline device/);
 });

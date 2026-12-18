@@ -639,7 +639,7 @@ function callCenter(){const scripts=state.data.callScripts||{};const flows=state
 function openProcessFlow(id){const flows=state.data.processFlows||{};const f=flows[id];if(!f)return;const steps=Array.isArray(f.steps)?f.steps:[];openModal(`Process Flow — ${esc(f.title)}`,`<div class="process-flow-view"><div class="process-flow-intro"><div><div class="process-flow-kicker">CURRENT FLOW</div><h3>${esc(f.title)}</h3><p>Follow these steps in order. Use the talking points, listen to the customer, and choose the next move.</p></div><div class="process-goal"><strong>GOAL</strong><span>Get the Need → Present a Solution → Close the Sale</span></div></div><div class="install-tip process-tip"><strong>REP INSTRUCTION:</strong> Do not read this like a robot. Listen first. Use the SAY line naturally. Follow the THEN instruction before moving forward.</div><div class="process-steps">${steps.map((st,i)=>{const next=flows[st.next]?.title||st.next||'Finish / document';const colors=['blue','green','orange','purple','teal','red'];const tone=colors[i%colors.length];return `<div class="process-step ${tone}"><div class="process-step-num"><span>STEP</span><b>${i+1}</b></div><div class="process-step-main"><div class="process-step-title">${esc(st.title||st.action||'Rep Action')}</div><div class="process-if"><span>WHEN</span><strong>${esc(st.if||'CUSTOMER RESPONSE')}</strong></div><div class="process-say"><span>WHAT TO SAY</span><p>“${esc(st.say||'')}”</p></div><div class="process-then"><span>THEN DO THIS</span><strong>${esc(next)}</strong></div></div></div>`}).join('')}</div><div class="actions process-actions"><button class="btn primary" onclick="closeModal();${steps[0]?.next?`setTimeout(()=>openProcessFlow('${esc(steps[0].next)}'),100)`:''}">Continue Flow</button><button class="btn" onclick="closeModal()">Close</button></div></div>`)}
 function openCallScript(kind){const s=(state.data.callScripts||{})[kind]||{};const title=kind==='ready'?'Version A — Customer is on board':'Version B — Customer is irritated';openModal(title,`<div class="script-modal-head"><span class="badge ${kind==='ready'?'green':'orange'}">${kind==='ready'?'CONFIDENT':'CALM'}</span><p class="mini"><strong>Goal:</strong> ${esc(s.goal||'')}</p></div><div class="script-box">${(s.sections||[]).map(sec=>`<div class="script-section"><strong>${esc(sec.name)}</strong>${(sec.lines||[]).map(x=>`<div class="script-line">${esc(x)}</div>`).join('')}${(sec.questions||[]).map(x=>`<div class="script-q">❓ ${esc(x)}</div>`).join('')}</div>`).join('')}<details class="objections" open><summary>Objection responses</summary>${Object.entries(s.objections||{}).map(([k,v])=>`<div class="objection"><strong>${esc(k)}</strong><p>${esc(v)}</p></div>`).join('')}</details></div><div class="actions"><button class="btn primary" onclick="closeModal();state.view='customers';render()">Open Leads</button><button class="btn" onclick="closeModal()">Close</button></div>`)}
 
-let sbcVoiceDevice=null,sbcVoiceConnection=null,sbcVoiceStartedAt=null,sbcVoiceCustomerId='',sbcVoiceSessionId='',sbcVoiceCallStatus='idle',sbcVoiceStartedAtIso='',sbcVoiceOpenCustomerId='',sbcVoiceNotesSnapshot={notes:'',outcome:'Pending',nextAction:'',followUpAt:'',durationSec:0,startedAt:''},sbcVoiceSaveTimer=null,sbcVoiceSaveInFlight=false,sbcVoiceSaveAgain=false,sbcVoicePendingFinalStatus='',sbcVoiceFinishing=false,sbcVoiceTokenAt=0,sbcVoiceSaveSettled=null,sbcVoiceSettleSave=null;
+let sbcVoiceDevice=null,sbcVoiceConnection=null,sbcVoiceStartedAt=null,sbcVoiceCustomerId='',sbcVoiceSessionId='',sbcVoiceCallStatus='idle',sbcVoiceStartedAtIso='',sbcVoiceOpenCustomerId='',sbcVoiceNotesSnapshot={notes:'',outcome:'Pending',nextAction:'',followUpAt:'',durationSec:0,startedAt:''},sbcVoiceSaveTimer=null,sbcVoiceSaveInFlight=false,sbcVoiceSaveAgain=false,sbcVoicePendingFinalStatus='',sbcVoiceFinishing=false,sbcVoiceTokenAt=0,sbcVoiceDeviceFaulted=false,sbcVoiceSaveSettled=null,sbcVoiceSettleSave=null;
 
 function sbcVoiceLoadDraft(customerId){try{const v=JSON.parse(localStorage.getItem('sbc-call-draft-v1:'+String(customerId))||'{}');return {notes:String(v.notes||'').slice(0,12000),outcome:String(v.outcome||'Pending'),nextAction:String(v.nextAction||'').slice(0,1000),followUpAt:String(v.followUpAt||'').slice(0,40),durationSec:Number(v.durationSec||0),startedAt:String(v.startedAt||'')}}catch{return {notes:'',outcome:'Pending',nextAction:'',followUpAt:'',durationSec:0,startedAt:''}}}
 function sbcVoiceRenderOutcomeOptions(selected){return ['Pending','Interested','Follow-up requested','Appointment booked','No answer','Left voicemail','Not interested','Do Not Call','Order ready','Bad number','Spanish callback needed'].map(x=>'<option value="'+esc(x)+'"'+(x===selected?' selected':'')+'>'+esc(x)+'</option>').join('')}
@@ -690,11 +690,12 @@ async function loadTwilioSdk(){
 // Twilio JWTs, API keys, account authentication or full request bodies.
 function sbcVoiceSafeDiagnostic(error,phase){
   const scrub=value=>String(value??'').replace(/Bearer\s+\S+/gi,'Bearer [redacted]').replace(/\beyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g,'[redacted token]').replace(/\b(?:SK|AC)[a-f0-9]{32}\b/gi,'[redacted identifier]').slice(0,180);
-  const code=String(error?.code??'').match(/^\d{4,6}$/)?.[0]||'not provided';
+  const code=String(error?.twilioError?.code??error?.code??'').match(/^\d{4,6}$/)?.[0]||'not provided';
   return {phase:String(phase||'voice').slice(0,30),code,message:scrub(error?.message||error?.description||error?.name||'Provider did not return a readable explanation.'),at:new Date().toISOString()};
 }
 function sbcVoiceRememberError(error,phase){
   const d=sbcVoiceSafeDiagnostic(error,phase);
+  if(['31005','31009','53000','31105','31204','31205'].includes(d.code))sbcVoiceDeviceFaulted=true;
   try{sessionStorage.setItem('sbc-last-voice-error-v6691',JSON.stringify(d))}catch{}
   sbcVoiceShowSavedDiagnostic(d);
   return d;
@@ -713,6 +714,11 @@ async function sbcVoiceCopySafeDiagnostic(){
 async function ensureSbcVoice(){
   // SBC_V6689_VOICE_PRECALL_GATE: update tokens before expiry without
   // destroying an active call or making callers refresh their browser.
+  // Discard a failed transport only on the next manually initiated call.
+  if(sbcVoiceDevice&&sbcVoiceDeviceFaulted&&!sbcVoiceConnection){
+    const stale=sbcVoiceDevice;sbcVoiceDevice=null;sbcVoiceDeviceFaulted=false;
+    try{stale.destroy()}catch{}
+  }
   if(sbcVoiceDevice){
     if(!sbcVoiceConnection&&Date.now()-sbcVoiceTokenAt>45*60*1000){
       const fresh=await api('/api/voice/token');
@@ -724,7 +730,7 @@ async function ensureSbcVoice(){
   await loadTwilioSdk();
   let j;try{j=await api('/api/voice/token');}catch(tokenError){const status=await sbcVoiceStatus().catch(()=>({}));const missing=status?.setup?.missingSecrets||status?.missingSecrets||[];throw new Error(missing.length?'Twilio Voice setup is incomplete. Missing GoDaddy Secrets: '+missing.join(', '):(tokenError?.message||'Twilio Voice token request failed. Check the Voice setup and Twilio Console configuration.'));}
   if(!j?.token)throw Error('Twilio Voice access token is unavailable.');
-  sbcVoiceDevice=new Twilio.Device(j.token,{closeProtection:true,logLevel:1});sbcVoiceTokenAt=Date.now();
+  sbcVoiceDevice=new Twilio.Device(j.token,{closeProtection:true,logLevel:1,enableImprovedSignalingErrorPrecision:true,maxCallSignalingTimeoutMs:30000});sbcVoiceTokenAt=Date.now();sbcVoiceDeviceFaulted=false;
   sbcVoiceDevice.on('error',e=>{const parts=[e?.message,e?.description,e?.name,e?.code!=null?'Twilio code '+e.code:null].filter(Boolean);const message=parts.join(' · ')||'Twilio Voice emitted an error without details. Check /api/voice/status and Twilio Voice configuration.';sbcVoiceRememberError(e,'device');console.error('[SBC BUSINESS PHONE] Device error',{name:e?.name,code:e?.code,message:e?.message,description:e?.description,causes:e?.causes});const live=document.querySelector('#sbcPhoneLiveStatus');if(live)live.textContent='Phone error: '+message;toast('Phone error: '+message);});
   sbcVoiceDevice.on('disconnect',()=>{if(sbcVoiceConnection)finishSbcBusinessCall('completed');});
   return sbcVoiceDevice;
