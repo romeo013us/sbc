@@ -105,7 +105,7 @@
   if(String(state.selected)!==id)return;
   pendingQuick=null;
   draftStore()?.remove(id);account.outcomeDraftPending=false;
-  account.callQueueEligible=false;account.batchHandled=true;account.callQueueReason=account.preferredContactLanguage==='es'?'SPANISH_HANDOFF':'ALREADY_WORKED_TODAY';renderBatchMetrics();
+  account.callQueueEligible=false;account.batchHandled=true;account.callQueueReason=account.preferredContactLanguage==='es'?'SPANISH_HANDOFF':'ALREADY_WORKED_TODAY';
   form.reset();
   setQuickSaving(form,false,account);
   status.dataset.saved='yes';status.textContent=receipt;
@@ -114,7 +114,7 @@
   renderAccountGrid();renderProfessionalWorkspace();
   document.dispatchEvent(new Event('sbc:crm-committed'));
   window.SBCCallCommand?.saved(id);
-  void reconcileWorkedBatch([id]);
+  void replenishQualifiedQueue([id]);
   if(String(state.selected)===id)void loadAccountHistoryV5(id);
  }
  let spanishHandoffBusy=false;
@@ -888,6 +888,7 @@ function pipelineLane(a){
   return report;
  }
  function renderAccountGrid(){
+  if(state.portfolioStatus==='verified')renderBatchMetrics();
   const pager=$('sbcApexAccountPager');if(pager)pager.hidden=true;
   if(state.portfolioStatus!=='verified'){for(const id of ['sbcCallQueueRecovery360','sbcAmAccountActivity360']){const host=$(id);if(host){host.hidden=true;host.replaceChildren();}}}
   if(state.portfolioStatus==='training'){
@@ -1045,9 +1046,9 @@ function pipelineLane(a){
   }catch(e){batchStatus='Worked-lead sync not confirmed: '+String(e.message||e)+'. Use Sync worked leads to retry.';}
   finally{batchBusy=false;refillStatus=batchStatus;if(state.accounts===original&&state.portfolioStatus==='verified'){renderAccountGrid();renderProfessionalWorkspace();if(pendingBatchReturns.size&&!window.SBCCallCommandLiveV3?.isBusy())void reconcileWorkedBatch([...pendingBatchReturns]);}}
  }
- async function replenishQualifiedQueue(){
+ async function replenishQualifiedQueue(accountIds){
   if(state.role!=='account_manager'||state.portfolioStatus!=='verified')return;
-  return reconcileWorkedBatch();
+  return reconcileWorkedBatch(accountIds);
  }
  function renderBatchMetrics(){
   if(!$('metrics'))return;

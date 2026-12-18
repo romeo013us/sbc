@@ -31,6 +31,9 @@ const expected = [
   'GET /api/v6606/crm/account-portfolios/summary',
   'GET /api/v6606/crm/account-portfolios/call-system-readiness',
   'GET /api/v6606/crm/account-portfolios/workstation-parity/:managerId',
+  'GET /api/v6606/crm/account-portfolios/batch-requests',
+  'POST /api/v6606/crm/account-portfolios/batch-request',
+  'POST /api/v6606/crm/account-portfolios/release-worked',
   'POST /api/v6606/crm/account-portfolios/assign-batch',
   'POST /api/v6606/crm/account-portfolios/replenish',
   'POST /api/v6606/crm/account-portfolios/:id/transfer',
@@ -98,6 +101,17 @@ async function main() {
   }) });
   const actual = bootApp.routes.map(r => `${r.method} ${r.path}`);
   assert.deepEqual(actual.slice().sort(), expected.slice().sort(), 'exact default CRM route set; no duplicate or unexpected mounts');
+
+  for(const endpoint of ['batch-request','release-worked']){
+    const handler=findHandler(bootApp,'POST','/api/v6606/crm/account-portfolios/'+endpoint);
+    const denied=mockResponse();
+    await handler({user:{id:'manager',role:'account_manager',tenantId:1},body:{}},denied);
+    assert.equal(denied.statusCode,403,'batch mutation requires tenant context');
+    const locked=mockResponse();
+    await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>handler({user:{id:'manager',role:'account_manager',tenantId:1},body:{}},locked));
+    assert.equal(locked.statusCode,423,'batch mutation respects recovery lock');
+  }
+  assert.equal(recoveryConnections,0,'denied batch mutations never connect to SQL');
 
   const callbackRoute=findHandler(bootApp,'POST','/api/v6606/crm/account-portfolios/:id/callback-coverage');
   const cbUnscoped=mockResponse();
