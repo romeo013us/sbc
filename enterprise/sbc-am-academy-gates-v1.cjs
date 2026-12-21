@@ -94,18 +94,27 @@ function hasClearance(s,db,userId,profile){
  return latest?.status==='Certified'&&latest.academyVersion===PRACTICE.VERSION&&latest.capstoneAttemptId===latestAttempt(s,userId,'am-12','sbc_am_roleplay_for_owner_review')?.id&&latest.capstoneReviewId===latestAttempt(s,userId,'am-12','sbc_am_roleplay_for_owner_review')?.academyRubric?.reviewId&&String(latest.certifiedBy||'')!==''&&(!latest.expiresAt||(Number.isFinite(expires)&&expires>Date.now()))&&
  (db?.users||[]).some(u=>String(u.id)===String(latest.certifiedBy)&&u.role==='owner'&&u.active!==false&&Number(u.tenantId)===Number((db.users||[]).find(x=>String(x.id)===String(userId))?.tenantId));
 }
+// Historical grants used a seven-day window. Validate their original shape, but
+// honor a valid owner authorization until explicitly revoked (owner policy).
+// Keep the legacy constant for compatibility; new grants never set an expiry.
 const PRODUCTION_CLEARANCE_MS=7*86400000;
+function validProductionGrant(record,now){
+ const granted=Date.parse(record?.grantedAt);
+ if(!Number.isFinite(now)||!Number.isFinite(granted)||granted>now)return false;
+ if(record.duration==='until_revoked')return record.expiresAt===null;
+ return !Object.hasOwn(record,'duration')&&Number.isFinite(Date.parse(record.expiresAt))&&Date.parse(record.expiresAt)-granted===PRODUCTION_CLEARANCE_MS;
+}
 function productionClearance(s,db,userId,profile,now=Date.now()){
  const inactive={active:false};
  if(pendingWrites.get(db)?.has(String(userId)))return inactive;
  const u=(db?.users||[]).find(x=>String(x.id)===String(userId)&&x.role==='account_manager'&&x.active!==false);
  const binding=profileBinding(profile,u);if(!binding||binding.tier!=='standard')return inactive;
  const record=(Array.isArray(s?.amProductionClearances)?s.amProductionClearances:[]).findLast(x=>x.userId===String(userId)&&x.tenantId===binding.tenantId);
- if(record?.status!=='granted'||!sameBinding(record.binding,binding)||!Number.isFinite(Date.parse(record.expiresAt))||Date.parse(record.expiresAt)<=now||Date.parse(record.grantedAt)>now||Date.parse(record.expiresAt)-Date.parse(record.grantedAt)!==PRODUCTION_CLEARANCE_MS)return inactive;
+ if(record?.status!=='granted'||!sameBinding(record.binding,binding)||!validProductionGrant(record,now))return inactive;
  const capstone=latestAttempt(s,userId,'am-12','sbc_am_roleplay_for_owner_review');
  const facts=readiness(s,db,userId,profile);
  if(facts.done!==MODULES.length||!facts.capstoneOwnerPassed||record.reviewId!==capstone?.academyRubric?.reviewId||!sameBinding(binding,capstone?.academyRubric?.tierBinding)||!(db.users||[]).some(x=>String(x.id)===record.actorId&&x.role==='owner'&&x.active!==false&&Number(x.tenantId)===binding.tenantId))return inactive;
- return {active:true,expiresAt:record.expiresAt,grantedAt:record.grantedAt};
+ return {active:true,duration:'until_revoked',expiresAt:null,grantedAt:record.grantedAt};
 }
 // Read the authoritative workstation row on every tier-bound clearance check.
 async function loadProfile(pool,tenantId,managerId){

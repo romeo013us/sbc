@@ -391,7 +391,7 @@ test('verified lesson reconciliation rejects nonowners, foreign employees and un
 });
 
 
-test('owner production clearance is separate, expires, requires fresh profile and can be revoked',async()=>{
+test('owner production clearance persists beyond seven days, requires fresh profile and can be revoked',async()=>{
  const profile={managerId:'am',tenantId:1,tier:'standard',revision:3};const h=harness({role:'owner',getProfile:async()=>profile}),s=readyFixture(h);
  require('../enterprise/sbc-am-guided-practicum-v1.cjs').enroll(s,'am',1);
  const {bilingual,...common}=review.ratings;const input={...review,ratings:{...common,languageHandoff:4},languages:['en'],expectedRevision:3};
@@ -401,9 +401,24 @@ test('owner production clearance is separate, expires, requires fresh profile an
  const before=JSON.stringify(h.db.settings.v9),attempts=JSON.stringify(T.ensureState(h.db).attempts);const r=await h.request('POST',path,{params,body});assert.equal(r.status,200);assert.equal(r.data.productionClearance.active,true);assert.equal(r.data.graduation.certified,false);
  const pool={query:async()=>[[{tier:'standard',revision:3}]]};assert.equal(await G.hasCurrentClearance(h.db,'am',pool),true);assert.equal(G.hasClearance(T.ensureState(h.db),h.db,'am',profile),false);assert.equal(JSON.stringify(h.db.settings.v9),before);assert.equal(JSON.stringify(T.ensureState(h.db).attempts),attempts);
  assert.equal(await G.hasCurrentClearance(h.db,'am',{query:async()=>[[{tier:'standard',revision:4}]]}),false);
- const record=T.ensureState(h.db).amProductionClearances.at(-1);assert.equal(G.productionClearance(T.ensureState(h.db),h.db,'am',profile,Date.parse(record.expiresAt)).active,false);
+ const current=T.ensureState(h.db),record=current.amProductionClearances.at(-1),grantTime=Date.parse(record.grantedAt),later=grantTime+365*86400000;
+ assert.equal(record.duration,'until_revoked');assert.equal(record.expiresAt,null);
+ assert.equal(r.data.productionClearance.duration,'until_revoked');assert.equal(r.data.productionClearance.expiresAt,null);
+ assert.equal(G.productionClearance(current,h.db,'am',profile,later).active,true);
+ // Existing owner grants survive their former seven-day expiry, without rewriting grades or storing a fabricated certification.
+ delete record.duration;record.expiresAt=new Date(grantTime+G.PRODUCTION_CLEARANCE_MS).toISOString();
+ assert.equal(G.productionClearance(current,h.db,'am',profile,grantTime+G.PRODUCTION_CLEARANCE_MS).active,true);
+ assert.equal(G.productionClearance(current,h.db,'am',profile,later).active,true);
+ assert.equal(G.productionClearance(current,h.db,'am',profile,grantTime-1).active,false);
+ const legacyExpiry=record.expiresAt;record.expiresAt='invalid';assert.equal(G.productionClearance(current,h.db,'am',profile,later).active,false);record.expiresAt=legacyExpiry;
+ record.duration='unexpected';assert.equal(G.productionClearance(current,h.db,'am',profile,later).active,false);delete record.duration;
+ const manager=h.db.users.find(u=>u.id==='am');manager.active=false;assert.equal(G.productionClearance(current,h.db,'am',profile,later).active,false);manager.active=true;
+ const owner=h.db.users.find(u=>u.id==='owner');owner.active=false;assert.equal(G.productionClearance(current,h.db,'am',profile,later).active,false);owner.active=true;
+ assert.equal(G.productionClearance(current,h.db,'am',{...profile,revision:4},later).active,false);
+ assert.equal(G.productionClearance(current,h.db,'am',{...profile,tenantId:2},later).active,false);
+ assert.equal(await G.hasCurrentClearance(h.db,'am',pool),true);
  h.setRole('account_manager');assert.equal((await h.request('POST',path,{params,body})).status,403);h.setRole('owner');assert.equal((await h.request('POST',path,{params:{userId:'foreign'},body})).status,404);
- assert.equal((await h.request('POST',path,{params,body:{...body,action:'revoke'}})).status,200);assert.equal(await G.hasCurrentClearance(h.db,'am',pool),false);
+ assert.equal((await h.request('POST',path,{params,body:{...body,action:'revoke'}})).status,200);assert.equal(await G.hasCurrentClearance(h.db,'am',pool),false);assert.equal(G.productionClearance(T.ensureState(h.db),h.db,'am',profile,later).active,false);
 });
 
 
@@ -411,6 +426,7 @@ test('owner graduation controls recover after mutations and preserve clearance r
  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
  for(const root of ['public','browser_public']){
   const source=fs.readFileSync(path.join(__dirname,'..',root,'sbc-am-academy-owner-v2.js'),'utf8');
+  assert.match(source,/Authorize supervised sales · until revoked/);assert.doesNotMatch(source,/Authorize supervised sales · 7 days/);
   const controls=source.split('\n').find(line=>line.includes('function controls()'));
   const state={busy:true,readOnly:false,capstone:true};
   const learner={active:true,profile:{tier:'standard'},budget:{},readiness:{ready:false},graduation:{done:12,capstoneOwnerPassed:true,productionClearance:{active:false},modules:[{completed:false,knowledge:true,workSample:true,practice:true}]}};

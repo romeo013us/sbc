@@ -346,7 +346,7 @@ function register(app,{auth,getDb,tenantForRead,writer,isReadOnly,save,getProfil
   const profile=action==='grant'?await verifiedProfile(ctx,u,req.body?.expectedRevision):await readProfile(ctx,u);
   const facts=GATES.readiness(ctx.s,ctx.db,u.id,profile),cap=GATES.latestAttempt(ctx.s,u.id,'am-12','sbc_am_roleplay_for_owner_review');
   if(action==='grant'&&(u.active===false||profile?.tier!=='standard'||facts.done!==12||!facts.capstoneOwnerPassed||!GATES.sameBinding(profile,cap?.academyRubric?.tierBinding)))fail('ACADEMY_PRODUCTION_EVIDENCE_REQUIRED',409);
-  const at=new Date().toISOString(),record={userId:String(u.id),tenantId:ctx.tenant,actorId:String(ctx.user.id),status:action==='grant'?'granted':'revoked',reason,grantedAt:at,...(action==='grant'?{binding:profile,reviewId:cap.academyRubric.reviewId,expiresAt:new Date(Date.parse(at)+GATES.PRODUCTION_CLEARANCE_MS).toISOString()}:{})};
+  const at=new Date().toISOString(),record={userId:String(u.id),tenantId:ctx.tenant,actorId:String(ctx.user.id),status:action==='grant'?'granted':'revoked',reason,grantedAt:at,...(action==='grant'?{binding:profile,reviewId:cap.academyRubric.reviewId,duration:'until_revoked',expiresAt:null}:{})};
   ctx.s.amProductionClearances=(Array.isArray(ctx.s.amProductionClearances)?ctx.s.amProductionClearances:[]).filter(x=>x.userId!==record.userId||x.tenantId!==record.tenantId).concat(record);
   TRAINING.recordEvent(ctx.s,{type:'am_owner_production_clearance',...record,courseId:ACADEMY.COURSE_ID,payrollCredit:false,certificationCredit:false});
   return {productionClearance:GATES.productionClearance(ctx.s,ctx.db,u.id,profile),graduation:graduation(ctx,u,profile)};
