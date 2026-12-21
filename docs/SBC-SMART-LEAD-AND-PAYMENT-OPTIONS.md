@@ -1,17 +1,24 @@
-# Targeted lead assignment and website-payment preview
+# Smart lead assignment and six-payment checkout
 
-## Owner workflow
-Open Account Manager Portfolios from Command Center. Smart Lead Assignment defaults to 50 Construction accounts in Texas, English preferred, documented website gap prioritized, prior work excluded and valid phone required. Active Jabez/JM is preselected when present. All filters are editable. The existing unfiltered assignment is retained as an explicit fallback; relationship assignments remain separate.
+## Smart Lead Assignment
+Open Account Manager Portfolios. Defaults: 50 Construction leads in Texas, English preferred, identified business need prioritized, previous work excluded and valid numbers required. Filters are editable. The live tenant MySQL preview shows eligible, held and shortfall counts plus the exact proposed accounts. Unknown language is never inferred from a name/address; unknown English remains an ownership-review case. Existing call and account eligibility remains authoritative. Assignment requires a matching preview, re-runs selection under the transaction lock and rejects stale previews.
 
-Preview reads the tenant's MySQL inventory and recorded work history, shows matching/eligible/held/shortfall counts, and lists the exact proposed accounts. English is never inferred from a name, address or website. English-preferred can return unknown-language or unresolved research accounts for ownership review only, behind the canonical assignment/call gates. Select English confirmed only for stricter sales-ready selection. State evidence must be recorded in the CRM address, and a construction category must be recorded in the industry. The phone toggle affects the filtered inventory count; canonical sales eligibility always requires valid aligned numbers.
+## Six-payment business agreement
+Owner: Account Manager Portfolios → Six-payment business checkout → Open agreements and checkout.
+Choose a CRM business with its email recorded; select fixed-price items, or an owner-approved custom quote. Enter quantity, scope, agreed total tax and shipping, actual vendor cost and first due date. Confirm scope and cost. A persisted immutable agreement and exactly six cent-accurate installment rows are created. No interest or installment fees. Existing monthly subscriptions remain distinct. The existing one-time checkout remains unchanged. Account managers can request either payment preference in internal handoffs. The owner controls live agreement creation.
 
-Assignment requires a matching preview token, re-runs the same selection under the existing transactional assignment lock, records the filter and preview token in the activity audit, and rejects stale previews. No reassignment of owned records or new outbound calls are performed.
+### Activation checklist (do not skip)
+1. Deploy the migration and verify the three new MySQL tables and existing one-time checkout.
+2. Have qualified counsel review the business-purpose contract, including the specific jurisdiction and scope. Set the GoDaddy secret SBC_SIX_PAYMENT_TERMS_VERSION to SBC_BUSINESS_SIX_PAYMENT_V1 only after approval of that exact version. Remove it to suspend new signatures/checkouts.
+3. Confirm production Square credentials and location, the live writer, and NEW_CHECKOUTS runtime gate. No card data is stored by SBC.
+4. Create a distinct, unpaid exact-dollar Square checkout/order for each installment. Paste its Square payment link ID (preferred) or HTTPS link in the owner ledger, verify and attach. Do not use a generic reusable product link; each installment must map to one unique order. Ensure no tipping or additional tax/shipping is added by Square. The customer link cannot expose payment until all six are configured, terms are approved and the customer signs.
+5. Privately send the generated customer agreement link (bearer token). Verify the email and authorized signer; typed signature, consent, business-use attestation, immutable agreement hash and audit record are persisted. Customer can print/save the agreement. Reissuing the link revokes the old one. The customer's email alone is not identity verification; confirm the authorized recipient before sharing.
+6. Customer pays the next installment with Square. Return to the agreement and select Verify payment with Square; owner can also verify payments. SBC reads the actual assigned order/tender/payment, requires completed exact USD payment and matching location, rejects refunds/discrepancies and never trusts a redirect. Test provider behavior with authorized controlled transactions before offering to real customers. Repeat for payments 2–6.
+7. First verified payment makes website production eligible. Third-party purchases require owner review of vendor costs and available funds. After six verified payments, owner records final delivery; no automatic vendor purchase or transfer. Missed payments are displayed as past due; contact the customer and resolve in writing. No automatic collection, debit, late fee or acceleration.
 
-## Website payments
-Owner portfolio UI and the account manager Website design quote request can compare the canonical published $199 Starter and $499 Custom prices. Draft fixed schedules are configurable for 2, 3, 4 or 6 equal-as-possible monthly payments, with exact-cent reconciliation. The total is unchanged in the illustrative schedule. Website Care ($79/month) is identified as a separate optional service, not website financing.
-
-The payment preference is included in the existing internal quote handoff; no Square link, payment, recurring charge, credit agreement, or customer-facing pricing is created. The owner must approve actual scope, taxes, timing, supplier costs, fulfillment, and payment terms before sending a customer offer. Existing payment/checkout logic is unchanged.
+### Boundaries and follow-on integrations
+The installment ledger is separate from the existing order/commission/fulfillment ledgers. Payment verification is on-demand, not a scheduled reconciliation or webhook. Existing sales/commission totals are not updated from these rows. No automatic billing, reminders, refund or vendor spend; no invented transaction evidence. No payment is guaranteed by a contract. Validate in real deployed MySQL and with the actual Square location, checkout link/order behavior, and a controlled payment before going live.
 
 ## Verification
-Run: node --test test/sbc-smart-lead-assignment.test.cjs test/sbc-website-payment-options-draft.test.cjs
-Also run the existing lead-account and deployment gates on the release branch. Production MySQL and Square acceptance require deployment and owner-authorized checks.
+node --test test/sbc-smart-lead-assignment.test.cjs test/sbc-website-payment-options-draft.test.cjs test/sbc-six-payment-agreements.test.cjs
+Full release CI and merchant/accounting verification are required before production.

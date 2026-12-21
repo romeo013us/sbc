@@ -57,7 +57,7 @@ test('read-only owner preview and locked assignment use the same filters, reject
  async function run(method,url,{body,query,user=owner}={}){const res={code:200,setHeader(){},status(c){this.code=c;return this},json(d){this.data=d;return this}};await runWithTenantContext({tenantId:T,actorId:user.id},()=>routes[method+' '+base+url]({body,query,user},res));return res;}
  const query={managerId:'jm',amount:'50',...filters,excludeWorked:'true',requireValidNumber:'true'};
  assert.equal((await run('GET','/smart-batch-preview',{query,user:manager})).code,403);
- const payment=await run('GET','/website-payment-preview',{query:{packageId:'starter',months:'3'},user:manager});assert.equal(payment.code,200);assert.equal(payment.data.preview.quoteOnly,true);assert.equal(writes,0);
+ const payment=await run('GET','/website-payment-preview',{query:{packageId:'starter',months:'6'},user:manager});assert.equal(payment.code,200);assert.equal(payment.data.preview.quoteOnly,true);assert.equal(writes,0);
  const preview=await run('GET','/smart-batch-preview',{query});assert.equal(preview.code,200);assert.equal(preview.data.source,'LIVE_MYSQL');assert.equal(writes,0);
  const p=preview.data.preview;assert.deepEqual(p.items.map(i=>i.id),['b','a','unknown']);
  const body={managerId:'jm',amount:50,purpose:p.purpose,smart:p.filters,previewToken:p.previewToken};
