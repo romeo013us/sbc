@@ -17,7 +17,7 @@ test('certificate is default-deny and bound to exact verified phone and expiry',
 test('later owner revocation cancels prior phone authorization',()=>{
  assert.equal(v3.authorizationRecord([cert,{kind:'SBC_CALL_AUTH_V3_REVOKED',authorizedAt:'2026-11-20T00:00:00Z'}],account,new Date('2026-11-21T16:00:00Z')),null);
 });
-test('assigned CRM calling needs no contact attestation and blocks suppressed, foreign, revoked and outside-hours calls',()=>{
+test('assigned CRM calling has no hours gate but still blocks suppressed, foreign and revoked calls',()=>{
  const opt={account,user:actor,tenantId:7,providerReady:true,loggingReady:true,enabled:true,now:when,prospectTimeZone:'America/New_York'};
  assert.equal(v3.evaluate(opt).allowed,true);
  assert.equal(v3.evaluate({...opt,cert:null}).allowed,true);
@@ -25,7 +25,7 @@ test('assigned CRM calling needs no contact attestation and blocks suppressed, f
  assert.equal(v3.evaluate({...opt,account:{...account,status:'DNC'}}).allowed,false);
  assert.equal(v3.evaluate({...opt,tenantId:4}).allowed,false);
  assert.equal(v3.evaluate({...opt,user:{...actor,id:'manager-2'}}).allowed,false);
- assert.equal(v3.evaluate({...opt,now:new Date('2026-11-19T03:00:00Z')}).allowed,false);
+ assert.equal(v3.evaluate({...opt,now:new Date('2026-11-19T03:00:00Z')}).allowed,true);
  assert.equal(v3.evaluate({...opt,enabled:false}).allowed,false);
 });
 test('session identity and XML cannot be controlled by client supplied number',()=>{
@@ -286,7 +286,7 @@ test('fresh outbound token spans an ordinary sales call without widening one-use
  assert.equal((routes.match(/expiresIn:V3\.VOICE_TOKEN_TTL_SECONDS/g)||[]).length,2);
 });
 
-test('mainland CRM state opens at customer business hours rather than unknown-zone 2 PM ET fallback',()=>{
+test('interactive CRM and AM manual calling do not block on local time or unknown-zone fallback',()=>{
  const afternoon=new Date('2026-12-18T18:37:00Z');
  const opts={account,user:actor,tenantId:7,providerReady:true,loggingReady:true,enabled:true,now:afternoon};
  for(const [number,location] of [
@@ -301,12 +301,17 @@ test('mainland CRM state opens at customer business hours rather than unknown-zo
  }
  const early=new Date('2026-12-18T15:00:00Z');
  const ca=v3.prospectTimeZones('+13105550100',{region:'CA'});
- assert.equal(v3.evaluate({...opts,now:early,prospectTimeZone:ca}).allowed,false);
  const tx=v3.prospectTimeZones('+15125550100',{region:'TX'});
- assert.equal(v3.evaluate({...opts,now:early,prospectTimeZone:tx}).allowed,false,'both Texas zones must be open');
  const hi=v3.prospectTimeZones('+18085550100',{region:'HI'});
- assert.equal(v3.evaluate({...opts,prospectTimeZone:hi}).allowed,false);
- assert.equal(v3.evaluate({...opts,prospectTimeZone:[]}).allowed,false,'unrecognized location keeps former conservative window');
+ for(const now of [early,afternoon,new Date('2026-12-19T02:00:00Z')]){
+  for(const prospectTimeZone of [ca,tx,hi,[],undefined,'Invalid/Zone']){
+   const result=v3.evaluate({...opts,now,prospectTimeZone});
+   assert.equal(result.allowed,true,JSON.stringify({now,prospectTimeZone,reasons:result.reasons}));
+   assert.ok(!result.reasons.includes('OUTSIDE_CALL_WINDOW'));
+  }
+ }
+ assert.equal(v3.evaluate({...opts,now:early,prospectTimeZone:[],suppressed:true}).allowed,false);
+ assert.equal(v3.evaluate({...opts,now:early,prospectTimeZone:[],revoked:true}).allowed,false);
  assert.equal(v3.evaluate({...opts,prospectTimeZone:ca,suppressed:true}).allowed,false);
  assert.equal(v3.evaluate({...opts,prospectTimeZone:ca,revoked:true}).allowed,false);
  assert.deepEqual(v3.prospectTimeZones('+15125550100',{region:'TX',prospectTimeZone:'America/Chicago'}),['America/Chicago']);

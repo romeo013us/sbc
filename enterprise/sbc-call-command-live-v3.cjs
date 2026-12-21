@@ -22,9 +22,8 @@ function authorizationRecord(notes,account,now=new Date()){
   expiry<=now.getTime()||expiry-since>8*86400000)return null;
  return r;
 }
-// CRM calling windows follow the customer's business location, never the worker's
-// browser or server clock. For states that span zones require every possible
-// local zone to be open; a partial location must not claim a precise zone.
+// Prospect time-zone metadata is retained for verified authorization and reporting.
+// Interactive CRM calling does not depend on a business-hours or fallback window.
 const US_ZONES={
  E:'America/New_York',C:'America/Chicago',M:'America/Denver',P:'America/Los_Angeles',
  A:'America/Phoenix',K:'America/Anchorage',D:'America/Adak',H:'Pacific/Honolulu'
@@ -59,13 +58,13 @@ function prospectTimeZones(number,record={}){
   if(match)add(match[1]||match[2]);
  }
  if(candidates.length)return [...new Set(candidates)];
- // Preserve the existing known Eastern-number fallback, only if there is no
- // state evidence. Unknown numbers retain the conservative nationwide window.
+ // Preserve the existing known Eastern-number inference when state evidence is absent.
+ // Unknown location does not block interactive CRM or account-manager manual calls.
  if(/^\+1(202|305|786|645|954|754|561|728|772|407|321|689|813|727|941|386|904|352)\d{7}$/.test(number))return [US_ZONES.E];
  return [];
 }
 function evaluate({account,user,tenantId,cert,providerReady=false,loggingReady=false,
- enabled=false,now=new Date(),suppressed=false,revoked=false,prospectTimeZone,requiresPermission=false,staff}={}){
+ enabled=false,now=new Date(),suppressed=false,revoked=false,requiresPermission=false,staff}={}){
  if(requiresPermission){
   const evidence=cert&&authorizationRecord([cert],account,now);
   const flags={phoneVerified:Boolean(evidence?.phoneVerified),dncChecked:Boolean(evidence?.dncChecked),
@@ -78,18 +77,15 @@ function evaluate({account,user,tenantId,cert,providerReady=false,loggingReady=f
  // Assigned CRM calls are manual business outreach. A phone in CRM does not
  // assert consent or DNC clearance; the durable suppression registry is checked
  // separately at readiness, preparation, and the signed provider callback.
- // When no researched time zone exists, use the narrow US-wide window.
- const zones=Array.isArray(prospectTimeZone)?prospectTimeZone:[prospectTimeZone];
- const hours=zones.map(tz=>zoneHour(now,tz));
- const hasZones=hours.length>0&&hours.every(hour=>hour>=0);
- const easternHour=zoneHour(now,US_ZONES.E);
+ // Owner policy: remove both the local business-hours gate and the unknown-zone
+ // ET fallback for human-initiated CRM and account-manager keypad calls.
+ // Suppression, revocation, tenant/assignment, and provider safety still apply.
  const reasons=[];
  if(!user||user.active===false||!['owner','account_manager'].includes(user.role)||!String(user.id||''))reasons.push('CALLER_NOT_AUTHORIZED');
  if(!Number.isSafeInteger(Number(tenantId))||Number(tenantId)<1||Number(account?.tenant_id)!==Number(tenantId))reasons.push('ACCOUNT_TENANT_MISMATCH');
  if(user?.role==='account_manager'&&String(account?.assigned_to||'')!==String(user.id)&&!delegatedCallGrant(user,account,tenantId,staff,now.getTime()))reasons.push('ACCOUNT_NOT_ASSIGNED');
  if(!phone(account?.phone))reasons.push('PHONE_INVALID');
  if(suppressed||isSuppressed(account))reasons.push('CONTACT_SUPPRESSED');
- if(hasZones?hours.some(hour=>hour<9||hour>=20):(easternHour<14||easternHour>=19))reasons.push('OUTSIDE_CALL_WINDOW');
  if(revoked)reasons.push('OWNER_REVOCATION_ACTIVE');
  if(!providerReady)reasons.push('VOICE_PROVIDER_NOT_READY');
  if(!loggingReady)reasons.push('CALL_LOG_NOT_READY');
