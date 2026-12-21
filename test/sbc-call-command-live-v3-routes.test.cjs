@@ -121,6 +121,18 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   const manualApproval={phone:number,phoneVerified:true,dncChecked:true,callingAuthorized:true,
    consentOrLegalBasisVerified:true,policyReviewed:true,prospectTimeZone:goodZone(),
    evidence:'Owner checked lawful calling basis and current suppression evidence for synthetic internal test destination.'};
+  // Reproduce JM's early Eastern shift with an unrecognized area code and a known Pacific lead.
+  t.mock.timers.setTime(new Date('2026-11-30T15:00:00Z').getTime());
+  const unknown=await request('POST',manual+'/readiness',{phone:'+15125550124'});
+  assert.equal(unknown.data.liveCallAvailable,true,JSON.stringify(unknown.data));
+  cached.prospectTimeZone='America/Los_Angeles';
+  const pacific=await request('GET',url+'/call-readiness');
+  assert.equal(pacific.data.liveCallAvailable,true,JSON.stringify(pacific.data));
+  registryBlocked=true;
+  assert.equal((await request('GET',url+'/call-readiness')).data.liveCallAvailable,false,'suppression still blocks during early shift');
+  registryBlocked=false;
+  delete cached.prospectTimeZone;
+  t.mock.timers.setTime(new Date('2026-11-30T17:00:00Z').getTime());
   const direct=await request('POST',manual+'/readiness',{phone:number});
   assert.equal(direct.data.liveCallAvailable,true,'AM enters a new number without approval or verification');
   assert.deepEqual(direct.data.reasons,[]);
