@@ -2,6 +2,10 @@
 const {createHash,randomBytes}=require('node:crypto');
 const {offer,publishedPriceBook}=require('./sbc-website-checkout-offers.cjs');
 const VERSION='SBC_BUSINESS_SIX_PAYMENT_V1';
+const FOUR_VERSION='SBC_BUSINESS_FOUR_PAYMENT_V1';
+const DEFAULT_MONTHS=4;
+const PLAN_MONTHS=Object.freeze([4,6]);
+function monthsForVersion(version){return version===FOUR_VERSION?4:version===VERSION?6:0;}
 const sha=value=>createHash('sha256').update(String(value)).digest('hex');
 const text=(x,max=200)=>typeof x==='string'?x.trim().slice(0,max):'';
 const fail=(code,status=422)=>{throw Object.assign(Error(code),{status,code})};
@@ -21,10 +25,11 @@ function day(s){
  if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))fail('INVALID_START_DATE');
  const d=new Date(s+'T00:00:00Z');if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==s)fail('INVALID_START_DATE');return d;
 }
-function schedule(total,start){
- if(!cents(total)||total<6)fail('INVALID_TOTAL');
- const d=day(start),y=d.getUTCFullYear(),m=d.getUTCMonth(),dom=d.getUTCDate(),base=Math.floor(total/6),remainder=total%6;
- return Array.from({length:6},(_,i)=>{const target=new Date(Date.UTC(y,m+i,1)),last=new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate();target.setUTCDate(Math.min(dom,last));return {number:i+1,amountCents:base+(i<remainder?1:0),dueDate:target.toISOString().slice(0,10)};});
+function schedule(total,start,months=DEFAULT_MONTHS){
+ if(!PLAN_MONTHS.includes(months))fail('INVALID_INSTALLMENT_TERM');
+ if(!cents(total)||total<months)fail('INVALID_TOTAL');
+ const d=day(start),y=d.getUTCFullYear(),m=d.getUTCMonth(),dom=d.getUTCDate(),base=Math.floor(total/months),remainder=total%months;
+ return Array.from({length:months},(_,i)=>{const target=new Date(Date.UTC(y,m+i,1)),last=new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate();target.setUTCDate(Math.min(dom,last));return {number:i+1,amountCents:base+(i<remainder?1:0),dueDate:target.toISOString().slice(0,10)};});
 }
 const TERMS=[
  'This is a business-purpose purchase agreement for the specific products and services listed below, not an open-ended subscription or a personal loan.',
@@ -35,13 +40,16 @@ const TERMS=[
  'Cancellation, refund, dispute and any change to scope or payment dates must be handled in writing under the agreed service terms and applicable law. Nothing here overrides mandatory rights. Both parties may retain a copy of this agreement.',
  'By typing my name and accepting electronically, I confirm I am authorized to bind the business, have reviewed the items, total and all six due dates, and agree to the payment and delivery terms.'
 ];
-function build({source,items,taxCents,shippingCents,scope,vendorCostCents,startDate,businessName,customerId}){
+function build({source,items,taxCents,shippingCents,scope,vendorCostCents,startDate,businessName,customerId,months=DEFAULT_MONTHS}){
+ if(!PLAN_MONTHS.includes(months))fail('INVALID_INSTALLMENT_TERM');
  const list=catalog(source),byId=new Map(list.map(x=>[x.id,x]));
  if(!Array.isArray(items)||!items.length||items.length>30||!cents(taxCents)||!cents(shippingCents)||!cents(vendorCostCents)||text(scope,4000).length<12)fail('AGREEMENT_SCOPE_OR_TOTAL_REQUIRED');
  const seen=new Set(),lines=items.map(x=>{const custom=x?.id==='owner-custom-quote';const p=custom?{id:'owner-custom-quote',name:text(x.name,200),category:'Owner-approved custom quote',unit:'package',amountCents:x.amountCents,recurring:false}:byId.get(x?.id),q=x?.quantity;if(!p||!p.name||!cents(p.amountCents)||p.amountCents<6||p.recurring||seen.has(p.id)||!Number.isSafeInteger(q)||q<1||q>100)fail('INELIGIBLE_PRODUCT_OR_QUANTITY');seen.add(p.id);return {...p,quantity:q,lineCents:p.amountCents*q};});
  const subtotalCents=lines.reduce((n,x)=>n+x.lineCents,0),totalCents=subtotalCents+taxCents+shippingCents;
  if(!cents(totalCents)||vendorCostCents>totalCents)fail('INVALID_TOTAL_OR_COST');
- const agreement={version:VERSION,seller:'Successful By Choice LLC',businessName:text(businessName,255),customerId:String(customerId),currency:'USD',items:lines,scope:text(scope,4000),subtotalCents,taxCents,shippingCents,totalCents,feesCents:0,automaticBilling:false,installments:schedule(totalCents,startDate),terms:TERMS};
+ const installments=schedule(totalCents,startDate,months);
+ const terms=months===6?TERMS:TERMS.map(t=>t.replace(/exactly six fixed monthly installments/,'exactly four fixed monthly installments').replace(/all six due dates/,'all four due dates'));
+ const agreement={version:months===4?FOUR_VERSION:VERSION,seller:'Successful By Choice LLC',businessName:text(businessName,255),customerId:String(customerId),currency:'USD',items:lines,scope:text(scope,4000),subtotalCents,taxCents,shippingCents,totalCents,feesCents:0,automaticBilling:false,installments,terms};
  return {agreement,hash:sha(JSON.stringify(agreement)),vendorCostCents};
 }
 function newToken(){return randomBytes(32).toString('hex')}
@@ -61,4 +69,4 @@ function verifyLink(link,order,amount,location,environment){
 function verifyPayment(payment,order,amount,location,id){
  return Boolean(providerId(payment?.id)&&payment.id===id&&payment.order_id===order&&payment.location_id===location&&payment.status==='COMPLETED'&&money(payment.amount_money,amount)&&(!payment.total_money||money(payment.total_money,amount))&&(!payment.refunded_money||money(payment.refunded_money,0)));
 }
-module.exports={VERSION,UUID,providerId,sha,emailHash,newToken,cents,catalog,schedule,build,verifyConsent,trustedUrl,verifyLink,verifyPayment,fail};
+module.exports={VERSION,FOUR_VERSION,DEFAULT_MONTHS,PLAN_MONTHS,monthsForVersion,UUID,providerId,sha,emailHash,newToken,cents,catalog,schedule,build,verifyConsent,trustedUrl,verifyLink,verifyPayment,fail};

@@ -640,7 +640,7 @@ function register(app,{auth,getContext}){
   const x=context(req,res);if(x.denied)return;
   if(!['owner','account_manager'].includes(req.user.role))return fail(res,403,'WEBSITE_PAYMENT_PREVIEW_ROLE_REQUIRED');
   const q=req.query||{};
-  if(Object.keys(q).some(k=>!['packageId','months'].includes(k))||typeof q.packageId!=='string'||typeof q.months!=='string'||q.months!=='6')return fail(res,400,'WEBSITE_PAYMENT_PREVIEW_INVALID');
+  if(Object.keys(q).some(k=>!['packageId','months'].includes(k))||typeof q.packageId!=='string'||typeof q.months!=='string'||!['4','6'].includes(q.months))return fail(res,400,'WEBSITE_PAYMENT_PREVIEW_INVALID');
   try{return res.json({ok:true,preview:require('../enterprise/sbc-website-payment-options-draft.cjs').preview(q.packageId,Number(q.months))});}
   catch{return fail(res,400,'WEBSITE_PAYMENT_PREVIEW_INVALID')}
  });
