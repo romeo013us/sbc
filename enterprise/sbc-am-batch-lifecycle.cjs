@@ -30,12 +30,21 @@ function releaseReason({row,customer,managerId,tenantId,assignments=[],provider=
  return '';
 }
 function pendingRequests(events){
- const requests=new Map(),fulfilled=new Set();
- for(const e of events){const m=eventMeta(e);if(!m||!m.managerId||!m.requestId)continue;
-  if(e.activity_type==='am_batch_request_fulfilled')fulfilled.add(id(m.requestId));
-  else if(e.activity_type==='am_batch_requested'&&!requests.has(id(m.requestId)))requests.set(id(m.requestId),{requestId:id(m.requestId),managerId:id(m.managerId),requestedAt:m.requestedAt,amount:m.amount});
+ const requests=new Map(),fulfilled=new Set(),assignedAfterRequest=[];
+ for(const e of events){const m=eventMeta(e);if(!m)continue;
+  if(e.activity_type==='am_batch_request_fulfilled'&&m.requestId)fulfilled.add(id(m.requestId));
+  else if(e.activity_type==='am_batch_requested'&&m.managerId&&m.requestId&&!requests.has(id(m.requestId)))requests.set(id(m.requestId),{requestId:id(m.requestId),managerId:id(m.managerId),requestedAt:m.requestedAt,amount:m.amount});
+  else if(e.activity_type==='account_assigned'&&m.toManagerId&&m.assignedAt)assignedAfterRequest.push({managerId:id(m.toManagerId),at:time(m.assignedAt)});
  }
- const byManager=new Map();for(const r of requests.values()){if(fulfilled.has(r.requestId))continue;const current=byManager.get(r.managerId);if(!current||id(r.requestedAt)>id(current.requestedAt))byManager.set(r.managerId,r);}
+ const byManager=new Map();for(const r of requests.values()){
+  if(fulfilled.has(r.requestId))continue;
+  const requestedAt=time(r.requestedAt);
+  // Older deployments allowed an owner to assign leads without linking the
+  // manager's pending request. A later durable ownership event is equivalent
+  // fulfillment, so do not leave a stale request blocking future requests.
+  if(requestedAt!==null&&assignedAfterRequest.some(a=>a.managerId===r.managerId&&a.at!==null&&a.at>=requestedAt))continue;
+  const current=byManager.get(r.managerId);if(!current||id(r.requestedAt)>id(current.requestedAt))byManager.set(r.managerId,r);
+ }
  return [...byManager.values()];
 }
 module.exports={releaseReason,pendingRequests};
