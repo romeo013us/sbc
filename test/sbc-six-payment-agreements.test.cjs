@@ -5,9 +5,9 @@ const route=require('../routes/sbc-six-payment-agreements.cjs');
 const source={packages:[{id:'starter',name:'Starter',price:199},{id:'office-box',name:'Office Box',price:49,unit:'month'}],services:[{id:'cards',name:'Business cards',price:49,unit:'bundle'},{id:'care',name:'Care',price:79,unit:'monthly'}]};
 const args={source,items:[{id:'starter',quantity:1}],taxCents:0,shippingCents:0,vendorCostCents:0,scope:'Five approved website sections',startDate:'2027-01-31',businessName:'Example LLC',customerId:'crm-1'};
 test('six exact installments, month-end clamp and no added fees',()=>{
- const s=A.schedule(19900,'2027-01-31');assert.deepEqual(s.map(x=>x.amountCents),[3317,3317,3317,3317,3316,3316]);assert.deepEqual(s.map(x=>x.dueDate),['2027-01-31','2027-02-28','2027-03-31','2027-04-30','2027-05-31','2027-06-30']);
- for(const total of [6,7,19900,49900,79900,99900,100000000]){const p=A.schedule(total,'2028-01-31');assert.equal(p.length,6);assert.equal(p.reduce((sum,x)=>sum+x.amountCents,0),total);assert.equal(p[1].dueDate,'2028-02-29');}
- assert.throws(()=>A.schedule(5,'2027-01-31'));assert.throws(()=>A.schedule(100,'2027-02-29'));
+ const s=A.schedule(19900,'2027-01-31',6);assert.deepEqual(s.map(x=>x.amountCents),[3317,3317,3317,3317,3316,3316]);assert.deepEqual(s.map(x=>x.dueDate),['2027-01-31','2027-02-28','2027-03-31','2027-04-30','2027-05-31','2027-06-30']);
+ for(const total of [6,7,19900,49900,79900,99900,100000000]){const p=A.schedule(total,'2028-01-31',6);assert.equal(p.length,6);assert.equal(p.reduce((sum,x)=>sum+x.amountCents,0),total);assert.equal(p[1].dueDate,'2028-02-29');}
+ assert.throws(()=>A.schedule(5,'2027-01-31',6));assert.throws(()=>A.schedule(100,'2027-02-29'));
 });
 test('catalog one-time products, custom quoted scope, recurring rejection',()=>{
  const {agreement:a}=A.build({...args,items:[{id:'starter',quantity:1},{id:'cards',quantity:2},{id:'owner-custom-quote',name:'Custom setup',amountCents:3000,quantity:1}],taxCents:203,shippingCents:800});
@@ -42,4 +42,27 @@ test('routes are registered; owner and public tokens fail closed without databas
  assert.equal((await run('POST',route.PUBLIC+'/sign',{body:{}})).code,423);
  assert.equal((await run('GET',route.PUBLIC,{get:()=>''})).code,503);
  assert.equal(paths.has('POST '+route.ROOT+'/:id/delivery'),true);
+});
+
+test('four is the new standard; six stays immutable; no invalid term or rounding loss',()=>{
+ const {agreement:a,hash}=A.build(args);assert.equal(a.version,A.FOUR_VERSION);assert.equal(a.installments.length,4);assert.deepEqual(a.installments.map(x=>x.amountCents),[4975,4975,4975,4975]);assert.deepEqual(a.installments.map(x=>x.dueDate),['2027-01-31','2027-02-28','2027-03-31','2027-04-30']);assert.match(a.terms.join(' '),/exactly four fixed/);assert.match(a.terms.join(' '),/all four due dates/);assert.equal(A.sha(JSON.stringify(a)),hash);
+ const old=A.build({...args,months:6});assert.equal(old.agreement.version,A.VERSION);assert.equal(old.agreement.installments.length,6);assert.match(old.agreement.terms.join(' '),/exactly six fixed/);
+ for(const months of [4,6])for(const total of [6,7,9900,19900,49900,79900,99900,100000000]){
+  const s=A.schedule(total,'2028-01-31',months);assert.equal(s.length,months);assert.equal(s.reduce((n,x)=>n+x.amountCents,0),total);assert.equal(s[1].dueDate,'2028-02-29');assert.ok(s.every(x=>x.amountCents>0));
+ }
+ for(const months of [0,3,5,12,'4',null])assert.throws(()=>A.build({...args,months}),/INVALID_INSTALLMENT_TERM/);
+ assert.equal(A.monthsForVersion(A.VERSION),6);assert.equal(A.monthsForVersion(A.FOUR_VERSION),4);assert.equal(A.monthsForVersion('unknown'),0);
+});
+test('persisted four and six schedules project correctly; invalid schedule fails closed',async()=>{
+ for(const months of [4,6]){
+  const {agreement,hash}=A.build({...args,months}),id='11111111-1111-4111-8111-111111111111',token='a'.repeat(64);
+  const plan={id,tenant_id:1,customer_id:'crm-1',agreement_json:JSON.stringify(agreement),agreement_hash:hash,total_cents:agreement.totalCents,status:'SIGNED',signed_at:'2027-01-31',fulfillment_status:'AWAITING_FIRST_PAYMENT'};
+  const installments=agreement.installments.map((x,i)=>({installment_no:x.number,amount_cents:x.amountCents,due_day:x.dueDate,payment_status:i===0?'PAID':'READY',square_link_id:'link_'+i,square_order_id:'order_'+i,square_url:'https://square.link/u/example'+i}));
+  const pool={query:async sql=>[sql.includes('FROM sbc_six_payment_plans')?[plan]:installments]};
+  const paths=new Map(),app={get:(p,...f)=>paths.set('GET '+p,f),post:(p,...f)=>paths.set('POST '+p,f)};
+  route.register(app,{auth:()=>{},requireTenant:()=>1,getPool:()=>pool,getCatalog:()=>source,writerReady:()=>true,squareReady:()=>true,squareApi:()=>{throw Error('must not call')},environment:()=> 'production',locationId:()=> 'location_1',rateLimit:()=>()=>{},ownerPaused:()=>false,termsApproved:()=>months===6,fourTermsApproved:()=>months===4});
+  async function get(){const res={code:0,setHeader(){},status(n){this.code=n;return this},json(d){this.data=d;return this}};await paths.get('GET '+route.PUBLIC).at(-1)({get:()=>token},res);return res;}
+  let r=await get();assert.equal(r.code,200);assert.equal(r.data.plan.months,months);assert.equal(r.data.plan.paidCount,1);assert.equal(r.data.plan.nextNumber,2);assert.equal(r.data.plan.checkoutReady,true);assert.equal(r.data.plan.balanceCents,agreement.totalCents-agreement.installments[0].amountCents);
+  installments.pop();r=await get();assert.equal(r.code,409);assert.equal(r.data.code,'INSTALLMENT_SCHEDULE_INTEGRITY');
+ }
 });
