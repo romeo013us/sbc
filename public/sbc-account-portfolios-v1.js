@@ -678,6 +678,13 @@ function open(accountId){
   finally{releaseButton.disabled=false;}
  });
  void refreshBatchRequests();
+ // Keep the owner inbox current when a manager requests a batch after this
+ // page was opened. Also refresh immediately when the owner returns to the tab.
+ if(owner()){
+  window.setInterval(()=>{if(document.visibilityState!=='hidden')void refreshBatchRequests();},15000);
+  window.addEventListener('focus',()=>void refreshBatchRequests());
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void refreshBatchRequests();});
+ }
  batch?.elements.managerId?.addEventListener('change',()=>{selectedBatchRequest=null;});
  const batchStatus=msg=>{if(!batch?.isConnected)return;const el=document.getElementById('sbcPortfolioBatchStatus');if(el)el.textContent=msg;status(msg);};
  batch?.addEventListener('submit',async event=>{
