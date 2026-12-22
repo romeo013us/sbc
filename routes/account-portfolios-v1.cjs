@@ -511,7 +511,7 @@ function register(app,{auth,getContext}){
  const Batch=require('../enterprise/sbc-am-batch-lifecycle.cjs');
  const root='/api/v6606/crm/account-portfolios';
  const batchLedger=async(conn,tenant)=>{
-  const [events]=await conn.query("SELECT activity_type,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type IN ('am_batch_requested','am_batch_request_fulfilled') ORDER BY created_at DESC,id DESC LIMIT 5001",[tenant]);
+  const [events]=await conn.query("SELECT activity_type,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type IN ('am_batch_requested','am_batch_request_fulfilled','account_assigned') ORDER BY created_at DESC,id DESC LIMIT 5001",[tenant]);
   if(!Array.isArray(events)||events.length>5000||events.some(e=>Number(e.tenant_id)!==tenant))throw Error('BATCH_REQUEST_LEDGER_UNAVAILABLE');
   return Batch.pendingRequests(events);
  };
