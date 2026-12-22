@@ -73,7 +73,7 @@ function indexAllocationLogs(callLogs,tenantId){
 // Read-only allocation suggestions: authoritative SQL ownership plus matching
 // tenant CRM evidence. Never transfer, assign, grant social access or contact.
 function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Date.now(),purpose='sales',smartPriority=null}){
- const ownershipReview=purpose==='prospect_review';if(!['sales','prospect_review'].includes(purpose))throw Error('ALLOCATION_PURPOSE');
+ const ownershipReview=purpose==='prospect_review',portfolio=purpose==='portfolio';if(!['sales','prospect_review','portfolio'].includes(purpose))throw Error('ALLOCATION_PURPOSE');
  const tid=Number(tenantId),validId=x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(x);
  if(!Number.isSafeInteger(tid)||tid<1||!Number.isInteger(limit)||limit<1||limit>100||!Number.isFinite(now)||!Array.isArray(rows)||rows.length>5000||!Array.isArray(customers)||!Array.isArray(users)||!Array.isArray(callLogs))throw Error('ALLOCATION_SCOPE');
  if(rows.some(r=>!validId(r.id)||Number(r.tenant_id)!==tid)||new Set(rows.map(r=>r.id)).size!==rows.length)throw Error('ALLOCATION_SCOPE');
@@ -105,6 +105,29 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   const c=cache.get(r.id);
   if(!c||String(c.assignedTo??c.assigned_to??'')!==assigned||status(c.status)!==st){hold('CRM_RECONCILIATION_REQUIRED');continue;}
   if(st==='customer'){hold('EXISTING_CUSTOMER_REVIEW');continue;}
+  // Ownership allocation is deliberately separate from contact/working readiness.
+  // Prefer ready prospects; operational research/language/activity flags never hold ownership.
+  // Do not infer contact consent or change any source evidence, suppression or routing.
+  if(portfolio){
+   if(!['lead','prospect','contacted','qualified','proposal'].includes(st)||STATUS_BLOCKED.has(st)||Routing.hasDnc(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||Revenue.isQaCustomer(c)){hold('CONTACT_RESTRICTED');continue;}
+   const logs=history.get(r.id)||[];
+   let notes;try{notes=typeof r.account_notes_json==='string'?JSON.parse(r.account_notes_json):r.account_notes_json||[];}catch{notes=null;}
+   if((Array.isArray(notes)&&notes.some(n=>n?.outcome==='DO_NOT_CONTACT'))||logs.some(l=>String(l.outcome||'').trim().toLowerCase()==='do not call')){hold('CONTACT_RESTRICTED');continue;}
+   const evidence=queueEvidence(r,c,logs,tid,now),lang=String(c.preferredContactLanguage||'').trim().toLowerCase();
+   const spanish=lang==='es'||['spanish_callback','callback_assigned'].includes(String(c.salesQueueState||''));
+   let reason=evidence.eligible?'READY':evidence.reason;
+   if(!String(r.phone??'').trim())reason='PHONE_MISSING';
+   else if(!phone(r.phone))reason='PHONE_INVALID';
+   else if(phone(r.phone)!==phone(c.phone))reason='PHONE_CONFLICT';
+   else if(Date.parse(c.websiteSalesBadNumberUntil||'')>now||reason==='PHONE_RESEARCH_REQUIRED')reason='PHONE_RESEARCH_REQUIRED';
+   else if(spanish)reason='SPANISH_QUEUE';
+   else if(st==='proposal')reason='RELATIONSHIP_REVIEW';
+   const ready=evidence.eligible&&reason==='READY';
+   const rank=ready?0:reason==='PHONE_MISSING'||reason==='PHONE_INVALID'||reason==='PHONE_CONFLICT'||reason==='PHONE_RESEARCH_REQUIRED'?4:spanish?3:['en','','unknown'].includes(lang)&&['LANGUAGE_REVIEW','RESEARCH_UNVERIFIED'].includes(reason)?1:2;
+   const brief=c.leadIntelligence?.researchBrief;
+   candidates.push({id:r.id,ready,rank,reason,gap:brief?.websitePresence==='not_found'&&brief?.googleBusinessPresence==='found',created:String(r.created_at||'')});
+   continue;
+  }
   if(STATUS_BLOCKED.has(st)||['opt-out','closed','not qualified'].includes(st)||Routing.hasDnc(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||Revenue.isQaCustomer(c)||Date.parse(c.websiteSalesBadNumberUntil||'')>now){hold('CONTACT_RESTRICTED');continue;}
   if(String(c.preferredContactLanguage||'').toLowerCase()==='es'||['spanish_callback','callback_assigned'].includes(String(c.salesQueueState||''))){hold('SPANISH_QUEUE');continue;}
   if(c.salesLanguageReviewPending===true&&!ownershipReview){hold('LANGUAGE_UNCONFIRMED');continue;}
@@ -127,17 +150,17 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
    const brief=c.leadIntelligence?.researchBrief;
   candidates.push({id:r.id,ready:!ownershipReview||queueEvidence(r,c,history.get(r.id)||[],tid,now).eligible,gap:brief?.websitePresence==='not_found'&&brief?.googleBusinessPresence==='found',smartGap:brief?.websitePresence==='not_found',confirmed:c.preferredContactLanguage==='en',created:String(r.created_at||'')});
  }
- candidates.sort((a,b)=>Number(b.ready)-Number(a.ready)||(smartPriority?Number(b.confirmed)-Number(a.confirmed):0)||(smartPriority==='oldest'?(a.created||'9999').localeCompare(b.created||'9999'):smartPriority==='identified_need'?Number(b.smartGap)-Number(a.smartGap):smartPriority==='standard'?0:Number(b.gap)-Number(a.gap))||a.id.localeCompare(b.id));
+ candidates.sort((a,b)=>Number(b.ready)-Number(a.ready)||(portfolio?(a.rank-b.rank):0)||(smartPriority?Number(b.confirmed)-Number(a.confirmed):0)||(smartPriority==='oldest'?(a.created||'9999').localeCompare(b.created||'9999'):smartPriority==='identified_need'?Number(b.smartGap)-Number(a.smartGap):smartPriority==='standard'?0:Number(b.gap)-Number(a.gap))||a.id.localeCompare(b.id));
  const eligibleManagers=[...managers.values()];
- const proposedReviewIds=[];
+ const proposedReviewIds=[],proposedReviewBreakdown={};
  for(const c of candidates.slice(0,limit)){
   const m=eligibleManagers.slice().sort((a,b)=>a.projectedAccounts-b.projectedAccounts||a.overdue-b.overdue||a.id.localeCompare(b.id))[0];
-  if(!m)break;m.accountIds.push(c.id);m.projectedAccounts++;if(!c.ready)proposedReviewIds.push(c.id);
+  if(!m)break;m.accountIds.push(c.id);m.projectedAccounts++;if(!c.ready){proposedReviewIds.push(c.id);if(portfolio)proposedReviewBreakdown[c.reason]=(proposedReviewBreakdown[c.reason]||0)+1;}
  }
  coverage.held=Object.values(holds).reduce((n,v)=>n+v,0);
  coverage.eligible=candidates.length;
  languageReview.sort((a,b)=>Number(b.phoneAligned&&b.researchVerified)-Number(a.phoneAligned&&a.researchVerified)||a.id.localeCompare(b.id));
- return {languageReview:{total:languageReview.length,items:languageReview.slice(0,100),callingAuthorized:false},coverage,policyVersion:'SBC_ALLOCATION_V1',status:eligibleManagers.length?'review_required':'no_active_managers',executionAllowed:false,proposedReviewIds,totalEligible:candidates.length,totalProposed:eligibleManagers.reduce((n,m)=>n+m.accountIds.length,0),managers:eligibleManagers.sort((a,b)=>a.id.localeCompare(b.id)),holds,limitation:'Relative CRM workload is not staff capacity or availability. Confirm English capability, availability and existing portfolio obligations before any owner-approved assignment. Spanish callbacks remain in their dedicated workflow. No contact or social permission is inferred.'};
+ return {languageReview:{total:languageReview.length,items:languageReview.slice(0,100),callingAuthorized:false},coverage,policyVersion:'SBC_ALLOCATION_V1',status:eligibleManagers.length?'review_required':'no_active_managers',executionAllowed:false,proposedReviewIds,...(portfolio?{ownershipOnly:true,proposedReviewBreakdown}:{}),totalEligible:candidates.length,totalProposed:eligibleManagers.reduce((n,m)=>n+m.accountIds.length,0),managers:eligibleManagers.sort((a,b)=>a.id.localeCompare(b.id)),holds,limitation:portfolio?'Portfolio ownership is independent of phone, language, prior activity and research readiness. Spanish routing, contact suppression and provider calling rules are unchanged. No outreach is authorized.':'Relative CRM workload is not staff capacity or availability. Confirm English capability, availability and existing portfolio obligations before any owner-approved assignment. Spanish callbacks remain in their dedicated workflow. No contact or social permission is inferred.'};
 }
 
  // A prospect is available for review only when durable CRM evidence and current
@@ -661,7 +684,7 @@ function register(app,{auth,getContext}){
     if(new Set(ids).size!==ids.length)throw Error('DUPLICATE_ACCOUNT_ID');
     amount=ids.length;
    }else{
-    if(!['sales','relationships','prospect_review'].includes(purpose))throw Error('INVALID_ASSIGNMENT_PURPOSE');
+    if(!['sales','relationships','prospect_review','portfolio'].includes(purpose))throw Error('INVALID_ASSIGNMENT_PURPOSE');
     if(req.body.smart!==undefined){smart=SmartAssignment.configuration(req.body.smart);previewToken=req.body.previewToken;if(!/^[a-f0-9]{64}$/.test(String(previewToken||''))||purpose!==(smart.language==='english_preferred'?'prospect_review':'sales'))throw Error('SMART_PREVIEW_REQUIRED');}
     amount=Number(req.body.amount??25);
     if(!Number.isInteger(amount)||amount<1||amount>100)throw Error('INVALID_BATCH_SIZE');
@@ -670,9 +693,11 @@ function register(app,{auth,getContext}){
    const code=String(e.message||e);
    return fail(res,/TENANT_FORBIDDEN/.test(code)?403:400,code);
   }
+  // Legacy non-smart review buttons use the same ownership-first behavior; targeted smart previews keep their exact filter contract.
+  const portfolioMode=!smart&&['portfolio','prospect_review'].includes(purpose);
   try{
    const result=await withTx(x.ctx,async conn=>{
-    let selected,holds=null,reviewRequired=0;
+    let selected,holds=null,reviewRequired=0,reviewBreakdown=null;
      if(batchRequestId){
       const [locked]=await conn.query('SELECT id FROM sbc_customers WHERE tenant_id=? ORDER BY id ASC LIMIT 1 FOR UPDATE',[x.tenant]);
       if(!Array.isArray(locked)||!locked.length)throw Error('BATCH_INVENTORY_UNAVAILABLE');
@@ -687,7 +712,7 @@ function register(app,{auth,getContext}){
      // Lock the same bounded population the preview evaluates. A truncated
      // scan cannot establish a genuine shortfall or a safe allocation.
      const customersOnly=purpose==='relationships';
-     const scope=customersOnly?"='customer'":"IN ('lead','prospect','contacted')";
+     const scope=customersOnly?"='customer'":portfolioMode?"IN ('lead','prospect','contacted','qualified','proposal')":"IN ('lead','prospect','contacted')";
      const [candidates]=await conn.query("SELECT id,assigned_to,status,follow_up,tenant_id,phone,account_notes_json"+(smart?',business_name,industry,address,lead_intelligence_json,created_at':'')+" FROM sbc_customers WHERE tenant_id=? AND (assigned_to IS NULL OR assigned_to='') AND LOWER(TRIM(status)) "+scope+" ORDER BY created_at ASC,id ASC LIMIT ? FOR UPDATE",[x.tenant,5001]);
      if(!Array.isArray(candidates)||candidates.some(c=>Number(c.tenant_id)!==x.tenant||String(c.assigned_to||'')!==''))throw Error('ACCOUNT_DB_READ_FAILED');
      if(candidates.length>5000)return {status:409,code:'ACCOUNT_SCAN_LIMIT_EXCEEDED'};
@@ -711,10 +736,10 @@ function register(app,{auth,getContext}){
       if(p.previewToken!==previewToken)return {status:409,code:'SMART_PREVIEW_CHANGED_REFRESH'};
       const index=new Map(candidates.map(c=>[c.id,c]));selected=p.items.map(i=>index.get(i.id));holds=p.holds;reviewRequired=p.items.filter(i=>i.reviewRequired).length;
      }else{
-      const plan=planAllocation({rows:candidates,customers:db.customers||[],users:[target],callLogs:db.callLogs||[],tenantId:x.tenant,limit:amount,purpose});
+      const plan=planAllocation({rows:candidates,customers:db.customers||[],users:[target],callLogs:db.callLogs||[],tenantId:x.tenant,limit:amount,purpose:portfolioMode?'portfolio':purpose});
       const index=new Map(candidates.map(c=>[c.id,c]));
       selected=plan.managers.flatMap(m=>m.accountIds).map(id=>index.get(id));
-      holds=plan.holds;reviewRequired=plan.proposedReviewIds.length;
+      holds=plan.holds;reviewRequired=plan.proposedReviewIds.length;if(portfolioMode)reviewBreakdown=plan.proposedReviewBreakdown;
      }
     }
     if(!Array.isArray(selected))throw Error('ACCOUNT_DB_READ_FAILED');
@@ -725,7 +750,7 @@ function register(app,{auth,getContext}){
      const [updated]=await conn.query("UPDATE sbc_customers SET assigned_to=?,updated_at=? WHERE tenant_id=? AND id=? AND (assigned_to IS NULL OR assigned_to='')",[String(target.id),at,x.tenant,String(c.id)]);
      if(updated?.affectedRows!==1)throw Error('ACCOUNT_ASSIGNMENT_READBACK_FAILED');
      const event=eventData(String(c.id),'account_assigned','SBC account assigned to manager',
-      {purpose,...(smart?{smartFilters:smart,smartPreviewToken:previewToken}:{}),fromManagerId:'',toManagerId:String(target.id),actorId:String(req.user.id||''),assignedAt:at},x.tenant);
+      {purpose,...(smart?{smartFilters:smart,smartPreviewToken:previewToken}:{}),...(portfolioMode?{ownershipOnly:true}:{}),fromManagerId:'',toManagerId:String(target.id),actorId:String(req.user.id||''),assignedAt:at},x.tenant);
      const [audit]=await conn.query(event.sql,event.params);
      if(audit?.affectedRows!==1)throw Error('ACCOUNT_ASSIGNMENT_AUDIT_UNCONFIRMED');
     }
@@ -734,7 +759,7 @@ function register(app,{auth,getContext}){
       const ev=eventData('','am_batch_request_fulfilled','Owner assigned requested lead batch',{requestId:batchRequestId,managerId:String(target.id),assigned:selected.length,actorId:String(req.user.id),fulfilledAt:new Date().toISOString()},x.tenant);
       const [audit]=await conn.query(ev.sql,ev.params);if(audit?.affectedRows!==1)throw Error('BATCH_REQUEST_FULFILLMENT_FAILED');
      }
-     return {status:200,holds,reviewRequired,assigned:selected.length,ids:selected.map(c=>String(c.id)),managerId:String(target.id),managerName:String(target.name||target.username||target.id)};
+     return {status:200,holds,reviewRequired,reviewBreakdown,assigned:selected.length,ids:selected.map(c=>String(c.id)),managerId:String(target.id),managerName:String(target.name||target.username||target.id)};
    });
    if(result.status!==200)return fail(res,result.status,result.code);
    const assignedIds=new Set(result.ids);
@@ -744,7 +769,7 @@ function register(app,{auth,getContext}){
     }
    }
    res.setHeader('Cache-Control','no-store');
-   return res.json({ok:true,durable:true,purpose,contactAuthorized:false,reviewRequired:result.reviewRequired,holds:result.holds,assigned:result.assigned,requested:amount,shortfall:Math.max(0,amount-result.assigned),accountIds:result.ids,managerId:result.managerId,managerName:result.managerName});
+   return res.json({ok:true,durable:true,purpose,contactAuthorized:false,reviewRequired:result.reviewRequired,...(portfolioMode?{ownershipOnly:true,salesReady:result.assigned-result.reviewRequired,reviewBreakdown:result.reviewBreakdown}:{}),holds:result.holds,assigned:result.assigned,requested:amount,shortfall:Math.max(0,amount-result.assigned),accountIds:result.ids,managerId:result.managerId,managerName:result.managerName});
   }catch(_){return fail(res,503,'ACCOUNT_ASSIGNMENT_FAILED')}
  });
  app.post('/api/v6606/crm/account-portfolios/:id/transfer',auth,async(req,res)=>{

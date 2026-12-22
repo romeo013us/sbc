@@ -185,12 +185,14 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(rows.find(x=>x.id==='f').assigned_to,'m2');
   for(const id of ['unverified-phone','conflicting-phone','cache-missing-phone','spanish-phone'])assert.equal(rows.find(x=>x.id===id).assigned_to,'','automatic allocation must hold '+id);
   const review=await call('POST',pre+'/assign-batch',{managerId:'m2',amount:25,purpose:'prospect_review'});
-  assert.equal(review.status,200);assert.equal(review.data.assigned,1);assert.equal(review.data.shortfall,24);
-  assert.deepEqual(review.data.accountIds,['unverified-phone']);
+  assert.equal(review.status,200);assert.equal(review.data.assigned,3);assert.equal(review.data.shortfall,22);
+  assert.deepEqual(review.data.accountIds,['unverified-phone','spanish-phone','conflicting-phone']);
+  assert.equal(review.data.ownershipOnly,true);assert.equal(review.data.salesReady,0);assert.equal(review.data.reviewRequired,3);
+  assert.deepEqual(review.data.reviewBreakdown,{RESEARCH_UNVERIFIED:1,SPANISH_QUEUE:1,PHONE_CONFLICT:1});
   assert.equal(review.data.contactAuthorized,false);
   assert.equal(cachedCustomers.find(x=>x.id==='unverified-phone').verificationStatus,'Unverified');
-  assert.equal(rows.find(x=>x.id==='conflicting-phone').assigned_to,'');
-  assert.equal(rows.find(x=>x.id==='spanish-phone').assigned_to,'');
+  assert.equal(rows.find(x=>x.id==='conflicting-phone').assigned_to,'m2');
+  assert.equal(rows.find(x=>x.id==='spanish-phone').assigned_to,'m2');
   assert(events.some(x=>x.customerId==='unverified-phone'&&x.purpose==='prospect_review'));
   const explicitResearch=await call('POST',pre+'/assign-batch',{managerId:'m2',accountIds:['missing-phone']});
   assert.equal(explicitResearch.status,200);assert.equal(rows.find(x=>x.id==='missing-phone').assigned_to,'m2','explicit owner assignment remains possible');
