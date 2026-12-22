@@ -8834,6 +8834,15 @@ app.post('/api/portal/activate',rateLimit(),async(req,res)=>{
  try{return res.json(await SBC_CUSTOMER_ACCESS.activate(tenantId,req.body||{}))}catch(e){return res.status(e.status||503).json({ok:false,code:e.status?e.message:'ACTIVATION_UNCONFIRMED'})}
 });
 require('./enterprise/sbc-connected-journey-routes.cjs').register(app,{service:SBC_CUSTOMER_JOURNEY,recovery:SBC_APPOINTMENT_RECOVERY,auth,portalAuth,requireTenant:requireRequestTenant});
+/* SBC_SIX_PAYMENT_AGREEMENTS_V1: Separate customer-linked fixed-term ledger;
+ * no generic link or browser redirect can record a payment. */
+require('./routes/sbc-six-payment-agreements.cjs').register(app,{
+ auth,requireTenant:requireRequestTenant,getPool:()=>mysqlPool,getCatalog:()=>CATALOG,
+ writerReady:sbcTaskWriterReady,squareReady:squareConfigured,squareApi,environment:squareEnvironment,
+ locationId:()=>String(process.env.SQUARE_LOCATION_ID||''),rateLimit,
+ ownerPaused:()=>RUNTIME_GATE.blocked('NEW_CHECKOUTS'),
+ termsApproved:()=>process.env.SBC_SIX_PAYMENT_TERMS_VERSION===require('./enterprise/sbc-six-payment-agreement.cjs').VERSION
+});
 require('./enterprise/sbc-office-box-subscription.cjs').register(app,{
  portalAuth,service:SBC_CUSTOMER_JOURNEY,squareApi,environment:squareEnvironment,siteTenant:sbcMarketSiteTenant,
  ready:()=>!SBC_RUNTIME_READ_ONLY&&!sbcShutdownStarted&&!!mysqlPool&&MYSQL_RECOVERY_EVALUATED&&!MYSQL_RECOVERY_REQUIRED&&sbcWriterLeaseReady&&

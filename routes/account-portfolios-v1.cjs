@@ -10,6 +10,7 @@ const SBCVoicePreflightV2=require('../enterprise/sbc-call-command-voice-prefligh
 const Routing=require('../enterprise/sbc-call-routing-v1.cjs');
 const Revenue=require('../enterprise/sbc-revenue-reporting-truth-v66142.cjs');
 const ProductionFollowup=require('../enterprise/sbc-production-followup.cjs');
+const SmartAssignment=require('../enterprise/sbc-smart-lead-assignment.cjs');
 const STATUS_BLOCKED=new Set(['do not call','do not contact','dnc','opt out','unsubscribe','lost','bad number','wrong number','deleted']);
 const fail=(res,status,code)=>res.status(status).json({ok:false,code});
 function safeTenant(req){
@@ -71,7 +72,7 @@ function indexAllocationLogs(callLogs,tenantId){
 }
 // Read-only allocation suggestions: authoritative SQL ownership plus matching
 // tenant CRM evidence. Never transfer, assign, grant social access or contact.
-function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Date.now(),purpose='sales'}){
+function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Date.now(),purpose='sales',smartPriority=null}){
  const ownershipReview=purpose==='prospect_review';if(!['sales','prospect_review'].includes(purpose))throw Error('ALLOCATION_PURPOSE');
  const tid=Number(tenantId),validId=x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(x);
  if(!Number.isSafeInteger(tid)||tid<1||!Number.isInteger(limit)||limit<1||limit>100||!Number.isFinite(now)||!Array.isArray(rows)||rows.length>5000||!Array.isArray(customers)||!Array.isArray(users)||!Array.isArray(callLogs))throw Error('ALLOCATION_SCOPE');
@@ -124,9 +125,9 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
    const evidence=queueEvidence(r,c,history.get(r.id)||[],tid,now,ownershipReview);
    if(!evidence.eligible){hold(evidence.reason);continue;}
    const brief=c.leadIntelligence?.researchBrief;
-  candidates.push({id:r.id,ready:!ownershipReview||queueEvidence(r,c,history.get(r.id)||[],tid,now).eligible,gap:brief?.websitePresence==='not_found'&&brief?.googleBusinessPresence==='found'});
+  candidates.push({id:r.id,ready:!ownershipReview||queueEvidence(r,c,history.get(r.id)||[],tid,now).eligible,gap:brief?.websitePresence==='not_found'&&brief?.googleBusinessPresence==='found',smartGap:brief?.websitePresence==='not_found',confirmed:c.preferredContactLanguage==='en',created:String(r.created_at||'')});
  }
- candidates.sort((a,b)=>Number(b.ready)-Number(a.ready)||Number(b.gap)-Number(a.gap)||a.id.localeCompare(b.id));
+ candidates.sort((a,b)=>Number(b.ready)-Number(a.ready)||(smartPriority?Number(b.confirmed)-Number(a.confirmed):0)||(smartPriority==='oldest'?(a.created||'9999').localeCompare(b.created||'9999'):smartPriority==='identified_need'?Number(b.smartGap)-Number(a.smartGap):smartPriority==='standard'?0:Number(b.gap)-Number(a.gap))||a.id.localeCompare(b.id));
  const eligibleManagers=[...managers.values()];
  const proposedReviewIds=[];
  for(const c of candidates.slice(0,limit)){
@@ -610,23 +611,58 @@ function register(app,{auth,getContext}){
   }catch{return fail(res,503,'REPLENISHMENT_UNAVAILABLE')}
  });
 
+ // Website payment choices are arithmetic-only previews, not checkout or financing activation.
+ app.get('/api/v6606/crm/account-portfolios/website-payment-preview',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const x=context(req,res);if(x.denied)return;
+  if(!['owner','account_manager'].includes(req.user.role))return fail(res,403,'WEBSITE_PAYMENT_PREVIEW_ROLE_REQUIRED');
+  const q=req.query||{};
+  if(Object.keys(q).some(k=>!['packageId','months'].includes(k))||typeof q.packageId!=='string'||typeof q.months!=='string'||q.months!=='6')return fail(res,400,'WEBSITE_PAYMENT_PREVIEW_INVALID');
+  try{return res.json({ok:true,preview:require('../enterprise/sbc-website-payment-options-draft.cjs').preview(q.packageId,Number(q.months))});}
+  catch{return fail(res,400,'WEBSITE_PAYMENT_PREVIEW_INVALID')}
+ });
+ // Targeted live inventory preview; uses the exact same candidate query and planner as the locked assignment.
+ app.get('/api/v6606/crm/account-portfolios/smart-batch-preview',auth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const x=context(req,res);if(x.denied)return;
+  if(req.user.role!=='owner')return fail(res,403,'OWNER_REQUIRED');
+  let target,amount,filters;
+  try{
+   const q=req.query||{};
+   if(Object.keys(q).some(k=>!['managerId','amount','industry','state','language','priority','excludeWorked','requireValidNumber'].includes(k))||!['true','false'].includes(q.excludeWorked)||!['true','false'].includes(q.requireValidNumber))throw Error('SMART_FILTER_INVALID');
+   amount=Number(q.amount);if(!Number.isInteger(amount)||amount<1||amount>100)throw Error('INVALID_BATCH_SIZE');
+   target=manager(x.ctx,safeId(q.managerId),x.tenant);
+   filters=SmartAssignment.configuration({industry:q.industry,state:q.state,language:q.language,priority:q.priority,excludeWorked:q.excludeWorked==='true',requireValidNumber:q.requireValidNumber==='true'});
+  }catch(e){return fail(res,/TENANT_FORBIDDEN/.test(e.message)?403:400,e.message)}
+  let conn;
+  try{
+   conn=await x.ctx.mysqlPool.getConnection();
+   const [rows]=await conn.query("SELECT id,assigned_to,status,follow_up,tenant_id,phone,account_notes_json,business_name,industry,address,lead_intelligence_json,created_at FROM sbc_customers WHERE tenant_id=? AND (assigned_to IS NULL OR assigned_to='') AND LOWER(TRIM(status)) IN ('lead','prospect','contacted') ORDER BY created_at ASC,id ASC LIMIT ?",[x.tenant,5001]);
+   const db=x.ctx.db||{};
+   if(rows.length>5000)throw Error('SMART_INVENTORY_UNAVAILABLE');
+   const workedIds=await SmartAssignment.loadWorked(conn,rows,x.tenant,db,filters.excludeWorked);
+   const preview=SmartAssignment.targetPlan({rows,customers:db.customers||[],users:[target],callLogs:db.callLogs||[],tenantId:x.tenant,managerId:String(target.id),amount,filters,workedIds,planAllocation});
+   return res.json({ok:true,readOnly:true,source:'LIVE_MYSQL',observedAt:new Date().toISOString(),preview});
+  }catch{return fail(res,503,'SMART_PREVIEW_UNAVAILABLE')}finally{try{conn?.release()}catch{}}
+ });
  app.post('/api/v6606/crm/account-portfolios/assign-batch',auth,async(req,res)=>{
   const x=context(req,res,true);if(x.denied)return;
   if(req.user.role!=='owner')return fail(res,403,'OWNER_REQUIRED');
-  let target,ids,amount,purpose,batchRequestId;
+  let target,ids,amount,purpose,batchRequestId,smart,previewToken;
   try{
    if(!req.body||typeof req.body!=='object'||Array.isArray(req.body))throw Error('INVALID_ASSIGNMENT');
    target=manager(x.ctx,safeId(req.body.managerId),x.tenant);
     if(req.body.batchRequestId!==undefined){batchRequestId=safeId(req.body.batchRequestId);if(!/^batch_[a-f0-9-]{36}$/.test(batchRequestId))throw Error('INVALID_BATCH_REQUEST');}
    purpose=req.body.purpose??(req.body.accountIds!==undefined?'explicit':'sales');
    if(req.body.accountIds!==undefined){
-    if(purpose!=='explicit')throw Error('INVALID_ASSIGNMENT_PURPOSE');
+    if(purpose!=='explicit'||req.body.smart!==undefined||req.body.previewToken!==undefined)throw Error('INVALID_ASSIGNMENT_PURPOSE');
     if(!Array.isArray(req.body.accountIds)||!req.body.accountIds.length||req.body.accountIds.length>100)throw Error('INVALID_BATCH_SIZE');
     ids=req.body.accountIds.map(safeId);
     if(new Set(ids).size!==ids.length)throw Error('DUPLICATE_ACCOUNT_ID');
     amount=ids.length;
    }else{
     if(!['sales','relationships','prospect_review'].includes(purpose))throw Error('INVALID_ASSIGNMENT_PURPOSE');
+    if(req.body.smart!==undefined){smart=SmartAssignment.configuration(req.body.smart);previewToken=req.body.previewToken;if(!/^[a-f0-9]{64}$/.test(String(previewToken||''))||purpose!==(smart.language==='english_preferred'?'prospect_review':'sales'))throw Error('SMART_PREVIEW_REQUIRED');}
     amount=Number(req.body.amount??25);
     if(!Number.isInteger(amount)||amount<1||amount>100)throw Error('INVALID_BATCH_SIZE');
    }
@@ -652,7 +688,7 @@ function register(app,{auth,getContext}){
      // scan cannot establish a genuine shortfall or a safe allocation.
      const customersOnly=purpose==='relationships';
      const scope=customersOnly?"='customer'":"IN ('lead','prospect','contacted')";
-     const [candidates]=await conn.query("SELECT id,assigned_to,status,follow_up,tenant_id,phone,account_notes_json FROM sbc_customers WHERE tenant_id=? AND (assigned_to IS NULL OR assigned_to='') AND LOWER(TRIM(status)) "+scope+" ORDER BY created_at ASC,id ASC LIMIT ? FOR UPDATE",[x.tenant,5001]);
+     const [candidates]=await conn.query("SELECT id,assigned_to,status,follow_up,tenant_id,phone,account_notes_json"+(smart?',business_name,industry,address,lead_intelligence_json,created_at':'')+" FROM sbc_customers WHERE tenant_id=? AND (assigned_to IS NULL OR assigned_to='') AND LOWER(TRIM(status)) "+scope+" ORDER BY created_at ASC,id ASC LIMIT ? FOR UPDATE",[x.tenant,5001]);
      if(!Array.isArray(candidates)||candidates.some(c=>Number(c.tenant_id)!==x.tenant||String(c.assigned_to||'')!==''))throw Error('ACCOUNT_DB_READ_FAILED');
      if(candidates.length>5000)return {status:409,code:'ACCOUNT_SCAN_LIMIT_EXCEEDED'};
      const db=x.ctx.db||{};
@@ -669,6 +705,11 @@ function register(app,{auth,getContext}){
         String(c.status).trim().toLowerCase()==='customer'&&!String(c.assignedTo??c.assigned_to??'')&&
         !Routing.hasDnc(c)&&!c.optedOut&&!c.isTestRecord&&!c.test&&!Revenue.isQaCustomer(c);
       }).slice(0,amount);
+     }else if(smart){
+      const workedIds=await SmartAssignment.loadWorked(conn,candidates,x.tenant,db,smart.excludeWorked);
+      const p=SmartAssignment.targetPlan({rows:candidates,customers:db.customers||[],users:[target],callLogs:db.callLogs||[],tenantId:x.tenant,managerId:String(target.id),amount,filters:smart,workedIds,planAllocation});
+      if(p.previewToken!==previewToken)return {status:409,code:'SMART_PREVIEW_CHANGED_REFRESH'};
+      const index=new Map(candidates.map(c=>[c.id,c]));selected=p.items.map(i=>index.get(i.id));holds=p.holds;reviewRequired=p.items.filter(i=>i.reviewRequired).length;
      }else{
       const plan=planAllocation({rows:candidates,customers:db.customers||[],users:[target],callLogs:db.callLogs||[],tenantId:x.tenant,limit:amount,purpose});
       const index=new Map(candidates.map(c=>[c.id,c]));
@@ -684,7 +725,7 @@ function register(app,{auth,getContext}){
      const [updated]=await conn.query("UPDATE sbc_customers SET assigned_to=?,updated_at=? WHERE tenant_id=? AND id=? AND (assigned_to IS NULL OR assigned_to='')",[String(target.id),at,x.tenant,String(c.id)]);
      if(updated?.affectedRows!==1)throw Error('ACCOUNT_ASSIGNMENT_READBACK_FAILED');
      const event=eventData(String(c.id),'account_assigned','SBC account assigned to manager',
-      {purpose,fromManagerId:'',toManagerId:String(target.id),actorId:String(req.user.id||''),assignedAt:at},x.tenant);
+      {purpose,...(smart?{smartFilters:smart,smartPreviewToken:previewToken}:{}),fromManagerId:'',toManagerId:String(target.id),actorId:String(req.user.id||''),assignedAt:at},x.tenant);
      const [audit]=await conn.query(event.sql,event.params);
      if(audit?.affectedRows!==1)throw Error('ACCOUNT_ASSIGNMENT_AUDIT_UNCONFIRMED');
     }

@@ -28,6 +28,8 @@ const expected = [
   'GET /api/v6606/crm/account-portfolios/:id/call-preflight',
   'GET /api/v6606/crm/account-portfolios/launch-readiness',
   'GET /api/v6606/crm/account-portfolios/allocation-preview',
+  'GET /api/v6606/crm/account-portfolios/smart-batch-preview',
+  'GET /api/v6606/crm/account-portfolios/website-payment-preview',
   'GET /api/v6606/crm/account-portfolios/summary',
   'GET /api/v6606/crm/account-portfolios/call-system-readiness',
   'GET /api/v6606/crm/account-portfolios/workstation-parity/:managerId',
@@ -130,6 +132,19 @@ async function main() {
   await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>allocationRoute({user:{role:'account_manager',tenantId:1},query:{}},staffDenied));
   assert.equal(staffDenied.statusCode,403,'allocation preview is owner only');
   assert.equal(recoveryConnections,0,'unauthorized preview must never connect to SQL');
+
+  // New route inventory remains exact; verify tenant and role checks before any SQL.
+  for(const name of ['smart-batch-preview','website-payment-preview']){
+    const handler=findHandler(bootApp,'GET','/api/v6606/crm/account-portfolios/'+name);
+    const missing=mockResponse();
+    await handler({user:{role:'owner',active:true,tenantId:1},query:{}},missing);
+    assert.equal(missing.statusCode,403,'new preview requires tenant context: '+name);
+  }
+  const smartRoute=findHandler(bootApp,'GET','/api/v6606/crm/account-portfolios/smart-batch-preview');
+  const smartDenied=mockResponse();
+  await runWithTenantContext({tenantId:1,actorId:'manager',role:'account_manager'},()=>smartRoute({user:{role:'account_manager',tenantId:1},query:{}},smartDenied));
+  assert.equal(smartDenied.statusCode,403,'smart-batch preview is owner only');
+  assert.equal(recoveryConnections,0,'denied new previews never connect to SQL');
 
   const supplyRoute=findHandler(bootApp,'GET','/api/v6606/crm/account-portfolios/research-supply');
   const supplyDenied=mockResponse();

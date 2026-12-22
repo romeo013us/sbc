@@ -339,12 +339,13 @@ function open(accountId){
   '<p>Account Manager first: all new assignments go to active Account Managers. Historical caller assignments remain intact until an owner-authorized transfer. No prior CRM history is removed.</p>'+
   '<div id="sbcPortfolioSummary" role="status">Loading authoritative portfolio counts…</div><section style="padding:14px;border:1px solid currentColor;border-radius:12px;margin:16px 0"><h3>Lead Batch Lifecycle</h3><p>Review requests for new batches and return verified worked or Spanish leads to master inventory. Customers, callbacks and open commitments are retained.</p><button type="button" class="btn" id="sbcBatchRequestsRefresh">Refresh requests</button><div id="sbcBatchRequests" role="status">Loading requests…</div><label>Return worked leads for<select id="sbcBatchReleaseManager"><option value="">Select manager</option>'+options+'</select></label><button type="button" class="btn" id="sbcBatchReleasePreview">Preview eligible returns</button><div id="sbcBatchReleaseResult" role="status"></div></section>'+
   '<form id="sbcPortfolioBatch" style="padding:15px;border:1px solid #d7e1ea;border-radius:12px;margin:18px 0">'+
-   '<h3>Assign a batch of business accounts</h3>'+
+   '<h3>Smart Lead Assignment</h3>'+
    '<label>Account manager<select name="managerId" required><option value="">Select account manager</option>'+options+'</select></label>'+
    '<label>Assignment type<select name="purpose" required><option value="sales">Sales prospects only</option><option value="relationships">Existing customers only</option></select></label>'+
    '<label>Number of unassigned accounts<input type="number" name="amount" min="1" max="100" value="50" required></label>'+
-   '<p class="mini">Sales batches require matching CRM phones and reviewed research. Existing customers are assigned separately. Assignment does not authorize calling.</p>'+
+   '<fieldset style="border:1px solid #aebdcc;border-radius:10px;padding:12px;margin:12px 0"><legend>Targeted sales batch</legend><label><input type="checkbox" name="smartEnabled" checked> Use smart filters</label><div id="sbcSmartFilters" class="form-grid"><label>Industry<input name="industry" maxlength="120" value="Construction" placeholder="Any industry"></label><label>State (US)<input name="targetState" maxlength="40" value="Texas" placeholder="Any state"></label><label>Contact language<select name="language"><option value="english_preferred">English preferred (unknown = ownership review)</option><option value="english_confirmed">English confirmed only</option></select></label><label>Prioritize<select name="priority"><option value="identified_need">Identified business need</option><option value="oldest">Oldest CRM records</option><option value="standard">Standard order</option></select></label><label><input type="checkbox" name="excludeWorked" checked> Exclude previously worked leads</label><label><input type="checkbox" name="requireValidNumber" checked> Require valid number</label></div><button class="btn" id="sbcSmartPreview" type="button">Preview live database</button><div id="sbcSmartResults" role="status" aria-live="polite">Select a manager and preview the matching CRM accounts. No assignment has been made.</div></fieldset><p class="mini">Existing sales eligibility and matched-phone requirements always apply. English-preferred records with unknown language are assigned for review only, never automatically cleared for calling. Existing customers are assigned separately.</p>'+
    '<button class="btn primary" type="submit">Assign & Keep Account Ownership</button><p id="sbcPortfolioBatchStatus" role="status" aria-live="polite">Select a manager and assign eligible unowned prospects.</p></form>'+
+  '<section aria-label="Website payment options" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Six-payment business checkout</h3><p>Create a signed six-payment agreement for an eligible product or service, verify Square payment links, and control final delivery.</p><a class="btn primary" href="/sbc-six-payment-owner.html">Open agreements and checkout</a><h4>Website pricing preview</h4><p>Compare the published website price before approving a customer agreement.</p><div class="form-grid"><label>Package<select id="sbcWebsitePaymentPackage"><option value="starter">Business Starter ($199)</option><option value="website-custom">Business Custom ($499)</option></select></label><label>Number of fixed payments<select id="sbcWebsitePaymentMonths"><option value="6" selected>6 months</option></select></label></div><button type="button" class="btn" id="sbcWebsitePaymentPreview">Compare payment choices</button><div id="sbcWebsitePaymentResults" role="status" aria-live="polite">Select Compare payment choices.</div></section>'+
   '<section aria-label="Recurring Revenue and Retention 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Recurring Revenue &amp; Retention 360</h3><p>Renewal schedules and recorded Office Box checkout evidence. No automatic billing or outreach.</p><button id="sbcRetentionRefresh" class="btn" type="button">Refresh renewal review</button><div id="sbcRetentionResults" role="status" aria-live="polite">Select Refresh renewal review to load.</div></section>'+
   '<section aria-label="Research-to-Sales Supply 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Research-to-Sales Supply 360</h3><p>One shared qualified inventory forecast across active managers. Research and phone repairs are separate. No automatic assignments.</p><button id="sbcResearchSupplyRefresh" class="btn" type="button">Refresh research demand</button><div id="sbcResearchSupplyResults" role="status" aria-live="polite">Select Refresh research demand to load.</div></section>'+
   '<section aria-label="Production Readiness 360" style="border:1px solid #aebdcc;border-radius:12px;padding:16px;margin:16px 0"><h3>Production Readiness 360 · Phase 10</h3><p>One owner audit for runtime, workforce, phone, ownership and follow-up evidence. No unverified production certification.</p><button id="sbcProductionReadinessRun" class="btn primary" type="button">Run consolidated readiness audit</button><div id="sbcProductionReadinessResults" role="status" aria-live="polite">Not yet checked.</div></section>'+
@@ -595,9 +596,50 @@ function open(accountId){
   }catch(e){if(parityResults.isConnected)parityResults.textContent='Diagnostic unavailable: '+String(e.message||e)+'. No changes made.';}
   finally{parityButton.disabled=false;}
  });
+ const paymentButton=document.getElementById('sbcWebsitePaymentPreview'),paymentResults=document.getElementById('sbcWebsitePaymentResults');
+ const paymentPackage=document.getElementById('sbcWebsitePaymentPackage'),paymentMonths=document.getElementById('sbcWebsitePaymentMonths');
+ const paymentChanged=()=>{if(paymentResults)paymentResults.textContent='Selection changed. Compare the updated terms.';};
+ paymentPackage?.addEventListener('change',paymentChanged);paymentMonths?.addEventListener('change',paymentChanged);
+ paymentButton?.addEventListener('click',async()=>{
+  if(!owner())return;const pack=paymentPackage.value,months=paymentMonths.value;
+  paymentButton.disabled=true;paymentResults.textContent='Calculating draft payment options…';
+  try{
+   const r=await request('/website-payment-preview?'+new URLSearchParams({packageId:pack,months})),p=r.preview;
+   if(!owner()||!paymentResults.isConnected||paymentPackage.value!==pack||paymentMonths.value!==months)return;
+   if(p?.quoteOnly!==true||p.customerOfferApproved!==false||p.providerPaymentCreated!==false||p.packageId!==pack||p.installment?.months!==Number(months)||p.installment.payments.reduce((s,x)=>s+x.amountCents,0)!==p.totalCents)throw Error('PAYMENT_PREVIEW_UNCONFIRMED');
+   const money=c=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(c/100);
+   paymentResults.innerHTML='<h4>'+esc(p.title)+'</h4><div class="form-grid"><div class="panel"><strong>One-time payment</strong><h2>'+esc(money(p.oneTime.amountCents))+'</h2><p>Full website package price.</p></div><div class="panel"><strong>'+esc(p.installment.months)+' monthly installments</strong><h2>'+esc(money(p.installment.firstPaymentCents))+' first payment</h2><p>Total '+esc(money(p.totalCents))+' · no added preview fee</p></div></div><div class="table-wrap"><table class="table"><thead><tr><th>Payment</th><th>Proposed due</th><th>Amount</th></tr></thead><tbody>'+p.installment.payments.map(x=>'<tr><td>'+esc(x.number)+'</td><td>'+esc(x.due)+'</td><td>'+esc(money(x.amountCents))+'</td></tr>').join('')+'</tbody></table></div><p><strong>Optional separate website care:</strong> '+esc(money(p.care.monthlyAmountCents))+'/month, not part of the website installment.</p><p class="mini">'+esc(p.terms)+'</p>';
+  }catch(e){if(paymentResults.isConnected)paymentResults.textContent='Preview unavailable. No payment created: '+String(e.message||e);}
+  finally{paymentButton.disabled=false;}
+ });
  const batch=document.getElementById('sbcPortfolioBatch');
  const pendingHost=document.getElementById('sbcBatchRequests');
- let selectedBatchRequest=null;
+ let selectedBatchRequest=null,smartPreview=null;
+ const smartButton=document.getElementById('sbcSmartPreview'),smartResults=document.getElementById('sbcSmartResults'),smartFields=document.getElementById('sbcSmartFilters');
+ const smartSelection=()=>{const d=new FormData(batch);return {managerId:String(d.get('managerId')||''),amount:Number(d.get('amount')),filters:{industry:String(d.get('industry')||'').trim(),state:String(d.get('targetState')||'').trim(),language:d.get('language'),priority:d.get('priority'),excludeWorked:d.has('excludeWorked'),requireValidNumber:d.has('requireValidNumber')}};};
+ const smartActive=()=>batch?.elements.smartEnabled?.checked&&batch.elements.purpose.value==='sales';
+ const invalidateSmart=()=>{smartPreview=null;if(smartResults)smartResults.textContent='Filters or manager changed. Preview the live database again before assignment.';if(smartFields)smartFields.hidden=!smartActive();if(smartButton)smartButton.hidden=!smartActive();};
+ if(batch){const jm=people.find(p=>/jabez|^jm$/i.test(String(p.name||p.username||'')));if(jm)batch.elements.managerId.value=String(jm.id);}
+ batch?.addEventListener('input',invalidateSmart);
+ batch?.addEventListener('change',invalidateSmart);
+ smartButton?.addEventListener('click',async()=>{
+  if(!owner()||!smartActive()||smartButton.disabled)return;
+  const selection=smartSelection(),signature=JSON.stringify(selection);
+  if(!selection.managerId||!Number.isInteger(selection.amount)||selection.amount<1||selection.amount>100){smartResults.textContent='Choose an active account manager and 1–100 accounts.';return;}
+  smartPreview=null;smartButton.disabled=true;smartResults.textContent='Reading real MySQL inventory, contact history and research evidence…';
+  try{
+   const q=new URLSearchParams({managerId:selection.managerId,amount:String(selection.amount),...selection.filters});
+   const r=await request('/smart-batch-preview?'+q.toString()),p=r.preview;
+   if(!owner()||!batch.isConnected||!smartActive()||JSON.stringify(smartSelection())!==signature)return;
+   if(r.readOnly!==true||r.source!=='LIVE_MYSQL'||p?.contactAuthorized!==false||p.managerId!==selection.managerId||p.requested!==selection.amount||!Array.isArray(p.items)||p.items.length>selection.amount||p.shortfall!==selection.amount-p.items.length||!Number.isInteger(p.eligible)||!/^[a-f0-9]{64}$/.test(p.previewToken))throw Error('SMART_PREVIEW_UNCONFIRMED');
+   smartPreview={signature,token:p.previewToken,purpose:p.purpose,filters:p.filters,count:p.items.length};
+   const review=p.items.filter(i=>i.reviewRequired).length;
+   smartResults.innerHTML='<p><strong>'+esc(p.items.length)+' of '+esc(p.requested)+' available for this batch</strong> · '+esc(p.eligible)+' eligible overall · '+esc(p.matched)+' match filters out of '+esc(p.scanned)+' unassigned prospects · '+esc(p.shortfall)+' unfilled</p><p>'+esc(p.items.length-review)+' sales-ready · '+esc(review)+' ownership review only · Database checked '+esc(new Date(r.observedAt).toLocaleString())+'</p>'+
+    '<div class="table-wrap"><table class="table"><thead><tr><th>Business</th><th>Industry / state</th><th>Language / status</th><th>Need evidence</th></tr></thead><tbody>'+p.items.map(i=>'<tr><td>'+esc(i.name)+'</td><td>'+esc(i.industry)+' / '+esc(i.state||'Unknown')+'</td><td>'+esc(i.language==='en'?'English confirmed':'Unknown')+' · '+esc(i.reviewRequired?'Review only':'Sales-ready')+'</td><td>'+esc(i.need)+'</td></tr>').join('')+'</tbody></table></div>'+
+    '<p>Excluded by filters: '+Object.entries(p.excluded||{}).map(([k,v])=>esc(k.replaceAll('_',' ').toLowerCase())+': '+esc(v)).join(' · ')+'</p><p>Eligibility holds: '+(Object.entries(p.holds||{}).map(([k,v])=>esc(k.replaceAll('_',' ').toLowerCase())+': '+esc(v)).join(' · ')||'None')+'</p><p class="mini">'+esc(p.validPhonePolicy)+' No assignments were saved.</p>';
+  }catch(e){if(batch.isConnected&&JSON.stringify(smartSelection())===signature)smartResults.textContent='Live preview unavailable: '+String(e.message||e)+'. No assignments made.';}
+  finally{smartButton.disabled=false;}
+ });
  async function refreshBatchRequests(){
   if(!pendingHost?.isConnected)return;
   try{
@@ -605,7 +647,7 @@ function open(accountId){
    pendingHost.innerHTML=items.length?items.map((x,i)=>'<p><strong>'+esc(x.managerName)+'</strong> · '+esc(x.amount)+' requested · '+esc(x.requestedAt)+' <button type="button" class="btn" data-batch-select="'+i+'">Prepare assignment</button></p>').join(''):'No pending batch requests.';
    pendingHost.querySelectorAll('[data-batch-select]').forEach(b=>b.onclick=()=>{
     const x=items[Number(b.dataset.batchSelect)];if(!x||!batch)return;
-    selectedBatchRequest=x;batch.elements.managerId.value=x.managerId;batch.elements.amount.value=x.amount;batch.elements.purpose.value='sales';batch.scrollIntoView({block:'center'});batchStatus('Request selected. Review and submit the batch to fulfill it.');
+    selectedBatchRequest=x;batch.elements.managerId.value=x.managerId;batch.elements.amount.value=x.amount;batch.elements.purpose.value='sales';invalidateSmart();batch.scrollIntoView({block:'center'});batchStatus('Request selected. Review and submit the batch to fulfill it.');
    });
   }catch(e){pendingHost.textContent='Unable to verify batch requests: '+String(e.message||e);}
  }
@@ -641,8 +683,10 @@ function open(accountId){
    const data=new FormData(batch),managerId=String(data.get('managerId')||''),amount=Number(data.get('amount'));
    if(!people.some(p=>String(p.id)===managerId))throw Error('Select an active account manager.');
    if(!Number.isInteger(amount)||amount<1||amount>100)throw Error('Choose 1–100 accounts.');
-   const result=await request('/assign-batch',{method:'POST',body:JSON.stringify({managerId,amount,purpose:data.get('purpose'),...(selectedBatchRequest?.managerId===managerId&&data.get('purpose')==='sales'?{batchRequestId:selectedBatchRequest.requestId}:{})})});
-   batchStatus(formatBatchReceipt(result,managerId,amount)+' Refresh the Account Manager workstation to verify.');
+   const useSmart=smartActive();let payload={managerId,amount,purpose:data.get('purpose'),...(selectedBatchRequest?.managerId===managerId&&data.get('purpose')==='sales'?{batchRequestId:selectedBatchRequest.requestId}:{})};
+    if(useSmart){if(!smartPreview||smartPreview.signature!==JSON.stringify(smartSelection())||!smartPreview.count)throw Error('Preview the live matching database and select a nonempty batch first.');if(!window.confirm('Assign exactly '+smartPreview.count+' previewed prospects? Review-only records are not calling clearance.'))return;payload={...payload,purpose:smartPreview.purpose,smart:smartPreview.filters,previewToken:smartPreview.token};smartPreview=null;}
+    const result=await request('/assign-batch',{method:'POST',body:JSON.stringify(payload)});
+   batchStatus(formatBatchReceipt(result,managerId,amount)+(result.reviewRequired?' '+result.reviewRequired+' prospects assigned for ownership review only.':'')+' Refresh the Account Manager workstation to verify.');if(useSmart&&smartResults)smartResults.textContent='Assignment completed. Preview a fresh batch before assigning again.';
    if(batch.isConnected){void refreshSummary();void refreshBatchRequests();if(result.assigned>0)selectedBatchRequest=null;}
   }catch(e){batchStatus('Assignment not confirmed: '+String(e.message||e)+'. Refresh the portfolio before retrying. If the database is recovering, do not repeat the write until it is ready.');}
   finally{b.disabled=false}

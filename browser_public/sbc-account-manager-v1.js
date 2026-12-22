@@ -568,11 +568,31 @@ function pipelineLane(a){
    (kind==='followup'?'<label>Due date (Miami business date)<input name="dueDate" type="date" min="'+miamiToday()+'" required></label>':'')+
    (kind==='stage'?'<label>New stage<select name="stage" required><option value="">Select…</option>'+amQualificationStages.filter(s=>s!==expectedStatus).map(s=>'<option>'+escapeHtml(s)+'</option>').join('')+'</select></label>':'')+
    (kind==='research'?'<label>Research issue<select name="issue" required><option value="">Choose issue…</option><option value="BAD_NUMBER">Bad / wrong number</option><option value="MISSING_CONTACT">Missing contact</option><option value="INCORRECT_BUSINESS">Wrong business or industry</option><option value="SOURCE_CONFLICT">Conflicting information</option><option value="LANGUAGE_REVIEW">Language evidence</option><option value="CLOSED_BUSINESS">Possibly closed business</option></select></label>':'')+
-   (kind==='quote'?'<label>Product<select name="product">'+amProducts.map(p=>'<option>'+escapeHtml(p[0])+'</option>').join('')+'</select></label>':'')+
+   (kind==='quote'?'<label>Product<select name="product">'+amProducts.map(p=>'<option>'+escapeHtml(p[0])+'</option>').join('')+'</select></label><fieldset id="sbcAmWebsitePayment" style="padding:12px;border:1px solid currentColor;border-radius:10px"><legend>Payment preference</legend><label>Package<select name="paymentPackage"><option value="starter">Business Starter ($199)</option><option value="website-custom">Business Custom ($499)</option></select></label><label>Preference<select name="paymentPreference"><option value="">Not yet discussed</option><option value="once">One-time payment</option><option value="installments">Six fixed monthly installments (signed agreement required)</option></select></label><label>Fixed monthly payments<select name="paymentMonths"><option value="6" selected>6 months</option></select></label><button type="button" class="button secondary" id="sbcAmWebsitePaymentCompare">Compare payment choices</button><p id="sbcAmWebsitePaymentResult" role="status" aria-live="polite">These are draft payment choices. The owner must approve terms before quoting or accepting money.</p></fieldset>':'')+
    '<label>'+ (kind==='followup'?'Purpose':kind==='quote'?'Requested scope, assets and confirmed customer need':kind==='support'?'Issue, customer impact and requested next action':kind==='research'?'What is wrong and what should the researcher verify?':kind==='stage'?'Actual evidence for this stage change':'Internal note')+'<textarea name="note" rows="5" required minlength="12" maxlength="'+(kind==='followup'?500:1000)+'"></textarea></label>'+
    '<p class="muted">'+(kind==='research'?'Create a durable internal research task for the active researcher. No customer contact, reassignment or CRM change.':handoff?'Save an account-linked internal owner-review task. No quote, payment, refund or customer message is created automatically.':'Saves to the existing authorized CRM record. No customer message or call will be sent.')+'</p><p role="alert" id="sbcAmProfessionalError"></p><button type="button" class="button secondary" id="sbcAmProfessionalCancel">Cancel</button> <button class="button" type="submit">'+(handoff?'Submit internal request':'Save to CRM')+'</button></form>';
   dialog.showModal();$('sbcAmProfessionalCancel').onclick=()=>dialog.close();
-  const form=dialog.querySelector('form');if(kind==='research'){const issue=account.callQueueReason==='PHONE_RESEARCH_REQUIRED'?(account.phoneStatus==='missing'?'MISSING_CONTACT':'BAD_NUMBER'):account.callQueueReason==='LANGUAGE_REVIEW'?'LANGUAGE_REVIEW':account.callQueueReason==='RESEARCH_UNVERIFIED'?'SOURCE_CONFLICT':'';form.elements.issue.value=issue;}form.onsubmit=async e=>{
+  const form=dialog.querySelector('form');let paymentPreview=null;
+  const paymentKey=()=>JSON.stringify([form.elements.paymentPackage?.value,form.elements.paymentMonths?.value]);
+  if(kind==='quote'){
+   const paymentBox=$('sbcAmWebsitePayment'),compare=$('sbcAmWebsitePaymentCompare'),out=$('sbcAmWebsitePaymentResult');
+   const reset=()=>{paymentPreview=null;const website=form.elements.product.value==='Website design';form.elements.paymentPackage.closest('label').hidden=!website;form.elements.paymentMonths.closest('label').hidden=!website;compare.hidden=!website;out.textContent=website?'Compare the selected draft payment options before requesting review.':'Request either one-time payment or a six-payment business agreement; the owner confirms pricing and scope. Recurring services remain separate.';};
+   form.elements.product.addEventListener('change',reset);form.elements.paymentPackage.addEventListener('change',reset);form.elements.paymentMonths.addEventListener('change',reset);
+   compare.onclick=async()=>{
+    const key=paymentKey(),packageId=form.elements.paymentPackage.value,months=form.elements.paymentMonths.value;
+    compare.disabled=true;out.textContent='Calculating approved catalog price and draft schedule…';
+    try{
+     const r=await salesJson('/api/v6606/crm/account-portfolios/website-payment-preview?'+new URLSearchParams({packageId,months})),p=r.preview;
+     if(!dialog.open||!form.isConnected||String(state.selected)!==String(id)||paymentKey()!==key||form.elements.product.value!=='Website design')return;
+     if(p?.quoteOnly!==true||p.customerOfferApproved!==false||p.providerPaymentCreated!==false||p.packageId!==packageId||p.installment?.months!==Number(months)||p.installment.payments.reduce((s,x)=>s+x.amountCents,0)!==p.totalCents)throw Error('PAYMENT_PREVIEW_UNCONFIRMED');
+     paymentPreview={p,key};const money=c=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(c/100);
+     out.textContent='One-time '+money(p.totalCents)+' · '+p.installment.months+' fixed payments: '+p.installment.payments.map(x=>money(x.amountCents)).join(' + ')+'. Total '+money(p.totalCents)+'. Subject to owner review; no customer offer or automatic charge.';
+    }catch(e){out.textContent='Preview unavailable. No payment created: '+String(e.message||e);}
+    finally{compare.disabled=false;}
+   };
+   reset();
+  }
+  if(kind==='research'){const issue=account.callQueueReason==='PHONE_RESEARCH_REQUIRED'?(account.phoneStatus==='missing'?'MISSING_CONTACT':'BAD_NUMBER'):account.callQueueReason==='LANGUAGE_REVIEW'?'LANGUAGE_REVIEW':account.callQueueReason==='RESEARCH_UNVERIFIED'?'SOURCE_CONFLICT':'';form.elements.issue.value=issue;}form.onsubmit=async e=>{
    e.preventDefault();const submit=form.querySelector('[type=submit]'),err=$('sbcAmProfessionalError');
    if(state.portfolioStatus!=='verified'||String(state.selected)!==String(id)||!state.accounts.includes(account)){err.textContent='Account session changed. Reopen the record.';return;}
    const note=form.elements.note.value.trim();if(note.length<12){err.textContent='Enter at least 12 characters.';return;}
@@ -586,7 +606,15 @@ function pipelineLane(a){
      dialog.close();message((result.duplicate?'Existing research task confirmed: ':'Research task assigned: ')+result.item.status+' · '+(result.item.researcher||'Research')+'. No outreach sent.');void loadHandoffs();return;
     }
     if(handoff){
-     const payload={kind,customerId:String(id),note,...(kind==='quote'?{product:form.elements.product.value}:{})};
+     let handoffNote=note;
+     if(kind==='quote'&&form.elements.product.value==='Website design'&&form.elements.paymentPreference.value){
+      if(!paymentPreview||paymentPreview.key!==paymentKey())throw Error('Compare the selected website payment options before sending the internal quote request.');
+      const p=paymentPreview.p,mode=form.elements.paymentPreference.value;
+      const money=c=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(c/100);
+      handoffNote+='\nWebsite payment preference (DRAFT, owner review only): '+p.title+'; '+(mode==='once'?'one-time '+money(p.totalCents):p.installment.months+' fixed payments '+p.installment.payments.map(x=>money(x.amountCents)).join(' + ')+' = '+money(p.totalCents))+' before any applicable tax/scope changes. No automatic billing. '+p.version;
+      if(handoffNote.length>1000)throw Error('Shorten your notes to include the payment preference in the owner handoff.');
+     }
+     if(kind==='quote'&&form.elements.product.value!=='Website design'&&form.elements.paymentPreference.value){handoffNote+='\nPayment preference: '+(form.elements.paymentPreference.value==='once'?'One-time payment':'Six-payment business agreement, owner-approved scope and Square links required')+'.';if(handoffNote.length>1000)throw Error('Shorten your notes to include payment preference.');}const payload={kind,customerId:String(id),note:handoffNote,...(kind==='quote'?{product:form.elements.product.value}:{})};
      const result=await salesJson('/api/workforce/account-handoffs',{method:'POST',body:payload});
      if(result.durable!==true||result.handoffSaved!==true||result.quoteCreated!==false||result.paymentCreated!==false||result.contactSent!==false)throw Error('HANDOFF_NOT_CONFIRMED');
      if(state.portfolioStatus!=='verified'||String(state.selected)!==String(id))return dialog.close();
@@ -1014,8 +1042,10 @@ function pipelineLane(a){
   const r=host.querySelector('[data-batch-return]');if(r)r.onclick=()=>void reconcileWorkedBatch();
  }
  async function refreshBatchRequest(){
-  try{const data=await api(batchRoot+'/batch-requests');batchPending=data.items?.[0]||null;if(batchPending)batchStatus='Request sent to the owner for '+batchPending.amount+' fresh leads. Awaiting assignment.';}
-  catch{batchStatus='Request status unavailable. Retry after refreshing.';}
+  const loadedAccounts=state.accounts;
+  const current=()=>state.role==='account_manager'&&state.portfolioStatus==='verified'&&state.accounts===loadedAccounts;
+  try{const data=await api(batchRoot+'/batch-requests');if(!current())return;batchPending=data.items?.[0]||null;if(batchPending)batchStatus='Request sent to the owner for '+batchPending.amount+' fresh leads. Awaiting assignment.';}
+  catch{if(current())batchStatus='Request status unavailable. Retry after refreshing.';}
  }
  async function requestNewBatch(){
   if(batchBusy||batchPending||state.role!=='account_manager'||state.portfolioStatus!=='verified'||window.SBCCallCommandLiveV3?.isBusy())return;
@@ -1085,7 +1115,13 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   state.handoffs=[];state.handoffStatus='pending';
   $('rolePill').textContent=(state.role==='owner'?'OWNER':'ACCOUNT MANAGER')+' · TENANT '+p.tenantId;
   $('metrics').innerHTML=[['Contacts',state.accounts.length],['Numbers on file',state.accounts.filter(x=>x.phoneStatus==='recorded'||(!x.phoneStatus&&window.SBCCallCommand?.cleanPhone(x.phone))).length],[p.phoneHealth?.status==='OWNER_RECONCILIATION_REQUIRED'?'Phone data · owner review':'Missing or invalid phone fields',state.accounts.filter(x=>x.phoneStatus==='missing'||x.phoneStatus==='invalid'||(!x.phoneStatus&&!window.SBCCallCommand?.cleanPhone(x.phone))).length],['Contact restricted',state.accounts.filter(x=>x.doNotContact).length]].map(([label,v])=>`<div class="metric"><strong>${escapeHtml(v)}</strong><small>${escapeHtml(label)}</small></div>`).join('');
-  renderBatchMetrics();renderAccountGrid();void replenishQualifiedQueue();void loadRevenueActions();
+  renderBatchMetrics();renderAccountGrid();
+  // Navigation and refresh are read-only. Release worked leads after a verified outcome or explicit Sync worked leads.
+  if(state.role==='account_manager'){
+   const loadedAccounts=state.accounts;
+   void refreshBatchRequest().then(()=>{if(state.portfolioStatus==='verified'&&state.accounts===loadedAccounts){refillStatus=batchStatus;renderAccountGrid();renderProfessionalWorkspace();}});
+  }
+  void loadRevenueActions();
   $('socialCustomer').innerHTML=accountOptions();renderHandoffs();if(state.selected){if(state.accounts.some(a=>String(a.id)===String(state.selected)))openAccount(state.selected);else{state.selected=null;setAccountLocation(null);if(state.view==='account')page(accountOrigin);}}void loadHandoffs();if(state.view==='social')void socialLoad().catch(showSocialUnavailable);
  }catch(e){
   // Access may have expired while this page was open. Clear *every* previously
