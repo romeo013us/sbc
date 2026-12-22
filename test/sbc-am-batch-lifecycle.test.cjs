@@ -10,14 +10,16 @@ test('old or missing assignment evidence never recycles a newly assigned lead',(
 test('durable provider no-answer can return a cold lead, active or connected requires disposition',()=>{const f=fixture();f.row.account_notes_json='[]';const e={tenant_id:1,meta_json:{tenantId:1,customerId:'a',actorId:'jm',childCallSid:'CA'+'a'.repeat(32),providerStatus:'no-answer',endedAt:later}};f.provider=[e];assert.equal(releaseReason(f),'CALL_NO_ANSWER');e.meta_json.providerStatus='in-progress';assert.equal(releaseReason(f),'');e.meta_json.providerStatus='completed';assert.equal(releaseReason(f),'');});
 test('batch requests stay pending until exact request id is fulfilled',()=>{const request={activity_type:'am_batch_requested',meta_json:{managerId:'jm',requestId:'batch_1',requestedAt:date,amount:50}};const unrelated={activity_type:'am_batch_request_fulfilled',meta_json:{managerId:'jm',requestId:'batch_2'}};assert.equal(pendingRequests([request,unrelated]).length,1);assert.deepEqual(pendingRequests([request,{...unrelated,meta_json:{managerId:'jm',requestId:'batch_1'}}]),[]);});
 
-test('a durable assignment to the requesting manager after the request automatically fulfills the stale request',()=>{
+test('a durable assignment batch fulfills the stale request only after the requested distinct lead count is reached',()=>{
  const request={activity_type:'am_batch_requested',tenant_id:1,meta_json:{managerId:'jm',requestId:'batch_2',requestedAt:date,amount:50}};
- const assignment={activity_type:'account_assigned',tenant_id:1,meta_json:{toManagerId:'jm',assignedAt:later,customerId:'lead-200'}};
- assert.deepEqual(pendingRequests([assignment,request]),[]);
+ const assigned=Array.from({length:50},(_,i)=>({activity_type:'account_assigned',tenant_id:1,meta_json:{toManagerId:'jm',assignedAt:later,customerId:'lead-'+i}}));
+ assert.deepEqual(pendingRequests([request,...assigned]),[]);
 });
-test('assignments before the request and assignments to another manager do not fulfill it',()=>{
+test('partial, duplicate, earlier and other-manager assignments do not fulfill a batch request',()=>{
  const request={activity_type:'am_batch_requested',tenant_id:1,meta_json:{managerId:'jm',requestId:'batch_3',requestedAt:later,amount:50}};
  const before={activity_type:'account_assigned',tenant_id:1,meta_json:{toManagerId:'jm',assignedAt:date,customerId:'old'}};
  const other={activity_type:'account_assigned',tenant_id:1,meta_json:{toManagerId:'other',assignedAt:later,customerId:'other-lead'}};
- assert.equal(pendingRequests([before,other,request]).length,1);
+ const partial=Array.from({length:49},(_,i)=>({activity_type:'account_assigned',tenant_id:1,meta_json:{toManagerId:'jm',assignedAt:later,customerId:'lead-'+i}}));
+ assert.equal(pendingRequests([before,other,request,...partial,partial[0]]).length,1);
+ assert.deepEqual(pendingRequests([request,...partial,{activity_type:'account_assigned',tenant_id:1,meta_json:{toManagerId:'jm',assignedAt:later,customerId:'lead-49'}}]),[]);
 });
