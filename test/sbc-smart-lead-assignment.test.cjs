@@ -67,3 +67,66 @@ test('read-only owner preview and locked assignment use the same filters, reject
  assert.equal(rows.find(r=>r.id==='wrong-state').assigned_to,'');assert.equal(rows.find(r=>r.id==='worked').assigned_to,'');
  assert.equal((await run('POST','/assign-batch',{body})).code,409);assert.equal(writes,1);
 });
+
+test('ownership-first fills 100-prospect request despite language, phone, research and prior-work flags',async()=>{
+ const fixtureRows=[],fixtureCustomers=[],now=Date.now();
+ function put(id,patch={},contact={}){
+  const r=row(id,{created_at:'2026-12-01',...patch});fixtureRows.push(r);
+  fixtureCustomers.push({id,tenantId:T,assignedTo:r.assigned_to,status:r.status,phone:r.phone,verificationStatus:'Verified',preferredContactLanguage:'en',...contact});
+ }
+ put('ready-1');put('ready-2');
+ for(let i=0;i<12;i++)put('unknown-'+i,{}, {preferredContactLanguage:'',verificationStatus:'Unverified'});
+ for(let i=0;i<30;i++)put('spanish-'+i,{}, {preferredContactLanguage:'es',salesQueueState:'spanish_callback'});
+ for(let i=0;i<20;i++)put('worked-'+i,{account_notes_json:JSON.stringify([{source:'MANUAL_MANAGER_REPORTED',outcome:'NO_ANSWER',createdAt:new Date(now-1000).toISOString()}])});
+ for(let i=0;i<30;i++)put('missing-'+i,{phone:''});
+ for(let i=0;i<30;i++)put('invalid-'+i,{phone:'123'});
+ put('relationship',{status:'Qualified',follow_up:'2099-01-01'});
+ put('proposal',{status:'Proposal'});
+ put('suppressed',{}, {doNotContact:true});
+ put('opted-out',{}, {optedOut:true});
+ put('historical-dnc',{account_notes_json:JSON.stringify([{outcome:'DO_NOT_CONTACT',createdAt:new Date(now-1000).toISOString()}])});
+ put('assigned',{assigned_to:'other'});
+ put('customer',{status:'Customer'});
+ const snapshot=JSON.stringify(fixtureCustomers);
+ const args={rows:fixtureRows,customers:fixtureCustomers,users:[manager],callLogs:[],tenantId:T,limit:100,now};
+ const strict=register.planAllocation(args),owned=register.planAllocation({...args,purpose:'portfolio'});
+ assert.equal(strict.totalProposed,2);
+ assert.equal(owned.totalProposed,100);assert.equal(owned.proposedReviewIds.length,98);assert.equal(owned.ownershipOnly,true);
+ assert.deepEqual(owned.managers[0].accountIds.slice(0,2),['ready-1','ready-2']);
+ for(const k of ['PHONE_MISSING','PHONE_INVALID','SPANISH_QUEUE','ALREADY_WORKED_TODAY','LANGUAGE_REVIEW','FUTURE_FOLLOWUP','RELATIONSHIP_REVIEW']) {
+  // A 100-record batch can exhaust the best review categories before selecting every low-ranked repair record.
+  if(k==='PHONE_INVALID'||k==='PHONE_MISSING')continue;
+  assert(owned.proposedReviewBreakdown[k]>0,k);
+ }
+ assert(owned.proposedReviewBreakdown.PHONE_MISSING+ (owned.proposedReviewBreakdown.PHONE_INVALID||0)>0 || owned.proposedReviewBreakdown.PHONE_INVALID>0);
+ assert.equal(Object.values(owned.proposedReviewBreakdown).reduce((a,b)=>a+b,0),98);
+ for(const id of ['suppressed','opted-out','historical-dnc','assigned','customer'])assert(!owned.managers[0].accountIds.includes(id),id);
+ assert.equal(JSON.stringify(fixtureCustomers),snapshot,'preview cannot alter evidence');
+
+ const handlers={};let rows=structuredClone(fixtureRows),events=[],commits=0,rollbacks=0;
+ const app={get:(path,a,fn)=>handlers['GET '+path]=fn,post:(path,a,fn)=>handlers['POST '+path]=fn};
+ const pool={async getConnection(){const work=structuredClone(rows),audit=[];return {
+   async beginTransaction(){},async rollback(){rollbacks++},async commit(){rows=work;events.push(...audit);commits++},release(){},
+   async query(sql,p){
+    if(sql.startsWith('SELECT id,assigned_to,status,follow_up,tenant_id,phone,account_notes_json FROM sbc_customers')){
+     assert.match(sql,/qualified.*proposal/);
+     return [work.filter(r=>r.tenant_id===p[0]&&!r.assigned_to&&['lead','prospect','contacted','qualified','proposal'].includes(r.status.toLowerCase()))];
+    }
+    if(sql.startsWith('UPDATE sbc_customers SET assigned_to=')){const r=work.find(r=>r.id===p[3]&&r.tenant_id===p[2]&&!r.assigned_to);if(!r)return [{affectedRows:0}];r.assigned_to=p[0];return [{affectedRows:1}]}
+    if(sql.startsWith('INSERT INTO sbc_activities')){audit.push(JSON.parse(p[3]));return [{affectedRows:1}]}
+    throw Error('Unexpected SQL '+sql);
+   }
+ };}};
+ register(app,{auth:()=>{},getContext:()=>({db:{users:[manager],customers:fixtureCustomers,callLogs:[]},mysqlPool:pool,recoveryRequired:()=>false})});
+ async function assign(purpose,user={id:'o',role:'owner',tenantId:T}){
+  const res={code:200,setHeader(){},status(c){this.code=c;return this},json(d){this.data=d;return this}};
+  await runWithTenantContext({tenantId:T,actorId:user.id},()=>handlers['POST /api/v6606/crm/account-portfolios/assign-batch']({user,body:{managerId:'jm',amount:100,purpose}},res));return res;
+ }
+ assert.equal((await assign('portfolio',manager)).code,403);assert.equal(commits,0);
+ const a=await assign('portfolio');assert.equal(a.code,200);assert.equal(a.data.assigned,100);assert.equal(a.data.shortfall,0);assert.equal(a.data.salesReady,2);assert.equal(a.data.reviewRequired,98);assert.equal(a.data.contactAuthorized,false);
+ assert.equal(commits,1);assert.equal(events.length,100);assert(events.every(x=>x.ownershipOnly===true));
+ assert.equal(rows.find(r=>r.id==='assigned').assigned_to,'other');
+ for(const id of ['suppressed','opted-out','historical-dnc','customer'])assert.equal(rows.find(r=>r.id===id).assigned_to,'',id);
+ for(const c of fixtureCustomers){const before=JSON.parse(snapshot).find(x=>x.id===c.id);assert.equal(c.phone,before.phone);assert.equal(c.preferredContactLanguage,before.preferredContactLanguage);assert.equal(c.verificationStatus,before.verificationStatus);assert.equal(c.doNotContact,before.doNotContact);}
+ const b=await assign('prospect_review');assert.equal(b.code,200);assert.equal(b.data.assigned,owned.totalEligible-100);assert.equal(b.data.ownershipOnly,true);assert(!b.data.accountIds.some(x=>a.data.accountIds.includes(x)));assert.equal(commits,2);
+});

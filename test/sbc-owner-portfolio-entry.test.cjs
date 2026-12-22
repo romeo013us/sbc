@@ -62,14 +62,21 @@ test('legacy Sales Command Center explains unfilled assignment batches and verif
  assert.throws(()=>describe({...r,durable:false},'jm',25));
  assert.throws(()=>describe({...r,assigned:1,shortfall:24},'jm',25));
  assert.throws(()=>describe({...r,managerId:'other'},'jm',25));
+ const owned={...r,requested:3,assigned:3,shortfall:0,accountIds:['a','b','c'],ownershipOnly:true,salesReady:1,reviewRequired:2,reviewBreakdown:{PHONE_MISSING:1,SPANISH_QUEUE:1}};
+ assert.match(describe(owned,'jm',3),/Full requested portfolio assigned/);
+ assert.match(describe(owned,'jm',3),/Phone missing: 1/);
+ assert.doesNotMatch(describe(owned,'jm',3),/Eligibility holds/);
+ assert.throws(()=>describe({...owned,reviewRequired:1},'jm',3));
  assert.equal(js,read('browser_public/app.js'));
  assert.match(js,/id="sbcLeadCenterAssignmentStatus"/);
  assert.match(js,/assignmentBatchBusy/);
 });
 
-test('Lead Center has independent review action and bounded pipeline pages',()=>{
+test('Lead Center defaults to ownership-first allocation with a strict sales-ready option and bounded pipeline pages',()=>{
  const js=read('public/app.js');
- assert.match(js,/onclick="assignCallBatch\('prospect_review'\)"/);
+ assert.match(js,/onclick="assignCallBatch\('sales'\)"/);
+ assert.match(js,/purpose=arguments\[0\]\?\?'portfolio'/);
+ assert.match(js,/Assign Account Portfolio \(fill batch\)/);
  assert.match(js,/id="sbcLeadCenterReviewButton"/);
  const start=js.indexOf('function crmPipelinePage('),end=js.indexOf('\nfunction ',start+1);
  assert.ok(start>=0&&end>start);
