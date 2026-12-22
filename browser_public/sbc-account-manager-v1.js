@@ -1042,8 +1042,10 @@ function pipelineLane(a){
   const r=host.querySelector('[data-batch-return]');if(r)r.onclick=()=>void reconcileWorkedBatch();
  }
  async function refreshBatchRequest(){
-  try{const data=await api(batchRoot+'/batch-requests');batchPending=data.items?.[0]||null;if(batchPending)batchStatus='Request sent to the owner for '+batchPending.amount+' fresh leads. Awaiting assignment.';}
-  catch{batchStatus='Request status unavailable. Retry after refreshing.';}
+  const loadedAccounts=state.accounts;
+  const current=()=>state.role==='account_manager'&&state.portfolioStatus==='verified'&&state.accounts===loadedAccounts;
+  try{const data=await api(batchRoot+'/batch-requests');if(!current())return;batchPending=data.items?.[0]||null;if(batchPending)batchStatus='Request sent to the owner for '+batchPending.amount+' fresh leads. Awaiting assignment.';}
+  catch{if(current())batchStatus='Request status unavailable. Retry after refreshing.';}
  }
  async function requestNewBatch(){
   if(batchBusy||batchPending||state.role!=='account_manager'||state.portfolioStatus!=='verified'||window.SBCCallCommandLiveV3?.isBusy())return;
@@ -1113,7 +1115,13 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   state.handoffs=[];state.handoffStatus='pending';
   $('rolePill').textContent=(state.role==='owner'?'OWNER':'ACCOUNT MANAGER')+' · TENANT '+p.tenantId;
   $('metrics').innerHTML=[['Contacts',state.accounts.length],['Numbers on file',state.accounts.filter(x=>x.phoneStatus==='recorded'||(!x.phoneStatus&&window.SBCCallCommand?.cleanPhone(x.phone))).length],[p.phoneHealth?.status==='OWNER_RECONCILIATION_REQUIRED'?'Phone data · owner review':'Missing or invalid phone fields',state.accounts.filter(x=>x.phoneStatus==='missing'||x.phoneStatus==='invalid'||(!x.phoneStatus&&!window.SBCCallCommand?.cleanPhone(x.phone))).length],['Contact restricted',state.accounts.filter(x=>x.doNotContact).length]].map(([label,v])=>`<div class="metric"><strong>${escapeHtml(v)}</strong><small>${escapeHtml(label)}</small></div>`).join('');
-  renderBatchMetrics();renderAccountGrid();void replenishQualifiedQueue();void loadRevenueActions();
+  renderBatchMetrics();renderAccountGrid();
+  // Navigation and refresh are read-only. Release worked leads after a verified outcome or explicit Sync worked leads.
+  if(state.role==='account_manager'){
+   const loadedAccounts=state.accounts;
+   void refreshBatchRequest().then(()=>{if(state.portfolioStatus==='verified'&&state.accounts===loadedAccounts){refillStatus=batchStatus;renderAccountGrid();renderProfessionalWorkspace();}});
+  }
+  void loadRevenueActions();
   $('socialCustomer').innerHTML=accountOptions();renderHandoffs();if(state.selected){if(state.accounts.some(a=>String(a.id)===String(state.selected)))openAccount(state.selected);else{state.selected=null;setAccountLocation(null);if(state.view==='account')page(accountOrigin);}}void loadHandoffs();if(state.view==='social')void socialLoad().catch(showSocialUnavailable);
  }catch(e){
   // Access may have expired while this page was open. Clear *every* previously
