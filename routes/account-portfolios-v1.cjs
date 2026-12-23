@@ -112,9 +112,9 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
    // suppression flags from a stale projection; SQL notes and call history
    // are independently checked below. Duplicate cache identities remain held.
    if(!portfolio||cacheAmbiguous){hold('CRM_RECONCILIATION_REQUIRED');continue;}
-   c={...(c||{}),id:r.id,tenantId:tid,assignedTo:'',status:st,
+   c={...(c||{}),id:r.id,tenantId:tid,assignedTo:'',status:STATUS_BLOCKED.has(status(c?.status))?c.status:st,
     phone:c?.phone??r.phone,accountNotes:c?.accountNotes??r.account_notes_json,
-    businessName:c?.businessName??r.business_name};
+    businessName:c?.businessName??r.business_name,source:c?.source??r.source};
   }
   if(st==='customer'){hold('EXISTING_CUSTOMER_REVIEW');continue;}
   // Ownership allocation is deliberately separate from contact/working readiness.
@@ -487,7 +487,7 @@ function register(app,{auth,getContext}){
   let conn;
   try{
    conn=await x.ctx.mysqlPool.getConnection();
-   const [rows]=await conn.query('SELECT id,assigned_to,status,phone,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=? ORDER BY id ASC LIMIT ?',[x.tenant,5001]);
+   const [rows]=await conn.query('SELECT id,assigned_to,status,phone,follow_up,tenant_id,account_notes_json,business_name,source FROM sbc_customers WHERE tenant_id=? ORDER BY id ASC LIMIT ?',[x.tenant,5001]);
    const db=x.ctx.db||{};
    const plan=planAllocation({rows,customers:db.customers||[],users:db.users||[],callLogs:db.callLogs||[],tenantId:x.tenant,limit:Number(raw),purpose:'portfolio'});
    return res.json({ok:true,readOnly:true,plan});
@@ -729,7 +729,7 @@ function register(app,{auth,getContext}){
      // scan cannot establish a genuine shortfall or a safe allocation.
      const customersOnly=purpose==='relationships';
      const scope=customersOnly?"='customer'":portfolioMode?"IN ('lead','prospect','contacted','qualified','proposal')":"IN ('lead','prospect','contacted')";
-     const [candidates]=await conn.query("SELECT id,assigned_to,status,follow_up,tenant_id,phone,account_notes_json"+(smart?',business_name,industry,address,lead_intelligence_json,created_at':'')+" FROM sbc_customers WHERE tenant_id=? AND (assigned_to IS NULL OR assigned_to='') AND LOWER(TRIM(status)) "+scope+" ORDER BY created_at ASC,id ASC LIMIT ? FOR UPDATE",[x.tenant,5001]);
+     const [candidates]=await conn.query("SELECT id,assigned_to,status,follow_up,tenant_id,phone,account_notes_json,business_name,source"+(smart?',industry,address,lead_intelligence_json,created_at':'')+" FROM sbc_customers WHERE tenant_id=? AND (assigned_to IS NULL OR assigned_to='') AND LOWER(TRIM(status)) "+scope+" ORDER BY created_at ASC,id ASC LIMIT ? FOR UPDATE",[x.tenant,5001]);
      if(!Array.isArray(candidates)||candidates.some(c=>Number(c.tenant_id)!==x.tenant||String(c.assigned_to||'')!==''))throw Error('ACCOUNT_DB_READ_FAILED');
      if(candidates.length>5000)return {status:409,code:'ACCOUNT_SCAN_LIMIT_EXCEEDED'};
      const db=x.ctx.db||{};
