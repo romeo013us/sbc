@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "status": "STAGING CANDIDATE ONLY \u2014 NOT LIVE CERTIFIED",
-  "sourceCommit": "449729c6e5ad8aecbdcaa1f699f784ccaf17fe7a",
+  "sourceCommit": "aa16caebdb137a553562767c542c6bcff8b38548",
   "files": {
     ".gitignore": "386b125f247ba4d984a9a56677db0dc162c5baa9f1a6607cb6dd895df8b36636",
     ".guardian/release-gate.json": "9670d15e402b5f554b8d1e0c891287aa9a5b1a325e01a16e755b692860f6abfb",
@@ -19,7 +19,7 @@
     "RELEASE-MANIFEST-V56.25.0.json": "545ca496a3b956c7c9023fc368138a878b6c6afffd0c72cf9406b4b22c4286eb",
     "SBC-COMPLETE-APP-PACKAGE-INFO.json": "72153f8eeb41689c12e4a97c891ad07b2289ebee0a6160b164069b364222ae47",
     "SBC-CONNECTED-JOURNEY-QA.json": "1384e8cc5f8e2118620b76d6379926938f4258ee6c2a24952c3eecc9994060c0",
-    "SBC-DEPLOY-RECEIPT.json": "2d790601dfbcace84dcb5d7db862ced92d14b17f708442d124fafcf2ec505a93",
+    "SBC-DEPLOY-RECEIPT.json": "c6dd3929ac0b3d40fc44336f8eba88f4b55d00c220812d4cd5a711f2bbcf4058",
     "SBC-P0P1-PREVIEW-QA.json": "cd5c017c6403715df30f5d916ce01f502731bdf72d9ffb39a89c5f7b0ab4b2c5",
     "START-HERE-SBC-COMMAND-CENTER-V66.txt": "ade97e1c1fb37e4398759ffb22dc47bdd25df0be196bc2002417418db36847c8",
     "V56.1.0-BUILD-MANIFEST.json": "6df195078d9702def09174072355f43a54e6d81d9ef7a1b4f9bc39e232a47749",
@@ -1895,7 +1895,7 @@
     "public/v9.js": "9229bea0b1fc89644068506b3d0c7598a94de9abc090530fb2dbc15d50d01df6",
     "public/vendor/sbc-twilio-voice-sdk-2.18.5.min.js": "35d3cb1b22e309f9884724a89250aecd2de4f1556ad7b67a7bc5e06c73dcb74a",
     "resilience-v55174.json": "ed073a3471e5619e2007716f55e06e8c644cfe6e9ba9601e3fba9c3b1f98b89e",
-    "routes/account-portfolios-v1.cjs": "30a2c5dee21c0dfafd62f87fb9681dac6b120baf9d945b9b6ae89bb9d73cbc78",
+    "routes/account-portfolios-v1.cjs": "c2617c9220d201aa5dc1f1e8f307e6a946579a55b9057e54924bfcd9333d45c1",
     "routes/billing.js": "e576ded6615a962c0d935327d32d95ace2edcc839fe5ea5c7c72e99da5a0aa5a",
     "routes/crm-edits-v6606.js": "06b167b7dc9b58ee72e0a3a6dd7b21068768cc17d55505563defd91bcd029035",
     "routes/crm.js": "d3f6045012022de1c5e75e79f418f927977c33420418320a1f4a2f2f83be4605",
