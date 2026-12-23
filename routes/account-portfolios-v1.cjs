@@ -238,7 +238,7 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
    if(String(r.assigned_to||'')===managerId){if(e.eligible)usable++;else held[e.reason]=(held[e.reason]||0)+1;}
    else if(e.eligible)fresh.push(r);
   }
-  const capacity=Number.POSITIVE_INFINITY;
+  const capacity=null;
   const requested=usable<lowWater?Math.max(0,target-usable):0;
   const limit=requested;
   const plan=limit?planAllocation({rows:fresh,customers,users:users.filter(u=>String(u.id)===managerId),callLogs,tenantId,limit,now}):null;
