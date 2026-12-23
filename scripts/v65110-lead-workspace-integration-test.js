@@ -224,7 +224,7 @@ async function main() {
   const ownerUser={id:'owner',role:'owner',active:true,tenantId:1},staffUser={id:'manager',role:'account_manager',active:true,tenantId:1};
   const tenantRows=[{id:'owner-test-1',business_name:'Synthetic business',phone:'3055550147',status:'Lead',assigned_to:'manager',tenant_id:1}];
   registerCRM(portfolioApp,{auth:(req,res,next)=>next(),getContext:()=>({
-   db:{users:[ownerUser,staffUser],callLogs:[],customers:[{id:'owner-test-1',tenantId:1,assignedTo:'manager',phone:'3055550147'}]},
+   db:{users:[ownerUser,staffUser],callLogs:[],customers:[{id:'owner-test-1',tenantId:1,assignedTo:'manager',phone:'3055550147',preferredContactLanguage:'en'}]},
    mysqlPool:{getConnection:async()=>({release(){},query:async(sql,params)=>{calls.push({sql,params});if(sql.includes('FROM sbc_activities')){assert.match(sql,/WHERE tenant_id=\? AND activity_type=\?/);assert.deepEqual(params,[1,'sbc_call_command_v3','owner-test-1']);return [[],[]];}return [tenantRows,[]];}})},recoveryRequired:()=>false
   })});
   const portfolio=findHandler(portfolioApp,'GET','/api/v6606/crm/account-portfolios/mine');
