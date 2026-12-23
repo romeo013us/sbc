@@ -943,8 +943,9 @@ function pipelineLane(a){
    $('accountGrid').innerHTML='<p class="empty">Account records are not currently verified. This does not mean your portfolio is empty. Retry after access is restored.</p>';return;
   }
   if(state.accounts.length===0){
-   $('sbcAccountCount').textContent=spanish?'No hay cuentas asignadas.':'No assigned accounts.';
-   $('accountGrid').innerHTML='<p class="empty">No accounts have been assigned to your authenticated session. No sample customer data is displayed.</p>';
+   const summary=state.portfolioSummary||{},assigned=Number(summary.assignedRelationshipCount||0),language=Number(summary.languageReviewCount||0),phone=Number(summary.phoneResearchCount||0);
+   $('sbcAccountCount').textContent=assigned?`${assigned} assigned relationships · 0 English-ready accounts`:'No assigned relationships.';
+   $('accountGrid').innerHTML='<p class="empty">'+(assigned?`Your CRM assignments are still recorded (${assigned}). No contacts currently meet the English-confirmed and valid-phone worklist requirements. ${language} need language confirmation and ${phone} need phone research. These records remain in the owner CRM and are not deleted. The pending fresh-lead request is separate from existing assignments.`:'No accounts have been assigned to your authenticated session. No sample customer data is displayed.')+'</p>';
    return;
   }
   $('sbcAccountCount').textContent=term?
@@ -1112,7 +1113,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   const scope=[identity.user.role,identity.user.id,p.tenantId].map(String).join(':');
   if(quickDraftOwner&&quickDraftOwner!==scope){quickDrafts?.clear();pendingQuick=null;state.selected=null;$('sbcManagerOutcomeForm')?.reset();if(state.view==='account')page(accountOrigin);}
   quickDraftOwner=scope;
-  state.accounts=verifiedPortfolioAccounts(p);
+  state.accounts=verifiedPortfolioAccounts(p);state.portfolioSummary=p.portfolioSummary||{assignedRelationshipCount:state.accounts.length,englishReadyCount:state.accounts.length,languageReviewCount:0,phoneResearchCount:0,spanishExcludedCount:0};
   draftStore()?.retain(state.accounts.map(a=>a.id));
   state.workday=p.workday||null;pipelinePages={};
   for(const a of state.accounts)a.outcomeDraftPending=Boolean(draftStore()?.has(a.id));
@@ -1120,7 +1121,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   // Social Studio maintains separate permissions; its queue cannot hide valid CRM accounts.
   state.handoffs=[];state.handoffStatus='pending';
   $('rolePill').textContent=(state.role==='owner'?'OWNER':'ACCOUNT MANAGER')+' · TENANT '+p.tenantId;
-  $('metrics').innerHTML=[['Contacts',state.accounts.length],['Numbers on file',state.accounts.filter(x=>x.phoneStatus==='recorded'||(!x.phoneStatus&&window.SBCCallCommand?.cleanPhone(x.phone))).length],[p.phoneHealth?.status==='OWNER_RECONCILIATION_REQUIRED'?'Phone data · owner review':'Missing or invalid phone fields',state.accounts.filter(x=>x.phoneStatus==='missing'||x.phoneStatus==='invalid'||(!x.phoneStatus&&!window.SBCCallCommand?.cleanPhone(x.phone))).length],['Contact restricted',state.accounts.filter(x=>x.doNotContact).length]].map(([label,v])=>`<div class="metric"><strong>${escapeHtml(v)}</strong><small>${escapeHtml(label)}</small></div>`).join('');
+  $('metrics').innerHTML=[['Assigned relationships',state.portfolioSummary.assignedRelationshipCount],['English-ready accounts',state.portfolioSummary.englishReadyCount],['Language review · owner',state.portfolioSummary.languageReviewCount],['Phone research · owner',state.portfolioSummary.phoneResearchCount]].map(([label,v])=>`<div class="metric"><strong>${escapeHtml(v)}</strong><small>${escapeHtml(label)}</small></div>`).join('');
   renderBatchMetrics();renderAccountGrid();
   // Navigation and refresh are read-only. Release worked leads after a verified outcome or explicit Sync worked leads.
   if(state.role==='account_manager'){
