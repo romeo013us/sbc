@@ -323,4 +323,6 @@ module.exports = function registerCRM(app, { auth, getContext, connectEnabled = 
       } catch (_) {}
     }
   });
+  // Owner-only, tenant-scoped cleanup for leads that cannot be called because no phone exists.
+  require('./crm-missing-phone-cleanup.cjs').register(app,{auth,getContext,tenantForRead});
 };

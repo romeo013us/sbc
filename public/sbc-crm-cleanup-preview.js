@@ -57,6 +57,24 @@ function install(win){
   const file=make('input');file.type='file';file.accept='.csv,text/csv';file.setAttribute('aria-label','Master list CSV');file.style.cssText='display:block;margin:12px 0';
   const status=make('p','');status.setAttribute('role','status');
   const results=make('div');results.style.cssText='overflow:auto;max-height:58vh';
+  const missingPhoneCleanup=make('button','Delete all leads with no phone number');
+  missingPhoneCleanup.type='button';missingPhoneCleanup.className='btn';missingPhoneCleanup.style.cssText='margin:10px 8px 10px 0;background:#8b2635;color:white';
+  missingPhoneCleanup.onclick=async()=>{
+   missingPhoneCleanup.disabled=true;status.textContent='Checking authoritative CRM for leads with missing phone numbers…';
+   try{
+    const previewResponse=await win.fetch('/api/owner/crm/missing-phone-cleanup',{credentials:'same-origin',headers:{Accept:'application/json'}});
+    const preview=await previewResponse.json();if(!previewResponse.ok||preview.ok!==true)throw Error(preview.message||preview.code||'Preview unavailable');
+    const count=Number(preview.missingPhoneLeads||0);
+    status.textContent=count+' active leads have no phone number. Customer records are excluded. This action preserves history using soft deletion.';
+    if(!count){status.textContent='No active leads with missing phone numbers remain.';return;}
+    if(!win.confirm('Soft-delete '+count+' CRM leads with blank phone numbers? Customer records and all leads with a phone number will be preserved.'))return;
+    const response=await win.fetch('/api/owner/crm/missing-phone-cleanup',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({confirm:true,expectedCount:count})});
+    const result=await response.json();if(!response.ok||result.ok!==true)throw Error(result.message||result.code||'Cleanup failed');
+    status.textContent='Completed: '+result.softDeleted+' missing-phone leads removed from active CRM. Customer records preserved; history retained. Refreshing…';
+    win.location.reload();
+   }catch(e){status.textContent='Cleanup not completed: '+String(e?.message||e).slice(0,220);}
+   finally{missingPhoneCleanup.disabled=false;}
+  };
   function section(title){const h=make('h3',title);results.append(h);}
   function table(headers,rows){
    const t=make('table');t.style.cssText='border-collapse:collapse;width:100%;font-size:12px';
@@ -86,7 +104,7 @@ function install(win){
     table(['CSV row','Business','Match result','CRM ID(s)','Research flags'],data.matches.map(m=>[m.csv.csvRow,m.csv.name,m.result,m.candidates.map(c=>c.id).join(', '),m.flags.join('; ')]));
    }catch(e){status.textContent='Read-only comparison failed: '+String(e?.message||e).slice(0,220);results.replaceChildren();}
   };
-  box.append(file,status,results);overlay.append(box);doc.body.append(overlay);file.focus();
+  box.append(missingPhoneCleanup,file,status,results);overlay.append(box);doc.body.append(overlay);file.focus();
  }
  function mount(){
   if(!owner())return;const target=doc.getElementById('deleteSelectedCustomers');if(!target||!target.parentNode||doc.getElementById('sbc-open-cleanup-preview'))return;

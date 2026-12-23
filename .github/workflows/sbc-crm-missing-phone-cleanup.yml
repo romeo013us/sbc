@@ -1,0 +1,29 @@
+name: SBC CRM Missing Phone Cleanup
+on:
+  pull_request:
+    paths:
+      - 'routes/crm.js'
+      - 'routes/crm-missing-phone-cleanup.cjs'
+      - 'public/sbc-crm-cleanup-preview.js'
+      - 'scripts/crm-missing-phone-cleanup.test.cjs'
+      - '.github/workflows/sbc-crm-missing-phone-cleanup.yml'
+  push:
+    branches: [a-sbc-master]
+    paths:
+      - 'routes/crm.js'
+      - 'routes/crm-missing-phone-cleanup.cjs'
+      - 'public/sbc-crm-cleanup-preview.js'
+      - 'scripts/crm-missing-phone-cleanup.test.cjs'
+      - '.github/workflows/sbc-crm-missing-phone-cleanup.yml'
+jobs:
+  focused-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check routes/crm.js
+      - run: node --check routes/crm-missing-phone-cleanup.cjs
+      - run: node --check public/sbc-crm-cleanup-preview.js
+      - run: node scripts/crm-missing-phone-cleanup.test.cjs

@@ -12,6 +12,8 @@ const appJs = fs.readFileSync(path.join(root, 'public/app.js'), 'utf8');
 const legacyV9 = fs.readFileSync(path.join(root, 'public/v9.js'), 'utf8');
 const expected = [
   'GET /api/owner/renewals/overview',
+  'GET /api/owner/crm/missing-phone-cleanup',
+  'POST /api/owner/crm/missing-phone-cleanup',
   'POST /api/owner/renewals/enroll',
   'POST /api/owner/renewals/contact',
   'GET /api/owner/design-briefs/migrate',
