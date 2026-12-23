@@ -489,7 +489,7 @@ function register(app,{auth,getContext}){
    conn=await x.ctx.mysqlPool.getConnection();
    const [rows]=await conn.query('SELECT id,assigned_to,status,phone,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=? ORDER BY id ASC LIMIT ?',[x.tenant,5001]);
    const db=x.ctx.db||{};
-   const plan=planAllocation({rows,customers:db.customers||[],users:db.users||[],callLogs:db.callLogs||[],tenantId:x.tenant,limit:Number(raw)});
+   const plan=planAllocation({rows,customers:db.customers||[],users:db.users||[],callLogs:db.callLogs||[],tenantId:x.tenant,limit:Number(raw),purpose:'portfolio'});
    return res.json({ok:true,readOnly:true,plan});
   }catch{return fail(res,503,'ALLOCATION_PREVIEW_UNAVAILABLE')}
   finally{try{conn?.release()}catch{}}
