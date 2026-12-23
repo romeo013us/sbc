@@ -393,10 +393,10 @@ function register(app,{auth,getContext}){
      productionFollowups:req.user.role==='account_manager'?ProductionFollowup.forAccount(x.ctx.db?.tasks,x.tenant,String(row.id),uid):[],
      timeline:[]};
    });
-   // Account Managers receive only actionable English-language records with a usable phone.
+   // Account Managers see every usable-phone record except confirmed Spanish contacts and Spanish handoffs.
    // Keep excluded relationships in the owner CRM; this is a workstation visibility filter, not deletion.
-   const managerWorkset=req.user.role==='account_manager'?accounts.filter(a=>a.phoneStatus==='recorded'&&a.preferredContactLanguage==='en'&&!['spanish_callback','callback_assigned'].includes(a.salesQueueState)):accounts;
-   const portfolioSummary=req.user.role==='account_manager'?{assignedRelationshipCount:records.length,englishReadyCount:managerWorkset.length,languageReviewCount:accounts.filter(a=>a.phoneStatus==='recorded'&&a.preferredContactLanguage!=='en'&&a.preferredContactLanguage!=='es'&&!['spanish_callback','callback_assigned'].includes(a.salesQueueState)).length,phoneResearchCount:accounts.filter(a=>a.phoneStatus==='missing'||a.phoneStatus==='invalid').length,spanishExcludedCount:accounts.filter(a=>a.preferredContactLanguage==='es'||['spanish_callback','callback_assigned'].includes(a.salesQueueState)).length}:null;
+   const managerWorkset=req.user.role==='account_manager'?accounts.filter(a=>a.phoneStatus==='recorded'&&a.preferredContactLanguage!=='es'&&!['spanish_callback','callback_assigned'].includes(a.salesQueueState)):accounts;
+   const portfolioSummary=req.user.role==='account_manager'?{assignedRelationshipCount:records.length,englishReadyCount:managerWorkset.length,languageReviewCount:0,phoneResearchCount:accounts.filter(a=>a.phoneStatus==='missing'||a.phoneStatus==='invalid').length,spanishExcludedCount:accounts.filter(a=>a.preferredContactLanguage==='es'||['spanish_callback','callback_assigned'].includes(a.salesQueueState)).length}:null;
    res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,data:{tenantId:x.tenant,accounts:managerWorkset,portfolioSummary,source:ownerView?'AUTHORITATIVE_OWNER_CRM':'AUTHORITATIVE_CRM_ASSIGNMENT',
     socialPermissionsNotInferred:true,legacyCallerReadOnly:req.user.role==='caller',phoneHealth:parity.health,...(req.user.role==='account_manager'?{workday:{...require('../enterprise/sbc-am-workday-360.cjs').closeout(managerWorkset,queueDay(activityNow)),provider:require('../enterprise/sbc-am-workday-360.cjs').providerAttempts([...providerById.values()].flat(),{tenant:x.tenant,actorId:uid,accountIds:managerWorkset.map(a=>a.id),day:queueDay(activityNow),now:activityNow,complete:activityComplete&&records.length<5000})}}:{})}});
