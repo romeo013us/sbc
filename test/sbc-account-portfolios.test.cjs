@@ -180,6 +180,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(assignedMine.data.data.portfolioSummary.assignedRelationshipCount,2,'assigned relationship total remains distinct from callable worklist');
   assert.equal(assignedMine.data.data.portfolioSummary.englishReadyCount,1);
   assert.equal(assignedMine.data.data.portfolioSummary.phoneResearchCount,1);
+  assert.deepEqual(assignedMine.data.data.accounts.map(a=>a.id),['a'],'blank and non-Spanish language must remain visible when phone is valid');
 
   assert.equal(rows.find(x=>x.id==='e').assigned_to,'','DNC must never be assigned by auto batch');
   assert.equal(rows.find(x=>x.id==='d').assigned_to,'','no foreign-tenant records touched');
