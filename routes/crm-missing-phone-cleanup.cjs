@@ -2,7 +2,7 @@
 const {randomUUID}=require('node:crypto');
 const deny=(res,status,code,message)=>res.status(status).json({ok:false,code,message});
 function register(app,{auth,getContext,tenantForRead}){
- const eligibleSql="tenant_id=? AND COALESCE(LOWER(TRIM(status)),'') NOT IN ('customer','deleted') AND (phone IS NULL OR TRIM(phone)='')";
+ const eligibleSql="tenant_id=? AND COALESCE(LOWER(TRIM(status)),'') NOT IN ('customer','deleted') AND (LOWER(TRIM(COALESCE(phone,''))) IN ('','-','—','–','n/a','na','none','null'))";
  app.get('/api/owner/crm/missing-phone-cleanup',auth,async(req,res)=>{
   if(req.user?.role!=='owner')return deny(res,403,'OWNER_REQUIRED','Owner access is required.');
   const ctx=getContext();
