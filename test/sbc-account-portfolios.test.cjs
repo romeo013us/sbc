@@ -187,16 +187,6 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   const second=await call('POST',pre+'/assign-batch',{managerId:'m2',amount:2});
   assert.equal(second.status,200);assert.equal(second.data.assigned,1);assert.equal(second.data.shortfall,1);
   assert.equal(rows.find(x=>x.id==='f').assigned_to,'m2');
-  const bulkRows=Array.from({length:100},(_,i)=>({id:'bulk-'+String(i+1).padStart(3,'0'),tenant_id:5,assigned_to:'',status:'Lead',phone:'305555'+String(1000+i).padStart(4,'0'),business_name:'Bulk Prospect '+i,source:'Lorna — Lead Research',account_notes_json:'[]',created_at:'2026-12-01'}));
-  rows.push(...bulkRows);
-  cachedCustomers.push(...bulkRows.map(r=>({id:r.id,tenantId:5,assignedTo:'',status:'Lead',phone:r.phone,businessName:r.business_name,source:r.source,preferredContactLanguage:''})));
-  const bulk=await call('POST',pre+'/assign-batch',{managerId:'m1',amount:100,purpose:'portfolio'});
-  assert.equal(bulk.status,200);
-  assert.equal(bulk.data.assigned,100,'one owner action must durably assign all 100 requested leads');
-  assert.equal(bulk.data.shortfall,0);
-  assert.equal(new Set(bulk.data.accountIds).size,100);
-  assert.equal(rows.filter(r=>r.id.startsWith('bulk-')&&r.assigned_to==='m1').length,100);
-  for(const id of ['unverified-phone','conflicting-phone','cache-missing-phone','spanish-phone'])assert.equal(rows.find(x=>x.id===id).assigned_to,'','automatic allocation must hold '+id);
   const review=await call('POST',pre+'/assign-batch',{managerId:'m2',amount:25,purpose:'prospect_review'});
   assert.equal(review.status,200);assert.equal(review.data.assigned,3);assert.equal(review.data.shortfall,22);
   assert.deepEqual(review.data.accountIds,['unverified-phone','spanish-phone','conflicting-phone']);
@@ -397,6 +387,18 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.notEqual((await call('POST',path,{action:'accept_delegate',commitmentId},'m2')).status,200);
   const accepted=await call('POST',path,{action:'accept_delegate',commitmentId},'m1');assert.equal(accepted.status,200,JSON.stringify(accepted.data));assert.equal(accepted.data.work.state,'DELEGATE_ACCEPTED');
   assert.equal(rows.find(x=>x.id===delegatedId).assigned_to,'m2');
+
+   // Run the isolated 100-lead owner batch last so it cannot contaminate earlier prospect-review fixtures.
+  const bulkRows=Array.from({length:100},(_,i)=>({id:'bulk-'+String(i+1).padStart(3,'0'),tenant_id:5,assigned_to:'',status:'Lead',phone:'305555'+String(1000+i).padStart(4,'0'),business_name:'Bulk Prospect '+i,source:'Lorna — Lead Research',account_notes_json:'[]',created_at:'2026-12-01'}));
+  rows.push(...bulkRows);
+  cachedCustomers.push(...bulkRows.map(r=>({id:r.id,tenantId:5,assignedTo:'',status:'Lead',phone:r.phone,businessName:r.business_name,source:r.source,preferredContactLanguage:''})));
+  const bulk=await call('POST',pre+'/assign-batch',{managerId:'m1',amount:100,purpose:'portfolio'});
+  assert.equal(bulk.status,200);
+  assert.equal(bulk.data.assigned,100,'one owner action must durably assign all 100 requested leads');
+  assert.equal(bulk.data.shortfall,0);
+  assert.equal(new Set(bulk.data.accountIds).size,100);
+  assert.equal(rows.filter(r=>r.id.startsWith('bulk-')&&r.assigned_to==='m1').length,100);
+  for(const id of ['unverified-phone','conflicting-phone','cache-missing-phone','spanish-phone'])assert.equal(rows.find(x=>x.id===id).assigned_to,'','automatic allocation must hold '+id);
   const acceptedQueue=await call('GET',pre+'/followup-queue',null,'m1');assert.equal(acceptedQueue.data.data.delegatedCallbacks.find(x=>x.id===delegatedId).state,'DELEGATE_ACCEPTED');
   assert.equal((await call('POST',path,{action:'revoke_delegate',commitmentId},'m1')).status,403);
   assert.equal((await call('POST',path,{action:'revoke_delegate',commitmentId})).status,200);
