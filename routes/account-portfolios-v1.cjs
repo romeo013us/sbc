@@ -180,7 +180,7 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
    const record={at:new Date(time).toISOString(),day:queueDay(time),outcome,source,byAssignedManager:actor&&manager?String(actor)===manager:null};
    found.push(record);if(isCall)calls.push(record);
   };
-  const manual={CONNECTED:'Spoke with business',NO_ANSWER:'No answer',FOLLOW_UP_REQUESTED:'Follow-up requested',BAD_NUMBER:'Bad number',DO_NOT_CONTACT:'Do not contact'};
+  const manual={CONNECTED:'Spoke with business',NO_ANSWER:'No answer',LEFT_MESSAGE:'Left message',NOT_INTERESTED:'Not interested',FOLLOW_UP_REQUESTED:'Follow-up requested',BAD_NUMBER:'Bad number',DO_NOT_CONTACT:'Do not contact'};
   try{notes=typeof row.account_notes_json==='string'?JSON.parse(row.account_notes_json):row.account_notes_json||[];}catch{notes=null;}
   if(!Array.isArray(notes)||notes.some(n=>!n||typeof n!=='object'||Array.isArray(n)))complete=false;
   else for(const n of notes){if(Object.hasOwn(manual,n.outcome))add(n.createdAt,manual[n.outcome],'manager',n.authorId);}
@@ -209,7 +209,7 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   if(Date.parse(c.websiteSalesBadNumberUntil||'')>now)return held('PHONE_RESEARCH_REQUIRED');
   let notes=[];try{notes=typeof row.account_notes_json==='string'?JSON.parse(row.account_notes_json):row.account_notes_json||[];}catch{return held('INTERACTION_EVIDENCE_UNREADABLE');}
   if(!Array.isArray(notes)||notes.some(n=>!n||typeof n!=='object'))return held('INTERACTION_EVIDENCE_UNREADABLE');
-  const interactions=notes.filter(n=>n.source==='MANUAL_MANAGER_REPORTED'||['CONNECTED','NO_ANSWER','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(n.outcome));
+  const interactions=notes.filter(n=>n.source==='MANUAL_MANAGER_REPORTED'||['CONNECTED','NO_ANSWER','LEFT_MESSAGE','NOT_INTERESTED','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(n.outcome));
   if(interactions.some(n=>!Number.isFinite(Date.parse(n.createdAt||''))||Date.parse(n.createdAt)>now))return held('INTERACTION_EVIDENCE_UNREADABLE');
   interactions.sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt));
   const last=interactions[0],provider=Routing.lastAttempt(c,logs,tenantId);
@@ -217,7 +217,7 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   if((last&&queueDay(last.createdAt)===today)||(provider&&queueDay(provider.endedAt||provider.updatedAt||provider.createdAt)===today))return held('ALREADY_WORKED_TODAY');
   const due=row.follow_up?String(row.follow_up instanceof Date?row.follow_up.toISOString():row.follow_up).slice(0,10):'';
   if(due&&(!/^\d{4}-\d{2}-\d{2}$/.test(due)||due>today))return held('FUTURE_FOLLOWUP');
-  if(last&&['BAD_NUMBER','DO_NOT_CONTACT'].includes(last.outcome))return held('CONTACT_RESTRICTED');
+  if(last&&['BAD_NUMBER','DO_NOT_CONTACT','NOT_INTERESTED'].includes(last.outcome))return held(last.outcome==='NOT_INTERESTED'?'NOT_INTERESTED':'CONTACT_RESTRICTED');
   if(last&&['CONNECTED','FOLLOW_UP_REQUESTED'].includes(last.outcome)&&!due)return held('RELATIONSHIP_REVIEW');
   if(!Routing.eligibleForEnglish(c,logs,tenantId,new Date(now)))return held('ROUTING_HOLD');
   return {eligible:true,reason:due?'FOLLOWUP_DUE':'READY'};
@@ -1094,7 +1094,7 @@ function register(app,{auth,getContext}){
    requestId=String(req.body?.requestId||'');
    if(!/^sbc-action-[a-f0-9]{32}$/.test(requestId))throw Error('ACCOUNT_INTERACTION_REQUEST_INVALID');
    outcome=String(req.body?.outcome||'');
-   if(!['CONNECTED','NO_ANSWER','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(outcome))
+   if(!['CONNECTED','NO_ANSWER','LEFT_MESSAGE','NOT_INTERESTED','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(outcome))
     throw Error('ACCOUNT_OUTCOME_INVALID');
    if(typeof req.body?.note!=='string')throw Error('ACCOUNT_INTERACTION_NOTE_REQUIRED');
    note=req.body.note.trim();
@@ -1137,8 +1137,8 @@ function register(app,{auth,getContext}){
      cached?.doNotContact===true||cached?.doNotCall===true||cached?.salesSuppressed===true)
      return {status:409,code:'ACCOUNT_CONTACT_SUPPRESSED'};
     const nextStatus=outcome==='DO_NOT_CONTACT'?'Do Not Call':
-     outcome==='BAD_NUMBER'?'Bad Number':String(c.status||'');
-    const nextDue=['DO_NOT_CONTACT','BAD_NUMBER'].includes(outcome)?null:(dueDate||c.follow_up||null);
+     outcome==='BAD_NUMBER'?'Bad Number':outcome==='NOT_INTERESTED'?'Not Interested':String(c.status||'');
+    const nextDue=['DO_NOT_CONTACT','BAD_NUMBER','NOT_INTERESTED'].includes(outcome)?null:(dueDate||c.follow_up||null);
     const now=new Date(),createdAt=now.toISOString();
     const retryNotBefore=outcome==='BAD_NUMBER'?new Date(now.getTime()+15*86400000).toISOString().slice(0,10):null;
     const record={id:'anote_'+randomUUID().replace(/-/g,''),customerId:id,
