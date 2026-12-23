@@ -238,9 +238,9 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
    if(String(r.assigned_to||'')===managerId){if(e.eligible)usable++;else held[e.reason]=(held[e.reason]||0)+1;}
    else if(e.eligible)fresh.push(r);
   }
-  const capacity=Math.max(0,450-rows.filter(r=>String(r.assigned_to||'')===managerId).length);
+  const capacity=Number.POSITIVE_INFINITY;
   const requested=usable<lowWater?Math.max(0,target-usable):0;
-  const limit=Math.min(requested,capacity);
+  const limit=requested;
   const plan=limit?planAllocation({rows:fresh,customers,users:users.filter(u=>String(u.id)===managerId),callLogs,tenantId,limit,now}):null;
   const accountIds=plan?.managers.find(m=>m.id===managerId)?.accountIds||[];
   return {usable,lowWater,target,requested,accountIds,shortfall:requested-accountIds.length,held,allocationHolds:baseline.holds,capacity};
@@ -325,7 +325,7 @@ function register(app,{auth,getContext}){
   try{
    conn=await x.ctx.mysqlPool.getConnection();
    const [rows]=await conn.query(
-    "SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=? AND assigned_to=? AND COALESCE(status,'') <> 'Deleted' ORDER BY created_at DESC,id ASC LIMIT 500",
+    "SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=? AND assigned_to=? AND COALESCE(status,'') <> 'Deleted' ORDER BY created_at DESC,id ASC LIMIT 5000",
     [x.tenant,uid]);
    const audit=require('../enterprise/sbc-workstation-parity.cjs');
    return res.json({ok:true,data:audit({rows,customers:x.ctx.db?.customers,tenantId:x.tenant,managerId:uid})});
@@ -347,7 +347,7 @@ function register(app,{auth,getContext}){
   try{
    conn=await x.ctx.mysqlPool.getConnection();
    const [records]=await conn.query(
-    "SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=?"+(ownerView?"":" AND assigned_to=?")+" AND COALESCE(status,'') <> 'Deleted' ORDER BY created_at DESC,id ASC LIMIT 500",
+    "SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=?"+(ownerView?"":" AND assigned_to=?")+" AND COALESCE(status,'') <> 'Deleted' ORDER BY created_at DESC,id ASC LIMIT 5000",
     ownerView?[x.tenant]:[x.tenant,uid]);
    if(!Array.isArray(records)||records.some(row=>Number(row.tenant_id)!==x.tenant||
     (!ownerView&&String(row.assigned_to||'')!==uid)))throw Error('CRM_ACCOUNT_ASSIGNMENT_MISMATCH');
@@ -395,7 +395,7 @@ function register(app,{auth,getContext}){
    });
    res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,data:{tenantId:x.tenant,accounts,source:ownerView?'AUTHORITATIVE_OWNER_CRM':'AUTHORITATIVE_CRM_ASSIGNMENT',
-    socialPermissionsNotInferred:true,legacyCallerReadOnly:req.user.role==='caller',phoneHealth:parity.health,...(req.user.role==='account_manager'?{workday:{...require('../enterprise/sbc-am-workday-360.cjs').closeout(accounts,queueDay(activityNow)),provider:require('../enterprise/sbc-am-workday-360.cjs').providerAttempts([...providerById.values()].flat(),{tenant:x.tenant,actorId:uid,accountIds:accounts.map(a=>a.id),day:queueDay(activityNow),now:activityNow,complete:activityComplete&&records.length<500})}}:{})}});
+    socialPermissionsNotInferred:true,legacyCallerReadOnly:req.user.role==='caller',phoneHealth:parity.health,...(req.user.role==='account_manager'?{workday:{...require('../enterprise/sbc-am-workday-360.cjs').closeout(accounts,queueDay(activityNow)),provider:require('../enterprise/sbc-am-workday-360.cjs').providerAttempts([...providerById.values()].flat(),{tenant:x.tenant,actorId:uid,accountIds:accounts.map(a=>a.id),day:queueDay(activityNow),now:activityNow,complete:activityComplete&&records.length<5000})}}:{})}});
   }catch{return fail(res,503,'ACCOUNT_PORTFOLIO_MINE_UNAVAILABLE')}
   finally{try{conn?.release()}catch(_){}}
  });
