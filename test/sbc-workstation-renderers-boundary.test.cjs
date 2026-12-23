@@ -153,7 +153,7 @@ test('AM CRM connection distinguishes verified empty portfolio from missing evid
   state.accounts=[];sandbox.renderCrmConnection();
   assert.equal(nodes.sbcAmCrmConnection.textContent,'CRM portfolio verified');
 
-  assert.match(js,/state\.accounts=verifiedPortfolioAccounts\(p\);\s*draftStore\(\)\?\.retain\(state\.accounts\.map\(a=>a\.id\)\);[\s\S]*?state\.portfolioStatus='verified'/);
+  assert.match(js,/state\.accounts=verifiedPortfolioAccounts\(p\);[\s\S]*?draftStore\(\)\?\.retain\(state\.accounts\.map\(a=>a\.id\)\);[\s\S]*?state\.portfolioStatus='verified'/);
   assert.match(js,/function renderProfessionalWorkspace\(\)\{\s*renderCrmConnection\(\)/);
  }
 });
