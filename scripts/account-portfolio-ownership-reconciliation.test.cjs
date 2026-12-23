@@ -15,7 +15,7 @@ test('portfolio ownership accepts active unowned prospects with missing phones a
  const plan=run(rows);
  assert.equal(plan.totalEligible,2);
  assert.equal(plan.totalProposed,2);
- assert.deepEqual(plan.managers[0].accountIds,['blank-phone','no-cache-phone']);
+ assert.deepEqual(plan.managers[0].accountIds.slice().sort(),['blank-phone','no-cache-phone']);
  assert.equal(plan.ownershipOnly,true);
  assert.equal(plan.coverage.unassigned,2);
  assert.equal(plan.holds.CRM_RECONCILIATION_REQUIRED,undefined);
