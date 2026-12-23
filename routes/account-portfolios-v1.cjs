@@ -358,11 +358,11 @@ function register(app,{auth,getContext}){
    if(req.user.role!=='caller'&&records.length){
     try{
      const json="CASE WHEN JSON_VALID(meta_json) THEN meta_json ELSE '{}' END";
-     const [events]=await conn.query("SELECT id,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND JSON_UNQUOTE(JSON_EXTRACT("+json+", '$.customerId')) IN ("+records.map(()=>'?').join(',')+") ORDER BY created_at DESC LIMIT 5001",[x.tenant,'sbc_call_command_v3',...records.map(r=>String(r.id))]);
+     const [events]=await conn.query("SELECT id,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND JSON_UNQUOTE(JSON_EXTRACT("+json+", '$.customerId')) IN ("+records.map(()=>'?').join(',')+") ORDER BY created_at DESC LIMIT 50001",[x.tenant,'sbc_call_command_v3',...records.map(r=>String(r.id))]);
      if(Array.isArray(events)){
-      activityComplete=events.length<=5000;
+      activityComplete=events.length<=50000;
       const assignedIds=new Set(records.map(r=>String(r.id)));
-      for(const e of events.slice(0,5000)){
+      for(const e of events.slice(0,50000)){
        try{
         const m=typeof e.meta_json==='string'?JSON.parse(e.meta_json):e.meta_json,id=String(m?.customerId||'');
         if(Number(e.tenant_id)!==x.tenant||Number(m?.tenantId)!==x.tenant||!assignedIds.has(id)){activityComplete=false;continue;}
