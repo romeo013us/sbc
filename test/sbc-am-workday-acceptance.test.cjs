@@ -50,3 +50,5 @@ test('readiness observations never certify production even with all component so
  const partial=W.integrationAudit({portfolio:'verified',history:false,research:'unavailable',social:'unavailable'});
  assert.equal(partial.status,'REVIEW_REQUIRED');assert.equal(partial.checks.history,'PARTIAL');assert.equal(partial.checks.messaging,'NOT_CHECKED');
 });
+
+test('workday closeout accepts the 5,000-account portfolio ceiling',()=>{const accounts=Array.from({length:501},(_,i)=>({id:'lead'+i,status:'Lead',callQueueReason:'PHONE_RESEARCH_REQUIRED',activity:{complete:true,last:null}}));const r=W.closeout(accounts,'2026-12-15');assert.equal(r.assigned,501);assert.equal(r.research,501);});
