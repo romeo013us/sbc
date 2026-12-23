@@ -73,6 +73,8 @@
    'This immediately suppresses future outreach when saved.':
    outcome==='SPANISH_CALLBACK'?'Route this business to the Spanish Call Station without changing CRM ownership.':
    outcome==='BAD_NUMBER'?'This removes the number from normal outreach pending new research.':
+   outcome==='NOT_INTERESTED'?'This marks the prospect not interested and removes it from active calling; it does not create a Do Not Call request.':
+   outcome==='LEFT_MESSAGE'?'Record that a voicemail or message was left. This is a manager-reported outcome, not provider-verified call evidence.':
    'Save this internal CRM record; no call or message will be sent.';
  }
  function configureQuickForm(account){
@@ -158,7 +160,7 @@
    try{const converted=customerCallbackTime(body.dueDate,body.callbackBrief.time,zone);body.dueDate=converted.date;Object.assign(body.callbackBrief,{time:converted.time,customerLocalDate:converted.customerLocalDate,customerLocalTime:converted.customerLocalTime,customerTimeZone:converted.customerTimeZone});}
    catch(e){status.textContent='Time cannot be resolved uniquely: '+e.message+'. Confirm another time with the customer.';return;}
   }
-  if(!['CONNECTED','NO_ANSWER','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(body.outcome)||
+  if(!['CONNECTED','NO_ANSWER','LEFT_MESSAGE','NOT_INTERESTED','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(body.outcome)||
    !body.note.length||body.note.length>1000||revenuePlays.some(([title])=>body.note===title+':')||(body.outcome==='FOLLOW_UP_REQUESTED'&&!body.dueDate)){
    window.SBCCallCommand?.failed(String(account.id));status.textContent='Choose an outcome, write a clear account note, and supply the required date.';
    return;
@@ -190,12 +192,16 @@
    if(String(state.selected)!==id)return;
    pendingQuick=null;
    account.status=data.status;account.followUp=data.followUp;
-   applyRecordedActivity(account,data.recordedAt,({CONNECTED:'Spoke with business',NO_ANSWER:'No answer',FOLLOW_UP_REQUESTED:'Follow-up requested',BAD_NUMBER:'Bad number',DO_NOT_CONTACT:'Do not contact'})[data.outcome]||'Recorded outcome','manager',data.duplicate?null:state.role==='account_manager'?true:null);
+   applyRecordedActivity(account,data.recordedAt,({CONNECTED:'Spoke with business',NO_ANSWER:'No answer',LEFT_MESSAGE:'Left message',NOT_INTERESTED:'Not interested',FOLLOW_UP_REQUESTED:'Follow-up requested',BAD_NUMBER:'Bad number',DO_NOT_CONTACT:'Do not contact'})[data.outcome]||'Recorded outcome','manager',data.duplicate?null:state.role==='account_manager'?true:null);
    account.doNotContact=data.outcome==='DO_NOT_CONTACT'||account.doNotContact===true;
    account.salesSuppressed=data.outcome==='BAD_NUMBER'||account.salesSuppressed===true;
    if(blockedAccount(account)){showRevenuePlays(account);void loadCloseDesk(account);}
    const receipt=data.outcome==='BAD_NUMBER'?
     'Saved. Number removed from normal outreach; return the account for research. No automatic retry.':
+    data.outcome==='NOT_INTERESTED'?
+    'Saved. Marked not interested and removed from active calling. This is not a Do Not Call designation.':
+    data.outcome==='LEFT_MESSAGE'?
+    'Saved. Left message recorded as a manager-reported outcome; provider call evidence remains separate.':
     data.outcome==='DO_NOT_CONTACT'?
     'Saved. Contact is suppressed and follow-up cleared. Do not contact this business.':
     'Saved in the existing CRM. '+(data.followUp?'Next review: '+data.followUp+'. ':'')+
@@ -410,7 +416,7 @@ function bindFollowup360(){
   const work=workdayEvidence(state.accounts,miamiToday());
   const provider=state.workday?.day===miamiToday()?state.workday.provider:null;
   summary.innerHTML='<h3>Your portfolio at a glance</h3><div class="sbc-am-pro-grid">'+stat('Remaining calls',activity.remaining.length)+stat('Assigned relationships / leads',m.total)+stat('Existing customers',m.customers)+stat('Overdue follow-ups',m.overdue.length)+stat('Due today',m.today.length)+stat('Contact restricted',m.restricted)+stat('Post-delivery reviews',m.delivery.length)+'</div>'+
-   '<p class="muted">Counts reflect the loaded authorized portfolio (up to 500 accounts), not revenue or permission to call.</p><div class="controls sbc-am-activity-filters" aria-label="Open account worklist">'+['remaining','called','today','followups','review'].map(key=>'<button type="button" class="button secondary" data-am-activity="'+key+'">'+escapeHtml(activityLabels[key])+' · '+activity[key].length+'</button>').join('')+'</div>'+
+   '<p class="muted">Counts reflect the complete loaded authorized portfolio (up to 5,000 accounts), not revenue or permission to call.</p><div class="controls sbc-am-activity-filters" aria-label="Open account worklist">'+['remaining','called','today','followups','review'].map(key=>'<button type="button" class="button secondary" data-am-activity="'+key+'">'+escapeHtml(activityLabels[key])+' · '+activity[key].length+'</button>').join('')+'</div>'+
    (next?'<button type="button" class="button" data-am-open="'+escapeHtml(next.id)+'">Open next recorded follow-up for internal review</button>':'<p>No overdue or due-today follow-up in the loaded portfolio. Review server revenue priorities below.</p>')+
    (state.role==='account_manager'?'<section class="panel"><h3>Lead Recovery 360</h3><div class="sbc-am-pro-grid">'+stat('Remaining calls',activity.remaining.length)+stat('Ready for review',work.ready)+stat('Research / language',work.research)+stat('Spanish handoff',work.spanish)+stat('Restricted',work.restricted)+'</div><p role="status">'+escapeHtml(refillStatus)+'</p><div class="controls"><button type="button" class="button secondary" data-am-go="calls">Review call queue</button><button type="button" class="button secondary" data-am-go="handoffs">Review research requests</button></div></section><section class="panel"><h3>Sales Performance 360 · today</h3><div class="sbc-am-pro-grid">'+stat('Accounts worked by you',work.workedToday)+stat('Accounts with your recorded call today',work.calledToday)+stat('Accounts with latest reported conversation today',work.conversationsReported)+stat('Provider-recorded call legs started today',provider?.recordedLegs??'Evidence unavailable')+'</div><p class="muted">Account-level lower bounds from latest recorded evidence; '+(work.historyComplete?'loaded history coverage available':'history coverage partial')+'. Provider legs are distinct recorded outbound legs in loaded assigned accounts, not all dial attempts. These are not total conversations or a certified score. Coaching targets: 50–70 attempts, 8–12 meaningful conversations, 3–5 opportunities, 2–3 quotes, $100 average daily collected; $500 initial weekly target. Verify actual revenue and signed terms in My Sales.</p><button type="button" class="button secondary" data-am-go="sales">My Sales &amp; verified ledger</button></section>':'');
   const close=state.workday?.day===miamiToday()?state.workday:null;

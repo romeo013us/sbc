@@ -180,7 +180,7 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
    const record={at:new Date(time).toISOString(),day:queueDay(time),outcome,source,byAssignedManager:actor&&manager?String(actor)===manager:null};
    found.push(record);if(isCall)calls.push(record);
   };
-  const manual={CONNECTED:'Spoke with business',NO_ANSWER:'No answer',FOLLOW_UP_REQUESTED:'Follow-up requested',BAD_NUMBER:'Bad number',DO_NOT_CONTACT:'Do not contact'};
+  const manual={CONNECTED:'Spoke with business',NO_ANSWER:'No answer',LEFT_MESSAGE:'Left message',NOT_INTERESTED:'Not interested',FOLLOW_UP_REQUESTED:'Follow-up requested',BAD_NUMBER:'Bad number',DO_NOT_CONTACT:'Do not contact'};
   try{notes=typeof row.account_notes_json==='string'?JSON.parse(row.account_notes_json):row.account_notes_json||[];}catch{notes=null;}
   if(!Array.isArray(notes)||notes.some(n=>!n||typeof n!=='object'||Array.isArray(n)))complete=false;
   else for(const n of notes){if(Object.hasOwn(manual,n.outcome))add(n.createdAt,manual[n.outcome],'manager',n.authorId);}
@@ -209,7 +209,7 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   if(Date.parse(c.websiteSalesBadNumberUntil||'')>now)return held('PHONE_RESEARCH_REQUIRED');
   let notes=[];try{notes=typeof row.account_notes_json==='string'?JSON.parse(row.account_notes_json):row.account_notes_json||[];}catch{return held('INTERACTION_EVIDENCE_UNREADABLE');}
   if(!Array.isArray(notes)||notes.some(n=>!n||typeof n!=='object'))return held('INTERACTION_EVIDENCE_UNREADABLE');
-  const interactions=notes.filter(n=>n.source==='MANUAL_MANAGER_REPORTED'||['CONNECTED','NO_ANSWER','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(n.outcome));
+  const interactions=notes.filter(n=>n.source==='MANUAL_MANAGER_REPORTED'||['CONNECTED','NO_ANSWER','LEFT_MESSAGE','NOT_INTERESTED','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(n.outcome));
   if(interactions.some(n=>!Number.isFinite(Date.parse(n.createdAt||''))||Date.parse(n.createdAt)>now))return held('INTERACTION_EVIDENCE_UNREADABLE');
   interactions.sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt));
   const last=interactions[0],provider=Routing.lastAttempt(c,logs,tenantId);
@@ -217,7 +217,7 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   if((last&&queueDay(last.createdAt)===today)||(provider&&queueDay(provider.endedAt||provider.updatedAt||provider.createdAt)===today))return held('ALREADY_WORKED_TODAY');
   const due=row.follow_up?String(row.follow_up instanceof Date?row.follow_up.toISOString():row.follow_up).slice(0,10):'';
   if(due&&(!/^\d{4}-\d{2}-\d{2}$/.test(due)||due>today))return held('FUTURE_FOLLOWUP');
-  if(last&&['BAD_NUMBER','DO_NOT_CONTACT'].includes(last.outcome))return held('CONTACT_RESTRICTED');
+  if(last&&['BAD_NUMBER','DO_NOT_CONTACT','NOT_INTERESTED'].includes(last.outcome))return held(last.outcome==='NOT_INTERESTED'?'NOT_INTERESTED':'CONTACT_RESTRICTED');
   if(last&&['CONNECTED','FOLLOW_UP_REQUESTED'].includes(last.outcome)&&!due)return held('RELATIONSHIP_REVIEW');
   if(!Routing.eligibleForEnglish(c,logs,tenantId,new Date(now)))return held('ROUTING_HOLD');
   return {eligible:true,reason:due?'FOLLOWUP_DUE':'READY'};
@@ -238,9 +238,9 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
    if(String(r.assigned_to||'')===managerId){if(e.eligible)usable++;else held[e.reason]=(held[e.reason]||0)+1;}
    else if(e.eligible)fresh.push(r);
   }
-  const capacity=Math.max(0,450-rows.filter(r=>String(r.assigned_to||'')===managerId).length);
+  const capacity=null;
   const requested=usable<lowWater?Math.max(0,target-usable):0;
-  const limit=Math.min(requested,capacity);
+  const limit=requested;
   const plan=limit?planAllocation({rows:fresh,customers,users:users.filter(u=>String(u.id)===managerId),callLogs,tenantId,limit,now}):null;
   const accountIds=plan?.managers.find(m=>m.id===managerId)?.accountIds||[];
   return {usable,lowWater,target,requested,accountIds,shortfall:requested-accountIds.length,held,allocationHolds:baseline.holds,capacity};
@@ -272,8 +272,8 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   // Preserve the narrower canonical allocation eligibility, including language and research guards.
   const eligibleUnassigned=planAllocation({rows:fresh,customers,users,callLogs,tenantId,limit:100,now}).totalEligible;
   const plans=[...staff.values()].map(p=>{
-   const capacity=Math.max(0,450-p.assigned),requested=p.usable<lowWater?Math.max(0,target-p.usable):0;
-   return {managerId:p.managerId,usable:p.usable,lowWater,target,capacity,requested,shortfall:Math.max(0,requested-Math.min(requested,capacity,eligibleUnassigned))};
+   const capacity=null,requested=p.usable<lowWater?Math.max(0,target-p.usable):0;
+   return {managerId:p.managerId,usable:p.usable,lowWater,target,capacity,requested,shortfall:Math.max(0,requested-Math.min(requested,eligibleUnassigned))};
   });
   return {plans,eligibleUnassigned,readOnly:true,assignmentAuthorized:false};
  }
@@ -325,7 +325,7 @@ function register(app,{auth,getContext}){
   try{
    conn=await x.ctx.mysqlPool.getConnection();
    const [rows]=await conn.query(
-    "SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=? AND assigned_to=? AND COALESCE(status,'') <> 'Deleted' ORDER BY created_at DESC,id ASC LIMIT 500",
+    "SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=? AND assigned_to=? AND COALESCE(status,'') <> 'Deleted' ORDER BY created_at DESC,id ASC LIMIT 5000",
     [x.tenant,uid]);
    const audit=require('../enterprise/sbc-workstation-parity.cjs');
    return res.json({ok:true,data:audit({rows,customers:x.ctx.db?.customers,tenantId:x.tenant,managerId:uid})});
@@ -347,7 +347,7 @@ function register(app,{auth,getContext}){
   try{
    conn=await x.ctx.mysqlPool.getConnection();
    const [records]=await conn.query(
-    "SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=?"+(ownerView?"":" AND assigned_to=?")+" AND COALESCE(status,'') <> 'Deleted' ORDER BY created_at DESC,id ASC LIMIT 500",
+    "SELECT id,business_name,phone,status,assigned_to,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=?"+(ownerView?"":" AND assigned_to=?")+" AND COALESCE(status,'') <> 'Deleted' ORDER BY created_at DESC,id ASC LIMIT 5000",
     ownerView?[x.tenant]:[x.tenant,uid]);
    if(!Array.isArray(records)||records.some(row=>Number(row.tenant_id)!==x.tenant||
     (!ownerView&&String(row.assigned_to||'')!==uid)))throw Error('CRM_ACCOUNT_ASSIGNMENT_MISMATCH');
@@ -358,11 +358,11 @@ function register(app,{auth,getContext}){
    if(req.user.role!=='caller'&&records.length){
     try{
      const json="CASE WHEN JSON_VALID(meta_json) THEN meta_json ELSE '{}' END";
-     const [events]=await conn.query("SELECT id,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND JSON_UNQUOTE(JSON_EXTRACT("+json+", '$.customerId')) IN ("+records.map(()=>'?').join(',')+") ORDER BY created_at DESC LIMIT 5001",[x.tenant,'sbc_call_command_v3',...records.map(r=>String(r.id))]);
+     const [events]=await conn.query("SELECT id,meta_json,tenant_id FROM sbc_activities WHERE tenant_id=? AND activity_type=? AND JSON_UNQUOTE(JSON_EXTRACT("+json+", '$.customerId')) IN ("+records.map(()=>'?').join(',')+") ORDER BY created_at DESC LIMIT 50001",[x.tenant,'sbc_call_command_v3',...records.map(r=>String(r.id))]);
      if(Array.isArray(events)){
-      activityComplete=events.length<=5000;
+      activityComplete=events.length<=50000;
       const assignedIds=new Set(records.map(r=>String(r.id)));
-      for(const e of events.slice(0,5000)){
+      for(const e of events.slice(0,50000)){
        try{
         const m=typeof e.meta_json==='string'?JSON.parse(e.meta_json):e.meta_json,id=String(m?.customerId||'');
         if(Number(e.tenant_id)!==x.tenant||Number(m?.tenantId)!==x.tenant||!assignedIds.has(id)){activityComplete=false;continue;}
@@ -395,7 +395,7 @@ function register(app,{auth,getContext}){
    });
    res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,data:{tenantId:x.tenant,accounts,source:ownerView?'AUTHORITATIVE_OWNER_CRM':'AUTHORITATIVE_CRM_ASSIGNMENT',
-    socialPermissionsNotInferred:true,legacyCallerReadOnly:req.user.role==='caller',phoneHealth:parity.health,...(req.user.role==='account_manager'?{workday:{...require('../enterprise/sbc-am-workday-360.cjs').closeout(accounts,queueDay(activityNow)),provider:require('../enterprise/sbc-am-workday-360.cjs').providerAttempts([...providerById.values()].flat(),{tenant:x.tenant,actorId:uid,accountIds:accounts.map(a=>a.id),day:queueDay(activityNow),now:activityNow,complete:activityComplete&&records.length<500})}}:{})}});
+    socialPermissionsNotInferred:true,legacyCallerReadOnly:req.user.role==='caller',phoneHealth:parity.health,...(req.user.role==='account_manager'?{workday:{...require('../enterprise/sbc-am-workday-360.cjs').closeout(accounts,queueDay(activityNow)),provider:require('../enterprise/sbc-am-workday-360.cjs').providerAttempts([...providerById.values()].flat(),{tenant:x.tenant,actorId:uid,accountIds:accounts.map(a=>a.id),day:queueDay(activityNow),now:activityNow,complete:activityComplete&&records.length<5000})}}:{})}});
   }catch{return fail(res,503,'ACCOUNT_PORTFOLIO_MINE_UNAVAILABLE')}
   finally{try{conn?.release()}catch(_){}}
  });
@@ -1094,7 +1094,7 @@ function register(app,{auth,getContext}){
    requestId=String(req.body?.requestId||'');
    if(!/^sbc-action-[a-f0-9]{32}$/.test(requestId))throw Error('ACCOUNT_INTERACTION_REQUEST_INVALID');
    outcome=String(req.body?.outcome||'');
-   if(!['CONNECTED','NO_ANSWER','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(outcome))
+   if(!['CONNECTED','NO_ANSWER','LEFT_MESSAGE','NOT_INTERESTED','FOLLOW_UP_REQUESTED','BAD_NUMBER','DO_NOT_CONTACT'].includes(outcome))
     throw Error('ACCOUNT_OUTCOME_INVALID');
    if(typeof req.body?.note!=='string')throw Error('ACCOUNT_INTERACTION_NOTE_REQUIRED');
    note=req.body.note.trim();
@@ -1137,8 +1137,8 @@ function register(app,{auth,getContext}){
      cached?.doNotContact===true||cached?.doNotCall===true||cached?.salesSuppressed===true)
      return {status:409,code:'ACCOUNT_CONTACT_SUPPRESSED'};
     const nextStatus=outcome==='DO_NOT_CONTACT'?'Do Not Call':
-     outcome==='BAD_NUMBER'?'Bad Number':String(c.status||'');
-    const nextDue=['DO_NOT_CONTACT','BAD_NUMBER'].includes(outcome)?null:(dueDate||c.follow_up||null);
+     outcome==='BAD_NUMBER'?'Bad Number':outcome==='NOT_INTERESTED'?'Not Interested':String(c.status||'');
+    const nextDue=['DO_NOT_CONTACT','BAD_NUMBER','NOT_INTERESTED'].includes(outcome)?null:(dueDate||c.follow_up||null);
     const now=new Date(),createdAt=now.toISOString();
     const retryNotBefore=outcome==='BAD_NUMBER'?new Date(now.getTime()+15*86400000).toISOString().slice(0,10):null;
     const record={id:'anote_'+randomUUID().replace(/-/g,''),customerId:id,

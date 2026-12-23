@@ -7,7 +7,7 @@ function researchInput(b){
  return {customerId:b.customerId,issue:b.issue,note};
 }
 function project(accounts,day){
- if(!Array.isArray(accounts)||accounts.length>500||!/^\d{4}-\d{2}-\d{2}$/.test(day)||new Set(accounts.map(a=>String(a.id))).size!==accounts.length)throw Error('WORKDAY_SCOPE_INVALID');
+ if(!Array.isArray(accounts)||accounts.length>5000||!/^\d{4}-\d{2}-\d{2}$/.test(day)||new Set(accounts.map(a=>String(a.id))).size!==accounts.length)throw Error('WORKDAY_SCOPE_INVALID');
  const p={day,assigned:accounts.length,ready:0,held:0,research:0,spanish:0,restricted:0,workedToday:0,calledToday:0,conversationsReported:0,historyComplete:true,attempts:null,quotes:null,collectedCents:null,contactAuthorized:false,reasons:{}};
  for(const a of accounts){
   const reason=a.callQueueReason||'UNKNOWN';

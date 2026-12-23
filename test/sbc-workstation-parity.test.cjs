@@ -40,3 +40,5 @@ test('matching records with isolated genuinely blank phones can be reviewed for 
  assert.equal(data.health.researchCandidates,1);
  assert.equal(data.health.ownerReviewCount,0);
 });
+
+test('parity accepts a complete portfolio above the former 500-account ceiling',()=>{const rows=Array.from({length:501},(_,i)=>row('lead'+i));const data=run(rows,rows.map(r=>cache(r.id)));assert.equal(data.total,501);assert.equal(data.potentiallyTruncated,false);});

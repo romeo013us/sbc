@@ -5,9 +5,9 @@ function forecast({plans,eligibleUnassigned,researchDailyTarget=16,phoneBacklog=
  if(!Array.isArray(plans)||plans.length>50||!count(eligibleUnassigned)||!count(researchDailyTarget)||researchDailyTarget<1)throw Error('RESEARCH_SUPPLY_EVIDENCE_UNVERIFIED');
  const seen=new Set();let requested=0,capacityBlocked=0;
  const managers=plans.map(p=>{
-  if(typeof p?.managerId!=='string'||!p.managerId||seen.has(p.managerId)||!['usable','lowWater','target','capacity'].every(k=>count(p[k]))||p.lowWater<1||p.target<p.lowWater||p.target>100)throw Error('RESEARCH_MANAGER_EVIDENCE_UNVERIFIED');
+  if(typeof p?.managerId!=='string'||!p.managerId||seen.has(p.managerId)||!['usable','lowWater','target'].every(k=>count(p[k]))||!(p.capacity===null||count(p.capacity))||p.lowWater<1||p.target<p.lowWater||p.target>100)throw Error('RESEARCH_MANAGER_EVIDENCE_UNVERIFIED');
   seen.add(p.managerId);
-  const demand=p.usable<p.lowWater?p.target-p.usable:0,capacityLimited=Math.min(demand,p.capacity);
+  const demand=p.usable<p.lowWater?p.target-p.usable:0,capacityLimited=p.capacity===null?demand:Math.min(demand,p.capacity);
   requested+=demand;capacityBlocked+=demand-capacityLimited;
   return {managerId:p.managerId,usable:p.usable,lowWater:p.lowWater,target:p.target,requested:demand,capacityLimited,capacityBlocked:demand-capacityLimited};
  });
