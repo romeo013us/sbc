@@ -272,8 +272,8 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   // Preserve the narrower canonical allocation eligibility, including language and research guards.
   const eligibleUnassigned=planAllocation({rows:fresh,customers,users,callLogs,tenantId,limit:100,now}).totalEligible;
   const plans=[...staff.values()].map(p=>{
-   const capacity=Math.max(0,450-p.assigned),requested=p.usable<lowWater?Math.max(0,target-p.usable):0;
-   return {managerId:p.managerId,usable:p.usable,lowWater,target,capacity,requested,shortfall:Math.max(0,requested-Math.min(requested,capacity,eligibleUnassigned))};
+   const capacity=null,requested=p.usable<lowWater?Math.max(0,target-p.usable):0;
+   return {managerId:p.managerId,usable:p.usable,lowWater,target,capacity,requested,shortfall:Math.max(0,requested-Math.min(requested,eligibleUnassigned))};
   });
   return {plans,eligibleUnassigned,readOnly:true,assignmentAuthorized:false};
  }
