@@ -393,8 +393,11 @@ function register(app,{auth,getContext}){
      productionFollowups:req.user.role==='account_manager'?ProductionFollowup.forAccount(x.ctx.db?.tasks,x.tenant,String(row.id),uid):[],
      timeline:[]};
    });
+   // Account Managers receive only actionable English-language records with a usable phone.
+   // Keep excluded relationships in the owner CRM; this is a workstation visibility filter, not deletion.
+   const managerWorkset=req.user.role==='account_manager'?accounts.filter(a=>a.phoneStatus==='recorded'&&a.preferredContactLanguage==='en'&&!['spanish_callback','callback_assigned'].includes(a.salesQueueState)):accounts;
    res.setHeader('Cache-Control','no-store');
-   return res.json({ok:true,data:{tenantId:x.tenant,accounts,source:ownerView?'AUTHORITATIVE_OWNER_CRM':'AUTHORITATIVE_CRM_ASSIGNMENT',
+   return res.json({ok:true,data:{tenantId:x.tenant,accounts:managerWorkset,source:ownerView?'AUTHORITATIVE_OWNER_CRM':'AUTHORITATIVE_CRM_ASSIGNMENT',
     socialPermissionsNotInferred:true,legacyCallerReadOnly:req.user.role==='caller',phoneHealth:parity.health,...(req.user.role==='account_manager'?{workday:{...require('../enterprise/sbc-am-workday-360.cjs').closeout(accounts,queueDay(activityNow)),provider:require('../enterprise/sbc-am-workday-360.cjs').providerAttempts([...providerById.values()].flat(),{tenant:x.tenant,actorId:uid,accountIds:accounts.map(a=>a.id),day:queueDay(activityNow),now:activityNow,complete:activityComplete&&records.length<5000})}}:{})}});
   }catch{return fail(res,503,'ACCOUNT_PORTFOLIO_MINE_UNAVAILABLE')}
   finally{try{conn?.release()}catch(_){}}
