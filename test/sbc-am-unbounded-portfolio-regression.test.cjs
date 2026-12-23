@@ -18,6 +18,8 @@ test('AM portfolio and owner parity reads exceed the former 500-account ceiling'
 
 test('AM batch replenishment has no arbitrary 450-account portfolio ceiling',()=>{
  assert.doesNotMatch(route,/450-rows\.filter/);
+ assert.doesNotMatch(route,/450\s*-\s*p\.assigned/);
+ assert.match(route,/const capacity=null,requested=p\.usable<lowWater/);
  assert.match(route,/const requested=usable<lowWater\?Math\.max\(0,target-usable\):0/);
  assert.match(route,/const limit=requested/);
 });
@@ -27,4 +29,17 @@ test('AM workstation no longer tells managers their portfolio is capped at 500',
  assert.match(am,/up to 5,000 accounts/i);
  assert.equal(am,browser,'browser bundle must match public source');
  assert.match(html,/My Accounts/);
+});
+
+
+test('AM records left-message and not-interested as distinct manual dispositions',()=>{
+ assert.match(route,/LEFT_MESSAGE/);
+ assert.match(route,/NOT_INTERESTED/);
+ assert.match(route,/outcome==='NOT_INTERESTED'\?'Not Interested'/);
+ assert.match(route,/outcome==='NOT_INTERESTED'\?'NOT_INTERESTED':'CONTACT_RESTRICTED'/);
+ assert.match(am,/LEFT_MESSAGE:'Left message'/);
+ assert.match(am,/NOT_INTERESTED:'Not interested'/);
+ assert.match(html,/<option value="LEFT_MESSAGE">Left message<\/option>/);
+ assert.match(html,/<option value="NOT_INTERESTED">Not interested/);
+ assert.equal(am,browser,'public and browser bundles must remain identical');
 });
