@@ -138,9 +138,9 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal((await call('GET',pre+'/workstation-parity/m1',null,'guest')).status,401);
   const myFirst=await call('GET',pre+'/mine',null,'m1');
   assert.equal(myFirst.status,200);
-  assert.deepEqual(myFirst.data.data.accounts.map(a=>a.id),['c'],'CRM assigned account visible to authenticated manager');
+  assert.deepEqual(myFirst.data.data.accounts.map(a=>a.id),[],'manager sees no lead without a usable phone number');
   assert.equal(myFirst.data.data.source,'AUTHORITATIVE_CRM_ASSIGNMENT');
-  assert.equal(myFirst.data.data.accounts[0].phoneStatus,'missing');
+  assert.equal(myFirst.data.data.accounts.length,0);
   assert.equal((await call('GET',pre+'/mine',null,'other')).status,403);
   const legacyRead=await call('GET',pre+'/mine',null,'legacy');
   assert.equal(legacyRead.status,200);
@@ -176,7 +176,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(rows.find(x=>x.id==='b').assigned_to,'m1','existing customers must retain assigned account manager');
   const assignedMine=await call('GET',pre+'/mine',null,'m1');
   assert.equal(assignedMine.status,200);
-  assert.deepEqual(new Set(assignedMine.data.data.accounts.map(a=>a.id)),new Set(['a','b','c']));
+  assert.deepEqual(assignedMine.data.data.accounts.map(a=>a.id),['a'],'manager sees only English-ready leads with usable phone numbers');
 
   assert.equal(rows.find(x=>x.id==='e').assigned_to,'','DNC must never be assigned by auto batch');
   assert.equal(rows.find(x=>x.id==='d').assigned_to,'','no foreign-tenant records touched');
