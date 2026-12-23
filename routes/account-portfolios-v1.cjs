@@ -121,7 +121,7 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   // Prefer ready prospects; operational research/language/activity flags never hold ownership.
   // Do not infer contact consent or change any source evidence, suppression or routing.
   if(portfolio){
-   if(!['lead','prospect','contacted','qualified','proposal'].includes(st)||STATUS_BLOCKED.has(st)||Routing.hasDnc(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||Revenue.isQaCustomer(c)){hold('CONTACT_RESTRICTED');continue;}
+   if(!['lead','prospect','contacted','qualified','proposal'].includes(st)||STATUS_BLOCKED.has(st)||STATUS_BLOCKED.has(status(c.status))||Routing.hasDnc(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||Revenue.isQaCustomer(c)){hold('CONTACT_RESTRICTED');continue;}
    const logs=history.get(r.id)||[];
    let notes;try{notes=typeof r.account_notes_json==='string'?JSON.parse(r.account_notes_json):r.account_notes_json||[];}catch{notes=null;}
    if((Array.isArray(notes)&&notes.some(n=>n?.outcome==='DO_NOT_CONTACT'))||logs.some(l=>String(l.outcome||'').trim().toLowerCase()==='do not call')){hold('CONTACT_RESTRICTED');continue;}
