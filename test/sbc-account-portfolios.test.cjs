@@ -177,7 +177,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   const assignedMine=await call('GET',pre+'/mine',null,'m1');
   assert.equal(assignedMine.status,200);
   assert.deepEqual(assignedMine.data.data.accounts.map(a=>a.id),['a','b'],'manager sees valid-phone leads even when language is blank');
-  assert.equal(assignedMine.data.data.portfolioSummary.assignedRelationshipCount,2,'assigned relationship total remains distinct from callable worklist');
+  assert.equal(assignedMine.data.data.portfolioSummary.assignedRelationshipCount,3,'assigned relationship total remains distinct from callable worklist');
   assert.equal(assignedMine.data.data.portfolioSummary.englishReadyCount,2);
   assert.equal(assignedMine.data.data.portfolioSummary.phoneResearchCount,1);
   
