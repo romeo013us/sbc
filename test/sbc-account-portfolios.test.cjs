@@ -128,7 +128,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal((await call('GET',pre+'/allocation-preview?tenantId=9',null)).status,400);
   assert.equal((await call('GET',pre+'/allocation-preview?limit=101',null)).status,400);
   const allocation=await call('GET',pre+'/allocation-preview?limit=5',null);
-  assert.equal(allocation.status,200);assert.equal(allocation.data.readOnly,true);assert.equal(allocation.data.plan.executionAllowed,false);assert.equal(allocation.data.plan.totalProposed,0);assert.equal(writes,0);
+  assert.equal(allocation.status,200);assert.equal(allocation.data.readOnly,true);assert.equal(allocation.data.plan.executionAllowed,false);assert.equal(allocation.data.plan.totalProposed,5);assert.equal(allocation.data.plan.totalEligible,8);assert.equal(allocation.data.plan.ownershipOnly,true);assert.equal(writes,0);
   const parity=await call('GET',pre+'/workstation-parity/m1',null);
   assert.equal(parity.status,200);assert.equal(parity.data.data.total,1);
   assert.equal(parity.data.data.accounts[0].status,'CACHE_UNAVAILABLE');
