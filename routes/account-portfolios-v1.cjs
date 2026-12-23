@@ -102,8 +102,20 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
    else coverage.assignedPhoneAligned++;
    const m=managers.get(assigned);if(m){m.currentAccounts++;m.projectedAccounts++;if(r.follow_up&&String(r.follow_up).slice(0,10)<today)m.overdue++;}continue;}
   coverage.unassigned++;
-  const c=cache.get(r.id);
-  if(!c||String(c.assignedTo??c.assigned_to??'')!==assigned||status(c.status)!==st){hold('CRM_RECONCILIATION_REQUIRED');continue;}
+  let c=cache.get(r.id);
+  const cacheAmbiguous=!c&&cache.has(r.id);
+  const cacheAligned=!!c&&String(c.assignedTo??c.assigned_to??'')===assigned&&status(c.status)===st;
+  if(!cacheAligned){
+   // For portfolio ownership, the locked tenant-scoped MySQL row is the
+   // ownership source of truth. A missing/stale in-memory projection must not
+   // strand an otherwise active unowned prospect. Preserve any available
+   // suppression flags from a stale projection; SQL notes and call history
+   // are independently checked below. Duplicate cache identities remain held.
+   if(!portfolio||cacheAmbiguous){hold('CRM_RECONCILIATION_REQUIRED');continue;}
+   c={...(c||{}),id:r.id,tenantId:tid,assignedTo:'',status:st,
+    phone:c?.phone??r.phone,accountNotes:c?.accountNotes??r.account_notes_json,
+    businessName:c?.businessName??r.business_name};
+  }
   if(st==='customer'){hold('EXISTING_CUSTOMER_REVIEW');continue;}
   // Ownership allocation is deliberately separate from contact/working readiness.
   // Prefer ready prospects; operational research/language/activity flags never hold ownership.
