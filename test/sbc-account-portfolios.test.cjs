@@ -35,7 +35,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   return {
    async beginTransaction(){opened=true;},
    async query(sql,params){
-    if(/^SELECT id,assigned_to,status,phone,follow_up,tenant_id(?:,account_notes_json)? FROM sbc_customers/.test(sql))return [working.filter(c=>c.tenant_id===params[0]).slice(0,params[1]),[]];
+    if(/^SELECT id,assigned_to,status,phone,follow_up,tenant_id(?:,account_notes_json)?(?:,business_name,source)? FROM sbc_customers/.test(sql))return [working.filter(c=>c.tenant_id===params[0]).slice(0,params[1]),[]];
     if(sql.startsWith('SELECT COALESCE(assigned_to')) {
      const groups=new Map();
      for(const row of working.filter(c=>c.tenant_id===params[0])){
