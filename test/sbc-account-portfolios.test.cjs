@@ -159,7 +159,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
    const record=base.find(x=>x.id===id);
    cachedCustomers.push({id,tenantId:5,assignedTo:'',status:'Lead',phone:id==='conflicting-phone'?'2025550199':record.phone,verificationStatus:id==='unverified-phone'?'Unverified':'Verified',preferredContactLanguage:id==='spanish-phone'?'es':'en'});
   }
-  cachedCustomers.push({id:'b',tenantId:5,assignedTo:'',status:'Customer'});
+  cachedCustomers.push({id:'b',tenantId:5,assignedTo:'',status:'Customer',phone:base.find(x=>x.id==='b').phone,preferredContactLanguage:''});
   assert.equal((await call('POST',pre+'/assign-batch',{managerId:'m1',amount:1,purpose:'all'})).status,400);
   const first=await call('POST',pre+'/assign-batch',{managerId:'m1',amount:1});
   assert.equal(first.status,200);
@@ -176,11 +176,11 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(rows.find(x=>x.id==='b').assigned_to,'m1','existing customers must retain assigned account manager');
   const assignedMine=await call('GET',pre+'/mine',null,'m1');
   assert.equal(assignedMine.status,200);
-  assert.deepEqual(assignedMine.data.data.accounts.map(a=>a.id),['a'],'manager sees only English-ready leads with usable phone numbers');
+  assert.deepEqual(assignedMine.data.data.accounts.map(a=>a.id),['a','b'],'manager sees valid-phone leads even when language is blank');
   assert.equal(assignedMine.data.data.portfolioSummary.assignedRelationshipCount,2,'assigned relationship total remains distinct from callable worklist');
-  assert.equal(assignedMine.data.data.portfolioSummary.englishReadyCount,1);
+  assert.equal(assignedMine.data.data.portfolioSummary.englishReadyCount,2);
   assert.equal(assignedMine.data.data.portfolioSummary.phoneResearchCount,1);
-  assert.deepEqual(assignedMine.data.data.accounts.map(a=>a.id),['a'],'blank and non-Spanish language must remain visible when phone is valid');
+  
 
   assert.equal(rows.find(x=>x.id==='e').assigned_to,'','DNC must never be assigned by auto batch');
   assert.equal(rows.find(x=>x.id==='d').assigned_to,'','no foreign-tenant records touched');
