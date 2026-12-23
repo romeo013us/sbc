@@ -393,7 +393,7 @@ function register(app,{auth,getContext}){
      productionFollowups:req.user.role==='account_manager'?ProductionFollowup.forAccount(x.ctx.db?.tasks,x.tenant,String(row.id),uid):[],
      timeline:[]};
    });
-   // Account Managers see every usable-phone record except confirmed Spanish contacts and Spanish handoffs.
+   // Account Managers see every usable-phone record except confirmed Spanish contacts and Spanish handoffs. Language blanks are intentionally not a blocker.
    // Keep excluded relationships in the owner CRM; this is a workstation visibility filter, not deletion.
    const managerWorkset=req.user.role==='account_manager'?accounts.filter(a=>a.phoneStatus==='recorded'&&a.preferredContactLanguage!=='es'&&!['spanish_callback','callback_assigned'].includes(a.salesQueueState)):accounts;
    const portfolioSummary=req.user.role==='account_manager'?{assignedRelationshipCount:records.length,englishReadyCount:managerWorkset.length,languageReviewCount:0,phoneResearchCount:accounts.filter(a=>a.phoneStatus==='missing'||a.phoneStatus==='invalid').length,spanishExcludedCount:accounts.filter(a=>a.preferredContactLanguage==='es'||['spanish_callback','callback_assigned'].includes(a.salesQueueState)).length}:null;
