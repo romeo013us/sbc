@@ -54,7 +54,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
       return [[...working.filter(c=>c.tenant_id===params[0]&&c.assigned_to===params[1]&&String(c.status).toLowerCase()!=='deleted')
        .map(c=>({id:c.id,business_name:c.business_name||c.id,phone:c.phone||'',status:c.status,assigned_to:c.assigned_to,follow_up:c.follow_up,tenant_id:c.tenant_id,account_notes_json:c.account_notes_json}))],[]];
     }
-    if(/^SELECT id,assigned_to,status,follow_up,tenant_id,phone(?:,account_notes_json)? FROM sbc_customers/.test(sql)){
+    if(/^SELECT id,assigned_to,status,follow_up,tenant_id,phone(?:,account_notes_json)?(?:,business_name,source)? FROM sbc_customers/.test(sql)){
       return [working.filter(c=>c.tenant_id===params[0]&&!c.assigned_to&&(sql.includes("='customer'")?['customer']:['lead','prospect','contacted']).includes(String(c.status||'').trim().toLowerCase())).sort((a,b)=>a.created_at.localeCompare(b.created_at)).slice(0,params[1]),[]];
     }
     if(sql.startsWith('SELECT id,assigned_to,status,follow_up,tenant_id FROM sbc_customers')){
@@ -187,6 +187,15 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   const second=await call('POST',pre+'/assign-batch',{managerId:'m2',amount:2});
   assert.equal(second.status,200);assert.equal(second.data.assigned,1);assert.equal(second.data.shortfall,1);
   assert.equal(rows.find(x=>x.id==='f').assigned_to,'m2');
+  const bulkRows=Array.from({length:100},(_,i)=>({id:'bulk-'+String(i+1).padStart(3,'0'),tenant_id:5,assigned_to:'',status:'Lead',phone:'305555'+String(1000+i).padStart(4,'0'),business_name:'Bulk Prospect '+i,source:'Lorna — Lead Research',account_notes_json:'[]',created_at:'2026-12-01'}));
+  rows.push(...bulkRows);
+  cachedCustomers.push(...bulkRows.map(r=>({id:r.id,tenantId:5,assignedTo:'',status:'Lead',phone:r.phone,businessName:r.business_name,source:r.source,preferredContactLanguage:''})));
+  const bulk=await call('POST',pre+'/assign-batch',{managerId:'m1',amount:100,purpose:'portfolio'});
+  assert.equal(bulk.status,200);
+  assert.equal(bulk.data.assigned,100,'one owner action must durably assign all 100 requested leads');
+  assert.equal(bulk.data.shortfall,0);
+  assert.equal(new Set(bulk.data.accountIds).size,100);
+  assert.equal(rows.filter(r=>r.id.startsWith('bulk-')&&r.assigned_to==='m1').length,100);
   for(const id of ['unverified-phone','conflicting-phone','cache-missing-phone','spanish-phone'])assert.equal(rows.find(x=>x.id===id).assigned_to,'','automatic allocation must hold '+id);
   const review=await call('POST',pre+'/assign-batch',{managerId:'m2',amount:25,purpose:'prospect_review'});
   assert.equal(review.status,200);assert.equal(review.data.assigned,3);assert.equal(review.data.shortfall,22);
