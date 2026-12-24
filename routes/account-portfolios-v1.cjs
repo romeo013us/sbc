@@ -121,7 +121,8 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   // Prefer ready prospects; operational research/language/activity flags never hold ownership.
   // Do not infer contact consent or change any source evidence, suppression or routing.
   if(portfolio){
-   if(!['lead','prospect','contacted','qualified','proposal'].includes(st)||STATUS_BLOCKED.has(st)||STATUS_BLOCKED.has(status(c.status))||Routing.hasDnc(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||Revenue.isQaCustomer(c)){hold('CONTACT_RESTRICTED');continue;}
+   const sqlQaIdentity={...c,businessName:r.business_name??'',source:r.source??''};
+   if(!['lead','prospect','contacted','qualified','proposal'].includes(st)||STATUS_BLOCKED.has(st)||STATUS_BLOCKED.has(status(c.status))||Routing.hasDnc(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||Revenue.isQaCustomer(c)||Revenue.isQaCustomer(sqlQaIdentity)){hold('CONTACT_RESTRICTED');continue;}
    const logs=history.get(r.id)||[];
    let notes;try{notes=typeof r.account_notes_json==='string'?JSON.parse(r.account_notes_json):r.account_notes_json||[];}catch{notes=null;}
    if((Array.isArray(notes)&&notes.some(n=>n?.outcome==='DO_NOT_CONTACT'))||logs.some(l=>String(l.outcome||'').trim().toLowerCase()==='do not call')){hold('CONTACT_RESTRICTED');continue;}
@@ -744,7 +745,7 @@ function register(app,{auth,getContext}){
        const c=cached.get(String(row.id));
        return c&&Number(c.tenant_id??c.tenantId)===x.tenant&&String(row.status).trim().toLowerCase()==='customer'&&
         String(c.status).trim().toLowerCase()==='customer'&&!String(c.assignedTo??c.assigned_to??'')&&
-        !Routing.hasDnc(c)&&!c.optedOut&&!c.isTestRecord&&!c.test&&!Revenue.isQaCustomer(c);
+        !Routing.hasDnc(c)&&!c.optedOut&&!c.isTestRecord&&!c.test&&!Revenue.isQaCustomer(c)&&!Revenue.isQaCustomer({...c,businessName:row.business_name??'',source:row.source??''});
       }).slice(0,amount);
      }else if(smart){
       const workedIds=await SmartAssignment.loadWorked(conn,candidates,x.tenant,db,smart.excludeWorked);
