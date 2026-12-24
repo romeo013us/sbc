@@ -102,14 +102,27 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
    else coverage.assignedPhoneAligned++;
    const m=managers.get(assigned);if(m){m.currentAccounts++;m.projectedAccounts++;if(r.follow_up&&String(r.follow_up).slice(0,10)<today)m.overdue++;}continue;}
   coverage.unassigned++;
-  const c=cache.get(r.id);
-  if(!c||String(c.assignedTo??c.assigned_to??'')!==assigned||status(c.status)!==st){hold('CRM_RECONCILIATION_REQUIRED');continue;}
+  let c=cache.get(r.id);
+  const cacheAmbiguous=!c&&cache.has(r.id);
+  const cacheAligned=!!c&&String(c.assignedTo??c.assigned_to??'')===assigned&&status(c.status)===st;
+  if(!cacheAligned){
+   // For portfolio ownership, the locked tenant-scoped MySQL row is the
+   // ownership source of truth. A missing/stale in-memory projection must not
+   // strand an otherwise active unowned prospect. Preserve any available
+   // suppression flags from a stale projection; SQL notes and call history
+   // are independently checked below. Duplicate cache identities remain held.
+   if(!portfolio||cacheAmbiguous){hold('CRM_RECONCILIATION_REQUIRED');continue;}
+   c={...(c||{}),id:r.id,tenantId:tid,assignedTo:'',status:STATUS_BLOCKED.has(status(c?.status))?c.status:st,
+    phone:c?.phone??r.phone,accountNotes:c?.accountNotes??r.account_notes_json,
+    businessName:c?.businessName??r.business_name,source:c?.source??r.source};
+  }
   if(st==='customer'){hold('EXISTING_CUSTOMER_REVIEW');continue;}
   // Ownership allocation is deliberately separate from contact/working readiness.
   // Prefer ready prospects; operational research/language/activity flags never hold ownership.
   // Do not infer contact consent or change any source evidence, suppression or routing.
   if(portfolio){
-   if(!['lead','prospect','contacted','qualified','proposal'].includes(st)||STATUS_BLOCKED.has(st)||Routing.hasDnc(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||Revenue.isQaCustomer(c)){hold('CONTACT_RESTRICTED');continue;}
+   const sqlQaIdentity={...c,businessName:r.business_name??'',source:r.source??''};
+   if(!['lead','prospect','contacted','qualified','proposal'].includes(st)||STATUS_BLOCKED.has(st)||STATUS_BLOCKED.has(status(c.status))||Routing.hasDnc(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||Revenue.isQaCustomer(c)||Revenue.isQaCustomer(sqlQaIdentity)){hold('CONTACT_RESTRICTED');continue;}
    const logs=history.get(r.id)||[];
    let notes;try{notes=typeof r.account_notes_json==='string'?JSON.parse(r.account_notes_json):r.account_notes_json||[];}catch{notes=null;}
    if((Array.isArray(notes)&&notes.some(n=>n?.outcome==='DO_NOT_CONTACT'))||logs.some(l=>String(l.outcome||'').trim().toLowerCase()==='do not call')){hold('CONTACT_RESTRICTED');continue;}
@@ -475,9 +488,9 @@ function register(app,{auth,getContext}){
   let conn;
   try{
    conn=await x.ctx.mysqlPool.getConnection();
-   const [rows]=await conn.query('SELECT id,assigned_to,status,phone,follow_up,tenant_id,account_notes_json FROM sbc_customers WHERE tenant_id=? ORDER BY id ASC LIMIT ?',[x.tenant,5001]);
+   const [rows]=await conn.query('SELECT id,assigned_to,status,phone,follow_up,tenant_id,account_notes_json,business_name,source FROM sbc_customers WHERE tenant_id=? ORDER BY id ASC LIMIT ?',[x.tenant,5001]);
    const db=x.ctx.db||{};
-   const plan=planAllocation({rows,customers:db.customers||[],users:db.users||[],callLogs:db.callLogs||[],tenantId:x.tenant,limit:Number(raw)});
+   const plan=planAllocation({rows,customers:db.customers||[],users:db.users||[],callLogs:db.callLogs||[],tenantId:x.tenant,limit:Number(raw),purpose:'portfolio'});
    return res.json({ok:true,readOnly:true,plan});
   }catch{return fail(res,503,'ALLOCATION_PREVIEW_UNAVAILABLE')}
   finally{try{conn?.release()}catch{}}
@@ -717,7 +730,7 @@ function register(app,{auth,getContext}){
      // scan cannot establish a genuine shortfall or a safe allocation.
      const customersOnly=purpose==='relationships';
      const scope=customersOnly?"='customer'":portfolioMode?"IN ('lead','prospect','contacted','qualified','proposal')":"IN ('lead','prospect','contacted')";
-     const [candidates]=await conn.query("SELECT id,assigned_to,status,follow_up,tenant_id,phone,account_notes_json"+(smart?',business_name,industry,address,lead_intelligence_json,created_at':'')+" FROM sbc_customers WHERE tenant_id=? AND (assigned_to IS NULL OR assigned_to='') AND LOWER(TRIM(status)) "+scope+" ORDER BY created_at ASC,id ASC LIMIT ? FOR UPDATE",[x.tenant,5001]);
+     const [candidates]=await conn.query("SELECT id,assigned_to,status,follow_up,tenant_id,phone,account_notes_json,business_name,source"+(smart?',industry,address,lead_intelligence_json,created_at':'')+" FROM sbc_customers WHERE tenant_id=? AND (assigned_to IS NULL OR assigned_to='') AND LOWER(TRIM(status)) "+scope+" ORDER BY created_at ASC,id ASC LIMIT ? FOR UPDATE",[x.tenant,5001]);
      if(!Array.isArray(candidates)||candidates.some(c=>Number(c.tenant_id)!==x.tenant||String(c.assigned_to||'')!==''))throw Error('ACCOUNT_DB_READ_FAILED');
      if(candidates.length>5000)return {status:409,code:'ACCOUNT_SCAN_LIMIT_EXCEEDED'};
      const db=x.ctx.db||{};
@@ -732,7 +745,7 @@ function register(app,{auth,getContext}){
        const c=cached.get(String(row.id));
        return c&&Number(c.tenant_id??c.tenantId)===x.tenant&&String(row.status).trim().toLowerCase()==='customer'&&
         String(c.status).trim().toLowerCase()==='customer'&&!String(c.assignedTo??c.assigned_to??'')&&
-        !Routing.hasDnc(c)&&!c.optedOut&&!c.isTestRecord&&!c.test&&!Revenue.isQaCustomer(c);
+        !Routing.hasDnc(c)&&!c.optedOut&&!c.isTestRecord&&!c.test&&!Revenue.isQaCustomer(c)&&!Revenue.isQaCustomer({...c,businessName:row.business_name??'',source:row.source??''});
       }).slice(0,amount);
      }else if(smart){
       const workedIds=await SmartAssignment.loadWorked(conn,candidates,x.tenant,db,smart.excludeWorked);

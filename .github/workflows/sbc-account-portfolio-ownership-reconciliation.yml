@@ -1,0 +1,23 @@
+name: SBC Account Portfolio Ownership Reconciliation
+on:
+  pull_request:
+    paths:
+      - 'routes/account-portfolios-v1.cjs'
+      - 'scripts/account-portfolio-ownership-reconciliation.test.cjs'
+      - '.github/workflows/sbc-account-portfolio-ownership-reconciliation.yml'
+  push:
+    branches: [a-sbc-master]
+    paths:
+      - 'routes/account-portfolios-v1.cjs'
+      - 'scripts/account-portfolio-ownership-reconciliation.test.cjs'
+      - '.github/workflows/sbc-account-portfolio-ownership-reconciliation.yml'
+jobs:
+  ownership-reconciliation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check routes/account-portfolios-v1.cjs
+      - run: node --test scripts/account-portfolio-ownership-reconciliation.test.cjs

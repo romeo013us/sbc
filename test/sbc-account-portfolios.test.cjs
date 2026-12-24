@@ -26,7 +26,9 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   {id:'unverified-phone',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550103',created_at:'2026-09-03'},
   {id:'conflicting-phone',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550104',created_at:'2026-09-04'},
   {id:'cache-missing-phone',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550105',created_at:'2026-09-05'},
-  {id:'spanish-phone',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550106',created_at:'2026-09-06'}
+  {id:'spanish-phone',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550106',created_at:'2026-09-06'},
+  {id:'qa-name-stale-cache',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550110',business_name:'SBC SYSTEM TEST — portfolio fixture',source:'Ordinary import',created_at:'2026-09-07'},
+  {id:'qa-source-stale-cache',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550111',business_name:'Ordinary business',source:'SBC V6.6 Full-Cycle Test',created_at:'2026-09-08'}
  );
  const cachedCustomers=[];
  let rows=structuredClone(base),events=[],writes=0,recovery=false,badAudit=false;
@@ -35,7 +37,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   return {
    async beginTransaction(){opened=true;},
    async query(sql,params){
-    if(/^SELECT id,assigned_to,status,phone,follow_up,tenant_id(?:,account_notes_json)? FROM sbc_customers/.test(sql))return [working.filter(c=>c.tenant_id===params[0]).slice(0,params[1]),[]];
+    if(/^SELECT id,assigned_to,status,phone,follow_up,tenant_id(?:,account_notes_json)?(?:,business_name,source)? FROM sbc_customers/.test(sql))return [working.filter(c=>c.tenant_id===params[0]).slice(0,params[1]),[]];
     if(sql.startsWith('SELECT COALESCE(assigned_to')) {
      const groups=new Map();
      for(const row of working.filter(c=>c.tenant_id===params[0])){
@@ -54,7 +56,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
       return [[...working.filter(c=>c.tenant_id===params[0]&&c.assigned_to===params[1]&&String(c.status).toLowerCase()!=='deleted')
        .map(c=>({id:c.id,business_name:c.business_name||c.id,phone:c.phone||'',status:c.status,assigned_to:c.assigned_to,follow_up:c.follow_up,tenant_id:c.tenant_id,account_notes_json:c.account_notes_json}))],[]];
     }
-    if(/^SELECT id,assigned_to,status,follow_up,tenant_id,phone(?:,account_notes_json)? FROM sbc_customers/.test(sql)){
+    if(/^SELECT id,assigned_to,status,follow_up,tenant_id,phone(?:,account_notes_json)?(?:,business_name,source)? FROM sbc_customers/.test(sql)){
       return [working.filter(c=>c.tenant_id===params[0]&&!c.assigned_to&&(sql.includes("='customer'")?['customer']:['lead','prospect','contacted']).includes(String(c.status||'').trim().toLowerCase())).sort((a,b)=>a.created_at.localeCompare(b.created_at)).slice(0,params[1]),[]];
     }
     if(sql.startsWith('SELECT id,assigned_to,status,follow_up,tenant_id FROM sbc_customers')){
@@ -128,7 +130,9 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal((await call('GET',pre+'/allocation-preview?tenantId=9',null)).status,400);
   assert.equal((await call('GET',pre+'/allocation-preview?limit=101',null)).status,400);
   const allocation=await call('GET',pre+'/allocation-preview?limit=5',null);
-  assert.equal(allocation.status,200);assert.equal(allocation.data.readOnly,true);assert.equal(allocation.data.plan.executionAllowed,false);assert.equal(allocation.data.plan.totalProposed,0);assert.equal(writes,0);
+  assert.equal(allocation.status,200);assert.equal(allocation.data.readOnly,true);assert.equal(allocation.data.plan.executionAllowed,false);assert.equal(allocation.data.plan.totalProposed,5);assert.equal(allocation.data.plan.totalEligible,8);assert.equal(allocation.data.plan.ownershipOnly,true);assert.equal(writes,0);
+  assert.equal(allocation.data.plan.holds.CONTACT_RESTRICTED,3,'SQL QA identity overrides ordinary stale cache identity');
+  assert.equal(allocation.data.plan.managers.flatMap(m=>m.accountIds).some(id=>id.startsWith('qa-')),false);
   const parity=await call('GET',pre+'/workstation-parity/m1',null);
   assert.equal(parity.status,200);assert.equal(parity.data.data.total,1);
   assert.equal(parity.data.data.accounts[0].status,'CACHE_UNAVAILABLE');
@@ -159,6 +163,8 @@ test('owner assigns batches, customer relationship persists, transfers are audit
    const record=base.find(x=>x.id===id);
    cachedCustomers.push({id,tenantId:5,assignedTo:'',status:'Lead',phone:id==='conflicting-phone'?'2025550199':record.phone,verificationStatus:id==='unverified-phone'?'Unverified':'Verified',preferredContactLanguage:id==='spanish-phone'?'es':'en'});
   }
+  cachedCustomers.push({id:'qa-name-stale-cache',tenantId:5,assignedTo:'',status:'Lead',phone:'2025550110',businessName:'Ordinary cached business',source:'Ordinary cached import',preferredContactLanguage:'en'});
+  cachedCustomers.push({id:'qa-source-stale-cache',tenantId:5,assignedTo:'',status:'Lead',phone:'2025550111',businessName:'Ordinary cached business',source:'Ordinary cached import',preferredContactLanguage:'en'});
   cachedCustomers.push({id:'b',tenantId:5,assignedTo:'',status:'Customer',phone:base.find(x=>x.id==='b').phone,preferredContactLanguage:''});
   assert.equal((await call('POST',pre+'/assign-batch',{managerId:'m1',amount:1,purpose:'all'})).status,400);
   const first=await call('POST',pre+'/assign-batch',{managerId:'m1',amount:1});
@@ -187,19 +193,26 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   const second=await call('POST',pre+'/assign-batch',{managerId:'m2',amount:2});
   assert.equal(second.status,200);assert.equal(second.data.assigned,1);assert.equal(second.data.shortfall,1);
   assert.equal(rows.find(x=>x.id==='f').assigned_to,'m2');
-  for(const id of ['unverified-phone','conflicting-phone','cache-missing-phone','spanish-phone'])assert.equal(rows.find(x=>x.id===id).assigned_to,'','automatic allocation must hold '+id);
   const review=await call('POST',pre+'/assign-batch',{managerId:'m2',amount:25,purpose:'prospect_review'});
-  assert.equal(review.status,200);assert.equal(review.data.assigned,3);assert.equal(review.data.shortfall,22);
-  assert.deepEqual(review.data.accountIds,['unverified-phone','spanish-phone','conflicting-phone']);
-  assert.equal(review.data.ownershipOnly,true);assert.equal(review.data.salesReady,0);assert.equal(review.data.reviewRequired,3);
-  assert.deepEqual(review.data.reviewBreakdown,{RESEARCH_UNVERIFIED:1,SPANISH_QUEUE:1,PHONE_CONFLICT:1});
+  assert.equal(review.status,200);assert.equal(review.data.assigned,6);assert.equal(review.data.shortfall,19);
+  assert.deepEqual(review.data.accountIds,['cache-missing-phone','unverified-phone','spanish-phone','conflicting-phone','invalid-phone','missing-phone']);
+  assert.equal(rows.find(x=>x.id==='qa-name-stale-cache').assigned_to,'','portfolio batch must honor durable SQL QA name marker despite stale cache');
+  assert.equal(rows.find(x=>x.id==='qa-source-stale-cache').assigned_to,'','portfolio batch must honor durable SQL QA source marker despite stale cache');
+  assert.equal(review.data.ownershipOnly,true);assert.equal(review.data.salesReady,0);assert.equal(review.data.reviewRequired,6);
+  assert.equal(Object.values(review.data.reviewBreakdown).reduce((sum,count)=>sum+count,0),6);
+  assert.equal(review.data.reviewBreakdown.PHONE_MISSING,1);
+  assert.equal(review.data.reviewBreakdown.PHONE_INVALID,1);
   assert.equal(review.data.contactAuthorized,false);
   assert.equal(cachedCustomers.find(x=>x.id==='unverified-phone').verificationStatus,'Unverified');
   assert.equal(rows.find(x=>x.id==='conflicting-phone').assigned_to,'m2');
   assert.equal(rows.find(x=>x.id==='spanish-phone').assigned_to,'m2');
   assert(events.some(x=>x.customerId==='unverified-phone'&&x.purpose==='prospect_review'));
-  const explicitResearch=await call('POST',pre+'/assign-batch',{managerId:'m2',accountIds:['missing-phone']});
-  assert.equal(explicitResearch.status,200);assert.equal(rows.find(x=>x.id==='missing-phone').assigned_to,'m2','explicit owner assignment remains possible');
+  // The review batch already assigned missing-phone above. Use a separate
+  // newly discovered record to prove explicit owner assignment remains available.
+  rows.push({id:'explicit-owner-only',tenant_id:5,assigned_to:'',status:'Lead',phone:'',follow_up:null,created_at:'2026-12-20'});
+  const explicitResearch=await call('POST',pre+'/assign-batch',{managerId:'m2',accountIds:['explicit-owner-only']});
+  assert.equal(explicitResearch.status,200);assert.equal(rows.find(x=>x.id==='explicit-owner-only').assigned_to,'m2','explicit owner assignment remains possible');
+  assert.equal(rows.find(x=>x.id==='missing-phone').assigned_to,'m2','review batch already assigned missing-phone');
   assert.equal((await call('POST',pre+'/assign-batch',{managerId:'m2',accountIds:['a']})).status,409,'no silent account stealing');
   assert.equal((await call('POST',pre+'/c/transfer',{managerId:'m2',expectedManagerId:'bad',reason:'Owner reassignment after review'})).status,409);
   const tr=await call('POST',pre+'/c/transfer',{managerId:'m2',expectedManagerId:'m1',reason:'Customer requests a new dedicated account manager'});
@@ -388,6 +401,23 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.notEqual((await call('POST',path,{action:'accept_delegate',commitmentId},'m2')).status,200);
   const accepted=await call('POST',path,{action:'accept_delegate',commitmentId},'m1');assert.equal(accepted.status,200,JSON.stringify(accepted.data));assert.equal(accepted.data.work.state,'DELEGATE_ACCEPTED');
   assert.equal(rows.find(x=>x.id===delegatedId).assigned_to,'m2');
+
+   // Run the isolated 100-lead owner batch last so it cannot contaminate earlier prospect-review fixtures.
+  const bulkRows=Array.from({length:100},(_,i)=>({id:'bulk-'+String(i+1).padStart(3,'0'),tenant_id:5,assigned_to:'',status:'Lead',phone:'305555'+String(1000+i).padStart(4,'0'),business_name:'Bulk Prospect '+i,source:'Lorna — Lead Research',account_notes_json:'[]',created_at:'2026-12-01'}));
+  rows.push(...bulkRows);
+  cachedCustomers.push(...bulkRows.map(r=>({id:r.id,tenantId:5,assignedTo:'',status:'Lead',phone:r.phone,businessName:r.business_name,source:r.source,preferredContactLanguage:''})));
+  // These review-only records may already have portfolio owners from earlier
+  // owner-first assignment in this same test. The 100-lead request must not
+  // silently transfer or reassign them to m1.
+  const preBulkOwners=new Map(rows.filter(r=>['unverified-phone','conflicting-phone','cache-missing-phone','spanish-phone'].includes(r.id)).map(r=>[r.id,r.assigned_to||'']));
+  const bulk=await call('POST',pre+'/assign-batch',{managerId:'m1',amount:100,purpose:'portfolio'});
+  assert.equal(bulk.status,200);
+  assert.equal(bulk.data.assigned,100,'one owner action must durably assign all 100 requested leads');
+  assert.equal(bulk.data.shortfall,0);
+  assert.equal(new Set(bulk.data.accountIds).size,100);
+  assert.equal(rows.filter(r=>r.id.startsWith('bulk-')&&r.assigned_to==='m1').length,100);
+  for(const [id,ownerBefore] of preBulkOwners)assert.equal(rows.find(x=>x.id===id).assigned_to||'',ownerBefore,'100-lead batch must not transfer an existing owner: '+id);
+  assert(!bulk.data.accountIds.some(id=>preBulkOwners.has(id)),'100-lead batch must not include already-owned review records');
   const acceptedQueue=await call('GET',pre+'/followup-queue',null,'m1');assert.equal(acceptedQueue.data.data.delegatedCallbacks.find(x=>x.id===delegatedId).state,'DELEGATE_ACCEPTED');
   assert.equal((await call('POST',path,{action:'revoke_delegate',commitmentId},'m1')).status,403);
   assert.equal((await call('POST',path,{action:'revoke_delegate',commitmentId})).status,200);
