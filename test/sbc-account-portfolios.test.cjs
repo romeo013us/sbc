@@ -196,6 +196,8 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   const review=await call('POST',pre+'/assign-batch',{managerId:'m2',amount:25,purpose:'prospect_review'});
   assert.equal(review.status,200);assert.equal(review.data.assigned,6);assert.equal(review.data.shortfall,19);
   assert.deepEqual(review.data.accountIds,['cache-missing-phone','unverified-phone','spanish-phone','conflicting-phone','invalid-phone','missing-phone']);
+  assert.equal(rows.find(x=>x.id==='qa-name-stale-cache').assigned_to,'','portfolio batch must honor durable SQL QA name marker despite stale cache');
+  assert.equal(rows.find(x=>x.id==='qa-source-stale-cache').assigned_to,'','portfolio batch must honor durable SQL QA source marker despite stale cache');
   assert.equal(review.data.ownershipOnly,true);assert.equal(review.data.salesReady,0);assert.equal(review.data.reviewRequired,6);
   assert.equal(Object.values(review.data.reviewBreakdown).reduce((sum,count)=>sum+count,0),6);
   assert.equal(review.data.reviewBreakdown.PHONE_MISSING,1);
