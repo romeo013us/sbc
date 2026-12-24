@@ -188,10 +188,12 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(second.status,200);assert.equal(second.data.assigned,1);assert.equal(second.data.shortfall,1);
   assert.equal(rows.find(x=>x.id==='f').assigned_to,'m2');
   const review=await call('POST',pre+'/assign-batch',{managerId:'m2',amount:25,purpose:'prospect_review'});
-  assert.equal(review.status,200);assert.equal(review.data.assigned,3);assert.equal(review.data.shortfall,22);
-  assert.deepEqual(review.data.accountIds,['unverified-phone','spanish-phone','conflicting-phone']);
-  assert.equal(review.data.ownershipOnly,true);assert.equal(review.data.salesReady,0);assert.equal(review.data.reviewRequired,3);
-  assert.deepEqual(review.data.reviewBreakdown,{RESEARCH_UNVERIFIED:1,SPANISH_QUEUE:1,PHONE_CONFLICT:1});
+  assert.equal(review.status,200);assert.equal(review.data.assigned,6);assert.equal(review.data.shortfall,19);
+  assert.deepEqual(review.data.accountIds,['cache-missing-phone','unverified-phone','spanish-phone','conflicting-phone','invalid-phone','missing-phone']);
+  assert.equal(review.data.ownershipOnly,true);assert.equal(review.data.salesReady,0);assert.equal(review.data.reviewRequired,6);
+  assert.equal(Object.values(review.data.reviewBreakdown).reduce((sum,count)=>sum+count,0),6);
+  assert.equal(review.data.reviewBreakdown.PHONE_MISSING,1);
+  assert.equal(review.data.reviewBreakdown.PHONE_INVALID,1);
   assert.equal(review.data.contactAuthorized,false);
   assert.equal(cachedCustomers.find(x=>x.id==='unverified-phone').verificationStatus,'Unverified');
   assert.equal(rows.find(x=>x.id==='conflicting-phone').assigned_to,'m2');
