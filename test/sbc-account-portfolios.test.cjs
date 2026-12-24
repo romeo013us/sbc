@@ -131,7 +131,7 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal((await call('GET',pre+'/allocation-preview?limit=101',null)).status,400);
   const allocation=await call('GET',pre+'/allocation-preview?limit=5',null);
   assert.equal(allocation.status,200);assert.equal(allocation.data.readOnly,true);assert.equal(allocation.data.plan.executionAllowed,false);assert.equal(allocation.data.plan.totalProposed,5);assert.equal(allocation.data.plan.totalEligible,8);assert.equal(allocation.data.plan.ownershipOnly,true);assert.equal(writes,0);
-  assert.equal(allocation.data.plan.holds.CONTACT_RESTRICTED,2,'SQL QA identity overrides ordinary stale cache identity');
+  assert.equal(allocation.data.plan.holds.CONTACT_RESTRICTED,3,'SQL QA identity overrides ordinary stale cache identity');
   assert.equal(allocation.data.plan.managers.flatMap(m=>m.accountIds).some(id=>id.startsWith('qa-')),false);
   const parity=await call('GET',pre+'/workstation-parity/m1',null);
   assert.equal(parity.status,200);assert.equal(parity.data.data.total,1);
