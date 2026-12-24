@@ -199,8 +199,12 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal(rows.find(x=>x.id==='conflicting-phone').assigned_to,'m2');
   assert.equal(rows.find(x=>x.id==='spanish-phone').assigned_to,'m2');
   assert(events.some(x=>x.customerId==='unverified-phone'&&x.purpose==='prospect_review'));
-  const explicitResearch=await call('POST',pre+'/assign-batch',{managerId:'m2',accountIds:['missing-phone']});
-  assert.equal(explicitResearch.status,200);assert.equal(rows.find(x=>x.id==='missing-phone').assigned_to,'m2','explicit owner assignment remains possible');
+  // The review batch already assigned missing-phone above. Use a separate
+  // newly discovered record to prove explicit owner assignment remains available.
+  rows.push({id:'explicit-owner-only',tenant_id:5,assigned_to:'',status:'Lead',phone:'',follow_up:null,created_at:'2026-12-20'});
+  const explicitResearch=await call('POST',pre+'/assign-batch',{managerId:'m2',accountIds:['explicit-owner-only']});
+  assert.equal(explicitResearch.status,200);assert.equal(rows.find(x=>x.id==='explicit-owner-only').assigned_to,'m2','explicit owner assignment remains possible');
+  assert.equal(rows.find(x=>x.id==='missing-phone').assigned_to,'m2','review batch already assigned missing-phone');
   assert.equal((await call('POST',pre+'/assign-batch',{managerId:'m2',accountIds:['a']})).status,409,'no silent account stealing');
   assert.equal((await call('POST',pre+'/c/transfer',{managerId:'m2',expectedManagerId:'bad',reason:'Owner reassignment after review'})).status,409);
   const tr=await call('POST',pre+'/c/transfer',{managerId:'m2',expectedManagerId:'m1',reason:'Customer requests a new dedicated account manager'});
