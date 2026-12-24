@@ -108,7 +108,7 @@ test('ownership-first fills 100-prospect request despite language, phone, resear
  const pool={async getConnection(){const work=structuredClone(rows),audit=[];return {
    async beginTransaction(){},async rollback(){rollbacks++},async commit(){rows=work;events.push(...audit);commits++},release(){},
    async query(sql,p){
-    if(sql.startsWith('SELECT id,assigned_to,status,follow_up,tenant_id,phone,account_notes_json FROM sbc_customers')){
+    if(sql.startsWith('SELECT id,assigned_to,status,follow_up,tenant_id,phone,account_notes_json')){
      assert.match(sql,/qualified.*proposal/);
      return [work.filter(r=>r.tenant_id===p[0]&&!r.assigned_to&&['lead','prospect','contacted','qualified','proposal'].includes(r.status.toLowerCase()))];
     }
