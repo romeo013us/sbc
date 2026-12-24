@@ -26,7 +26,9 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   {id:'unverified-phone',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550103',created_at:'2026-09-03'},
   {id:'conflicting-phone',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550104',created_at:'2026-09-04'},
   {id:'cache-missing-phone',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550105',created_at:'2026-09-05'},
-  {id:'spanish-phone',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550106',created_at:'2026-09-06'}
+  {id:'spanish-phone',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550106',created_at:'2026-09-06'},
+  {id:'qa-name-stale-cache',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550110',business_name:'SBC SYSTEM TEST — portfolio fixture',source:'Ordinary import',created_at:'2026-09-07'},
+  {id:'qa-source-stale-cache',tenant_id:5,assigned_to:'',status:'Lead',phone:'2025550111',business_name:'Ordinary business',source:'SBC V6.6 Full-Cycle Test',created_at:'2026-09-08'}
  );
  const cachedCustomers=[];
  let rows=structuredClone(base),events=[],writes=0,recovery=false,badAudit=false;
@@ -129,6 +131,8 @@ test('owner assigns batches, customer relationship persists, transfers are audit
   assert.equal((await call('GET',pre+'/allocation-preview?limit=101',null)).status,400);
   const allocation=await call('GET',pre+'/allocation-preview?limit=5',null);
   assert.equal(allocation.status,200);assert.equal(allocation.data.readOnly,true);assert.equal(allocation.data.plan.executionAllowed,false);assert.equal(allocation.data.plan.totalProposed,5);assert.equal(allocation.data.plan.totalEligible,8);assert.equal(allocation.data.plan.ownershipOnly,true);assert.equal(writes,0);
+  assert.equal(allocation.data.plan.holds.CONTACT_RESTRICTED,2,'SQL QA identity overrides ordinary stale cache identity');
+  assert.equal(allocation.data.plan.managers.flatMap(m=>m.accountIds).some(id=>id.startsWith('qa-')),false);
   const parity=await call('GET',pre+'/workstation-parity/m1',null);
   assert.equal(parity.status,200);assert.equal(parity.data.data.total,1);
   assert.equal(parity.data.data.accounts[0].status,'CACHE_UNAVAILABLE');
@@ -159,6 +163,8 @@ test('owner assigns batches, customer relationship persists, transfers are audit
    const record=base.find(x=>x.id===id);
    cachedCustomers.push({id,tenantId:5,assignedTo:'',status:'Lead',phone:id==='conflicting-phone'?'2025550199':record.phone,verificationStatus:id==='unverified-phone'?'Unverified':'Verified',preferredContactLanguage:id==='spanish-phone'?'es':'en'});
   }
+  cachedCustomers.push({id:'qa-name-stale-cache',tenantId:5,assignedTo:'',status:'Lead',phone:'2025550110',businessName:'Ordinary cached business',source:'Ordinary cached import',preferredContactLanguage:'en'});
+  cachedCustomers.push({id:'qa-source-stale-cache',tenantId:5,assignedTo:'',status:'Lead',phone:'2025550111',businessName:'Ordinary cached business',source:'Ordinary cached import',preferredContactLanguage:'en'});
   cachedCustomers.push({id:'b',tenantId:5,assignedTo:'',status:'Customer',phone:base.find(x=>x.id==='b').phone,preferredContactLanguage:''});
   assert.equal((await call('POST',pre+'/assign-batch',{managerId:'m1',amount:1,purpose:'all'})).status,400);
   const first=await call('POST',pre+'/assign-batch',{managerId:'m1',amount:1});
