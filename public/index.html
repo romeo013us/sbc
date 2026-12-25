@@ -286,6 +286,19 @@ body[data-workspace-role="account_manager"] .sbc-am-support-details{border:1px s
 body[data-workspace-role="account_manager"] .sbc-am-support-details>summary{padding:13px 16px;color:#d8e6f8;font-size:12px;font-weight:850;cursor:pointer}
 body[data-workspace-role="account_manager"] .sbc-am-support-details[open]>summary{border-bottom:1px solid rgba(145,174,215,.16);color:#ffb36d}
 body[data-workspace-role="account_manager"] .sbc-am-support-details>section{margin:12px}
+
+body[data-workspace-role="account_manager"] .sbc-am-account-row{display:grid;gap:12px;padding:17px;border:1px solid rgba(145,174,215,.2);border-radius:15px;background:radial-gradient(ellipse at 100% 0,rgba(39,132,255,.12),transparent 42%),linear-gradient(145deg,#14253b,#0e1c30);box-shadow:0 9px 24px rgba(0,0,0,.14)}
+body[data-workspace-role="account_manager"] .sbc-am-row-top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+body[data-workspace-role="account_manager"] .sbc-am-row-business h3{margin:0;color:#fff;font-size:16px;letter-spacing:-.025em}
+body[data-workspace-role="account_manager"] .sbc-am-row-contact{margin:5px 0 0;color:#d3e0f1;font-size:11px}
+body[data-workspace-role="account_manager"] .sbc-am-row-address{margin:4px 0 0;color:#9eb5d1;font-size:10px;line-height:1.45;overflow-wrap:anywhere}
+body[data-workspace-role="account_manager"] .sbc-am-account-row .status{flex:0 0 auto;padding:5px 9px;border:1px solid rgba(255,173,91,.3);border-radius:999px;background:rgba(255,138,36,.09);color:#ffd2a5;font-size:10px;font-weight:850}
+body[data-workspace-role="account_manager"] .sbc-am-row-phone{display:flex;align-items:center;gap:9px;padding:9px 11px;border-radius:10px;background:rgba(4,13,25,.45)}
+body[data-workspace-role="account_manager"] .sbc-am-row-phone span{color:#ffb36d;font-size:9px;font-weight:900;letter-spacing:.12em}
+body[data-workspace-role="account_manager"] .sbc-am-row-phone strong{color:#f3f7ff;font-size:12px}
+body[data-workspace-role="account_manager"] .sbc-am-account-row .sbc-am-activity-detail{padding-top:2px}
+body[data-workspace-role="account_manager"] .sbc-am-account-row>[data-action],body[data-workspace-role="account_manager"] .sbc-am-account-row .button{justify-self:start}
+@media(max-width:560px){body[data-workspace-role="account_manager"] .sbc-am-row-top{flex-direction:column}body[data-workspace-role="account_manager"] .sbc-am-account-row .status{align-self:flex-start}}
 </style></head><body>
 <div id="toast" class="toast"></div>
 <div id="login" class="login-screen"><div class="login-card"><img class="brand-logo login-logo" src="/assets/sbc-logo.jpg" alt="Successful By Choice"><div class="eyebrow">SUCCESSFUL BY CHOICE</div><h1 data-sbc-en="Business Command Center" data-sbc-fil="Command Center ng Negosyo">Business Command Center</h1><p class="sbc-brand-promise">We build new businesses. We fix old businesses. And we help businesses find business.</p><p>Private operating system for SBC sales, customers, quotes, payments, print orders and renewals.</p><form id="loginForm"><label>Username<input id="loginUsername" autocomplete="username" value="owner" required placeholder="owner"></label><label>Password<input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Enter your SBC password"></label><button data-sbc-en="Sign in" data-sbc-fil="Mag-sign in" class="btn primary wide">Sign in</button><div id="loginError" class="form-error"></div></form></div></div>
