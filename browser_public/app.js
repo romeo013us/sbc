@@ -887,7 +887,7 @@ function customers(){
  const projectionCount=list.filter(x=>x?._recoveryProjection).length;
  const authoritativeCount=list.filter(x=>!x?._recoveryProjection).length;
  const caller=state.me?.role==='caller';
- customerRenderOffset=0;customerFilteredRows=list;
+ customerRenderOffset=0;customerFilteredRows=list;customerScope='all';
  const active=list.filter(isActiveSalesLead).length;
  const customersCount=list.filter(x=>x.status==='Customer').length;
  const overdue=list.filter(x=>x.followUp&&x.followUp<today()).length;
