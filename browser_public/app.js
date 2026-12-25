@@ -895,7 +895,7 @@ function customers(){
  <section class="sbc-crm-owner" data-sbc-crm-workspace="owner" aria-label="Leads and accounts workspace">
   <header class="sbc-crm-owner-hero">
    <div><p class="sbc-crm-eyebrow">SUCCESSFUL BY CHOICE · RELATIONSHIP CRM</p><h2>Leads &amp; Accounts</h2><p>Every business relationship, every next step, one clear place to work.</p></div>
-   <div class="sbc-crm-owner-actions">${caller?'':'<button class="btn primary" type="button" onclick="newCustomer()">＋ New Lead</button>'}${state.me?.role==='owner'?'<button class="btn ghost" type="button" onclick="importClientFindr()">Import Leads</button>':''}</div>
+   <div class="sbc-crm-owner-actions">${caller||recovery?'':'<button class="btn primary" type="button" onclick="newCustomer()">＋ New Lead</button>'}${state.me?.role==='owner'&&!recovery?'<button class="btn ghost" type="button" onclick="importClientFindr()">Import Leads</button>':''}</div>
   </header>
   <div class="sbc-crm-owner-stats">
    <article><span>CRM records</span><strong>${list.length}</strong><small>Loaded records</small></article>
@@ -916,7 +916,7 @@ function customers(){
     </div></details>
    </div>
    <div class="sbc-crm-list-head"><div><strong>Business relationships</strong><p id="customerResultsMeta" role="status" aria-live="polite">Showing first ${Math.min(list.length,CUSTOMER_RENDER_LIMIT)} of ${list.length} loaded records</p></div>
-    ${caller?'':'<div class="sbc-crm-bulk"><label><input type="checkbox" id="selectAllCustomers"> Select visible</label><button class="btn danger small" id="deleteSelectedCustomers" disabled onclick="deleteSelectedCustomers()">Delete selected (0)</button></div>'}
+    ${caller||recovery?'':'<div class="sbc-crm-bulk"><label><input type="checkbox" id="selectAllCustomers"> Select visible</label><button class="btn danger small" id="deleteSelectedCustomers" disabled onclick="deleteSelectedCustomers()">Delete selected (0)</button></div>'}
    </div>
    <div id="customerRows" class="sbc-crm-card-grid">${customerRows(list)}</div>
    <button type="button" class="btn ghost sbc-crm-load-more" id="customerLoadMore" ${list.length<=CUSTOMER_RENDER_LIMIT?'hidden':''}>Load more relationships</button>
