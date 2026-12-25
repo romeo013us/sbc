@@ -7,6 +7,7 @@
     "p0:fix-and-verify": "node scripts/p0-unified-ops.cjs",
     "test:p0:unified": "node --test test/p0-unified-ops.test.cjs",
     "test:am:release-guardian": "node --test test/sbc-am-release-guardian-v1.test.cjs",
+    "test:am:language-eligibility": "node --test test/sbc-am-language-eligibility-v1.test.cjs",
     "test:am:employee-exceptions": "node --test test/sbc-am-employee-exceptions-v1.test.cjs",
     "test:am:revenue-reconciliation": "node --test test/sbc-am-revenue-reconciliation-v1.test.cjs",
     "test:am:square-readback": "node --test test/sbc-am-square-readback-v1.test.cjs",
