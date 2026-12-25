@@ -123,6 +123,7 @@ test('AM English workspace hides confirmed Spanish handoffs while keeping blank 
  assert.match(js,/amEnglishWorkspaceAccounts\(state\.accounts\)/);
  assert.doesNotMatch(js,/spanish:'Spanish-language handoffs'/);
  assert.doesNotMatch(js,/language:'Language review'/);
+ assert.doesNotMatch(js,/LANGUAGE_REVIEW/,'AM UI must not expose language research as a blocker or handoff');
  assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM language visibility mirror');
 });
 
