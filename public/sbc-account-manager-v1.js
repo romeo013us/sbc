@@ -1035,7 +1035,7 @@ function pipelineLane(a){
  function isSpanishAssignedAccount(account){
   const language=String(account?.preferredContactLanguage??account?.preferred_contact_language??'').trim().toLowerCase().replace(/_/g,'-');
   const queue=String(account?.salesQueueState??account?.sales_queue_state??'').trim().toLowerCase();
-  return language==='es'||language.startsWith('es-')||language==='spanish'||language.startsWith('spanish ')||language==='español'||language.startsWith('español ')||account?.callQueueReason==='SPANISH_HANDOFF'||['spanish_callback','callback_assigned'].includes(queue);
+  return language==='es'||language.startsWith('es-')||language==='spanish'||language.startsWith('spanish ')||language.startsWith('spanish-')||language==='español'||language.startsWith('español ')||language.startsWith('español-')||language==='espanol'||language.startsWith('espanol ')||language.startsWith('espanol-')||account?.callQueueReason==='SPANISH_HANDOFF'||['spanish_callback','callback_assigned'].includes(queue);
  }
  function amEnglishWorkspaceAccounts(accounts){return Array.isArray(accounts)?accounts.filter(account=>!isSpanishAssignedAccount(account)):[];}
  function remainingBatch(accounts){
