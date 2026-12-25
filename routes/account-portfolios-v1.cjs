@@ -217,7 +217,7 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   if(!['lead','prospect','contacted','qualified'].includes(st)||Routing.hasDnc(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||Revenue.isQaCustomer(c))return held('CONTACT_RESTRICTED');
   const phone=SBCVoicePreflightV2.phone(row.phone);
   if(!phone||phone!==SBCVoicePreflightV2.phone(c.phone))return held('PHONE_RESEARCH_REQUIRED');
-  if(c.preferredContactLanguage!=='en'||c.salesLanguageReviewPending===true){if(!ownershipReview||!['en','','unknown'].includes(String(c.preferredContactLanguage||'').trim().toLowerCase()))return held('LANGUAGE_REVIEW');}
+  // AM work-queue visibility is language-simple by owner policy: confirmed Spanish is routed separately; blank and every non-Spanish value remain eligible. Language research is not a calling blocker.
   if(c.researchRejected===true||(!ownershipReview&&!['Verified','Sales Ready'].includes(String(c.verificationStatus||''))))return held('RESEARCH_UNVERIFIED');
   if(Date.parse(c.websiteSalesBadNumberUntil||'')>now)return held('PHONE_RESEARCH_REQUIRED');
   let notes=[];try{notes=typeof row.account_notes_json==='string'?JSON.parse(row.account_notes_json):row.account_notes_json||[];}catch{return held('INTERACTION_EVIDENCE_UNREADABLE');}
