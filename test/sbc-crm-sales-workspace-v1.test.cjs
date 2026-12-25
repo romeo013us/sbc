@@ -17,6 +17,9 @@ test('owner CRM lead list is a responsive relationship workspace, not a wide dat
  assert.match(view,/customerSearch/);
  assert.match(view,/customerStatus/);
  assert.match(view,/customerTemperature/);
+ assert.match(view,/<details class="sbc-crm-bulk-tools">/);
+ assert.match(view,/selectAllCustomers/);
+ assert.match(view,/deleteSelectedCustomers/);
  assert.ok(view.includes('<option>Proposal</option>'));
  assert.match(view,/data-crm-scope="assigned"/);
  assert.match(view,/data-crm-scope="followups"/);
