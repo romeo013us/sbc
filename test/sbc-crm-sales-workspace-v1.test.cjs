@@ -17,6 +17,8 @@ test('owner CRM lead list is a responsive relationship workspace, not a wide dat
  assert.match(view,/customerSearch/);
  assert.match(view,/customerStatus/);
  assert.match(view,/customerTemperature/);
+ assert.match(view,/data-crm-scope="assigned"/);
+ assert.match(view,/data-crm-scope="followups"/);
  assert.doesNotMatch(view,/<table class="table">/);
  const rowStart=app.indexOf('function customerRows(');
  const rowEnd=app.indexOf('function isActiveSalesLead(',rowStart);
