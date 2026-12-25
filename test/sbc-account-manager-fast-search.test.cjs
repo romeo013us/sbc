@@ -117,6 +117,6 @@ test('pagination reaches later assigned records, bounds rendering and resets for
 
  test('account cards display recorded outcomes and next actions without opening a customer',()=>{
  const h=harness([{id:'c1',businessName:'Worked account',status:'Lead',activity:{complete:true,last:{day:'2026-12-15',outcome:'No answer',source:'manager'}},callQueueReason:'LANGUAGE_REVIEW'},{id:'c2',businessName:'Fresh account',activity:{complete:true,last:null}},{id:'c3',businessName:'Unknown account'}]);
- h.render();assert.match(h.nodes.accountGrid.innerHTML,/No answer/);assert.match(h.nodes.accountGrid.innerHTML,/Verify language/);assert.match(h.nodes.accountGrid.innerHTML,/Not worked · no record/);assert.match(h.nodes.accountGrid.innerHTML,/History unverified/);
+ h.render();assert.match(h.nodes.accountGrid.innerHTML,/No answer/);assert.doesNotMatch(h.nodes.accountGrid.innerHTML,/Verify language/,'blank language must not create a research blocker');assert.match(h.nodes.accountGrid.innerHTML,/Review next step/);assert.match(h.nodes.accountGrid.innerHTML,/Not worked · no record/);assert.match(h.nodes.accountGrid.innerHTML,/History unverified/);
  h.nodes.sbcAccountSearch.value='No answer';h.render();assert.match(h.nodes.accountGrid.innerHTML,/Worked account/);assert.doesNotMatch(h.nodes.accountGrid.innerHTML,/Fresh account/);
  });
