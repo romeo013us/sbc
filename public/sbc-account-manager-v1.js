@@ -1033,9 +1033,9 @@ function pipelineLane(a){
  const batchRoot='/api/v6606/crm/account-portfolios';
  let batchPending=null,batchBusy=false,pendingBatchReturns=new Set(),batchStatus='Fresh batches are assigned by the owner.';
  function isSpanishAssignedAccount(account){
-  const language=String(account?.preferredContactLanguage??account?.preferred_contact_language??'').trim().toLowerCase();
+  const language=String(account?.preferredContactLanguage??account?.preferred_contact_language??'').trim().toLowerCase().replace(/_/g,'-');
   const queue=String(account?.salesQueueState??account?.sales_queue_state??'').trim().toLowerCase();
-  return language==='es'||language.startsWith('es-')||language==='spanish'||language.startsWith('spanish ')||account?.callQueueReason==='SPANISH_HANDOFF'||['spanish_callback','callback_assigned'].includes(queue);
+  return language==='es'||language.startsWith('es-')||language==='spanish'||language.startsWith('spanish ')||language==='español'||language.startsWith('español ')||account?.callQueueReason==='SPANISH_HANDOFF'||['spanish_callback','callback_assigned'].includes(queue);
  }
  function amEnglishWorkspaceAccounts(accounts){return Array.isArray(accounts)?accounts.filter(account=>!isSpanishAssignedAccount(account)):[];}
  function remainingBatch(accounts){
