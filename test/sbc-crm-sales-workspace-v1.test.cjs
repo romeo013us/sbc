@@ -1,0 +1,40 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.resolve(__dirname,'..');
+const read=p=>fs.readFileSync(path.join(root,p),'utf8');
+
+test('owner CRM lead list is a responsive relationship workspace, not a wide data table',()=>{
+ const app=read('public/app.js');
+ const start=app.indexOf('function customers(){');
+ const end=app.indexOf('function isActiveSalesLead(',start);
+ assert.ok(start>=0&&end>start);
+ const view=app.slice(start,end);
+ assert.match(view,/data-sbc-crm-workspace="owner"/);
+ assert.match(view,/id="customerRows"[^>]*class="[^"]*sbc-crm-card-grid/);
+ assert.match(view,/customerSearch/);
+ assert.match(view,/customerStatus/);
+ assert.match(view,/customerTemperature/);
+ assert.doesNotMatch(view,/<table class="table">/);
+ const rowStart=app.indexOf('function customerRows(');
+ const rowEnd=app.indexOf('function isActiveSalesLead(',rowStart);
+ assert.match(app.slice(rowStart,rowEnd),/class="sbc-crm-card"/);
+ assert.match(app.slice(rowStart,rowEnd),/openCustomer360Safe/);
+ assert.equal(app,read('browser_public/app.js'),'owner bundle mirror');
+});
+
+test('AM sales desk visual layer preserves existing account, call and profile behavior',()=>{
+ const html=read('public/sbc-account-manager-v1.html');
+ const css=read('public/sbc-account-manager-v1.css');
+ assert.match(html,/sbc-crm-sales-workspace-v1\.css/);
+ assert.match(css,/data-sbc-am-sales-desk/);
+ assert.match(html,/id="view-today"/);
+ assert.match(html,/id="view-accounts"/);
+ assert.match(html,/id="view-calls"/);
+ assert.match(html,/id="accountDetail"/);
+ assert.match(html,/id="sbcAmIndependentPhoneHost"/);
+ assert.equal(html,read('browser_public/sbc-account-manager-v1.html'),'AM HTML mirror');
+ assert.equal(css,read('browser_public/sbc-account-manager-v1.css'),'AM CSS mirror');
+});
