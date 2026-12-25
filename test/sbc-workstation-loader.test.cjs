@@ -120,7 +120,7 @@ test('owner portfolio launcher loads actual module once, denies nonowners and re
  assert(stub,'owner portfolio compatibility launcher must exist');
  const requests=[],modals=[],buttons=new Map(),notices=[];let pending;
  const state={me:null,data:{users:[],customers:[{id:'fixture',businessName:'Fixture Co'}]}};
- const window={state,location:{hash:''},addEventListener(){},toast:m=>notices.push(m),openModal:(...args)=>modals.push(args)};
+ const window={state,location:{hash:''},addEventListener(){},setInterval:()=>1,clearInterval(){},toast:m=>notices.push(m),openModal:(...args)=>modals.push(args)};
  const nav={appendChild(b){buttons.set(b.id,b)}};
  const document={readyState:'complete',getElementById:id=>buttons.get(id),querySelector:()=>nav,
   createElement:()=>({addEventListener(){},setAttribute(){},removeAttribute(){},focus(){},remove(){}}),
