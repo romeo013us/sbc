@@ -409,11 +409,12 @@ function bindFollowup360(){
     count.textContent='Pipeline layout preview · no customer data';fc.textContent='Explore the queue filters above';
    }else{board.textContent=msg;list.textContent=msg;count.textContent='';fc.textContent='';}return;
   }
-  const m=amWorkspaceModel(state.accounts,miamiToday());
+  const visibleAccounts=amEnglishWorkspaceAccounts(state.accounts);
+  const m=amWorkspaceModel(visibleAccounts,miamiToday());
   const stat=(label,value)=>'<article><div class="muted">'+escapeHtml(label)+'</div><p class="sbc-am-pro-stat">'+escapeHtml(value)+'</p></article>';
   const next=m.overdue[0]||m.today[0];
-  const activity=accountActivityModel(state.accounts,miamiToday());
-  const work=workdayEvidence(state.accounts,miamiToday());
+  const activity=accountActivityModel(visibleAccounts,miamiToday());
+  const work=workdayEvidence(visibleAccounts,miamiToday());
   summary.innerHTML='<div class="sbc-am-sales-desk-intro"><div><p class="eyebrow">YOUR SALES DESK · TODAY</p><h3>Make the next business conversation count.</h3><p>Start with due follow-ups, work the ready queue, and record every outcome against the relationship.</p></div><button type="button" class="button" data-am-go="calls">Open call center</button></div>'+
    '<div class="sbc-am-pro-grid sbc-am-sales-desk-stats">'+stat('Assigned relationships',m.total)+stat('Ready to call',work.ready)+stat('Due today',m.today.length)+stat('Overdue',m.overdue.length)+stat('Existing customers',m.customers)+'</div>'+
    '<section class="sbc-am-next-action"><div><span class="eyebrow">NEXT BEST ACTION</span><h3>'+(next?escapeHtml(next.businessName||'Assigned business'):'No overdue callback is due')+'</h3><p>'+(next?escapeHtml(next.followUp?'Follow-up date: '+String(next.followUp).slice(0,10):'Open the relationship and decide the next step.'):'Review your ready-to-call queue for the next opportunity.')+'</p></div>'+(next?'<button type="button" class="button" data-am-open="'+escapeHtml(next.id)+'">Open relationship</button>':'<button type="button" class="button" data-am-go="accounts">Open my accounts</button>')+'</section>'+
@@ -861,7 +862,7 @@ function pipelineLane(a){
   if(queueView!=='accounts'||state.portfolioStatus!=='verified'){if(host){host.hidden=true;host.replaceChildren();}return null;}
   if(!host){host=document.createElement('section');host.id='sbcAmAccountActivity360';host.className='panel';host.setAttribute('aria-label','Account Activity 360');grid.before(host);}
   host.hidden=false;
-  const groups=accountActivityModel(state.accounts,miamiToday());
+  const groups=accountActivityModel(amEnglishWorkspaceAccounts(state.accounts),miamiToday());
   host.innerHTML='<div class="sbc-am-accounts-head"><div><p class="eyebrow">MY ACCOUNTS · RELATIONSHIP WORKLIST</p><h3>Choose the next business to move forward.</h3><p>'+escapeHtml(miamiToday())+' · '+groups.worked.length+' of '+groups.all.length+' relationships have recorded work.</p></div><div class="sbc-am-accounts-snapshot"><strong>'+groups.all.length+'</strong><span>Assigned relationships</span></div></div><div class="controls sbc-am-activity-filters" role="group" aria-label="Filter assigned accounts">'+Object.entries(activityLabels).map(([key,label])=>'<button type="button" class="button '+(activityFilter===key?'':'secondary')+'" aria-pressed="'+(activityFilter===key)+'" data-activity-filter="'+key+'">'+escapeHtml(label)+' · '+groups[key].length+'</button>').join('')+'</div><details class="sbc-am-batch-tools"><summary>Lead supply &amp; portfolio maintenance</summary>'+batchControlMarkup()+'</details>';  bindBatchControls(host);host.querySelectorAll('[data-activity-filter]').forEach(button=>button.onclick=()=>{if(!Object.hasOwn(groups,button.dataset.activityFilter))return;activityFilter=button.dataset.activityFilter;apexIndex=0;renderAccountGrid();host.querySelector('[aria-pressed="true"]')?.focus();});
   return groups;
  }
@@ -896,7 +897,7 @@ function pipelineLane(a){
   if(source==='provider'&&(!activity.lastCall||iso>=activity.lastCall.at))activity.lastCall=record;
   account.activity=activity;
  }
- const recoveryLabels={ready:'Ready for call review',scheduled:'Future callbacks',worked:'Worked today',spanish:'Spanish-language handoffs',phone:'Phone research needed',language:'Language review',research:'Research verification needed',restricted:'Restricted · do not contact',review:'Other internal review'};
+ const recoveryLabels={ready:'Ready for call review',scheduled:'Future callbacks',worked:'Worked today',phone:'Phone research needed',research:'Research verification needed',restricted:'Restricted · do not contact',review:'Other internal review'};
  let recoveryFilter='ready';
  function renderCallQueueRecovery(queueView){
   const grid=$('accountGrid');if(!grid)return null;
@@ -905,9 +906,10 @@ function pipelineLane(a){
   if(!visible){if(host){host.hidden=true;host.replaceChildren();}return null;}
   if(!host){host=document.createElement('section');host.id='sbcCallQueueRecovery360';host.className='panel';host.setAttribute('aria-label','Call Queue Recovery 360');grid.before(host);}
   host.hidden=false;
-  const report=window.SBCCallCommand?.queueRecovery?.(state.accounts);
+  const visibleAccounts=amEnglishWorkspaceAccounts(state.accounts);
+  const report=window.SBCCallCommand?.queueRecovery?.(visibleAccounts);
   if(!report){host.textContent='Call queue diagnostics unavailable. Refresh the verified workspace.';return null;}
-  report.groups.worked=accountActivityModel(state.accounts,miamiToday()).today;
+  report.groups.worked=accountActivityModel(visibleAccounts,miamiToday()).today;
   host.innerHTML='<div class="sbc-am-call-queue-head"><div><p class="eyebrow">CALL CENTER · LIVE WORK QUEUE</p><h3>Work the next eligible relationship.</h3><p><strong>'+remainingBatch(state.accounts).length+' remaining</strong> · '+report.groups.ready.length+' ready for call review. Review eligibility is not permission to place a call; live call permission is still checked by the call console.</p></div><div class="sbc-am-call-queue-count"><strong>'+report.groups.ready.length+'</strong><span>Ready now</span></div></div><label class="sbc-am-call-filter" for="sbcCallRecoveryFilter">Work queue</label><select id="sbcCallRecoveryFilter">'+Object.entries(recoveryLabels).map(([k,label])=>'<option value="'+k+'"'+(recoveryFilter===k?' selected':'')+'>'+escapeHtml(label)+' · '+report.groups[k].length+'</option>').join('')+'</select><p class="muted">'+(recoveryFilter==='ready'?'Open a call console to verify live readiness and provider status.':'Internal review only. Resolve the recorded reason through the existing account workflow; do not call from a held queue.')+'</p>'+batchControlMarkup();bindBatchControls(host);
   $('sbcCallRecoveryFilter').onchange=e=>{if(window.SBCCallCommandLiveV3?.isBusy()){e.target.value=recoveryFilter;return;}if(!Object.hasOwn(recoveryLabels,e.target.value))return;recoveryFilter=e.target.value;apexIndex=0;renderAccountGrid();$('sbcCallRecoveryFilter')?.focus();};
   return report;
@@ -920,23 +922,24 @@ function pipelineLane(a){
    $('sbcAccountCount').textContent='Exploration mode · live records are not loaded.';
    $('accountGrid').innerHTML='<article class="account-card"><h3>Example workflow · no customer record</h3><p>After clearance, select an assigned account to review its contact, conversation history, next action, quotation and delivery. You can practice those steps in Academy 360.</p></article>';return;
   }
+  const visibleAccounts=amEnglishWorkspaceAccounts(state.accounts);
   const term=String($('sbcAccountSearch')?.value||'').trim().toLowerCase();
   const queueView=state.view==='account'?accountOrigin:state.view;
   const recovery=renderCallQueueRecovery(queueView),heldQueue=Boolean(recovery&&recoveryFilter!=='ready');
   const activityGroups=renderAccountActivityFilters(queueView);
-  const source=queueView==='calls'?(recovery?recovery.groups[recoveryFilter]:(window.SBCCallCommand?.reviewQueue(state.accounts)||[])):(activityGroups?.[activityFilter]||state.accounts);
+  const source=queueView==='calls'?(recovery?recovery.groups[recoveryFilter]:(window.SBCCallCommand?.reviewQueue(visibleAccounts)||[])):(activityGroups?.[activityFilter]||visibleAccounts);
   const matches=source.filter(a=>!term||
-   [a.businessName,a.contactName,a.phone,a.id,a.city,a.status,a.activity?.last?.outcome,a.activity?.lastCall?.outcome,a.callQueueReason].some(v=>String(v??'').toLowerCase().includes(term)));
+   [a.businessName,a.contactName,a.phone,a.email,a.id,a.address,a.city,a.state,a.zip,a.status,a.activity?.last?.outcome,a.activity?.lastCall?.outcome,a.callQueueReason].some(v=>String(v??'').toLowerCase().includes(term)));
   const page=apexPage(matches,apexIndex,10),shown=page.rows,count=matches.length,spanish=state.lang==='es';apexIndex=page.index;
   if(pager&&state.portfolioStatus==='verified'&&page.total>1){pager.hidden=false;$('sbcApexPrev').disabled=page.index===0;$('sbcApexNext').disabled=page.index>=page.total-1;$('sbcApexPageStatus').textContent=(spanish?'Página ':'Page ')+(page.index+1)+' / '+page.total+' · '+count+' loaded matches';}
   if(state.portfolioStatus!=='verified'){
    $('sbcAccountCount').textContent=state.portfolioStatus==='pending'?'Checking assigned accounts…':'Account list temporarily unavailable or authorization unverified.';
    $('accountGrid').innerHTML='<p class="empty">Account records are not currently verified. This does not mean your portfolio is empty. Retry after access is restored.</p>';return;
   }
-  if(state.accounts.length===0){
-   const summary=state.portfolioSummary||{},assigned=Number(summary.assignedRelationshipCount||0),phone=Number(summary.phoneResearchCount||0);
-   $('sbcAccountCount').textContent=assigned?`${assigned} assigned relationships · 0 English-ready accounts`:'No assigned relationships.';
-   $('accountGrid').innerHTML='<p class="empty">'+(assigned?`Your CRM assignments are still recorded (${assigned}). No contacts currently meet the active call-readiness checks. Blank and non-Spanish language values are not blockers; confirmed Spanish follows its separate queue. ${phone} need phone research. Existing records remain in the owner CRM; the pending fresh-lead request is separate from your assigned relationships.`:'No accounts have been assigned to your authenticated session. No sample customer data is displayed.')+'</p>';
+  if(visibleAccounts.length===0){
+   const summary=state.portfolioSummary||{},assigned=Number(summary.assignedRelationshipCount||0),phone=Number(summary.phoneResearchCount||0),hiddenSpanish=state.accounts.length;
+   $('sbcAccountCount').textContent=hiddenSpanish?`${hiddenSpanish} Spanish-language relationship(s) routed separately`:'No assigned relationships.';
+   $('accountGrid').innerHTML='<p class="empty">'+(hiddenSpanish?`${hiddenSpanish} confirmed Spanish-language relationship(s) are routed separately and are not shown in this English workspace. Your English and unclassified relationships remain visible when assigned.`:assigned?`Your CRM assignments are still recorded (${assigned}). No contacts currently meet the active call-readiness checks. Blank and non-Spanish language values are not blockers. ${phone} need phone research. Existing records remain in the owner CRM; the pending fresh-lead request is separate from your assigned relationships.`:'No accounts have been assigned to your authenticated session. No sample customer data is displayed.')+'</p>';
    return;
   }
   $('sbcAccountCount').textContent=term?
@@ -1027,6 +1030,12 @@ function pipelineLane(a){
 // Owner-controlled batch supply; no automatic assignment from the workstation.
  const batchRoot='/api/v6606/crm/account-portfolios';
  let batchPending=null,batchBusy=false,pendingBatchReturns=new Set(),batchStatus='Fresh batches are assigned by the owner.';
+ function isSpanishAssignedAccount(account){
+  const language=String(account?.preferredContactLanguage??account?.preferred_contact_language??'').trim().toLowerCase();
+  const queue=String(account?.salesQueueState??account?.sales_queue_state??'').trim().toLowerCase();
+  return language==='es'||language.startsWith('es-')||language==='spanish'||language.startsWith('spanish ')||account?.callQueueReason==='SPANISH_HANDOFF'||['spanish_callback','callback_assigned'].includes(queue);
+ }
+ function amEnglishWorkspaceAccounts(accounts){return Array.isArray(accounts)?accounts.filter(account=>!isSpanishAssignedAccount(account)):[];}
  function remainingBatch(accounts){
   if(state.role==='owner')return accounts||[];
   return (window.SBCCallCommand?.assignedNavigationQueue?.(accounts)||[]).filter(x=>!x.batchHandled&&!(x.activity?.last?.byAssignedManager===true&&x.activity.last.day===miamiToday()));
@@ -1080,7 +1089,8 @@ function pipelineLane(a){
  }
  function renderBatchMetrics(){
   if(!$('metrics'))return;
-  $('metrics').innerHTML=[['Remaining calls',remainingBatch(state.accounts).length],['Assigned relationships / leads',state.accounts.length],['Scheduled callbacks',state.accounts.filter(x=>x.followUp).length],['Contact restricted',state.accounts.filter(x=>x.doNotContact).length]].map(([label,v])=>'<div class="metric"><strong>'+escapeHtml(v)+'</strong><small>'+escapeHtml(label)+'</small></div>').join('');
+  const visible=amEnglishWorkspaceAccounts(state.accounts);
+  $('metrics').innerHTML=[['Remaining calls',remainingBatch(visible).length],['Assigned relationships / leads',visible.length],['Scheduled callbacks',visible.filter(x=>x.followUp).length],['Contact restricted',visible.filter(x=>x.doNotContact).length]].map(([label,v])=>'<div class="metric"><strong>'+escapeHtml(v)+'</strong><small>'+escapeHtml(label)+'</small></div>').join('');
  }
 let workspaceLoad=null,handoffRead=0,socialRead=0,workspaceRetryAt=0;
 async function load(){
