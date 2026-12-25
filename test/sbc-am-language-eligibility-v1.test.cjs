@@ -39,3 +39,11 @@ test('DNC and invalid phone protections remain in force regardless of language',
  const invalid=fixture('fr');
  assert.equal(queueEvidence({...invalid.row,phone:'123'},invalid.customer,[],5,now).reason,'PHONE_RESEARCH_REQUIRED');
 });
+
+test('Spanish language variants remain excluded from the English AM queue',()=>{
+ for(const language of ['es-MX','es_ES','Spanish','español']){
+  const {row,customer}=fixture(language);
+  const result=queueEvidence(row,customer,[],5,now);
+  assert.deepEqual(result,{eligible:false,reason:'ROUTING_HOLD'},language);
+ }
+});
