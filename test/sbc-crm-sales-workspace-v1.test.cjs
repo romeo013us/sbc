@@ -125,3 +125,13 @@ test('AM English workspace hides confirmed Spanish handoffs while keeping blank 
  assert.doesNotMatch(js,/language:'Language review'/);
  assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM language visibility mirror');
 });
+
+test('Spanish handoffs cannot be opened through a direct AM account link',()=>{
+ const js=read('public/sbc-account-manager-v1.js');
+ const start=js.indexOf('function openAccount('),end=js.indexOf('function ',start+20);
+ const open=js.slice(start,end);
+ assert.match(open,/isSpanishAssignedAccount\(a\)/);
+ assert.match(open,/not available in the English workspace/);
+ assert.match(js,/const visibleAccounts=amEnglishWorkspaceAccounts\(state\.accounts\)/);
+ assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM direct-link guard mirror');
+});
