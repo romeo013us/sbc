@@ -28,7 +28,7 @@ test('AM call eligibility ignores pending language research when language is bla
 
 test('confirmed Spanish and Spanish callback queue remain excluded from the English AM queue',()=>{
  const spanish=fixture('es');
- assert.deepEqual(queueEvidence(spanish.row,spanish.customer,[],5,now),{eligible:false,reason:'LANGUAGE_REVIEW'});
+ assert.deepEqual(queueEvidence(spanish.row,spanish.customer,[],5,now),{eligible:false,reason:'ROUTING_HOLD'});
  const callback=fixture('',{salesQueueState:'spanish_callback'});
  assert.deepEqual(queueEvidence(callback.row,callback.customer,[],5,now),{eligible:false,reason:'ROUTING_HOLD'});
 });
