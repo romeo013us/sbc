@@ -140,3 +140,9 @@ body[data-workspace-role="account_manager"] .sbc-am-row-phone strong{color:#f3f7
 body[data-workspace-role="account_manager"] .sbc-am-account-row .sbc-am-activity-detail{padding-top:2px}
 body[data-workspace-role="account_manager"] .sbc-am-account-row>[data-action],body[data-workspace-role="account_manager"] .sbc-am-account-row .button{justify-self:start}
 @media(max-width:560px){body[data-workspace-role="account_manager"] .sbc-am-row-top{flex-direction:column}body[data-workspace-role="account_manager"] .sbc-am-account-row .status{align-self:flex-start}}
+
+.sbc-crm-bulk-tools{justify-self:end;max-width:100%;padding:7px 10px;border:1px solid rgba(255,138,36,.25);border-radius:11px;background:rgba(255,138,36,.055)}
+.sbc-crm-bulk-tools>summary{color:#ffbd82;font-size:10px;font-weight:850;cursor:pointer;list-style:none}
+.sbc-crm-bulk-tools>summary::-webkit-details-marker{display:none}
+.sbc-crm-bulk-tools[open] .sbc-crm-bulk{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:9px}
+.sbc-crm-bulk-tools .sbc-crm-bulk label{color:#c8d8ee;font-size:10px}
