@@ -38,3 +38,16 @@ test('AM sales desk visual layer preserves existing account, call and profile be
  assert.equal(html,read('browser_public/sbc-account-manager-v1.html'),'AM HTML mirror');
  assert.equal(css,read('browser_public/sbc-account-manager-v1.css'),'AM CSS mirror');
 });
+
+test('AM My Day is a prioritized sales desk rather than stacked diagnostic dashboards',()=>{
+ const js=read('public/sbc-account-manager-v1.js');
+ const start=js.indexOf(' function renderProfessionalWorkspace(){');
+ const end=js.indexOf(' function renderProductPlaybook(',start);
+ assert.ok(start>=0&&end>start);
+ const renderer=js.slice(start,end);
+ assert.match(renderer,/sbc-am-sales-desk-intro/);
+ assert.match(renderer,/NEXT BEST ACTION/);
+ assert.match(renderer,/Ready to call/);
+ assert.doesNotMatch(renderer,/Lead Recovery 360|Sales Performance 360|End-of-day Intelligence 360|Integrated automation audit/);
+ assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM renderer mirror');
+});
