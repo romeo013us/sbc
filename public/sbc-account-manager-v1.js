@@ -1202,7 +1202,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
   updatePlay();
  }
 
- function openAccount(id){if(window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before opening another account.',true);return;}const a=state.accounts.find(x=>String(x.id)===String(id));if(!a||state.portfolioStatus!=='verified')return;id=a.id;
+ function openAccount(id){if(window.SBCCallCommandLiveV3?.isBusy()){message('End the active call before opening another account.',true);return;}const a=state.accounts.find(x=>String(x.id)===String(id));if(!a||state.portfolioStatus!=='verified')return;if(isSpanishAssignedAccount(a)){state.selected=null;setAccountLocation(null);if(state.view==='account')page(accountOrigin);message('This relationship is routed separately and is not available in the English workspace.');return;}id=a.id;
   if($('sbcManagerOutcomeForm')?.dataset.saving==='yes'){message('Finish saving the current outcome before switching accounts.',true);return;}
   if(!preserveQuickDraft()){message('The current unsaved outcome could not be preserved. Stay on this account.',true);return;}
   if(state.view!=='account'){accountOrigin=state.view==='calls'?'calls':state.view==='accounts'?'accounts':accountOrigin;accountQueueScroll=window.scrollY||0;}
