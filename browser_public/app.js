@@ -903,6 +903,7 @@ function customers(){
    <article><span>Customers</span><strong>${customersCount}</strong><small>Existing customer relationships</small></article>
    <article><span>Overdue follow-ups</span><strong>${overdue}</strong><small>Next actions requiring attention</small></article>
   </div>
+  <nav class="sbc-crm-view-tabs" aria-label="CRM saved views"><button type="button" data-crm-scope="all" aria-pressed="true">All relationships</button><button type="button" data-crm-scope="leads" aria-pressed="false">Active leads</button><button type="button" data-crm-scope="assigned" aria-pressed="false">Assigned</button><button type="button" data-crm-scope="unassigned" aria-pressed="false">Unassigned</button><button type="button" data-crm-scope="followups" aria-pressed="false">Follow-ups due</button><button type="button" data-crm-scope="customers" aria-pressed="false">Customers</button></nav>
   <section class="sbc-crm-owner-panel">
    <div class="sbc-crm-owner-toolbar">
     <label class="sbc-crm-search"><span>Search the CRM</span><input id="customerSearch" type="search" placeholder="Business, contact, phone, email, website or CRM ID…" autocomplete="off"></label>
@@ -924,7 +925,7 @@ function customers(){
   ${recovery?'':'<p class="sbc-crm-footnote">CRM data is preserved in the existing system. Opening a business shows its full Customer 360 record, notes, activity, orders and authorized actions.</p>'}
  </section>`;
 }
-let customerRenderOffset=0,customerFilteredRows=[];
+let customerRenderOffset=0,customerFilteredRows=[],customerScope='all';
 const CUSTOMER_RENDER_LIMIT=50;
 function customerRows(list){
  const caller=state.me?.role==='caller';
@@ -1184,6 +1185,12 @@ function bindView(){const portalQuick=$('#portalCustomerQuickList');if(portalQui
     const qCreator=creator?.value.trim().toLowerCase()||'';
     const f=from?.value||'',t=to?.value||'';
     const filtered=(state.data.customers||[]).filter(c=>{
+      const assigned=String(c.assignedTo??c.assigned_to??'').trim();
+      if(customerScope==='leads'&&!isActiveSalesLead(c))return false;
+      if(customerScope==='assigned'&&!assigned)return false;
+      if(customerScope==='unassigned'&&assigned)return false;
+      if(customerScope==='followups'&&(!c.followUp||String(c.followUp).slice(0,10)>today()))return false;
+      if(customerScope==='customers'&&c.status!=='Customer')return false;
       if(cst.value&&c.status!==cst.value)return false;
       if(ct?.value&&c.leadTemperature!==ct.value)return false;
       if(qCreator&&!String(sbcCrmRecordCreator(c)).toLowerCase().includes(qCreator))return false;
@@ -1202,7 +1209,7 @@ function bindView(){const portalQuick=$('#portalCustomerQuickList');if(portalQui
     const more=$('#customerLoadMore');if(more)more.hidden=filtered.length<=CUSTOMER_RENDER_LIMIT;bindCustomerSelection();
   };
   cs.oninput=run;cst.onchange=run;if(ct)ct.onchange=run;
-  if(creator)creator.oninput=run;if(from)from.onchange=run;if(to)to.onchange=run;if(sort)sort.onchange=run;const more=$('#customerLoadMore');if(more)more.onclick=()=>{if(customerRenderOffset+CUSTOMER_RENDER_LIMIT>=customerFilteredRows.length)return;customerRenderOffset+=CUSTOMER_RENDER_LIMIT;const target=$('#customerRows');if(target)target.innerHTML=customerRows(customerFilteredRows);more.hidden=customerRenderOffset+CUSTOMER_RENDER_LIMIT>=customerFilteredRows.length;const meta=$('#customerResultsMeta');if(meta)meta.textContent='Showing '+Math.min(customerRenderOffset+CUSTOMER_RENDER_LIMIT,customerFilteredRows.length)+' of '+customerFilteredRows.length+' matching loaded CRM records';bindCustomerSelection();};
+  if(creator)creator.oninput=run;if(from)from.onchange=run;if(to)to.onchange=run;if(sort)sort.onchange=run;$('[data-crm-scope]').forEach(button=>button.onclick=()=>{customerScope=button.dataset.crmScope||'all';$('[data-crm-scope]').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));run();});const more=$('#customerLoadMore');if(more)more.onclick=()=>{if(customerRenderOffset+CUSTOMER_RENDER_LIMIT>=customerFilteredRows.length)return;customerRenderOffset+=CUSTOMER_RENDER_LIMIT;const target=$('#customerRows');if(target)target.innerHTML=customerRows(customerFilteredRows);more.hidden=customerRenderOffset+CUSTOMER_RENDER_LIMIT>=customerFilteredRows.length;const meta=$('#customerResultsMeta');if(meta)meta.textContent='Showing '+Math.min(customerRenderOffset+CUSTOMER_RENDER_LIMIT,customerFilteredRows.length)+' of '+customerFilteredRows.length+' matching loaded CRM records';bindCustomerSelection();};
 }const qs=$('#quoteSearch'),qst=$('#quoteStatus');if(qs){const run=()=>{$('#quoteRows').innerHTML=quoteRows(state.data.quotes.filter(q=>(!qst.value||q.status===qst.value)&&(`${q.quoteNumber} ${q.customerName}`).toLowerCase().includes(qs.value.toLowerCase())))};qs.oninput=run;qst.onchange=run}const os=$('#orderSearch'),ost=$('#orderStatus');if(os){const run=()=>{$('#orderRows').innerHTML=orderRows(state.data.orders.filter(o=>(!ost.value||o.status===ost.value)&&(`${o.customerName} ${o.product}`).toLowerCase().includes(os.value.toLowerCase())))};os.oninput=run;ost.onchange=run}const sf=$('#settingsForm');if(sf)sf.onsubmit=async e=>{e.preventDefault();const p=Object.fromEntries(new FormData(sf).entries());p.taxRate=Number(p.taxRate||0);p.automationEnabled=Boolean(sf.elements.automationEnabled?.checked);try{await api('/api/settings',{method:'PUT',body:JSON.stringify(p)});await load();toast('Business profile saved')}catch(x){toast(x.message)}}}
 // V55.10.1 navigation hardening: use the canonical V9 router when present.
 // Bind directly to each sidebar item so a later global click handler cannot strand navigation.
