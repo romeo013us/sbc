@@ -907,7 +907,7 @@ function customers(){
   <section class="sbc-crm-owner-panel">
    <div class="sbc-crm-owner-toolbar">
     <label class="sbc-crm-search"><span>Search the CRM</span><input id="customerSearch" type="search" placeholder="Business, contact, phone, email, website or CRM ID…" autocomplete="off"></label>
-    <label><span>Status</span><select id="customerStatus"><option value="">All statuses</option><option>Lead</option><option>Contacted</option><option>Qualified</option><option>Customer</option><option>Lost</option></select></label>
+    <label><span>Status</span><select id="customerStatus"><option value="">All statuses</option><option>Lead</option><option>Contacted</option><option>Qualified</option><option>Proposal</option><option>Customer</option><option>Lost</option></select></label>
     <label><span>Priority</span><select id="customerTemperature"><option value="">All priorities</option><option value="Hot">Hot</option><option value="Warm">Warm</option><option value="Cold">Cold</option></select></label>
     <details class="sbc-crm-more-filters"><summary>More filters</summary><div class="sbc-crm-filter-popover">
      <label>Source / owner<input id="customerCreator" placeholder="Added by / source…"></label>
