@@ -935,11 +935,12 @@ function customerRows(list){
   const name=esc(c.businessName||c.contactName||'Business name not recorded');
   const status=projected?'Needs verification':String(c.status||'Lead');
   const contact=[c.contactName,c.phone,c.email].filter(Boolean).map(esc).join(' · ')||'Contact details not recorded';
-  const meta=[c.industry,c.city,c.source].filter(Boolean).map(esc).join(' · ');
+  const address=[c.address,c.city,c.state,c.zip].filter(Boolean).map(esc).join(', ')||'Address not recorded';
+  const meta=[c.industry,c.source].filter(Boolean).map(esc).join(' · ');
   return `<article class="sbc-crm-card ${projected?'is-projected':''}">
    <div class="sbc-crm-card-top">${caller||projected?'':'<label class="sbc-crm-select"><input type="checkbox" class="customer-select" value="'+esc(c.id)+'" aria-label="Select '+name+'"></label>'}<span class="sbc-crm-status">${esc(status)}</span><span class="sbc-crm-quality">${projected?'Recovery · read only':leadQualityBadge(c)}</span></div>
    <h3>${projected?`<button type="button" class="sbc-crm-title-link" onclick="openRecoveryLeadReadOnly('${esc(c.id)}')">${name}</button>`:`<button type="button" class="sbc-crm-title-link" onclick="openCustomer360Safe('${esc(c.id)}')">${name}</button>`}</h3>
-   <p class="sbc-crm-contact">${contact}</p><p class="sbc-crm-meta">${meta||'Industry, location or source not recorded'}</p>
+   <p class="sbc-crm-contact">${contact}</p><p class="sbc-crm-address"><span>Business address</span> ${address}</p><p class="sbc-crm-meta">${meta||'Industry or source not recorded'}</p>
    <div class="sbc-crm-card-bottom"><div><small>Next follow-up</small><strong>${c.followUp?date(c.followUp):'Not scheduled'}</strong></div>
     <div class="sbc-crm-card-actions">${projected?'<span class="mini">Read only · no outreach</span>':caller?`<button type="button" class="btn small primary" onclick="openSbcDialer('${esc(c.id)}')">Call</button><button type="button" class="btn small" onclick="openCallerAccount('${esc(c.id)}')">Account</button>`:`<button type="button" class="btn small primary" onclick="openCustomer360Safe('${esc(c.id)}')">Open relationship</button><button type="button" class="btn small ghost" onclick="openPortalCustomerDirect('${esc(c.id)}')">Portal</button><button type="button" class="btn small danger" onclick="deleteCustomer('${esc(c.id)}')">Delete</button>`}</div>
    </div>
