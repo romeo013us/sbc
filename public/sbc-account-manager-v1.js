@@ -240,7 +240,7 @@ function bindFollowup360(){
    const d=await api('/api/v6606/crm/account-portfolios/followup-queue');
    if(!current())return;
    if(d?.schema!=='SBC_AM_FOLLOWUP_V1'||d.readOnly!==true||d.contactAuthorized!==false||!Array.isArray(d.items)||!Array.isArray(d.held)||!Array.isArray(d.unscheduledQuotes)||!d.counts)throw Error('FOLLOWUP_EVIDENCE_UNVERIFIED');
-   const owned=new Set(state.accounts.map(a=>String(a.id))),inScope=a=>role==='owner'||owned.has(String(a.id)),rows=d.items.filter(inScope),quote=d.unscheduledQuotes.filter(inScope),held=d.held.filter(inScope);
+   const accountById=new Map(state.accounts.map(a=>[String(a.id),a])),owned=new Set(state.accounts.map(a=>String(a.id))),inScope=a=>role==='owner'||(owned.has(String(a.id))&&!isSpanishAssignedAccount(accountById.get(String(a.id))||a)),rows=d.items.filter(inScope),quote=d.unscheduledQuotes.filter(inScope),held=d.held.filter(inScope);
    const label={overdue:'Overdue · owner review',dueToday:'Due today',upcoming:'Upcoming'};
    const names=new Map((d.managers||[]).map(m=>[String(m.managerId),String(m.name||m.managerId)]));
    const card=a=>{
@@ -261,11 +261,12 @@ function bindFollowup360(){
    const due=rows.filter(a=>a.priority!=='upcoming'),upcoming=rows.filter(a=>a.priority==='upcoming');
    reminderRows=rows.filter(a=>a.callbackBrief?.time&&(role==='owner'?a.callbackCoverage?.workState==='OWNER_ACCEPTED':a.callbackCoverage?.status==='STANDARD_SHIFT'&&!['OWNER_ACCEPTED','DELEGATE_OFFERED','DELEGATE_ACCEPTED','REQUESTED'].includes(a.callbackCoverage?.workState)||['APPROVED','SHIFT_LINKED'].includes(a.callbackCoverage?.workState)));
    const ownSchedule=(role==='account_manager'&&Array.isArray(d.schedules)?d.schedules:[]).map(s=>'<p><strong>Your callback schedule:</strong> '+escapeHtml(['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].filter((_,i)=>s.current.days.includes(i)).join(', ')+' '+s.current.start+'–'+s.current.end+' ET'+(s.current.breakStart?' · protected '+s.current.breakStart+'–'+s.current.breakEnd:''))+'</p>'+s.future.map(f=>'<p class="muted">Effective '+escapeHtml(f.effectiveDate)+': '+escapeHtml(['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].filter((_,i)=>f.days.includes(i)).join(', ')+' '+f.start+'–'+f.end+' ET'+(f.breakStart?' · protected '+f.breakStart+'–'+f.breakEnd:''))+'</p>').join('')).join('');
-   delegatedRows=role==='account_manager'&&Array.isArray(d.delegatedCallbacks)?d.delegatedCallbacks:[];
+   delegatedRows=role==='account_manager'&&Array.isArray(d.delegatedCallbacks)?d.delegatedCallbacks.filter(x=>!isSpanishAssignedAccount(accountById.get(String(x.id))||x)):[];
    reminderRows.push(...delegatedRows.filter(x=>x.state==='DELEGATE_ACCEPTED'&&!x.expired).map(x=>({businessName:x.businessName,dueDate:x.date,callbackBrief:{time:x.time,scheduledAt:x.scheduledAt}})));
    const delegatedCard=x=>{const button=(action,label)=>'<button type="button" class="button secondary" data-delegated-action="'+action+'" data-delegated-id="'+escapeHtml(x.id)+'">'+label+'</button>';return '<article class="account-card"><strong>'+escapeHtml(x.businessName)+'</strong><p>'+escapeHtml(x.date+' '+x.time+' ET · '+x.state)+(x.expired?' · expired':'')+'</p><p>'+escapeHtml(x.product||'')+' · '+escapeHtml(x.nextAction||'Confirm requested action')+'</p><p class="muted">Callback only — no account transfer or commission credit.</p>'+(x.state==='DELEGATE_OFFERED'&&!x.expired?button('accept_delegate','Accept callback')+button('decline_delegate','Decline'):'')+(x.state==='DELEGATE_ACCEPTED'?(!x.expired?button('call','Check delegated call readiness'):'')+button('complete','Record completed callback'):'')+'</article>';};
    const notices=d.callbackNotifications;
-   const noticePanel='<details open><summary>Callback alerts · '+escapeHtml(notices?.total??'Unavailable')+'</summary>'+(Array.isArray(notices?.items)?(notices.items.length?notices.items.map(n=>'<p><strong>'+escapeHtml(n.businessName)+'</strong> · '+escapeHtml(n.date+' '+(n.time||'Time unconfirmed'))+' ET · '+escapeHtml(n.message)+' <small>· '+(n.backgroundRecorded===true?'Background receipt recorded':n.backgroundRecorded===false?'Current alert; no background receipt yet':'Background receipt unavailable')+'</small></p>').join(''):'<p>No active callback alerts in this snapshot.</p>')+(notices.truncated?'<p>Showing first 100 alerts. Review the remaining commitments.</p>':''):'<p>Alert evidence unavailable.</p>')+'<p class="muted">Current CRM snapshot; refresh to confirm. No customer messages are sent.</p></details>';
+   const visibleNotices=Array.isArray(notices?.items)?notices.items.filter(n=>{const id=n.customerId??n.accountId??n.id,account=accountById.get(String(id))||state.accounts.find(a=>String(a.businessName||'')===String(n.businessName||''));return role==='owner'||!isSpanishAssignedAccount(account||n);}):[];
+   const noticePanel='<details open><summary>Callback alerts · '+escapeHtml(notices?.total??'Unavailable')+'</summary>'+(Array.isArray(notices?.items)?(visibleNotices.length?visibleNotices.map(n=>'<p><strong>'+escapeHtml(n.businessName)+'</strong> · '+escapeHtml(n.date+' '+(n.time||'Time unconfirmed'))+' ET · '+escapeHtml(n.message)+' <small>· '+(n.backgroundRecorded===true?'Background receipt recorded':n.backgroundRecorded===false?'Current alert; no background receipt yet':'Background receipt unavailable')+'</small></p>').join(''):'<p>No active callback alerts in this snapshot.</p>')+(notices.truncated?'<p>Showing first 100 alerts. Review the remaining commitments.</p>':''):'<p>Alert evidence unavailable.</p>')+'<p class="muted">Current CRM snapshot; refresh to confirm. No customer messages are sent.</p></details>';
    host.innerHTML=ownSchedule+noticePanel+'<p><strong>'+escapeHtml(d.today)+' · Miami business date</strong> · '+escapeHtml(d.counts.overdue)+' overdue · '+escapeHtml(d.counts.dueToday)+' due today · '+escapeHtml(d.counts.upcoming)+' upcoming · '+escapeHtml(d.counts.held)+' held</p>'+
     '<h4>Delegated callbacks</h4>'+(delegatedRows.length?delegatedRows.map(delegatedCard).join(''):'<p>No delegated callbacks in your queue.</p>')+
     '<div id="sbcDelegatedCallbackPhoneHost"></div>'+
@@ -334,7 +335,7 @@ function bindFollowup360(){
  }
  function apexNext(status,accounts,rows){
   if(status!=='verified'||!Array.isArray(accounts)||!Array.isArray(rows))return null;
-  const assigned=new Set(accounts.filter(a=>a&&a.id!=null).map(a=>String(a.id)));
+  const assigned=new Set(accounts.filter(a=>a&&a.id!=null&&!isSpanishAssignedAccount(a)).map(a=>String(a.id)));
   return rows.find(row=>row&&row.customerId!=null&&assigned.has(String(row.customerId)))||null;
  }
  function apexPage(rows,index,size=40){
@@ -379,7 +380,7 @@ function bindFollowup360(){
   const label=$('sbcAmCrmConnection'),indicator=$('sbcAmCrmIndicator');
   if(!label||!indicator)return;
   const labels=state.lang==='es'?{pending:'Verificando cartera CRM…',training:'CRM en modo de capacitación',unavailable:'Cartera CRM no verificada',verified:'Cartera CRM verificada'}:{pending:'Checking CRM portfolio…',training:'CRM training mode',unavailable:'CRM portfolio unavailable',verified:'CRM portfolio verified'};
-  const phoneIncident=state.portfolioStatus==='verified'&&Array.isArray(state.accounts)&&state.accounts.length>0&&state.accounts.every(a=>a?.phoneStatus==='missing'||a?.phoneStatus==='invalid'||(!a?.phoneStatus&&!globalThis.SBCCallCommand?.cleanPhone(a?.phone)));
+  const visible=amEnglishWorkspaceAccounts(state.accounts),phoneIncident=state.portfolioStatus==='verified'&&visible.length>0&&visible.every(a=>a?.phoneStatus==='missing'||a?.phoneStatus==='invalid'||(!a?.phoneStatus&&!globalThis.SBCCallCommand?.cleanPhone(a?.phone)));
   label.textContent=phoneIncident?(state.lang==='es'?'Cartera cargada · teléfonos requieren revisión del propietario':'CRM loaded · all phone fields require owner review'):(labels[state.portfolioStatus]||labels.unavailable);
   indicator.style.visibility=state.portfolioStatus==='verified'&&!phoneIncident?'visible':'hidden';
  }
@@ -422,7 +423,7 @@ function bindFollowup360(){
   const term=String($('sbcAmPipelineSearch')?.value||'').trim().toLowerCase();
   const lanes=[['new','New · no recorded work'],['attempted','Attempted / worked'],['discovery','Contacted / discovery'],['qualified','Qualified / appointments'],['proposal','Proposal / decision'],['customer','Existing customers'],['restricted','Restricted / closed'],['review','Evidence review']];
   const groups=Object.fromEntries(lanes.map(([key])=>[key,[]]));
-  for(const a of state.accounts)if(!term||[a.businessName,a.status,a.phone,a.id,a.activity?.last?.outcome].some(v=>String(v||'').toLowerCase().includes(term)))groups[pipelineLane(a)].push(a);
+  for(const a of visibleAccounts)if(!term||[a.businessName,a.contactName,a.status,a.phone,a.email,a.address,a.city,a.id,a.activity?.last?.outcome].some(v=>String(v||'').toLowerCase().includes(term)))groups[pipelineLane(a)].push(a);
   const matches=Object.values(groups).reduce((n,rows)=>n+rows.length,0);
   const card=a=>'<article><strong>'+escapeHtml(a.businessName||a.id)+'</strong><p class="muted">'+escapeHtml(a.status||'Unrecorded status')+' · '+escapeHtml(a.followUp?String(a.followUp).slice(0,10):'No follow-up')+'</p>'+accountActivityMarkup(a)+'<button type="button" class="button secondary" data-am-open="'+escapeHtml(a.id)+'">Open account</button></article>';
   const day=miamiToday(),rank=a=>a.followUp&&String(a.followUp).slice(0,10)<=day?0:a.followUp?1:2;
@@ -684,7 +685,7 @@ function pipelineLane(a){
   const guide=$('sbcPolicyGuide');if(guide){if(view==='resources')guide.open=true;else guide.open=false;}
   if(view==='social'&&state.portfolioStatus==='verified')socialLoad().catch(showSocialUnavailable);if(view==='handoffs'&&state.portfolioStatus==='verified')void loadHandoffs();if(['today','pipeline','followups'].includes(view))renderProfessionalWorkspace();if(view==='followups'&&state.portfolioStatus==='verified'&&['owner','account_manager'].includes(state.role))void refreshFollowup360?.();if(view==='playbook')renderProductPlaybook();
  }
- function accountOptions(){return state.accounts.map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(a.businessName)}</option>`).join('');}
+ function accountOptions(){return amEnglishWorkspaceAccounts(state.accounts).map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(a.businessName)}</option>`).join('');}
  async function salesJson(path,options={}){
   const response=await fetch(path,{method:options.method||'GET',credentials:'same-origin',cache:'no-store',
    headers:{Accept:'application/json',...(options.body?{'Content-Type':'application/json'}:{})},
@@ -733,8 +734,9 @@ function pipelineLane(a){
    if(!recoveryPageEvidence(data,focus,offset,limit))throw Error('REVENUE_QUEUE_INVALID');
    closingCatalog=Array.isArray(data.closingOffers)?data.closingOffers:[];
    renderClosingOffers();
-   apexRows=data.primaryRows;recoveryRows=data.rows;renderApexStart();renderExecutionDesk(state.accounts.find(a=>String(a.id)===String(state.selected)));
-   const [next,...remaining]=data.rows;
+   const visibleAction=row=>{const account=state.accounts.find(a=>String(a.id)===String(row.customerId));return state.role==='owner'||Boolean(account&&!isSpanishAssignedAccount(account));};
+   apexRows=data.primaryRows.filter(visibleAction);recoveryRows=data.rows.filter(visibleAction);renderApexStart();renderExecutionDesk(state.accounts.find(a=>String(a.id)===String(state.selected)));
+   const [next,...remaining]=recoveryRows;
    const labels={PAYMENT_REVIEW:'Payment evidence review',INBOUND_REVIEW:'Inbound customer request',MEETING_REVIEW:'Review past meeting',DUE_CALLBACK:'Due callback',
     MEETING_PREP:'Prepare upcoming meeting',CHECKOUT_RECOVERY:'Pending checkout review',QUOTE_RECOVERY:'Sent quote review',RENEWAL_REVIEW:'Renewal review',CUSTOMER_AFTERCARE:'Customer aftercare review',QUALIFIED_REVIEW:'Qualified account · next action',RESEARCHED_LEAD:'Research-backed prospect'};
    const scopeChoices=offer=>{
