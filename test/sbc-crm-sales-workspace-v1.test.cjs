@@ -22,7 +22,7 @@ test('owner CRM lead list is a responsive relationship workspace, not a wide dat
  assert.doesNotMatch(view,/<table class="table">/);
  const rowStart=app.indexOf('function customerRows(');
  const rowEnd=app.indexOf('function isActiveSalesLead(',rowStart);
- assert.match(app.slice(rowStart,rowEnd),/class="sbc-crm-card"/);
+ assert.match(app.slice(rowStart,rowEnd),/class="sbc-crm-card(?:\s|\$\{)/);
  assert.match(app.slice(rowStart,rowEnd),/openCustomer360Safe/);
  assert.equal(app,read('browser_public/app.js'),'owner bundle mirror');
 });
