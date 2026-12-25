@@ -73,3 +73,29 @@ test('AM My Accounts and Call Center have distinct focused queue headers and ret
  assert.match(calls,/bindBatchControls/);
  assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM renderer mirror');
 });
+
+test('owner relationship cards preserve the business address as visible CRM data',()=>{
+ const app=read('public/app.js');
+ const start=app.indexOf('function customerRows('),end=app.indexOf('function isActiveSalesLead(',start);
+ const cards=app.slice(start,end);
+ assert.match(cards,/sbc-crm-address/);
+ assert.match(cards,/Business address/);
+ assert.match(cards,/Address not recorded/);
+ assert.match(cards,/c\.address/);
+});
+test('owner CRM stays within the canonical five stylesheet requests',()=>{
+ const html=read('public/index.html');
+ assert.equal([...html.matchAll(/<link\\b[^>]*rel="stylesheet"[^>]*>/gi)].length,5);
+ assert.match(html,/<style id="sbc-crm-sales-workspace-owner-inline">/);
+ assert.match(html,/sbc-crm-card-grid/);
+ assert.equal(html,read('browser_public/index.html'),'owner HTML mirror');
+});
+test('AM My Day keeps secondary support tools available but collapsed by default',()=>{
+ const html=read('public/sbc-account-manager-v1.html');
+ const start=html.indexOf('id="view-today"'),end=html.indexOf('id="view-pipeline"',start);
+ const view=html.slice(start,end);
+ assert.match(view,/<details class="panel sbc-am-support-details">/);
+ assert.match(view,/id="sbcEmployeeFeedback"/);
+ assert.match(view,/Quick navigation/);
+ assert.equal(html,read('browser_public/sbc-account-manager-v1.html'),'AM HTML mirror');
+});
