@@ -115,3 +115,13 @@ test('AM account cards expose contact, address, phone and relationship history w
  assert.doesNotMatch(renderer,/English-confirmed and valid-phone worklist requirements/);
  assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM renderer mirror');
 });
+
+test('AM English workspace hides confirmed Spanish handoffs while keeping blank and other languages visible',()=>{
+ const js=read('public/sbc-account-manager-v1.js');
+ assert.match(js,/function isSpanishAssignedAccount\(/);
+ assert.match(js,/function amEnglishWorkspaceAccounts\(/);
+ assert.match(js,/amEnglishWorkspaceAccounts\(state\.accounts\)/);
+ assert.doesNotMatch(js,/spanish:'Spanish-language handoffs'/);
+ assert.doesNotMatch(js,/language:'Language review'/);
+ assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM language visibility mirror');
+});
