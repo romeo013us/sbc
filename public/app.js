@@ -891,17 +891,17 @@ function customers(){
  const active=list.filter(isActiveSalesLead).length;
  const customersCount=list.filter(x=>x.status==='Customer').length;
  const overdue=list.filter(x=>x.followUp&&x.followUp<today()).length;
- return \`\${recovery?\`<div class="install-tip recovery-projection-banner"><strong>RECOVERY LOCK ACTIVE — \${projectionCount} preserved lead-mesh candidates</strong><div>These records are reference-only, not verified or contactable. Current authoritative CRM rows: \${authoritativeCount}. No records have been promoted or changed.</div></div>\`:''}
+ return `${recovery?`<div class="install-tip recovery-projection-banner"><strong>RECOVERY LOCK ACTIVE — ${projectionCount} preserved lead-mesh candidates</strong><div>These records are reference-only, not verified or contactable. Current authoritative CRM rows: ${authoritativeCount}. No records have been promoted or changed.</div></div>`:''}
  <section class="sbc-crm-owner" data-sbc-crm-workspace="owner" aria-label="Leads and accounts workspace">
   <header class="sbc-crm-owner-hero">
    <div><p class="sbc-crm-eyebrow">SUCCESSFUL BY CHOICE · RELATIONSHIP CRM</p><h2>Leads &amp; Accounts</h2><p>Every business relationship, every next step, one clear place to work.</p></div>
-   <div class="sbc-crm-owner-actions">\${caller?'':'<button class="btn primary" type="button" onclick="newCustomer()">＋ New Lead</button>'}\${state.me?.role==='owner'?'<button class="btn ghost" type="button" onclick="importClientFindr()">Import Leads</button>':''}</div>
+   <div class="sbc-crm-owner-actions">${caller?'':'<button class="btn primary" type="button" onclick="newCustomer()">＋ New Lead</button>'}${state.me?.role==='owner'?'<button class="btn ghost" type="button" onclick="importClientFindr()">Import Leads</button>':''}</div>
   </header>
   <div class="sbc-crm-owner-stats">
-   <article><span>CRM records</span><strong>\${list.length}</strong><small>Loaded records</small></article>
-   <article><span>Active opportunities</span><strong>\${active}</strong><small>Lead, contacted, qualified and proposal</small></article>
-   <article><span>Customers</span><strong>\${customersCount}</strong><small>Existing customer relationships</small></article>
-   <article><span>Overdue follow-ups</span><strong>\${overdue}</strong><small>Next actions requiring attention</small></article>
+   <article><span>CRM records</span><strong>${list.length}</strong><small>Loaded records</small></article>
+   <article><span>Active opportunities</span><strong>${active}</strong><small>Lead, contacted, qualified and proposal</small></article>
+   <article><span>Customers</span><strong>${customersCount}</strong><small>Existing customer relationships</small></article>
+   <article><span>Overdue follow-ups</span><strong>${overdue}</strong><small>Next actions requiring attention</small></article>
   </div>
   <section class="sbc-crm-owner-panel">
    <div class="sbc-crm-owner-toolbar">
@@ -915,14 +915,14 @@ function customers(){
      <label>Sort<select id="customerSort"><option value="default">Default</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="business">Business A–Z</option></select></label>
     </div></details>
    </div>
-   <div class="sbc-crm-list-head"><div><strong>Business relationships</strong><p id="customerResultsMeta" role="status" aria-live="polite">Showing first \${Math.min(list.length,CUSTOMER_RENDER_LIMIT)} of \${list.length} loaded records</p></div>
-    \${caller?'':'<div class="sbc-crm-bulk"><label><input type="checkbox" id="selectAllCustomers"> Select visible</label><button class="btn danger small" id="deleteSelectedCustomers" disabled onclick="deleteSelectedCustomers()">Delete selected (0)</button></div>'}
+   <div class="sbc-crm-list-head"><div><strong>Business relationships</strong><p id="customerResultsMeta" role="status" aria-live="polite">Showing first ${Math.min(list.length,CUSTOMER_RENDER_LIMIT)} of ${list.length} loaded records</p></div>
+    ${caller?'':'<div class="sbc-crm-bulk"><label><input type="checkbox" id="selectAllCustomers"> Select visible</label><button class="btn danger small" id="deleteSelectedCustomers" disabled onclick="deleteSelectedCustomers()">Delete selected (0)</button></div>'}
    </div>
-   <div id="customerRows" class="sbc-crm-card-grid">\${customerRows(list)}</div>
-   <button type="button" class="btn ghost sbc-crm-load-more" id="customerLoadMore" \${list.length<=CUSTOMER_RENDER_LIMIT?'hidden':''}>Load more relationships</button>
+   <div id="customerRows" class="sbc-crm-card-grid">${customerRows(list)}</div>
+   <button type="button" class="btn ghost sbc-crm-load-more" id="customerLoadMore" ${list.length<=CUSTOMER_RENDER_LIMIT?'hidden':''}>Load more relationships</button>
   </section>
-  \${recovery?'':'<p class="sbc-crm-footnote">CRM data is preserved in the existing system. Opening a business shows its full Customer 360 record, notes, activity, orders and authorized actions.</p>'}
- </section>\`;
+  ${recovery?'':'<p class="sbc-crm-footnote">CRM data is preserved in the existing system. Opening a business shows its full Customer 360 record, notes, activity, orders and authorized actions.</p>'}
+ </section>`;
 }
 let customerRenderOffset=0,customerFilteredRows=[];
 const CUSTOMER_RENDER_LIMIT=50;
@@ -935,14 +935,14 @@ function customerRows(list){
   const status=projected?'Needs verification':String(c.status||'Lead');
   const contact=[c.contactName,c.phone,c.email].filter(Boolean).map(esc).join(' · ')||'Contact details not recorded';
   const meta=[c.industry,c.city,c.source].filter(Boolean).map(esc).join(' · ');
-  return \`<article class="sbc-crm-card \${projected?'is-projected':''}">
-   <div class="sbc-crm-card-top">\${caller||projected?'':'<label class="sbc-crm-select"><input type="checkbox" class="customer-select" value="'+esc(c.id)+'" aria-label="Select '+name+'"></label>'}<span class="sbc-crm-status">\${esc(status)}</span><span class="sbc-crm-quality">\${projected?'Recovery · read only':leadQualityBadge(c)}</span></div>
-   <h3>\${projected?\`<button type="button" class="sbc-crm-title-link" onclick="openRecoveryLeadReadOnly('\${esc(c.id)}')">\${name}</button>\`:\`<button type="button" class="sbc-crm-title-link" onclick="openCustomer360Safe('\${esc(c.id)}')">\${name}</button>\`}</h3>
-   <p class="sbc-crm-contact">\${contact}</p><p class="sbc-crm-meta">\${meta||'Industry, location or source not recorded'}</p>
-   <div class="sbc-crm-card-bottom"><div><small>Next follow-up</small><strong>\${c.followUp?date(c.followUp):'Not scheduled'}</strong></div>
-    <div class="sbc-crm-card-actions">\${projected?'<span class="mini">Read only · no outreach</span>':caller?\`<button type="button" class="btn small primary" onclick="openSbcDialer('\${esc(c.id)}')">Call</button><button type="button" class="btn small" onclick="openCallerAccount('\${esc(c.id)}')">Account</button>\`:\`<button type="button" class="btn small primary" onclick="openCustomer360Safe('\${esc(c.id)}')">Open relationship</button><button type="button" class="btn small ghost" onclick="openPortalCustomerDirect('\${esc(c.id)}')">Portal</button><button type="button" class="btn small danger" onclick="deleteCustomer('\${esc(c.id)}')">Delete</button>\`}</div>
+  return `<article class="sbc-crm-card ${projected?'is-projected':''}">
+   <div class="sbc-crm-card-top">${caller||projected?'':'<label class="sbc-crm-select"><input type="checkbox" class="customer-select" value="'+esc(c.id)+'" aria-label="Select '+name+'"></label>'}<span class="sbc-crm-status">${esc(status)}</span><span class="sbc-crm-quality">${projected?'Recovery · read only':leadQualityBadge(c)}</span></div>
+   <h3>${projected?`<button type="button" class="sbc-crm-title-link" onclick="openRecoveryLeadReadOnly('${esc(c.id)}')">${name}</button>`:`<button type="button" class="sbc-crm-title-link" onclick="openCustomer360Safe('${esc(c.id)}')">${name}</button>`}</h3>
+   <p class="sbc-crm-contact">${contact}</p><p class="sbc-crm-meta">${meta||'Industry, location or source not recorded'}</p>
+   <div class="sbc-crm-card-bottom"><div><small>Next follow-up</small><strong>${c.followUp?date(c.followUp):'Not scheduled'}</strong></div>
+    <div class="sbc-crm-card-actions">${projected?'<span class="mini">Read only · no outreach</span>':caller?`<button type="button" class="btn small primary" onclick="openSbcDialer('${esc(c.id)}')">Call</button><button type="button" class="btn small" onclick="openCallerAccount('${esc(c.id)}')">Account</button>`:`<button type="button" class="btn small primary" onclick="openCustomer360Safe('${esc(c.id)}')">Open relationship</button><button type="button" class="btn small ghost" onclick="openPortalCustomerDirect('${esc(c.id)}')">Portal</button><button type="button" class="btn small danger" onclick="deleteCustomer('${esc(c.id)}')">Delete</button>`}</div>
    </div>
-  </article>\`;
+  </article>`;
  }).join(''):'<div class="sbc-crm-empty"><strong>No matching businesses</strong><span>Try a different search or clear one of the filters.</span></div>';
 }
 function isActiveSalesLead(c){return !['Customer','Lost','Do Not Call','Closed','Duplicate','Not Qualified'].includes(String(c?.status||'Lead'));}
