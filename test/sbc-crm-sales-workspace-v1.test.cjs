@@ -28,15 +28,17 @@ test('owner CRM lead list is a responsive relationship workspace, not a wide dat
 test('AM sales desk visual layer preserves existing account, call and profile behavior',()=>{
  const html=read('public/sbc-account-manager-v1.html');
  const css=read('public/sbc-account-manager-v1.css');
+ const crmCss=read('public/sbc-crm-sales-workspace-v1.css');
  assert.match(html,/sbc-crm-sales-workspace-v1\.css/);
- assert.match(css,/data-sbc-am-sales-desk/);
+ assert.match(crmCss,/data-sbc-am-sales-desk/);
  assert.match(html,/id="view-today"/);
  assert.match(html,/id="view-accounts"/);
  assert.match(html,/id="view-calls"/);
  assert.match(html,/id="accountDetail"/);
  assert.match(html,/id="sbcAmIndependentPhoneHost"/);
  assert.equal(html,read('browser_public/sbc-account-manager-v1.html'),'AM HTML mirror');
- assert.equal(css,read('browser_public/sbc-account-manager-v1.css'),'AM CSS mirror');
+ assert.equal(css,read('browser_public/sbc-account-manager-v1.css'),'legacy AM CSS mirror');
+ assert.equal(crmCss,read('browser_public/sbc-crm-sales-workspace-v1.css'),'CRM workspace CSS mirror');
 });
 
 test('AM My Day is a prioritized sales desk rather than stacked diagnostic dashboards',()=>{
