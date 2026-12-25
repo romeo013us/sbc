@@ -102,3 +102,18 @@ body[data-workspace-role="account_manager"] .sbc-am-next-action p{margin:6px 0 0
 body[data-workspace-role="account_manager"] .sbc-am-sales-desk-actions{display:flex;gap:9px;flex-wrap:wrap}
 body[data-workspace-role="account_manager"] .sbc-am-sales-desk-actions .button{flex:1 1 150px}
 @media(max-width:760px){body[data-workspace-role="account_manager"] .sbc-am-sales-desk-intro,body[data-workspace-role="account_manager"] .sbc-am-next-action{align-items:flex-start;flex-direction:column}body[data-workspace-role="account_manager"] .sbc-am-sales-desk-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* My Accounts and Call Center are separate, action-oriented workspaces. */
+body[data-workspace-role="account_manager"] #sbcAmAccountActivity360{display:grid;gap:13px;padding:18px;border:1px solid rgba(145,174,215,.2);border-radius:16px;background:linear-gradient(150deg,#14243a,#0d1a2d)}
+body[data-workspace-role="account_manager"] .sbc-am-accounts-head,body[data-workspace-role="account_manager"] .sbc-am-call-queue-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
+body[data-workspace-role="account_manager"] .sbc-am-accounts-head h3,body[data-workspace-role="account_manager"] .sbc-am-call-queue-head h3{margin:0;color:#fff;font-size:19px;letter-spacing:-.03em}
+body[data-workspace-role="account_manager"] .sbc-am-accounts-head p:not(.eyebrow),body[data-workspace-role="account_manager"] .sbc-am-call-queue-head p:not(.eyebrow){margin:6px 0 0;color:#b6c7dc;font-size:11px;line-height:1.5}
+body[data-workspace-role="account_manager"] .sbc-am-accounts-snapshot,body[data-workspace-role="account_manager"] .sbc-am-call-queue-count{display:grid;gap:3px;min-width:110px;padding:12px 16px;border:1px solid rgba(255,138,36,.28);border-radius:13px;background:rgba(255,138,36,.08);text-align:center}
+body[data-workspace-role="account_manager"] .sbc-am-accounts-snapshot strong,body[data-workspace-role="account_manager"] .sbc-am-call-queue-count strong{color:#fff;font-size:25px;font-weight:900}
+body[data-workspace-role="account_manager"] .sbc-am-accounts-snapshot span,body[data-workspace-role="account_manager"] .sbc-am-call-queue-count span{color:#b6c7dc;font-size:10px}
+body[data-workspace-role="account_manager"] .sbc-am-batch-tools{padding-top:9px;border-top:1px solid rgba(145,174,215,.18)}
+body[data-workspace-role="account_manager"] .sbc-am-batch-tools summary{color:#bcd0e9;font-size:11px;font-weight:800;cursor:pointer}
+body[data-workspace-role="account_manager"] #sbcCallQueueRecovery360{display:grid;gap:13px;padding:18px;border:1px solid rgba(38,132,255,.32);border-radius:16px;background:linear-gradient(145deg,#132844,#0c1b2e)}
+body[data-workspace-role="account_manager"] .sbc-am-call-filter{display:grid;gap:6px;color:#cbd9eb;font-size:11px;font-weight:800}
+body[data-workspace-role="account_manager"] #sbcCallQueueRecovery360 select{width:100%;max-width:420px;min-height:42px;padding:9px 12px;border:1px solid rgba(145,174,215,.3);border-radius:10px;background:#091629;color:#f4f7ff}
+@media(max-width:640px){body[data-workspace-role="account_manager"] .sbc-am-accounts-head,body[data-workspace-role="account_manager"] .sbc-am-call-queue-head{align-items:flex-start;flex-direction:column}.sbc-am-accounts-snapshot,.sbc-am-call-queue-count{width:100%}}
