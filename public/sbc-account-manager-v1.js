@@ -1622,7 +1622,7 @@ async function loadWorkspace(){if(window.SBCCallCommandLiveV3?.isBusy())return m
  }
  function renderLegacyResearch(rows){return rows.length?rows.map(h=>`<article class="handoff-row"><div><h3>${escapeHtml(h.customerId)}</h3><span class="tag">${escapeHtml(h.status)}</span><p class="muted">${escapeHtml(h.summary||'')}</p><p class="muted">Researcher: ${escapeHtml(h.researcherId)} · Manager: ${escapeHtml(h.managerId||'Awaiting assignment')}</p>${h.retryNotBefore?`<p class="muted">No phone retry before ${escapeHtml(h.retryNotBefore)}</p>`:''}</div><div class="controls">${h.status==='READY_FOR_REVIEW'&&state.role==='owner'?`<button class="button secondary" data-action="assign" data-id="${escapeHtml(h.id)}">Assign manager</button>`:''}${h.status==='ASSIGNED'?`<button class="button secondary" data-action="return" data-id="${escapeHtml(h.id)}">Return for research</button>`:''}</div></article>`).join(''):'<p class="empty">No handoff records for this account. Research remains in Lorna’s own workstation.</p>';}
  async function socialLoad(){const select=$('socialCustomer');if(state.portfolioStatus!=='verified')return;
-  if(!select.value&&state.accounts.length)select.value=state.accounts[0].id;
+  const visible=amEnglishWorkspaceAccounts(state.accounts);if(!select.value&&visible.length)select.value=visible[0].id;
   const id=select.value,request=++socialRead,role=state.role;
   const current=()=>request===socialRead&&state.portfolioStatus==='verified'&&state.role===role&&select.value===id;
   state.channels=[];state.posts=[];state.socialStatus='pending';$('socialChannel').innerHTML='';renderSocialReview();
