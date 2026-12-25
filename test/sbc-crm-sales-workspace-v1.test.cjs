@@ -119,6 +119,8 @@ test('AM account cards expose contact, address, phone and relationship history w
 test('AM English workspace hides confirmed Spanish handoffs while keeping blank and other languages visible',()=>{
  const js=read('public/sbc-account-manager-v1.js');
  assert.match(js,/function isSpanishAssignedAccount\(/);
+ assert.match(js,/replace\(\/_\/g,'-'\)/);
+ assert.match(js,/language==='español'/);
  assert.match(js,/function amEnglishWorkspaceAccounts\(/);
  assert.match(js,/amEnglishWorkspaceAccounts\(state\.accounts\)/);
  assert.doesNotMatch(js,/spanish:'Spanish-language handoffs'/);
