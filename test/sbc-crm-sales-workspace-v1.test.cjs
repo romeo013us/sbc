@@ -63,7 +63,7 @@ test('AM My Accounts and Call Center have distinct focused queue headers and ret
  const accounts=js.slice(accountsStart,accountsEnd),calls=js.slice(callsStart,callsEnd);
  assert.match(accounts,/MY ACCOUNTS · RELATIONSHIP WORKLIST/);
  assert.match(accounts,/data-activity-filter/);
- assert.match(accounts,/data-batch-request/);
+ assert.match(accounts,/batchControlMarkup\(\)/);
  assert.match(calls,/CALL CENTER · LIVE WORK QUEUE/);
  assert.match(calls,/sbcCallRecoveryFilter/);
  assert.match(calls,/bindBatchControls/);
