@@ -305,6 +305,13 @@ body[data-workspace-role="account_manager"] .sbc-am-account-row>[data-action],bo
 .sbc-crm-bulk-tools>summary::-webkit-details-marker{display:none}
 .sbc-crm-bulk-tools[open] .sbc-crm-bulk{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:9px}
 .sbc-crm-bulk-tools .sbc-crm-bulk label{color:#c8d8ee;font-size:10px}
+
+body[data-workspace-role="account_manager"] #sbcCallQueueRecovery360[hidden]{display:none!important}
+body[data-workspace-role="account_manager"] #view-calls #sbcAmPortfolioContent>.section-head{display:none!important}
+body[data-workspace-role="account_manager"] .sbc-am-revenue-error{padding:10px 13px;border:1px solid rgba(145,174,215,.2);border-radius:12px;background:rgba(16,31,52,.72)}
+body[data-workspace-role="account_manager"] .sbc-am-revenue-error>summary{color:#b9cce4;font-size:11px;font-weight:800;cursor:pointer}
+body[data-workspace-role="account_manager"] .sbc-am-revenue-error[open]>summary{color:#ffbd82}
+body[data-workspace-role="account_manager"] .sbc-am-revenue-error p{margin:8px 0;color:#c3d4e8;font-size:11px;line-height:1.5}
 </style></head><body>
 <div id="toast" class="toast"></div>
 <div id="login" class="login-screen"><div class="login-card"><img class="brand-logo login-logo" src="/assets/sbc-logo.jpg" alt="Successful By Choice"><div class="eyebrow">SUCCESSFUL BY CHOICE</div><h1 data-sbc-en="Business Command Center" data-sbc-fil="Command Center ng Negosyo">Business Command Center</h1><p class="sbc-brand-promise">We build new businesses. We fix old businesses. And we help businesses find business.</p><p>Private operating system for SBC sales, customers, quotes, payments, print orders and renewals.</p><form id="loginForm"><label>Username<input id="loginUsername" autocomplete="username" value="owner" required placeholder="owner"></label><label>Password<input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Enter your SBC password"></label><button data-sbc-en="Sign in" data-sbc-fil="Mag-sign in" class="btn primary wide">Sign in</button><div id="loginError" class="form-error"></div></form></div></div>
