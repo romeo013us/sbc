@@ -51,3 +51,21 @@ test('AM My Day is a prioritized sales desk rather than stacked diagnostic dashb
  assert.doesNotMatch(renderer,/Lead Recovery 360|Sales Performance 360|End-of-day Intelligence 360|Integrated automation audit/);
  assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM renderer mirror');
 });
+
+test('AM My Accounts and Call Center have distinct focused queue headers and retain existing queue controls',()=>{
+ const js=read('public/sbc-account-manager-v1.js');
+ const accountsStart=js.indexOf(' function renderAccountActivityFilters(');
+ const accountsEnd=js.indexOf(' function accountActivityNext(',accountsStart);
+ const callsStart=js.indexOf(' function renderCallQueueRecovery(');
+ const callsEnd=js.indexOf(' function renderAccountGrid(',callsStart);
+ assert.ok(accountsStart>=0&&accountsEnd>accountsStart);
+ assert.ok(callsStart>=0&&callsEnd>callsStart);
+ const accounts=js.slice(accountsStart,accountsEnd),calls=js.slice(callsStart,callsEnd);
+ assert.match(accounts,/MY ACCOUNTS · RELATIONSHIP WORKLIST/);
+ assert.match(accounts,/data-activity-filter/);
+ assert.match(accounts,/data-batch-request/);
+ assert.match(calls,/CALL CENTER · LIVE WORK QUEUE/);
+ assert.match(calls,/sbcCallRecoveryFilter/);
+ assert.match(calls,/bindBatchControls/);
+ assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM renderer mirror');
+});
