@@ -101,3 +101,17 @@ test('AM My Day keeps secondary support tools available but collapsed by default
  assert.match(view,/Quick navigation/);
  assert.equal(html,read('browser_public/sbc-account-manager-v1.html'),'AM HTML mirror');
 });
+
+test('AM account cards expose contact, address, phone and relationship history without language blockers',()=>{
+ const js=read('public/sbc-account-manager-v1.js');
+ const start=js.indexOf('function renderAccountGrid(){'),end=js.indexOf('async function signOut()',start);
+ assert.ok(start>=0&&end>start);
+ const renderer=js.slice(start,end);
+ assert.match(renderer,/sbc-am-row-contact/);
+ assert.match(renderer,/sbc-am-row-address/);
+ assert.match(renderer,/Business address not recorded/);
+ assert.match(renderer,/accountActivityMarkup\(a\)/);
+ assert.match(renderer,/Blank and non-Spanish language values are not blockers/);
+ assert.doesNotMatch(renderer,/English-confirmed and valid-phone worklist requirements/);
+ assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM renderer mirror');
+});
