@@ -917,7 +917,7 @@ function customers(){
     </div></details>
    </div>
    <div class="sbc-crm-list-head"><div><strong>Business relationships</strong><p id="customerResultsMeta" role="status" aria-live="polite">Showing first ${Math.min(list.length,CUSTOMER_RENDER_LIMIT)} of ${list.length} loaded records</p></div>
-    ${caller||recovery?'':'<div class="sbc-crm-bulk"><label><input type="checkbox" id="selectAllCustomers"> Select visible</label><button class="btn danger small" id="deleteSelectedCustomers" disabled onclick="deleteSelectedCustomers()">Delete selected (0)</button></div>'}
+    ${caller||recovery?'':'<details class="sbc-crm-bulk-tools"><summary>Bulk actions · owner tools</summary><div class="sbc-crm-bulk"><label><input type="checkbox" id="selectAllCustomers"> Select visible</label><button class="btn danger small" id="deleteSelectedCustomers" disabled onclick="deleteSelectedCustomers()">Delete selected (0)</button></div></details>'}
    </div>
    <div id="customerRows" class="sbc-crm-card-grid">${customerRows(list)}</div>
    <button type="button" class="btn ghost sbc-crm-load-more" id="customerLoadMore" ${list.length<=CUSTOMER_RENDER_LIMIT?'hidden':''}>Load more relationships</button>
