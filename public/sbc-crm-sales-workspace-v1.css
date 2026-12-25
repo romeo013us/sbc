@@ -87,3 +87,18 @@ body[data-workspace-role="account_manager"] .button:not(.secondary){background:l
 body[data-workspace-role="account_manager"] .button.secondary{background:#132943;border-color:rgba(145,174,215,.28);color:#dce9fa}
 @media(max-width:900px){.sbc-crm-owner-toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}.sbc-crm-search{grid-column:1/-1}.sbc-crm-card-grid{grid-template-columns:1fr}}
 @media(max-width:640px){.sbc-crm-owner-hero{align-items:flex-start;flex-direction:column}.sbc-crm-owner-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.sbc-crm-owner-toolbar{grid-template-columns:1fr}.sbc-crm-search{grid-column:auto}.sbc-crm-list-head{align-items:flex-start;flex-direction:column}.sbc-crm-card-bottom{align-items:flex-start;flex-direction:column}.sbc-crm-card-actions{justify-content:flex-start}.sbc-crm-bulk{width:100%;justify-content:space-between}}
+
+/* AM My Day: one prioritized sales workspace, not an operational audit report. */
+body[data-workspace-role="account_manager"] #sbcAmTodaySummary{display:grid;gap:16px;padding:clamp(16px,2vw,24px)}
+body[data-workspace-role="account_manager"] .sbc-am-sales-desk-intro{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:clamp(18px,2.6vw,28px);border:1px solid rgba(65,143,255,.32);border-radius:16px;background:radial-gradient(ellipse at 90% 0%,rgba(38,132,255,.22),transparent 45%),linear-gradient(120deg,#0d2440,#122a45 58%,#18263a)}
+body[data-workspace-role="account_manager"] .sbc-am-sales-desk-intro .eyebrow,body[data-workspace-role="account_manager"] .sbc-am-next-action .eyebrow{margin:0 0 8px;color:#ffad5b;font-size:10px;font-weight:900;letter-spacing:.16em}
+body[data-workspace-role="account_manager"] .sbc-am-sales-desk-intro h3{margin:0;color:#fff;font-size:clamp(21px,2.6vw,29px);letter-spacing:-.04em}
+body[data-workspace-role="account_manager"] .sbc-am-sales-desk-intro p:not(.eyebrow){max-width:620px;margin:8px 0 0;color:#c2d2e7;font-size:12px;line-height:1.6}
+body[data-workspace-role="account_manager"] .sbc-am-sales-desk-stats{grid-template-columns:repeat(5,minmax(0,1fr))}
+body[data-workspace-role="account_manager"] .sbc-am-sales-desk-stats article{padding:14px;border:1px solid rgba(145,174,215,.18);border-radius:13px;background:#12243a}
+body[data-workspace-role="account_manager"] .sbc-am-next-action{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px;border:1px solid rgba(255,138,36,.32);border-radius:15px;background:linear-gradient(110deg,rgba(255,138,36,.10),rgba(38,132,255,.08))}
+body[data-workspace-role="account_manager"] .sbc-am-next-action h3{margin:0;color:#fff;font-size:18px}
+body[data-workspace-role="account_manager"] .sbc-am-next-action p{margin:6px 0 0;color:#b9c9de;font-size:12px}
+body[data-workspace-role="account_manager"] .sbc-am-sales-desk-actions{display:flex;gap:9px;flex-wrap:wrap}
+body[data-workspace-role="account_manager"] .sbc-am-sales-desk-actions .button{flex:1 1 150px}
+@media(max-width:760px){body[data-workspace-role="account_manager"] .sbc-am-sales-desk-intro,body[data-workspace-role="account_manager"] .sbc-am-next-action{align-items:flex-start;flex-direction:column}body[data-workspace-role="account_manager"] .sbc-am-sales-desk-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
