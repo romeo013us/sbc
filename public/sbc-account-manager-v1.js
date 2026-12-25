@@ -934,9 +934,9 @@ function pipelineLane(a){
    $('accountGrid').innerHTML='<p class="empty">Account records are not currently verified. This does not mean your portfolio is empty. Retry after access is restored.</p>';return;
   }
   if(state.accounts.length===0){
-   const summary=state.portfolioSummary||{},assigned=Number(summary.assignedRelationshipCount||0),language=Number(summary.languageReviewCount||0),phone=Number(summary.phoneResearchCount||0);
+   const summary=state.portfolioSummary||{},assigned=Number(summary.assignedRelationshipCount||0),phone=Number(summary.phoneResearchCount||0);
    $('sbcAccountCount').textContent=assigned?`${assigned} assigned relationships · 0 English-ready accounts`:'No assigned relationships.';
-   $('accountGrid').innerHTML='<p class="empty">'+(assigned?`Your CRM assignments are still recorded (${assigned}). No contacts currently meet the English-confirmed and valid-phone worklist requirements. ${language} need language confirmation and ${phone} need phone research. These records remain in the owner CRM and are not deleted. The pending fresh-lead request is separate from existing assignments.`:'No accounts have been assigned to your authenticated session. No sample customer data is displayed.')+'</p>';
+   $('accountGrid').innerHTML='<p class="empty">'+(assigned?`Your CRM assignments are still recorded (${assigned}). No contacts currently meet the active call-readiness checks. Blank and non-Spanish language values are not blockers; confirmed Spanish follows its separate queue. ${phone} need phone research. Existing records remain in the owner CRM; the pending fresh-lead request is separate from your assigned relationships.`:'No accounts have been assigned to your authenticated session. No sample customer data is displayed.')+'</p>';
    return;
   }
   $('sbcAccountCount').textContent=term?
@@ -951,9 +951,9 @@ function pipelineLane(a){
    return;
   }
   $('accountGrid').innerHTML=shown.map(a=>
-   '<article class="account-card sbc-am-account-row"><div class="sbc-am-row-business"><h3>'+escapeHtml(a.businessName||'Business name not recorded')+'</h3>'+productionReview(a)+'</div>'+
-   '<div class="meta sbc-am-row-phone">'+escapeHtml(a.phoneStatus==='invalid'?'Invalid phone · needs research':a.phone||'Phone not recorded')+'</div>'+
-   '<div><span class="status">'+escapeHtml(a.status||'Account')+'</span>'+accountActivityMarkup(a)+'</div>'+(a.outcomeDraftPending?'<p class="muted">Unsaved draft · reopen to resolve before calling</p>':'')+
+   '<article class="account-card sbc-am-account-row"><div class="sbc-am-row-top"><div class="sbc-am-row-business"><h3>'+escapeHtml(a.businessName||'Business name not recorded')+'</h3><p class="sbc-am-row-contact">'+escapeHtml(a.contactName||'Contact not recorded')+'</p><p class="sbc-am-row-address">'+escapeHtml([a.address,a.city,a.state,a.zip].filter(Boolean).join(', ')||'Business address not recorded')+'</p></div><span class="status">'+escapeHtml(a.status||'Account')+'</span></div>'+productionReview(a)+
+   '<div class="sbc-am-row-phone"><span>PHONE</span><strong>'+escapeHtml(a.phoneStatus==='invalid'?'Invalid phone · needs research':a.phone||'Phone not recorded')+'</strong></div>'+
+   '<div>'+accountActivityMarkup(a)+'</div>'+(a.outcomeDraftPending?'<p class="muted">Unsaved draft · reopen to resolve before calling</p>':'')+
    (heldQueue?'<p class="muted">'+escapeHtml(recoveryLabels[recoveryFilter])+' · '+escapeHtml(a.callQueueReason||'Evidence review required')+'</p>':'')+
    '<button class="button secondary" data-action="'+(heldQueue?'review-held-account':'open-account')+'" data-id="'+escapeHtml(a.id)+'" aria-label="'+escapeHtml((heldQueue?'Review account internally: ':queueView==='calls'?'Open call console for ':'Open account for ')+(a.businessName||'business'))+'">'+(heldQueue?'Review account internally':queueView==='calls'?'Open call console':'Open account')+'</button>'+(['PHONE_RESEARCH_REQUIRED','LANGUAGE_REVIEW','RESEARCH_UNVERIFIED'].includes(a.callQueueReason)||['missing','invalid'].includes(a.phoneStatus)?'<button class="button secondary" type="button" data-action="research-account" data-id="'+escapeHtml(a.id)+'">Send to Research</button>':'')+'</article>'
   ).join('');
