@@ -12,7 +12,7 @@ const userTenant=x=>Number(x?.tenantId??x?.tenant_id);
 const hasDnc=c=>Boolean(c&&(c.doNotContact===true||c.doNotCall===true||c.salesSuppressed===true||c.isSuppressed===true||DNC_VALUES.has(String(c.status||'').trim().toLowerCase())));
 const validTenant=t=>Number.isSafeInteger(Number(t))&&Number(t)>0;
 const isTerminalAccount=c=>TERMINAL_ACCOUNT_STATUSES.has(String(c?.status||'').trim().toLowerCase());
-const isSpanishLanguage=value=>{const language=String(value||'').trim().toLowerCase().replace(/_/g,'-');return language==='es'||language.startsWith('es-')||language==='spanish'||language.startsWith('spanish ')||language==='español'||language.startsWith('español ');};
+const isSpanishLanguage=value=>{const language=String(value||'').trim().toLowerCase().replace(/_/g,'-');return language==='es'||language.startsWith('es-')||language==='spanish'||language.startsWith('spanish ')||language.startsWith('spanish-')||language==='español'||language.startsWith('español ')||language.startsWith('español-')||language==='espanol'||language.startsWith('espanol ')||language.startsWith('espanol-');};
 const isTerminalLog=log=>!!log&&FINAL_STATUSES.has(String(log.status||'').toLowerCase());
 function lastAttempt(customer,logs,tenantId){
  const cid=String(customer?.id||'');
