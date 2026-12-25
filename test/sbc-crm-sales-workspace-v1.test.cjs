@@ -176,6 +176,6 @@ test('Call Center hides the duplicate portfolio heading and uses call-specific s
  const js=read('public/sbc-account-manager-v1.js');
  const html=read('public/sbc-account-manager-v1.html');
  assert.match(js,/Find a business to call/);
- assert.match(html,/sbc-am-call-queue-count/);
+ assert.match(js,/sbc-am-call-queue-count/);
  assert.match(read('public/sbc-crm-sales-workspace-v1.css'),/#view-calls #sbcAmPortfolioContent > \.section-head/);
 });
