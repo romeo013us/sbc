@@ -75,7 +75,7 @@ test('AM My Accounts and Call Center have distinct focused queue headers and ret
  assert.match(accounts,/batchControlMarkup\(\)/);
  assert.match(calls,/CALL CENTER · LIVE WORK QUEUE/);
  assert.match(calls,/sbcCallRecoveryFilter/);
- assert.match(calls,/bindBatchControls/);
+ assert.doesNotMatch(calls,/batchControlMarkup|bindBatchControls/,'batch maintenance belongs in My Accounts, not Call Center');
  assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM renderer mirror');
 });
 
@@ -161,4 +161,21 @@ test('English AM workspace removes the Spanish queue panel but retains the hando
  assert.match(html,/sbcSpanishHandoffQuick/);
  assert.match(js,/reportSpanishBarrier/);
  assert.equal(html,read('browser_public/sbc-account-manager-v1.html'),'AM Spanish queue removal mirror');
+});
+
+test('AM My Day uses one consistent review-queue count and hides secondary failures',()=>{
+ const js=read('public/sbc-account-manager-v1.js');
+ assert.match(js,/Ready for call review/);
+ assert.match(js,/Call review queue/);
+ assert.match(js,/sbc-am-revenue-error/);
+ assert.match(js,/Time clock is temporarily unavailable/);
+ assert.match(js,/support\.append\(panel\)/);
+ assert.doesNotMatch(js,/host\.after\(panel\)/,'time clock must stay inside collapsed support tools');
+});
+test('Call Center hides the duplicate portfolio heading and uses call-specific search language',()=>{
+ const js=read('public/sbc-account-manager-v1.js');
+ const html=read('public/sbc-account-manager-v1.html');
+ assert.match(js,/Find a business to call/);
+ assert.match(html,/sbc-am-call-queue-count/);
+ assert.match(read('public/sbc-crm-sales-workspace-v1.css'),/#view-calls #sbcAmPortfolioContent > \.section-head/);
 });
