@@ -459,7 +459,7 @@ function pipelineLane(a){
   for(const a of accounts){const r=a.callQueueReason;
    if(a.doNotContact||r==='CONTACT_RESTRICTED')p.restricted++;
    else if(a.callQueueEligible===true&&['READY','FOLLOWUP_DUE'].includes(r))p.ready++;
-   else if(['LANGUAGE_REVIEW','PHONE_RESEARCH_REQUIRED','RESEARCH_UNVERIFIED'].includes(r))p.research++;
+   else if(['PHONE_RESEARCH_REQUIRED','RESEARCH_UNVERIFIED'].includes(r))p.research++;
    else if(r==='SPANISH_HANDOFF')p.spanish++;
    const e=a.activity;if(e?.complete!==true)p.historyComplete=false;
    if(e?.last?.day===day&&e.last.byAssignedManager===true){p.workedToday++;if(e.last.source==='manager'&&e.last.outcome==='Spoke with business')p.conversationsReported++;}
@@ -851,7 +851,7 @@ function pipelineLane(a){
    else groups.unknown.push(a);
    if(evidence?.lastCall)groups.called.push(a);
    if(/^\d{4}-\d{2}-\d{2}$/.test(String(a.followUp||'').slice(0,10)))groups.followups.push(a);
-   if(evidence?.complete!==true||a.doNotContact||a.salesSuppressed||a.outcomeDraftPending||['missing','invalid'].includes(a.phoneStatus)||a.preferredContactLanguage==='es'||(a.callQueueReason&&!['READY','FOLLOWUP_DUE','ALREADY_WORKED_TODAY','FUTURE_FOLLOWUP'].includes(a.callQueueReason)))groups.review.push(a);
+   if(evidence?.complete!==true||a.doNotContact||a.salesSuppressed||a.outcomeDraftPending||['missing','invalid'].includes(a.phoneStatus)||a.preferredContactLanguage==='es'||(a.callQueueReason&&!['READY','FOLLOWUP_DUE','ALREADY_WORKED_TODAY','FUTURE_FOLLOWUP','LANGUAGE_REVIEW'].includes(a.callQueueReason)))groups.review.push(a);
   }
   const recent=(field)=>(a,b)=>String(b.activity?.[field]?.at||b.activity?.[field]?.day||'').localeCompare(String(a.activity?.[field]?.at||a.activity?.[field]?.day||''))||String(a.businessName||a.id).localeCompare(String(b.businessName||b.id));
   groups.worked.sort(recent('last'));groups.today.sort(recent('last'));groups.called.sort(recent('lastCall'));
@@ -872,7 +872,7 @@ function pipelineLane(a){
   if(a.doNotContact||a.doNotCall||a.salesSuppressed||/^(?:do not call|do not contact|dnc|opt.?out|unsubscribe|bad number|wrong number|lost|deleted|closed)$/i.test(String(a.status||'').trim()))return {label:'Restricted · review only',tone:'restricted'};
   if(a.outcomeDraftPending)return {label:'Finish unsaved outcome',tone:'review'};
   const reason=a.callQueueReason||'';
-  const reasons={PHONE_RESEARCH_REQUIRED:'Verify phone / research',LANGUAGE_REVIEW:'Verify language',SPANISH_HANDOFF:'Spanish handoff',RESEARCH_UNVERIFIED:'Verify research',CRM_RECONCILIATION_REQUIRED:'Reconcile CRM',INTERACTION_EVIDENCE_UNREADABLE:'Review history',RELATIONSHIP_REVIEW:'Review relationship',ROUTING_HOLD:'Review routing hold',CONTACT_RESTRICTED:'Restricted · review only'};
+  const reasons={PHONE_RESEARCH_REQUIRED:'Verify phone / research',SPANISH_HANDOFF:'Spanish handoff',RESEARCH_UNVERIFIED:'Verify research',CRM_RECONCILIATION_REQUIRED:'Reconcile CRM',INTERACTION_EVIDENCE_UNREADABLE:'Review history',RELATIONSHIP_REVIEW:'Review relationship',ROUTING_HOLD:'Review routing hold',CONTACT_RESTRICTED:'Restricted · review only'};
   if(Object.hasOwn(reasons,reason))return {label:reasons[reason],tone:'review'};
   if(a.phoneStatus==='missing'||a.phoneStatus==='invalid')return {label:'Verify phone / research',tone:'review'};
   const due=String(a.followUp||'').slice(0,10);
