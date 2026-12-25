@@ -135,3 +135,15 @@ test('Spanish handoffs cannot be opened through a direct AM account link',()=>{
  assert.match(js,/const visibleAccounts=amEnglishWorkspaceAccounts\(state\.accounts\)/);
  assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM direct-link guard mirror');
 });
+
+test('Spanish relationships are filtered from AM pipeline, callbacks, revenue actions and social account selection',()=>{
+ const js=read('public/sbc-account-manager-v1.js');
+ assert.match(js,/for\(const a of visibleAccounts\)/);
+ assert.match(js,/const accountById=new Map\(state\.accounts\.map/);
+ assert.match(js,/isSpanishAssignedAccount\(accountById\.get/);
+ assert.match(js,/function accountOptions\(\)\{return amEnglishWorkspaceAccounts/);
+ assert.match(js,/const visibleAction=row=>/);
+ assert.match(js,/const visibleNotices=/);
+ assert.match(js,/const visible=amEnglishWorkspaceAccounts\(state\.accounts\);if\(!select\.value&&visible\.length\)/);
+ assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM English workspace filters mirror');
+});
