@@ -17,7 +17,7 @@ test('owner CRM lead list is a responsive relationship workspace, not a wide dat
  assert.match(view,/customerSearch/);
  assert.match(view,/customerStatus/);
  assert.match(view,/customerTemperature/);
- assert.match(view,/<option>Proposal<\\/option>/);
+ assert.ok(view.includes('<option>Proposal</option>'));
  assert.match(view,/data-crm-scope="assigned"/);
  assert.match(view,/data-crm-scope="followups"/);
  assert.doesNotMatch(view,/<table class="table">/);
@@ -25,7 +25,7 @@ test('owner CRM lead list is a responsive relationship workspace, not a wide dat
  const rowEnd=app.indexOf('function isActiveSalesLead(',rowStart);
  assert.match(app.slice(rowStart,rowEnd),/class="sbc-crm-card(?:\s|\$\{)/);
  assert.match(app.slice(rowStart,rowEnd),/openCustomer360Safe/);
- assert.doesNotMatch(app.slice(rowStart,rowEnd),/deleteCustomer\\(/,'destructive deletion stays inside Customer 360');
+ assert.doesNotMatch(app.slice(rowStart,rowEnd),/deleteCustomer/,'destructive deletion stays inside Customer 360');
  assert.equal(app,read('browser_public/app.js'),'owner bundle mirror');
 });
 
