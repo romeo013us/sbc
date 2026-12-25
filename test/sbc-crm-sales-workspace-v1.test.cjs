@@ -148,3 +148,12 @@ test('Spanish relationships are filtered from AM pipeline, callbacks, revenue ac
  assert.match(js,/const visible=amEnglishWorkspaceAccounts\(state\.accounts\);if\(!select\.value&&visible\.length\)/);
  assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM English workspace filters mirror');
 });
+
+test('English AM workspace removes the Spanish queue panel but retains the handoff action',()=>{
+ const html=read('public/sbc-account-manager-v1.html');
+ const js=read('public/sbc-account-manager-v1.js');
+ assert.doesNotMatch(html,/sbcSpanishAmQueue|sbc-spanish-am-queue-v1/);
+ assert.match(html,/sbcSpanishHandoffQuick/);
+ assert.match(js,/reportSpanishBarrier/);
+ assert.equal(html,read('browser_public/sbc-account-manager-v1.html'),'AM Spanish queue removal mirror');
+});
