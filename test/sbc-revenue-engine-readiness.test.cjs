@@ -19,6 +19,8 @@ const base = {
   paused: false,
   runtimeRole: 'writer',
   squareConfigured: true,
+  officeBoxCheckoutReady: true,
+  officeBoxRevenueRouteRegistered: true,
   organicCampaignsRegistered: true,
   gates: {}
 };
@@ -37,6 +39,10 @@ test('reports configured workers as eligible only when writer and runtime gates 
   assert.equal(result.checks.outboundDispatch.policyEligible, true);
   assert.equal(result.checks.outboundDispatch.execution, 'not_verified');
   assert.equal(result.checks.smartCheckout.gateEligible, true);
+  assert.equal(result.checks.officeBoxSubscriptionCheckout.gateEligible, true);
+  assert.equal(result.checks.officeBoxSubscriptionCheckout.execution, 'not_verified');
+  assert.equal(result.checks.officeBoxRevenueEvidence.routeRegistered, true);
+  assert.match(result.checks.officeBoxRevenueEvidence.coverage, /direct Stripe subscriptions are not included/);
   assert.equal(result.checks.organicCampaigns.publishing, 'not_verified');
   assert.equal(result.productionActivationPerformed, false);
 });
