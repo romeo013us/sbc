@@ -55,6 +55,13 @@ test('reports configured workers as eligible only when writer and runtime gates 
   assert.equal(result.productionActivationPerformed, false);
 });
 
+test('routine automation gate blocks paid-order reconciliation readiness', () => {
+  const result = buildRevenueEngineReadiness({ ...base, gates: { routineAutomation: true } });
+  assert.equal(result.checks.paidOrderReconciliation.gateEligible, false);
+  assert.equal(result.checks.paidOrderReconciliation.status, 'blocked');
+  assert(result.blockers.includes('REVENUE_RECONCILIATION_RUNTIME_GATE_BLOCKED'));
+});
+
 test('reports reconciliation as not scheduled until a worker leader owns its timer', () => {
   const result = buildRevenueEngineReadiness({ ...base, revenueReconciliationRuntime: { configured: true, scheduled: false, workerLeader: false } });
   assert.equal(result.checks.paidOrderReconciliation.execution, 'not_scheduled');
