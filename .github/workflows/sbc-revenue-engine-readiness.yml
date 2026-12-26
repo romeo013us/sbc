@@ -32,4 +32,4 @@ jobs:
       - run: node --check enterprise/sbc-officebox-revenue360.cjs
       - run: node --check enterprise/sbc-office-box-subscription.cjs
       - run: node --check server.js
-      - run: node --test test/sbc-revenue-engine-readiness.test.cjs test/sbc-officebox-revenue360.test.cjs
+      - run: node --test test/sbc-revenue-engine-readiness.test.cjs test/sbc-officebox-revenue360.test.cjs test/sbc-monthly-officebox-contract.test.cjs scripts/v66120-officebox-commerce-boundary.test.cjs scripts/v66122-central-square-officebox-guard.test.cjs scripts/v6674-officebox-v2-handoff.test.cjs scripts/v66133-consented-outreach.test.cjs scripts/v66135-outreach-durability.test.cjs
