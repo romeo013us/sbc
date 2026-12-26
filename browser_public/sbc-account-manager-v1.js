@@ -842,7 +842,7 @@ function pipelineLane(a){
  }
 
  let activityFilter='remaining';
- const activityLabels={remaining:'Remaining calls',all:'Assigned relationships / leads',untouched:'No recorded history',worked:'Worked',called:'Recorded calls',today:'Worked today',followups:'Follow-ups',review:'Needs review',unknown:'History unverified'};
+ const activityLabels={remaining:'Remaining calls',all:'All accounts',untouched:'No recorded history',worked:'Worked',called:'Recorded calls',today:'Worked today',followups:'Follow-ups',review:'Needs review',unknown:'History unverified'};
  function accountActivityModel(accounts,day){
   const groups={remaining:typeof remainingBatch==='function'?remainingBatch(accounts):[],all:[],untouched:[],worked:[],called:[],today:[],followups:[],review:[],unknown:[]};
   for(const a of accounts){
@@ -867,7 +867,15 @@ function pipelineLane(a){
   if(!host){host=document.createElement('section');host.id='sbcAmAccountActivity360';host.className='panel';host.setAttribute('aria-label','Account Activity 360');grid.before(host);}
   host.hidden=false;
   const groups=accountActivityModel(amEnglishWorkspaceAccounts(state.accounts),miamiToday());
-  host.innerHTML='<div class="sbc-am-accounts-head"><div><p class="eyebrow">MY ACCOUNTS · RELATIONSHIP WORKLIST</p><h3>Choose the next business to move forward.</h3><p>'+escapeHtml(miamiToday())+' · '+groups.worked.length+' of '+groups.all.length+' relationships have recorded work.</p></div><div class="sbc-am-accounts-snapshot"><strong>'+groups.all.length+'</strong><span>Assigned relationships</span></div></div><div class="controls sbc-am-activity-filters" role="group" aria-label="Filter assigned accounts">'+Object.entries(activityLabels).map(([key,label])=>'<button type="button" class="button '+(activityFilter===key?'':'secondary')+'" aria-pressed="'+(activityFilter===key)+'" data-activity-filter="'+key+'">'+escapeHtml(label)+' · '+groups[key].length+'</button>').join('')+'</div><details class="sbc-am-batch-tools"><summary>Lead supply &amp; portfolio maintenance</summary>'+batchControlMarkup()+'</details>';  bindBatchControls(host);host.querySelectorAll('[data-activity-filter]').forEach(button=>button.onclick=()=>{if(!Object.hasOwn(groups,button.dataset.activityFilter))return;activityFilter=button.dataset.activityFilter;apexIndex=0;renderAccountGrid();host.querySelector('[aria-pressed="true"]')?.focus();});
+  const primary=[['remaining',activityLabels.remaining],['all','All accounts'],['followups',activityLabels.followups],['worked',activityLabels.worked]];
+  const advanced=[['untouched',activityLabels.untouched],['called',activityLabels.called],['today',activityLabels.today],['review',activityLabels.review],['unknown',activityLabels.unknown]];
+  const filterButton=([key,label])=>'<button type="button" class="button '+(activityFilter===key?'':'secondary')+'" aria-pressed="'+(activityFilter===key)+'" data-activity-filter="'+key+'">'+escapeHtml(label)+' · '+groups[key].length+'</button>';
+  const advancedOpen=advanced.some(([key])=>key===activityFilter)?' open':'';
+  host.innerHTML='<div class="sbc-am-accounts-head"><div><p class="eyebrow">MY ACCOUNTS · RELATIONSHIP WORKLIST</p><h3>Choose the next business to move forward.</h3><p>'+escapeHtml(miamiToday())+' · '+groups.worked.length+' of '+groups.all.length+' relationships have recorded work.</p></div><div class="sbc-am-accounts-snapshot"><strong>'+groups.all.length+'</strong><span>Assigned relationships</span></div></div>'+
+   '<div class="controls sbc-am-activity-filters" role="group" aria-label="Primary account work filters">'+primary.map(filterButton).join('')+'</div>'+
+   '<details class="sbc-am-activity-more"'+advancedOpen+'><summary>Activity history &amp; review</summary><div class="controls sbc-am-activity-filters sbc-am-activity-filters-advanced" role="group" aria-label="Optional activity evidence filters">'+advanced.map(filterButton).join('')+'</div><p class="muted">These optional history filters do not block accounts from the worklist.</p></details>'+
+   '<details class="sbc-am-batch-tools"><summary>Lead supply &amp; portfolio maintenance</summary>'+batchControlMarkup()+'</details>';
+  bindBatchControls(host);host.querySelectorAll('[data-activity-filter]').forEach(button=>button.onclick=()=>{if(!Object.hasOwn(groups,button.dataset.activityFilter))return;activityFilter=button.dataset.activityFilter;apexIndex=0;renderAccountGrid();host.querySelector('[aria-pressed="true"]')?.focus();});
   return groups;
  }
  function accountActivityNext(a,day){
