@@ -447,7 +447,7 @@ jobs:
           packageInfo.source_commit=identity.sourceCommit;
           packageInfo.runtime_patch=identity.runtimePatch;
           packageInfo.production_certified=false;
-          fs.writeFileSync(packageInfoPath,JSON.stringify(packageInfo,null,2)+'\\n');
+          fs.writeFileSync(packageInfoPath,JSON.stringify(packageInfo,null,2)+'\n');
           const packageInfoCheck=JSON.parse(fs.readFileSync(packageInfoPath,'utf8'));
           assert.equal(packageInfoCheck.source_commit,identity.sourceCommit);
           assert.equal(packageInfoCheck.runtime_patch,identity.runtimePatch);
