@@ -143,6 +143,18 @@ test('route is owner-gated and serves a no-store read-only snapshot', () => {
   assert.equal(payload.readOnly, true);
 });
 
+test('paid-order reconciliation pulse honors autonomy, runtime, writer, and recovery gates', () => {
+  const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const start = server.indexOf('const godTierRevenuePulse=async()=>');
+  const end = server.indexOf('godTierRevenuePulse(); sbcBackgroundTimers.push', start);
+  assert(start >= 0 && end > start);
+  const pulse = server.slice(start, end);
+  assert.match(pulse, /db\.fantastic4\?\.autonomous\?\.paused/);
+  assert.match(pulse, /RUNTIME_GATE\.blocked\('REVENUE_RECONCILIATION'\)/);
+  assert.match(pulse, /RUNTIME_GATE\.blocked\('ROUTINE_AUTOMATION'\)/);
+  assert.match(pulse, /!sbcWriterLeaseReady\|\|MYSQL_RECOVERY_REQUIRED/);
+});
+
 test('server registers both the runtime readiness endpoint and Office Box evidence endpoint', () => {
   const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
   assert.match(server, /routes\/sbc-revenue-engine-readiness\.cjs'\)\.register/);
