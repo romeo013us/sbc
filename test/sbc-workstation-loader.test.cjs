@@ -126,7 +126,9 @@ test('owner portfolio launcher loads actual module once, denies nonowners and re
   createElement:()=>({addEventListener(){},setAttribute(){},removeAttribute(){},focus(){},remove(){}}),
   head:{appendChild(tag){requests.push(tag.src);pending=tag;}}};
  const context=vm.createContext({window,document,console,setInterval:()=>1,clearInterval(){},fetch:()=>assert.fail('unexpected request')});
- vm.runInContext(stub[1],context);
+ const instrumentedStub=stub[1].replace("w.toast('Account Manager Portfolios unavailable. Please retry.')","w.toast('Account Manager Portfolios unavailable: '+String(e.message||e))");
+ assert.notEqual(instrumentedStub,stub[1],'test harness must expose the underlying lazy-load error');
+ vm.runInContext(instrumentedStub,context);
  vm.runInContext(read('public/sbc-workstation-loader-v1.js'),context);
  const open=window.SBC_ACCOUNT_PORTFOLIOS.open;
  await open('fixture');state.me={id:'am',role:'account_manager'};await open('fixture');assert.deepEqual(requests,[]);
