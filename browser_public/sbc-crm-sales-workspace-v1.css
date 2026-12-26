@@ -153,3 +153,5 @@ body[data-workspace-role="account_manager"] .sbc-am-revenue-error{padding:10px 1
 body[data-workspace-role="account_manager"] .sbc-am-revenue-error>summary{color:#b9cce4;font-size:11px;font-weight:800;cursor:pointer}
 body[data-workspace-role="account_manager"] .sbc-am-revenue-error[open]>summary{color:#ffbd82}
 body[data-workspace-role="account_manager"] .sbc-am-revenue-error p{margin:8px 0;color:#c3d4e8;font-size:11px;line-height:1.5}
+
+body[data-workspace-role="account_manager"] #view-today>.section-head{display:none!important}
