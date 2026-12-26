@@ -23,6 +23,7 @@ const base = {
   squareConfigured: true,
   officeBoxCheckoutReady: true,
   officeBoxRevenueRouteRegistered: true,
+  revenueAutopilotRuntime: { scheduled: true, workerLeader: true, lastAttemptAt: '2026-12-26T17:00:00.000Z', lastCycleAt: '2026-12-26T17:00:00.000Z', lastResult: { sent: 1 } },
   organicCampaignsRegistered: true,
   gates: {}
 };
@@ -31,7 +32,9 @@ test('reports configured workers as eligible only when writer and runtime gates 
   const result = buildRevenueEngineReadiness(base);
   assert.equal(result.readOnly, true);
   assert.equal(result.checks.revenueAutopilot.gateEligible, true);
-  assert.equal(result.checks.revenueAutopilot.execution, 'not_verified');
+  assert.equal(result.checks.revenueAutopilot.execution, 'scheduled');
+  assert.equal(result.checks.revenueAutopilot.runtime.workerLeader, true);
+  assert.equal(result.checks.revenueAutopilot.runtime.lastResult.sent, 1);
   assert.match(result.checks.revenueAutopilot.firstTouchBehavior, /recorded consent/);
   assert.match(result.checks.revenueAutopilot.firstTouchBehavior, /email-only records are held for owner review/);
   assert.equal(result.checks.legacyFollowups.enabled, false);
@@ -47,6 +50,12 @@ test('reports configured workers as eligible only when writer and runtime gates 
   assert.match(result.checks.officeBoxRevenueEvidence.coverage, /direct Stripe subscriptions are not included/);
   assert.equal(result.checks.organicCampaigns.publishing, 'not_verified');
   assert.equal(result.productionActivationPerformed, false);
+});
+
+test('reports the autopilot as not scheduled when no worker leader owns it', () => {
+  const result = buildRevenueEngineReadiness({ ...base, revenueAutopilotRuntime: { scheduled: false, workerLeader: false } });
+  assert.equal(result.checks.revenueAutopilot.execution, 'not_scheduled');
+  assert.equal(result.checks.revenueAutopilot.runtime.workerLeader, false);
 });
 
 test('fails closed when writer lease or recovery readiness is unavailable', () => {
