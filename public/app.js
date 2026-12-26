@@ -890,7 +890,7 @@ function customers(){
  customerRenderOffset=0;customerFilteredRows=list;customerScope='all';
  const active=list.filter(isActiveSalesLead).length;
  const customersCount=list.filter(x=>x.status==='Customer').length;
- const overdue=list.filter(x=>x.followUp&&x.followUp<today()).length;
+ const overdue=list.filter(x=>x.followUp&&String(x.followUp).slice(0,10)<sbcCrmBusinessDate()).length;
  return `${recovery?`<div class="install-tip recovery-projection-banner"><strong>RECOVERY LOCK ACTIVE — ${projectionCount} preserved lead-mesh candidates</strong><div>These records are reference-only, not verified or contactable. Current authoritative CRM rows: ${authoritativeCount}. No records have been promoted or changed.</div></div>`:''}
  <section class="sbc-crm-owner" data-sbc-crm-workspace="owner" aria-label="Leads and accounts workspace">
   <header class="sbc-crm-owner-hero">
@@ -950,6 +950,7 @@ function customerRows(list){
 function isActiveSalesLead(c){return !['Customer','Lost','Do Not Call','Closed','Duplicate','Not Qualified'].includes(String(c?.status||'Lead'));}
 function leadQualityBadge(c){const t=c.leadTemperature||'Cold';const cls=t==='Hot'?'green':t==='Warm'?'orange':'blue';return `<span class="badge ${cls}" title="Data-quality score ${Number(c.leadScore||0)}/100">${t} · ${Number(c.leadScore||0)}</span>`}
 async function opsRunSafetyHarness(){try{const r=await api('/api/ops/safety-harness',{method:'POST',body:JSON.stringify({})});const rows=(r.results||[]).map(x=>`<div class="list-card"><div><strong>${esc(x.name)}</strong><div class="mini">${esc(x.detail)}</div></div><span class="badge ${x.status==='PASS'?'green':'red'}">${esc(x.status)}</span></div>`).join('');openModal('V30 Production Safety Harness',`<div class="detail-box"><strong>${r.ok?'🟢 ALL CONTROLLED TESTS PASSED':'🔴 CONTROLLED TEST FAILURE'}</strong><div class="mini">${r.summary?.passed||0} passed · ${r.summary?.failed||0} failed · ${r.mutations||0} production mutations</div></div><div class="list">${rows}</div><div class="install-tip">${esc(r.note||'Synthetic defensive tests only; no live traffic spike or payment was sent.')}</div>`);toast(r.ok?'Safety harness passed':'Safety harness found a failure')}catch(e){toast(e.message)}}
+function sbcCrmBusinessDate(){const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('-');}
 function sbcCrmRecordDate(c){return c?.createdAt||c?.created_at||c?.createdOn||c?.created_on||c?.addedAt||c?.added_at||c?.dateAdded||c?.date_added||c?.insertedAt||c?.inserted_at||''}
 function sbcCrmRecordCreator(c){return c?.createdByName||c?.created_by_name||c?.createdBy||c?.created_by||c?.addedBy||c?.added_by||c?.importedBy||c?.imported_by||c?.source||''}
 function sbcCrmRecordBad(c){const t=[c?.businessName,c?.contactName,c?.phone,c?.email].map(x=>String(x||'')).join(' ');return /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffd]/.test(t)||/xl\/(?:styles|workbook|_rels)\/?.*\.xml|\[Content_Types\]\.xml|PK\x03\x04|PK\x01\x02/i.test(t)}
@@ -1190,7 +1191,7 @@ function bindView(){const portalQuick=$('#portalCustomerQuickList');if(portalQui
       if(customerScope==='leads'&&!isActiveSalesLead(c))return false;
       if(customerScope==='assigned'&&!assigned)return false;
       if(customerScope==='unassigned'&&assigned)return false;
-      if(customerScope==='followups'&&(!c.followUp||String(c.followUp).slice(0,10)>today()))return false;
+      if(customerScope==='followups'&&(!c.followUp||String(c.followUp).slice(0,10)>sbcCrmBusinessDate()))return false;
       if(customerScope==='customers'&&c.status!=='Customer')return false;
       if(cst.value&&c.status!==cst.value)return false;
       if(ct?.value&&c.leadTemperature!==ct.value)return false;
