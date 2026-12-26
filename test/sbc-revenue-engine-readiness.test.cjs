@@ -146,6 +146,14 @@ test('route is owner-gated and serves a no-store read-only snapshot', () => {
   assert.equal(payload.readOnly, true);
 });
 
+test('Revenue Autopilot pulse honors the autonomous outreach kill switch', () => {
+  const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const start = server.indexOf('const revenueAutopilotPulse=async()=>');
+  const end = server.indexOf('const revenueAutopilotEnabled=', start);
+  assert(start >= 0 && end > start);
+  assert.match(server.slice(start, end), /RUNTIME_GATE\.blocked\('AUTONOMOUS_OUTREACH'\)/);
+});
+
 test('paid-order reconciliation pulse honors autonomy, runtime, writer, and recovery gates', () => {
   const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
   const start = server.indexOf('const godTierRevenuePulse=async()=>');
