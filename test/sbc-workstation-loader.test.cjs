@@ -122,7 +122,7 @@ test('owner portfolio launcher loads actual module once, denies nonowners and re
  const state={me:null,data:{users:[],customers:[{id:'fixture',businessName:'Fixture Co'}]}};
  const window={state,location:{hash:''},addEventListener(){},setInterval:()=>1,clearInterval(){},toast:m=>notices.push(m),openModal:(...args)=>modals.push(args)};
  const nav={appendChild(b){buttons.set(b.id,b)}};
- const document={readyState:'complete',getElementById:id=>buttons.get(id),querySelector:()=>nav,
+ const document={readyState:'complete',getElementById:id=>buttons.get(id),querySelector:()=>nav,addEventListener(){},removeEventListener(){},
   createElement:()=>({addEventListener(){},setAttribute(){},removeAttribute(){},focus(){},remove(){}}),
   head:{appendChild(tag){requests.push(tag.src);pending=tag;}}};
  const context=vm.createContext({window,document,console,setInterval:()=>1,clearInterval(){},fetch:()=>assert.fail('unexpected request')});
