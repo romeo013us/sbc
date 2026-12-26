@@ -244,10 +244,9 @@ async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null
  });
  if(!Array.isArray(blocked))throw Error('DNC_PHONE_CHECK_INCOMPLETE');
  if(blocked.length)throw Error('DNC_PHONE_SUPPRESSED');
- // Only the server's spent permits count. Abandoned token preparations do not.
- const recent=await recentDials(conn,tenant,phone);
- if(!Array.isArray(recent))throw Error('CALL_HISTORY_UNAVAILABLE');
- if(recent.length>=2)throw Error('PHONE_24H_LIMIT');
+ // Do not impose an arbitrary per-number rolling call cap here.
+ // Consent, DNC, tenant scope, assignment, owner pause, and active-session
+ // protections above remain mandatory for every dial.
 }
 async function reserveLegacy({pool,writerReady,verdict,callSid}){
  if(verdict?.allowed!==true||!/^CA[0-9a-f]{32}$/i.test(callSid)||writerReady()!==true)throw Error('VOICE_WRITER_LOCKED');
