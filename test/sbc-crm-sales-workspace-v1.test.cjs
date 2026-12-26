@@ -56,7 +56,7 @@ test('AM My Day is a prioritized sales desk rather than stacked diagnostic dashb
  const renderer=js.slice(start,end);
  assert.match(renderer,/sbc-am-sales-desk-intro/);
  assert.match(renderer,/NEXT BEST ACTION/);
- assert.match(renderer,/Ready to call/);
+ assert.match(renderer,/Ready for call review/);
  assert.doesNotMatch(renderer,/Lead Recovery 360|Sales Performance 360|End-of-day Intelligence 360|Integrated automation audit/);
  assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM renderer mirror');
 });
@@ -90,7 +90,7 @@ test('owner relationship cards preserve the business address as visible CRM data
 });
 test('owner CRM stays within the canonical five stylesheet requests',()=>{
  const html=read('public/index.html');
- assert.equal([...html.matchAll(/<link\\b[^>]*rel="stylesheet"[^>]*>/gi)].length,5);
+ assert.equal([...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/gi)].length,5);
  assert.match(html,/<style id="sbc-crm-sales-workspace-owner-inline">/);
  assert.match(html,/sbc-crm-card-grid/);
  assert.equal(html,read('browser_public/index.html'),'owner HTML mirror');
@@ -177,6 +177,6 @@ test('Call Center hides the duplicate portfolio heading and uses call-specific s
  const html=read('public/sbc-account-manager-v1.html');
  assert.match(js,/Find a business to call/);
  assert.match(js,/sbc-am-call-queue-count/);
- assert.match(read('public/sbc-crm-sales-workspace-v1.css'),/#view-calls #sbcAmPortfolioContent > \.section-head/);
+ assert.match(read('public/sbc-crm-sales-workspace-v1.css'),/#view-calls #sbcAmPortfolioContent > \.section-head\{display:none\}/);
  assert.match(read('public/sbc-crm-sales-workspace-v1.css'),/#view-today > \.section-head/);
 });
