@@ -1,7 +1,7 @@
 'use strict';
 
 function enabled(value) {
-  return String(value ?? '').trim().toLowerCase() === 'true' || String(value ?? '').trim() === '1';
+  return String(value ?? '').trim().toLowerCase() === 'true';
 }
 
 function buildRevenueEngineReadiness(input = {}) {
@@ -26,25 +26,28 @@ function buildRevenueEngineReadiness(input = {}) {
     writer: { ready: writerReady, status: writerReady ? 'ready' : 'blocked' },
     revenueAutopilot: {
       configured: autopilotConfigured,
-      runnable: autopilotConfigured && !autopilotBlocked,
+      gateEligible: autopilotConfigured && !autopilotBlocked,
+      execution: 'not_verified',
       status: !autopilotConfigured ? 'not_configured' : autopilotBlocked ? 'blocked' : 'eligible',
       intervalMs: Math.max(300000, Number(env.SBC_REVENUE_AUTOPILOT_INTERVAL_MS || 600000)),
       batchSize: Math.max(1, Math.min(10, Number(env.SBC_REVENUE_AUTOPILOT_BATCH || 5)))
     },
     paidOrderReconciliation: {
       configured: reconciliationConfigured,
-      runnable: reconciliationConfigured && !reconciliationBlocked,
+      gateEligible: reconciliationConfigured && !reconciliationBlocked,
+      execution: 'not_verified',
       status: !reconciliationConfigured ? 'not_configured' : reconciliationBlocked ? 'blocked' : 'eligible'
     },
     outboundDispatch: {
       configured: outboundConfigured,
-      runnable: outboundConfigured && !outboundBlocked,
+      policyEligible: outboundConfigured && !outboundBlocked,
+      execution: 'not_verified',
       status: !outboundConfigured ? 'not_configured' : outboundBlocked ? 'blocked' : 'eligible',
       note: 'Eligibility does not bypass per-recipient consent, suppression, or owner policies.'
     },
     smartCheckout: {
       configured: checkoutConfigured,
-      runnable: checkoutConfigured && !checkoutBlocked,
+      gateEligible: checkoutConfigured && !checkoutBlocked,
       status: !checkoutConfigured ? 'not_configured' : checkoutBlocked ? 'blocked' : 'eligible'
     },
     organicCampaigns: {
