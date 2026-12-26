@@ -71,8 +71,8 @@ with sync_playwright() as pw:
             shell = code[start:code.index('<div class="grid stats" data-sbc-owner-legacy-daily', start)]
             briefing.set_content('<!doctype html><html><body data-theme="light"><div id="app"><main id="content" class="content">' + shell + '</main></div></body></html>')
             css = findall(r'<link[^>]+href="/([^"?]+[.]css)', Path("public/index.html").read_text())
-            assert len(css) >= 5
-            assert "sbc-crm-sales-workspace-v1.css" in css, "CRM workspace stylesheet must be loaded in the owner browser audit"
+            assert len(css) == 5
+            assert "sbc-crm-sales-workspace-owner-inline" in Path("public/index.html").read_text(), "owner CRM workspace styles must remain inline to preserve the five-stylesheet request contract"
             for filename in css:
                 briefing.add_style_tag(path="public/" + filename)
             briefing.evaluate("""() => {
