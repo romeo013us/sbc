@@ -28,7 +28,8 @@ function buildRevenueEngineReadiness(input = {}) {
       configured: autopilotConfigured,
       firstTouchBehavior: 'Can send SMS only with recorded consent or queue a human call; email-only records are held for owner review.',
       gateEligible: autopilotConfigured && !autopilotBlocked,
-      execution: 'not_verified',
+      execution: input.revenueAutopilotRuntime?.scheduled === true ? 'scheduled' : 'not_scheduled',
+      runtime: { workerLeader: input.revenueAutopilotRuntime?.workerLeader === true, lastAttemptAt: input.revenueAutopilotRuntime?.lastAttemptAt || null, lastCycleAt: input.revenueAutopilotRuntime?.lastCycleAt || null, lastBlockedReason: input.revenueAutopilotRuntime?.lastBlockedReason || '', lastErrorAt: input.revenueAutopilotRuntime?.lastErrorAt || null, lastErrorCode: input.revenueAutopilotRuntime?.lastErrorCode || '', lastResult: input.revenueAutopilotRuntime?.lastResult || null },
       status: !autopilotConfigured ? 'not_configured' : autopilotBlocked ? 'blocked' : 'eligible',
       intervalMs: Math.max(300000, Number(env.SBC_REVENUE_AUTOPILOT_INTERVAL_MS || 600000)),
       batchSize: Math.max(1, Math.min(10, Number(env.SBC_REVENUE_AUTOPILOT_BATCH || 5)))
