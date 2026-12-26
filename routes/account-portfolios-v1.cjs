@@ -167,7 +167,8 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
    const evidence=queueEvidence(r,c,history.get(r.id)||[],tid,now,ownershipReview);
    if(!evidence.eligible){hold(evidence.reason);continue;}
    const brief=c.leadIntelligence?.researchBrief;
-  candidates.push({id:r.id,ready:!ownershipReview||queueEvidence(r,c,history.get(r.id)||[],tid,now).eligible,gap:brief?.websitePresence==='not_found'&&brief?.googleBusinessPresence==='found',smartGap:brief?.websitePresence==='not_found',confirmed:c.preferredContactLanguage==='en',created:String(r.created_at||'')});
+  const languageNeedsReview=ownershipReview&&['','unknown'].includes(String(c.preferredContactLanguage||'').trim().toLowerCase());
+  candidates.push({id:r.id,ready:!ownershipReview?true:languageNeedsReview?false:queueEvidence(r,c,history.get(r.id)||[],tid,now).eligible,reason:languageNeedsReview?'LANGUAGE_REVIEW':undefined,gap:brief?.websitePresence==='not_found'&&brief?.googleBusinessPresence==='found',smartGap:brief?.websitePresence==='not_found',confirmed:c.preferredContactLanguage==='en',created:String(r.created_at||'')});
  }
  candidates.sort((a,b)=>Number(b.ready)-Number(a.ready)||(portfolio?(a.rank-b.rank):0)||(smartPriority?Number(b.confirmed)-Number(a.confirmed):0)||(smartPriority==='oldest'?(a.created||'9999').localeCompare(b.created||'9999'):smartPriority==='identified_need'?Number(b.smartGap)-Number(a.smartGap):smartPriority==='standard'?0:Number(b.gap)-Number(a.gap))||a.id.localeCompare(b.id));
  const eligibleManagers=[...managers.values()];
