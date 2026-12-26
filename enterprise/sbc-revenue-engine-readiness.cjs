@@ -27,7 +27,6 @@ function buildRevenueEngineReadiness(input = {}) {
     revenueAutopilot: {
       configured: autopilotConfigured,
       firstTouchBehavior: 'May send email, send consented SMS, or queue a human call when the existing Revenue PLAY route is eligible.',
-      execution: 'not_verified',
       gateEligible: autopilotConfigured && !autopilotBlocked,
       execution: 'not_verified',
       status: !autopilotConfigured ? 'not_configured' : autopilotBlocked ? 'blocked' : 'eligible',
