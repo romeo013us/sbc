@@ -56,6 +56,18 @@ function buildRevenueEngineReadiness(input = {}) {
       gateEligible: checkoutConfigured && !checkoutBlocked,
       status: !checkoutConfigured ? 'not_configured' : checkoutBlocked ? 'blocked' : 'eligible'
     },
+    officeBoxSubscriptionCheckout: {
+      configured: input.officeBoxCheckoutReady === true,
+      gateEligible: input.officeBoxCheckoutReady === true,
+      execution: 'not_verified',
+      status: input.officeBoxCheckoutReady === true ? 'eligible' : 'blocked',
+      note: 'Customer must explicitly accept the monthly plan; Square provider readback and paid-order evidence remain required.'
+    },
+    officeBoxRevenueEvidence: {
+      routeRegistered: input.officeBoxRevenueRouteRegistered === true,
+      runtime: 'not_verified',
+      coverage: 'Square production monthly checkout orders only; direct Stripe subscriptions are not included.'
+    },
     organicCampaigns: {
       routeRegistered: input.organicCampaignsRegistered === true,
       publishing: 'not_verified',
