@@ -12,6 +12,7 @@ const Revenue=require('../enterprise/sbc-revenue-reporting-truth-v66142.cjs');
 const ProductionFollowup=require('../enterprise/sbc-production-followup.cjs');
 const SmartAssignment=require('../enterprise/sbc-smart-lead-assignment.cjs');
 const STATUS_BLOCKED=new Set(['do not call','do not contact','dnc','opt out','unsubscribe','lost','bad number','wrong number','deleted']);
+const isSpanishLanguage=value=>{const v=String(value||'').trim().toLowerCase().replace(/_/g,'-');return v==='es'||v.startsWith('es-')||v==='spanish'||v.startsWith('spanish ')||v.startsWith('spanish-')||v==='español'||v.startsWith('español ')||v.startsWith('español-')||v==='espanol'||v.startsWith('espanol ')||v.startsWith('espanol-');};
 const fail=(res,status,code)=>res.status(status).json({ok:false,code});
 function safeTenant(req){
  const tenant=positiveTenantId(requireTenantContext().tenantId);
@@ -127,8 +128,13 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
    let notes;try{notes=typeof r.account_notes_json==='string'?JSON.parse(r.account_notes_json):r.account_notes_json||[];}catch{notes=null;}
    if((Array.isArray(notes)&&notes.some(n=>n?.outcome==='DO_NOT_CONTACT'))||logs.some(l=>String(l.outcome||'').trim().toLowerCase()==='do not call')){hold('CONTACT_RESTRICTED');continue;}
    const evidence=queueEvidence(r,c,logs,tid,now),lang=String(c.preferredContactLanguage||'').trim().toLowerCase();
-   const spanish=lang==='es'||['spanish_callback','callback_assigned'].includes(String(c.salesQueueState||''));
+   const spanish=isSpanishLanguage(lang)||['spanish_callback','callback_assigned'].includes(String(c.salesQueueState||''));
    let reason=evidence.eligible?'READY':evidence.reason;
+   // Ownership review is not permission to contact. Unknown-language research and
+   // incomplete marketing verification must not prevent an owner from assigning
+   // an otherwise active, non-Spanish relationship. Phone, suppression, DNC,
+   // tenant and Spanish-routing protections remain mandatory.
+   if(!spanish&&['LANGUAGE_REVIEW','RESEARCH_UNVERIFIED'].includes(reason))reason='READY';
    if(!String(r.phone??'').trim())reason='PHONE_MISSING';
    else if(!phone(r.phone))reason='PHONE_INVALID';
    else if(phone(r.phone)!==phone(c.phone))reason='PHONE_CONFLICT';
