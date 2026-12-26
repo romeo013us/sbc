@@ -13,7 +13,7 @@ function buildRevenueEngineReadiness(input = {}) {
   const paused = input.paused === true;
 
   const autopilotConfigured = enabled(env.SBC_REVENUE_AUTOPILOT_ENABLED) && tenantConfigured;
-  const autopilotBlocked = !writerReady || paused || gates.revenueAutopilot === true || gates.routineAutomation === true;
+  const autopilotBlocked = !writerReady || paused || gates.revenueAutopilot === true || gates.routineAutomation === true || gates.autonomousOutreach === true;
   const reconciliationConfigured = enabled(env.SBC_GOD_TIER_REVENUE_ENABLED);
   const reconciliationBlocked = !writerReady || paused || gates.revenueReconciliation === true;
   const outboundConfigured = String(env.SBC_MESSAGING_OUTBOX_DISPATCH_ENABLED || '') === '1'
