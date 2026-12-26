@@ -18,6 +18,7 @@
   box.append(title,metric,detail);cards.append(box);
  };
  const label=value=>String(value||'unknown').replaceAll('_',' ');
+ const diagnostics=runtime=>'Last blocked: '+(runtime?.lastBlockedReason?label(runtime.lastBlockedReason):'none recorded')+' · Last error: '+(runtime?.lastErrorCode?label(runtime.lastErrorCode):'none recorded');
  async function refresh(){
   button.disabled=true;status.textContent='Checking Revenue Engine runtime…';cards.replaceChildren();blockers.replaceChildren();
   try{
@@ -30,8 +31,8 @@
    const checkout=data.checks?.officeBoxSubscriptionCheckout||{};
    const officebox=data.checks?.officeBoxRevenueEvidence||{};
    const campaigns=data.checks?.organicCampaigns||{};
-   card('Revenue Autopilot',label(autopilot.status),'Configured: '+Boolean(autopilot.configured)+' · '+label(autopilot.execution)+' · worker leader: '+Boolean(autopilot.runtime?.workerLeader)+' · last cycle: '+date(autopilot.runtime?.lastCycleAt));
-   card('Paid-order reconciliation',label(reconciliation.status),'Configured: '+Boolean(reconciliation.configured)+' · '+label(reconciliation.execution)+' · worker leader: '+Boolean(reconciliation.runtime?.workerLeader)+' · last cycle: '+date(reconciliation.runtime?.lastCycleAt));
+   card('Revenue Autopilot',label(autopilot.status),'Configured: '+Boolean(autopilot.configured)+' · '+label(autopilot.execution)+' · worker leader: '+Boolean(autopilot.runtime?.workerLeader)+' · last cycle: '+date(autopilot.runtime?.lastCycleAt)+' · '+diagnostics(autopilot.runtime));
+   card('Paid-order reconciliation',label(reconciliation.status),'Configured: '+Boolean(reconciliation.configured)+' · '+label(reconciliation.execution)+' · worker leader: '+Boolean(reconciliation.runtime?.workerLeader)+' · last cycle: '+date(reconciliation.runtime?.lastCycleAt)+' · '+diagnostics(reconciliation.runtime));
    card('Outbound dispatch',label(outbound.status),outbound.note||'Execution is not independently verified.');
    card('Office Box checkout',label(checkout.status),checkout.note||'Square monthly checkout readiness; execution not verified.');
    card('Office Box revenue evidence',officebox.routeRegistered?'route registered':'route not registered',officebox.coverage||'Revenue evidence scope unavailable.');
