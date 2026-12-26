@@ -56,7 +56,8 @@ test('AM My Day is a prioritized sales desk rather than stacked diagnostic dashb
  const renderer=js.slice(start,end);
  assert.match(renderer,/sbc-am-sales-desk-intro/);
  assert.match(renderer,/NEXT BEST ACTION/);
- assert.match(renderer,/Ready for call review/);
+ assert.match(renderer,/Remaining calls/);
+ assert.doesNotMatch(renderer,/stat\('Ready for call review'/,'remaining queue is not the same as verified call eligibility');
  assert.doesNotMatch(renderer,/Lead Recovery 360|Sales Performance 360|End-of-day Intelligence 360|Integrated automation audit/);
  assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM renderer mirror');
 });
