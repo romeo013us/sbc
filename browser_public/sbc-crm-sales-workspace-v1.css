@@ -154,7 +154,7 @@ body[data-workspace-role="account_manager"] .sbc-am-revenue-error>summary{color:
 body[data-workspace-role="account_manager"] .sbc-am-revenue-error[open]>summary{color:#ffbd82}
 body[data-workspace-role="account_manager"] .sbc-am-revenue-error p{margin:8px 0;color:#c3d4e8;font-size:11px;line-height:1.5}
 
-body[data-workspace-role="account_manager"] #view-today>.section-head{display:none!important}
+body[data-workspace-role="account_manager"] #view-today > .section-head{display:none!important}
 
 /* The Call Center has its own queue heading; hide the duplicated portfolio intro when its panel is moved here. */
 body[data-workspace-role="account_manager"] #view-calls #sbcAmPortfolioContent > .section-head{display:none}
