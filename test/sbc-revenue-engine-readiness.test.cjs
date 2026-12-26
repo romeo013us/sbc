@@ -24,6 +24,7 @@ const base = {
   officeBoxCheckoutReady: true,
   officeBoxRevenueRouteRegistered: true,
   revenueAutopilotRuntime: { scheduled: true, workerLeader: true, lastAttemptAt: '2026-12-26T17:00:00.000Z', lastCycleAt: '2026-12-26T17:00:00.000Z', lastResult: { sent: 1 } },
+  revenueReconciliationRuntime: { configured: true, scheduled: true, workerLeader: true, lastAttemptAt: '2026-12-26T17:00:00.000Z', lastCycleAt: '2026-12-26T17:00:00.000Z', lastResult: { processed: 2 } },
   organicCampaignsRegistered: true,
   gates: {}
 };
@@ -40,7 +41,9 @@ test('reports configured workers as eligible only when writer and runtime gates 
   assert.equal(result.checks.legacyFollowups.enabled, false);
   assert.equal(result.checks.legacyFollowups.status, 'held_for_review');
   assert.equal(result.checks.paidOrderReconciliation.gateEligible, true);
-  assert.equal(result.checks.paidOrderReconciliation.execution, 'not_verified');
+  assert.equal(result.checks.paidOrderReconciliation.execution, 'scheduled');
+  assert.equal(result.checks.paidOrderReconciliation.runtime.workerLeader, true);
+  assert.equal(result.checks.paidOrderReconciliation.runtime.lastResult.processed, 2);
   assert.equal(result.checks.outboundDispatch.policyEligible, true);
   assert.equal(result.checks.outboundDispatch.execution, 'not_verified');
   assert.equal(result.checks.smartCheckout.gateEligible, true);
@@ -50,6 +53,12 @@ test('reports configured workers as eligible only when writer and runtime gates 
   assert.match(result.checks.officeBoxRevenueEvidence.coverage, /direct Stripe subscriptions are not included/);
   assert.equal(result.checks.organicCampaigns.publishing, 'not_verified');
   assert.equal(result.productionActivationPerformed, false);
+});
+
+test('reports reconciliation as not scheduled until a worker leader owns its timer', () => {
+  const result = buildRevenueEngineReadiness({ ...base, revenueReconciliationRuntime: { configured: true, scheduled: false, workerLeader: false } });
+  assert.equal(result.checks.paidOrderReconciliation.execution, 'not_scheduled');
+  assert.equal(result.checks.paidOrderReconciliation.runtime.workerLeader, false);
 });
 
 test('reports the autopilot as not scheduled when no worker leader owns it', () => {
