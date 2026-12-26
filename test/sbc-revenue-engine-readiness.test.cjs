@@ -28,6 +28,9 @@ test('reports configured workers as eligible only when writer and runtime gates 
   assert.equal(result.readOnly, true);
   assert.equal(result.checks.revenueAutopilot.gateEligible, true);
   assert.equal(result.checks.revenueAutopilot.execution, 'not_verified');
+  assert.match(result.checks.revenueAutopilot.firstTouchBehavior, /consented SMS/);
+  assert.equal(result.checks.legacyFollowups.enabled, false);
+  assert.equal(result.checks.legacyFollowups.status, 'held_for_review');
   assert.equal(result.checks.paidOrderReconciliation.gateEligible, true);
   assert.equal(result.checks.paidOrderReconciliation.execution, 'not_verified');
   assert.equal(result.checks.outboundDispatch.policyEligible, true);
