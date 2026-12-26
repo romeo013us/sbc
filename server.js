@@ -8849,6 +8849,7 @@ require('./enterprise/sbc-office-box-subscription.cjs').register(app,{
   squareConfigured()&&squareWebhookConfigured()&&!!process.env.SBC_OFFICE_BOX_URL&&
   String(process.env.SBC_WEBHOOK_SECRET||'').length>=32&&!RUNTIME_GATE.blocked('NEW_CHECKOUTS')
 });
+require('./enterprise/sbc-officebox-revenue360.cjs').register(app,{auth,getContext:()=>({db,mysqlPool,recoveryRequired:()=>Boolean(MYSQL_RECOVERY_REQUIRED)}),tenantForRead:requireRequestTenant,environment:squareEnvironment,location:()=>String(process.env.SQUARE_LOCATION_ID||'')});
 // Dispatch remains opt-in, writer-gated and silent unless explicitly configured.
 if(process.env.SBC_APPOINTMENT_MESSAGES_ENABLED==='true'){
  let recoveryRunning=false;
