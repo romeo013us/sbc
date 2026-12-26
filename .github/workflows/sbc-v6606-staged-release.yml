@@ -493,7 +493,7 @@ jobs:
           package_info=json.loads(package_info_path.read_text())
           package_info['app_file_count']=len(files)
           package_info['production_certified']=False
-          package_info_path.write_text(json.dumps(package_info,indent=2)+'\\n')
+          package_info_path.write_text(json.dumps(package_info,indent=2)+'\n')
           assert package_info['app_file_count']==len(files)
           assert len(files)==len(set(files)),'Duplicated release member selected'
           assert not any(str(p).endswith('.md') and len(p.parts)==1 and p.name!='README.md' for p in files),\
