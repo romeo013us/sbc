@@ -23,6 +23,9 @@ test('owner CRM lead list is a responsive relationship workspace, not a wide dat
  assert.ok(view.includes('<option>Proposal</option>'));
  assert.match(view,/data-crm-scope="assigned"/);
  assert.match(view,/data-crm-scope="followups"/);
+ assert.match(app,/function sbcCrmBusinessDate\(\)/,'CRM due dates use the Miami business date');
+ assert.match(app,/customerScope==='followups'&&\(!c\.followUp\|\|String\(c\.followUp\)\.slice\(0,10\)>sbcCrmBusinessDate\(\)\)/);
+ assert.match(app,/const overdue=list\.filter\(x=>x\.followUp&&x\.followUp<sbcCrmBusinessDate\(\)\)\.length/);
  assert.match(app,/\$\$\('\[data-crm-scope\]'\)\.forEach/,'saved-view buttons must bind as a collection, not a single DOM element');
  assert.doesNotMatch(app,/(?<!\$)\$\('\[data-crm-scope\]'\)\.forEach/,'single-element selector cannot be iterated');
  assert.doesNotMatch(view,/<table class="table">/);
