@@ -97,7 +97,7 @@ test('real browser loader manifest requests Studio once only after compatibility
  const requests=[],calls=[],buttons=new Map();
  const state={me:null},window={state,location:{hash:''},addEventListener(){},toast:m=>assert.fail(m)};
  const nav={appendChild(b){buttons.set(b.id,b)}};
- const document={readyState:'complete',getElementById:id=>buttons.get(id),querySelector:()=>nav,
+ const document={readyState:'complete',visibilityState:'visible',addEventListener(){},getElementById:id=>buttons.get(id),querySelector:()=>nav,
   createElement:()=>({addEventListener(){},setAttribute(){},removeAttribute(){},focus(){},remove(){}}),
   head:{appendChild(tag){requests.push(tag.src);window.SBC_WEBSITE_PRODUCTION={build:(...args)=>calls.push(args),openExisting:(...args)=>calls.push(args)};queueMicrotask(()=>tag.onload());}}};
  const context=vm.createContext({window,state,document,console,setInterval:()=>1,clearInterval(){}});
