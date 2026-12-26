@@ -1,0 +1,79 @@
+'use strict';
+
+function enabled(value) {
+  return String(value ?? '').trim().toLowerCase() === 'true' || String(value ?? '').trim() === '1';
+}
+
+function buildRevenueEngineReadiness(input = {}) {
+  const env = input.env || {};
+  const gates = input.gates || {};
+  const tenantId = Number(env.SBC_AUTOMATION_TENANT_ID);
+  const tenantConfigured = Number.isSafeInteger(tenantId) && tenantId > 0;
+  const writerReady = input.writerReady === true;
+  const paused = input.paused === true;
+
+  const autopilotConfigured = enabled(env.SBC_REVENUE_AUTOPILOT_ENABLED) && tenantConfigured;
+  const autopilotBlocked = !writerReady || paused || gates.revenueAutopilot === true || gates.routineAutomation === true;
+  const reconciliationConfigured = enabled(env.SBC_GOD_TIER_REVENUE_ENABLED);
+  const reconciliationBlocked = !writerReady || paused || gates.revenueReconciliation === true;
+  const outboundConfigured = String(env.SBC_MESSAGING_OUTBOX_DISPATCH_ENABLED || '') === '1'
+    && String(input.runtimeRole || '') === 'writer';
+  const outboundBlocked = !writerReady || paused || gates.autonomousOutreach === true;
+  const checkoutConfigured = enabled(env.SBC_SMART_CHECKOUT_ENABLED) && input.squareConfigured === true;
+  const checkoutBlocked = gates.newCheckouts === true;
+
+  const checks = {
+    writer: { ready: writerReady, status: writerReady ? 'ready' : 'blocked' },
+    revenueAutopilot: {
+      configured: autopilotConfigured,
+      runnable: autopilotConfigured && !autopilotBlocked,
+      status: !autopilotConfigured ? 'not_configured' : autopilotBlocked ? 'blocked' : 'eligible',
+      intervalMs: Math.max(300000, Number(env.SBC_REVENUE_AUTOPILOT_INTERVAL_MS || 600000)),
+      batchSize: Math.max(1, Math.min(10, Number(env.SBC_REVENUE_AUTOPILOT_BATCH || 5)))
+    },
+    paidOrderReconciliation: {
+      configured: reconciliationConfigured,
+      runnable: reconciliationConfigured && !reconciliationBlocked,
+      status: !reconciliationConfigured ? 'not_configured' : reconciliationBlocked ? 'blocked' : 'eligible'
+    },
+    outboundDispatch: {
+      configured: outboundConfigured,
+      runnable: outboundConfigured && !outboundBlocked,
+      status: !outboundConfigured ? 'not_configured' : outboundBlocked ? 'blocked' : 'eligible',
+      note: 'Eligibility does not bypass per-recipient consent, suppression, or owner policies.'
+    },
+    smartCheckout: {
+      configured: checkoutConfigured,
+      runnable: checkoutConfigured && !checkoutBlocked,
+      status: !checkoutConfigured ? 'not_configured' : checkoutBlocked ? 'blocked' : 'eligible'
+    },
+    organicCampaigns: {
+      routeRegistered: input.organicCampaignsRegistered === true,
+      publishing: 'not_verified',
+      note: 'Route registration does not prove provider authorization or successful publishing.'
+    }
+  };
+
+  const blockers = [];
+  if (!writerReady) blockers.push('WRITER_GATE_NOT_READY');
+  if (!tenantConfigured) blockers.push('AUTOMATION_TENANT_NOT_CONFIGURED');
+  if (paused) blockers.push('AUTONOMY_PAUSED');
+  if (gates.revenueAutopilot || gates.routineAutomation) blockers.push('REVENUE_AUTOPILOT_RUNTIME_GATE_BLOCKED');
+  if (gates.revenueReconciliation) blockers.push('REVENUE_RECONCILIATION_RUNTIME_GATE_BLOCKED');
+  if (gates.autonomousOutreach) blockers.push('AUTONOMOUS_OUTREACH_RUNTIME_GATE_BLOCKED');
+  if (gates.newCheckouts) blockers.push('NEW_CHECKOUTS_RUNTIME_GATE_BLOCKED');
+
+  return {
+    ok: true,
+    readOnly: true,
+    generatedAt: input.generatedAt || new Date().toISOString(),
+    tenantConfigured,
+    paused,
+    runtimeRole: String(input.runtimeRole || 'unknown'),
+    checks,
+    blockers: [...new Set(blockers)],
+    productionActivationPerformed: false
+  };
+}
+
+module.exports = { buildRevenueEngineReadiness, enabled };
