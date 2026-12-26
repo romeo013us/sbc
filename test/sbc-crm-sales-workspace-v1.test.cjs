@@ -169,7 +169,7 @@ test('English AM workspace removes the Spanish queue panel but retains the hando
 test('AM My Day uses one consistent review-queue count and hides secondary failures',()=>{
  const js=read('public/sbc-account-manager-v1.js');
  assert.match(js,/Ready for call review/);
- assert.match(js,/Call review queue/);
+ assert.match(js,/Remaining calls/);
  assert.match(js,/sbc-am-revenue-error/);
  assert.match(js,/Time clock is temporarily unavailable/);
  assert.match(js,/support\.append\(panel\)/);
