@@ -26,11 +26,18 @@ function buildRevenueEngineReadiness(input = {}) {
     writer: { ready: writerReady, status: writerReady ? 'ready' : 'blocked' },
     revenueAutopilot: {
       configured: autopilotConfigured,
+      firstTouchBehavior: 'May send email, send consented SMS, or queue a human call when the existing Revenue PLAY route is eligible.',
+      execution: 'not_verified',
       gateEligible: autopilotConfigured && !autopilotBlocked,
       execution: 'not_verified',
       status: !autopilotConfigured ? 'not_configured' : autopilotBlocked ? 'blocked' : 'eligible',
       intervalMs: Math.max(300000, Number(env.SBC_REVENUE_AUTOPILOT_INTERVAL_MS || 600000)),
       batchSize: Math.max(1, Math.min(10, Number(env.SBC_REVENUE_AUTOPILOT_BATCH || 5)))
+    },
+    legacyFollowups: {
+      enabled: false,
+      status: 'held_for_review',
+      reason: 'LEGACY_MARKETING_FOLLOWUPS_HELD_FOR_REVIEW'
     },
     paidOrderReconciliation: {
       configured: reconciliationConfigured,
