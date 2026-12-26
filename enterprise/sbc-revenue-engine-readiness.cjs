@@ -42,7 +42,8 @@ function buildRevenueEngineReadiness(input = {}) {
     paidOrderReconciliation: {
       configured: reconciliationConfigured,
       gateEligible: reconciliationConfigured && !reconciliationBlocked,
-      execution: 'not_verified',
+      execution: input.revenueReconciliationRuntime?.scheduled === true ? (reconciliationConfigured ? 'scheduled' : 'scheduled_disabled') : 'not_scheduled',
+      runtime: { workerLeader: input.revenueReconciliationRuntime?.workerLeader === true, intervalMs: input.revenueReconciliationRuntime?.intervalMs || null, lastAttemptAt: input.revenueReconciliationRuntime?.lastAttemptAt || null, lastCycleAt: input.revenueReconciliationRuntime?.lastCycleAt || null, lastBlockedReason: input.revenueReconciliationRuntime?.lastBlockedReason || '', lastErrorAt: input.revenueReconciliationRuntime?.lastErrorAt || null, lastErrorCode: input.revenueReconciliationRuntime?.lastErrorCode || '', lastResult: input.revenueReconciliationRuntime?.lastResult || null },
       status: !reconciliationConfigured ? 'not_configured' : reconciliationBlocked ? 'blocked' : 'eligible'
     },
     outboundDispatch: {
