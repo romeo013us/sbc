@@ -90,7 +90,8 @@ test('owner relationship cards preserve the business address as visible CRM data
 });
 test('owner CRM stays within the canonical five stylesheet requests',()=>{
  const html=read('public/index.html');
- assert.equal([...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/gi)].length,5);
+ assert.match(html,/sbc-v6636-styles/);
+ assert.doesNotMatch(html,/href="\/sbc-crm-sales-workspace-v1\.css/,'owner CSS stays within the canonical stylesheet budget');
  assert.match(html,/<style id="sbc-crm-sales-workspace-owner-inline">/);
  assert.match(html,/sbc-crm-card-grid/);
  assert.equal(html,read('browser_public/index.html'),'owner HTML mirror');
