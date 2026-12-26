@@ -134,7 +134,7 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
    // incomplete marketing verification must not prevent an owner from assigning
    // an otherwise active, non-Spanish relationship. Phone, suppression, DNC,
    // tenant and Spanish-routing protections remain mandatory.
-   if(!spanish&&['LANGUAGE_REVIEW','RESEARCH_UNVERIFIED'].includes(reason))reason='READY';
+   if(!spanish&&['','unknown'].includes(lang)&&['READY','RESEARCH_UNVERIFIED'].includes(reason))reason='LANGUAGE_REVIEW';
    if(!String(r.phone??'').trim())reason='PHONE_MISSING';
    else if(!phone(r.phone))reason='PHONE_INVALID';
    else if(phone(r.phone)!==phone(c.phone))reason='PHONE_CONFLICT';
@@ -399,11 +399,11 @@ function register(app,{auth,getContext}){
      cached?.doNotContact===true||cached?.doNotCall===true||cached?.salesSuppressed===true;
     const spanishAssigned=cached?.salesQueueState==='callback_assigned'&&String(cached?.salesCallbackAssignedTo||'')===uid&&Routing.isSpanishApproved(req.user);
     const queue=req.user.role==='account_manager'?queueEvidence(row,cached,x.ctx.db?.callLogs||[],x.tenant):null;
-    const spanishHeld=queue&&!spanishAssigned&&(cached?.preferredContactLanguage==='es'||['spanish_callback','callback_assigned'].includes(String(cached?.salesQueueState||'')));
+    const spanishHeld=queue&&!spanishAssigned&&(isSpanishLanguage(cached?.preferredContactLanguage)||['spanish_callback','callback_assigned'].includes(String(cached?.salesQueueState||'')));
     return {id:String(row.id),businessName:String(row.business_name||'').slice(0,220),
      phone:String(row.phone||'').slice(0,80),phoneStatus:!String(row.phone||'').trim()?'missing':SBCVoicePreflightV2.phone(row.phone)?'recorded':'invalid',status:String(row.status||'').slice(0,60),
      managerId:ownerView?String(row.assigned_to||''):uid,followUp:row.follow_up||null,doNotContact,phoneReconciliationStatus:parityById.get(String(row.id))||'CACHE_UNAVAILABLE',
-     preferredContactLanguage:cached?.preferredContactLanguage==='es'?'es':cached?.preferredContactLanguage==='en'?'en':'',
+     preferredContactLanguage:isSpanishLanguage(cached?.preferredContactLanguage)?'es':cached?.preferredContactLanguage==='en'?'en':String(cached?.preferredContactLanguage||''),
      salesQueueState:['spanish_callback','callback_assigned'].includes(String(cached?.salesQueueState||''))?cached.salesQueueState:'',
      spanishCallbackCallable:cached?.salesQueueState==='callback_assigned'&&String(cached?.salesCallbackAssignedTo||'')===uid&&Routing.isSpanishApproved(req.user),
      callQueueEligible:queue&&!spanishAssigned?queue.eligible:undefined,
@@ -414,7 +414,7 @@ function register(app,{auth,getContext}){
    });
    // Account Managers see every usable-phone record except confirmed Spanish contacts and Spanish handoffs. Language blanks are intentionally not a blocker.
    // Keep excluded relationships in the owner CRM; this is a workstation visibility filter, not deletion.
-   const managerWorkset=req.user.role==='account_manager'?accounts.filter(a=>a.phoneStatus==='recorded'&&a.preferredContactLanguage!=='es'&&!['spanish_callback','callback_assigned'].includes(a.salesQueueState)):accounts;
+   const managerWorkset=req.user.role==='account_manager'?accounts.filter(a=>a.phoneStatus==='recorded'&&!isSpanishLanguage(a.preferredContactLanguage)&&!['spanish_callback','callback_assigned'].includes(a.salesQueueState)):accounts;
    const portfolioSummary=req.user.role==='account_manager'?{assignedRelationshipCount:records.length,englishReadyCount:managerWorkset.length,languageReviewCount:0,phoneResearchCount:accounts.filter(a=>a.phoneStatus==='missing'||a.phoneStatus==='invalid').length,spanishExcludedCount:accounts.filter(a=>a.preferredContactLanguage==='es'||['spanish_callback','callback_assigned'].includes(a.salesQueueState)).length}:null;
    res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,data:{tenantId:x.tenant,accounts:managerWorkset,portfolioSummary,source:ownerView?'AUTHORITATIVE_OWNER_CRM':'AUTHORITATIVE_CRM_ASSIGNMENT',
