@@ -26,7 +26,7 @@ function buildRevenueEngineReadiness(input = {}) {
     writer: { ready: writerReady, status: writerReady ? 'ready' : 'blocked' },
     revenueAutopilot: {
       configured: autopilotConfigured,
-      firstTouchBehavior: 'May send email, send consented SMS, or queue a human call when the existing Revenue PLAY route is eligible.',
+      firstTouchBehavior: 'Can send SMS only with recorded consent or queue a human call; email-only records are held for owner review.',
       gateEligible: autopilotConfigured && !autopilotBlocked,
       execution: 'not_verified',
       status: !autopilotConfigured ? 'not_configured' : autopilotBlocked ? 'blocked' : 'eligible',
