@@ -172,3 +172,15 @@ test('server registers both the runtime readiness endpoint and Office Box eviden
   assert.match(server, /enterprise\/sbc-officebox-revenue360\.cjs'\)\.register/);
   assert.match(server, /officeBoxCheckoutReady:/);
 });
+
+
+test('Sales Command exposes an owner-visible, read-only Revenue Engine readiness panel', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'sbc-sales-command.html'), 'utf8');
+  const script = fs.readFileSync(path.join(__dirname, '..', 'public', 'sbc-revenue-engine-readiness.js'), 'utf8');
+  assert.match(html, /id="sbcRevenueEngineReadiness"/);
+  assert.match(html, /sbc-revenue-engine-readiness\.js/);
+  assert.match(script, /\/api\/sbc\/revenue-engine\/readiness/);
+  assert.match(script, /readOnly !== true/);
+  assert.match(script, /textContent/);
+  assert.doesNotMatch(script, /fetch\([^)]*,\s*\{[^}]*method:\s*['"]POST['"]/s);
+});
