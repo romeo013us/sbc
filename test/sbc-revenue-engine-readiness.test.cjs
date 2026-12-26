@@ -1,0 +1,111 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { buildRevenueEngineReadiness } = require('../enterprise/sbc-revenue-engine-readiness.cjs');
+const route = require('../routes/sbc-revenue-engine-readiness.cjs');
+
+const base = {
+  env: {
+    SBC_AUTOMATION_TENANT_ID: '1',
+    SBC_REVENUE_AUTOPILOT_ENABLED: 'true',
+    SBC_REVENUE_AUTOPILOT_BATCH: '5',
+    SBC_REVENUE_AUTOPILOT_INTERVAL_MS: '600000',
+    SBC_GOD_TIER_REVENUE_ENABLED: 'true',
+    SBC_MESSAGING_OUTBOX_DISPATCH_ENABLED: '1',
+    SBC_SMART_CHECKOUT_ENABLED: 'true'
+  },
+  writerReady: true,
+  paused: false,
+  runtimeRole: 'writer',
+  squareConfigured: true,
+  organicCampaignsRegistered: true,
+  gates: {}
+};
+
+test('reports configured workers as eligible only when writer and runtime gates permit', () => {
+  const result = buildRevenueEngineReadiness(base);
+  assert.equal(result.readOnly, true);
+  assert.equal(result.checks.revenueAutopilot.runnable, true);
+  assert.equal(result.checks.paidOrderReconciliation.runnable, true);
+  assert.equal(result.checks.outboundDispatch.runnable, true);
+  assert.equal(result.checks.smartCheckout.runnable, true);
+  assert.equal(result.checks.organicCampaigns.publishing, 'not_verified');
+  assert.equal(result.productionActivationPerformed, false);
+});
+
+test('fails closed when writer lease or recovery readiness is unavailable', () => {
+  const result = buildRevenueEngineReadiness({ ...base, writerReady: false });
+  for (const key of ['revenueAutopilot', 'paidOrderReconciliation', 'outboundDispatch']) {
+    assert.equal(result.checks[key].runnable, false);
+    assert.equal(result.checks[key].status, 'blocked');
+  }
+  assert(result.blockers.includes('WRITER_GATE_NOT_READY'));
+});
+
+test('requires a valid tenant before autopilot is considered configured', () => {
+  const result = buildRevenueEngineReadiness({ ...base, env: { ...base.env, SBC_AUTOMATION_TENANT_ID: '0' } });
+  assert.equal(result.tenantConfigured, false);
+  assert.equal(result.checks.revenueAutopilot.configured, false);
+  assert(result.blockers.includes('AUTOMATION_TENANT_NOT_CONFIGURED'));
+});
+
+test('respects autonomy pause and per-engine runtime gates', () => {
+  const result = buildRevenueEngineReadiness({
+    ...base,
+    paused: true,
+    gates: { revenueAutopilot: true, revenueReconciliation: true, autonomousOutreach: true, newCheckouts: true }
+  });
+  for (const key of ['revenueAutopilot', 'paidOrderReconciliation', 'outboundDispatch', 'smartCheckout']) {
+    assert.equal(result.checks[key].runnable, false);
+  }
+  assert(result.blockers.includes('AUTONOMY_PAUSED'));
+  assert(result.blockers.includes('NEW_CHECKOUTS_RUNTIME_GATE_BLOCKED'));
+});
+
+test('does not treat checkout as configured without Square readiness', () => {
+  const result = buildRevenueEngineReadiness({ ...base, squareConfigured: false });
+  assert.equal(result.checks.smartCheckout.configured, false);
+  assert.equal(result.checks.smartCheckout.runnable, false);
+});
+
+test('does not treat messaging as configured outside the writer role', () => {
+  const result = buildRevenueEngineReadiness({ ...base, runtimeRole: 'preview' });
+  assert.equal(result.checks.outboundDispatch.configured, false);
+  assert.equal(result.checks.outboundDispatch.runnable, false);
+});
+
+test('bounds autopilot batch size and interval', () => {
+  const result = buildRevenueEngineReadiness({
+    ...base,
+    env: { ...base.env, SBC_REVENUE_AUTOPILOT_BATCH: '99', SBC_REVENUE_AUTOPILOT_INTERVAL_MS: '1' }
+  });
+  assert.equal(result.checks.revenueAutopilot.batchSize, 10);
+  assert.equal(result.checks.revenueAutopilot.intervalMs, 300000);
+});
+
+test('never exposes environment values or tenant identifiers', () => {
+  const result = buildRevenueEngineReadiness(base);
+  const serialized = JSON.stringify(result);
+  assert.equal(serialized.includes('SBC_AUTOMATION_TENANT_ID'), false);
+  assert.equal(serialized.includes('"1"'), false);
+  assert.equal(serialized.includes('SBC_SMART_CHECKOUT_ENABLED'), false);
+});
+
+test('route is owner-gated and serves a no-store read-only snapshot', () => {
+  const routes = {};
+  const app = { get: (path, ...handlers) => { routes[path] = handlers; } };
+  const auth = () => {};
+  const ownerOnly = () => {};
+  route.register(app, { auth, ownerOnly, getSnapshot: () => base });
+  assert.equal(routes['/api/sbc/revenue-engine/readiness'][0], auth);
+  assert.equal(routes['/api/sbc/revenue-engine/readiness'][1], ownerOnly);
+  let payload, cache;
+  const res = {
+    setHeader: (name, value) => { if (name === 'Cache-Control') cache = value; },
+    json: value => { payload = value; }
+  };
+  routes['/api/sbc/revenue-engine/readiness'][2]({}, res);
+  assert.equal(cache, 'no-store');
+  assert.equal(payload.readOnly, true);
+});
