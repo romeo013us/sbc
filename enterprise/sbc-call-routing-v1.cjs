@@ -12,6 +12,7 @@ const userTenant=x=>Number(x?.tenantId??x?.tenant_id);
 const hasDnc=c=>Boolean(c&&(c.doNotContact===true||c.doNotCall===true||c.salesSuppressed===true||c.isSuppressed===true||DNC_VALUES.has(String(c.status||'').trim().toLowerCase())));
 const validTenant=t=>Number.isSafeInteger(Number(t))&&Number(t)>0;
 const isTerminalAccount=c=>TERMINAL_ACCOUNT_STATUSES.has(String(c?.status||'').trim().toLowerCase());
+const isSpanishLanguage=value=>{const language=String(value||'').trim().toLowerCase().replace(/_/g,'-');return language==='es'||language.startsWith('es-')||language==='spanish'||language.startsWith('spanish ')||language.startsWith('spanish-')||language==='español'||language.startsWith('español ')||language.startsWith('español-')||language==='espanol'||language.startsWith('espanol ')||language.startsWith('espanol-');};
 const isTerminalLog=log=>!!log&&FINAL_STATUSES.has(String(log.status||'').toLowerCase());
 function lastAttempt(customer,logs,tenantId){
  const cid=String(customer?.id||'');
@@ -23,7 +24,7 @@ function eligibleForEnglish(customer,logs,tenantId,nowDate=new Date()){
  const state=String(customer.salesQueueState||'');
  if(EXCLUDED_STATES.has(state))return false;
  if(['retry','callback'].includes(state)&&(!ts(customer.salesNextAttemptAt)||ts(customer.salesNextAttemptAt)>+new Date(nowDate)))return false;
- if(String(customer.preferredContactLanguage||'').toLowerCase()==='es')return false;
+ if(isSpanishLanguage(customer.preferredContactLanguage))return false;
  const last=lastAttempt(customer,logs,tenantId);
  if(last){
   const outcome=String(last.outcome||'Pending');
@@ -36,7 +37,7 @@ function eligibleForEnglish(customer,logs,tenantId,nowDate=new Date()){
 // Bound retries to three unique recorded missed dispositions. No call is placed.
 function missedCadence(customer,log,now){
  const id=String(log.id||'').trim(),at=ts(log.endedAt||log.updatedAt||log.createdAt);
- if(!id||id.length>120||!at||at>now||isTerminalAccount(customer)||hasDnc(customer)||['retired','pipeline','phone_hold','spanish_callback','callback_assigned'].includes(customer.salesQueueState)||String(customer.preferredContactLanguage||'').toLowerCase()==='es')return null;
+ if(!id||id.length>120||!at||at>now||isTerminalAccount(customer)||hasDnc(customer)||['retired','pipeline','phone_hold','spanish_callback','callback_assigned'].includes(customer.salesQueueState)||isSpanishLanguage(customer.preferredContactLanguage))return null;
  let ids;try{ids=JSON.parse(customer.salesCadenceAttemptIds??'[]');}catch{return null;}
  if(!Array.isArray(ids)||ids.length>3||ids.some(x=>typeof x!=='string'||!x||x.length>120)||new Set(ids).size!==ids.length||ids.includes(id)||ids.length>=3||at<=ts(customer.salesCadenceLastAt)||at<ts(customer.salesLastAttemptAt))return null;
  ids.push(id);return {ids,at,state:ids.length===3?'NURTURE':'RETRY',due:ids.length===3?'':new Date(Math.max(now,at)+(ids.length===1?RETRY_MS:2*RETRY_MS)).toISOString()};
@@ -84,7 +85,7 @@ function routingUpdate(customer,log,stamp=new Date()){
  }else if(cadence){
   customer.salesCadenceAttemptIds=JSON.stringify(cadence.ids);customer.salesCadenceLastAt=new Date(cadence.at).toISOString();customer.salesCadenceState=cadence.state;
   customer.salesQueueState=cadence.state==='NURTURE'?'retired':'retry';customer.salesNextAttemptAt=cadence.due;
- }else if(customer.preferredContactLanguage==='es'){
+ }else if(isSpanishLanguage(customer.preferredContactLanguage)){
   customer.salesQueueState=customer.salesCallbackAssignedTo?'callback_assigned':'spanish_callback';customer.salesNextAttemptAt='';
  }else{
   customer.salesQueueState='contacted_review';customer.salesNextAttemptAt='';

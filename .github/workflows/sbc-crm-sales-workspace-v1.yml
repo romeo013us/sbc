@@ -1,0 +1,39 @@
+name: SBC CRM Sales Workspace V1
+on:
+  pull_request:
+    paths:
+      - 'public/app.js'
+      - 'browser_public/app.js'
+      - 'public/index.html'
+      - 'browser_public/index.html'
+      - 'public/sbc-account-manager-v1.*'
+      - 'browser_public/sbc-account-manager-v1.*'
+      - 'public/sbc-crm-sales-workspace-v1.css'
+      - 'browser_public/sbc-crm-sales-workspace-v1.css'
+      - 'routes/account-portfolios-v1.cjs'
+      - 'enterprise/sbc-call-routing-v1.cjs'
+      - 'scripts/lead-address-visibility.test.cjs'
+      - 'test/sbc-workstation-loader.test.cjs'
+      - 'test/sbc-am-language-eligibility-v1.test.cjs'
+      - 'test/sbc-crm-sales-workspace-v1.test.cjs'
+      - 'package.json'
+      - 'package-lock.json'
+  push:
+    branches: [a-sbc-master]
+    paths:
+      - 'routes/account-portfolios-v1.cjs'
+      - 'test/sbc-am-language-eligibility-v1.test.cjs'
+      - 'test/sbc-crm-sales-workspace-v1.test.cjs'
+      - 'package.json'
+      - 'package-lock.json'
+jobs:
+  crm-sales-workspace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:am:language-eligibility

@@ -7,7 +7,9 @@ function socialFixture(){
  const pending=[];const api=route=>new Promise((resolve,reject)=>pending.push({route,resolve,reject}));
  const start=source.indexOf(' function renderSocialReview()'),end=source.indexOf(' async function action(',start);
  assert(start>=0&&end>start);
- const social=new Function('state','$','api','escapeHtml','let socialRead=0;'+source.slice(start,end)+';return socialLoad')(state,id=>nodes[id],api,String);
+ const helperStart=source.indexOf(' const isSpanishLanguage='),helperEnd=source.indexOf('\n function apexPage',helperStart);
+ assert(helperStart>=0&&helperEnd>helperStart,'Spanish visibility helpers must be available in the isolated social workspace');
+ const social=new Function('state','$','api','escapeHtml',source.slice(helperStart,helperEnd)+';let socialRead=0;'+source.slice(start,end)+';return socialLoad')(state,id=>nodes[id],api,String);
  return {state,nodes,pending,social};
 }
 test('a slow previous customer response cannot overwrite the selected customer social workspace',async()=>{

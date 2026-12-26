@@ -97,7 +97,7 @@ test('real browser loader manifest requests Studio once only after compatibility
  const requests=[],calls=[],buttons=new Map();
  const state={me:null},window={state,location:{hash:''},addEventListener(){},toast:m=>assert.fail(m)};
  const nav={appendChild(b){buttons.set(b.id,b)}};
- const document={readyState:'complete',getElementById:id=>buttons.get(id),querySelector:()=>nav,
+ const document={readyState:'complete',visibilityState:'visible',addEventListener(){},getElementById:id=>buttons.get(id),querySelector:()=>nav,
   createElement:()=>({addEventListener(){},setAttribute(){},removeAttribute(){},focus(){},remove(){}}),
   head:{appendChild(tag){requests.push(tag.src);window.SBC_WEBSITE_PRODUCTION={build:(...args)=>calls.push(args),openExisting:(...args)=>calls.push(args)};queueMicrotask(()=>tag.onload());}}};
  const context=vm.createContext({window,state,document,console,setInterval:()=>1,clearInterval(){}});
@@ -120,13 +120,16 @@ test('owner portfolio launcher loads actual module once, denies nonowners and re
  assert(stub,'owner portfolio compatibility launcher must exist');
  const requests=[],modals=[],buttons=new Map(),notices=[];let pending;
  const state={me:null,data:{users:[],customers:[{id:'fixture',businessName:'Fixture Co'}]}};
- const window={state,location:{hash:''},addEventListener(){},toast:m=>notices.push(m),openModal:(...args)=>modals.push(args)};
+ const window={state,location:{hash:''},addEventListener(){},setInterval:()=>1,clearInterval(){},toast:m=>notices.push(m),openModal:(...args)=>modals.push(args)};
  const nav={appendChild(b){buttons.set(b.id,b)}};
- const document={readyState:'complete',getElementById:id=>buttons.get(id),querySelector:()=>nav,
+ const document={readyState:'complete',getElementById:id=>buttons.get(id),querySelector:()=>nav,addEventListener(){},removeEventListener(){},
   createElement:()=>({addEventListener(){},setAttribute(){},removeAttribute(){},focus(){},remove(){}}),
   head:{appendChild(tag){requests.push(tag.src);pending=tag;}}};
+ window.document=document;
  const context=vm.createContext({window,document,console,setInterval:()=>1,clearInterval(){},fetch:()=>assert.fail('unexpected request')});
- vm.runInContext(stub[1],context);
+ const instrumentedStub=stub[1].replace("w.toast('Account Manager Portfolios unavailable. Please retry.')","w.toast('Account Manager Portfolios unavailable: '+String(e.message||e))");
+ assert.notEqual(instrumentedStub,stub[1],'test harness must expose the underlying lazy-load error');
+ vm.runInContext(instrumentedStub,context);
  vm.runInContext(read('public/sbc-workstation-loader-v1.js'),context);
  const open=window.SBC_ACCOUNT_PORTFOLIOS.open;
  await open('fixture');state.me={id:'am',role:'account_manager'};await open('fixture');assert.deepEqual(requests,[]);

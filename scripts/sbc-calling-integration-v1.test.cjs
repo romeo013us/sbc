@@ -21,7 +21,7 @@ test('Call Center has the owner-requested explicit Spanish buttons and searchabl
 });
 test('Account Manager inbox is visible and permissions are narrow',()=>{
  const p=read('public/sbc-account-manager-v1.html'),b=read('browser_public/sbc-account-manager-v1.html');
- assert.equal(p,b);assert.match(p,/id="sbcSpanishAmQueue"/);assert.match(p,/sbc-spanish-am-queue-v1\.js/);
+ assert.equal(p,b);assert.doesNotMatch(p,/sbcSpanishAmQueue|sbc-spanish-am-queue-v1\.js/);assert.match(p,/id="sbcSpanishHandoffQuick"/);
  const js=read('public/sbc-spanish-am-queue-v1.js');new vm.Script(js);
  assert.equal(js,read('browser_public/sbc-spanish-am-queue-v1.js'));
  const gate=require('../enterprise/sbc-account-manager-role-gate-v2.cjs');
