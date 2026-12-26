@@ -216,7 +216,7 @@ test('AM My Accounts keeps the primary worklist simple and tucks evidence filter
 
 test('owner CRM due-date boundary follows Miami time rather than UTC midnight',()=>{
  const app=read('public/app.js');
- const helper=app.split('\\n').find(line=>line.startsWith('function sbcCrmBusinessDate()'));
+ const helper=app.split('\n').find(line=>line.startsWith('function sbcCrmBusinessDate()'));
  assert.ok(helper,'Miami CRM business-date helper exists');
  class FixedDate extends Date{constructor(...args){super(...(args.length?args:['2026-12-26T00:30:00.000Z']));}}
  const date=vm.runInNewContext('('+helper+')()', {Intl,Date:FixedDate});
