@@ -135,7 +135,9 @@ test('AM CRM connection distinguishes verified empty portfolio from missing evid
   assert.ok(start>=0&&end>start);
   const state={portfolioStatus:'pending',lang:'en'},nodes={sbcAmCrmConnection:{},sbcAmCrmIndicator:{style:{}}};
   const sandbox={state,$:id=>nodes[id]};
-  vm.runInNewContext(js.slice(start,end),sandbox);
+  const helperStart=js.indexOf(' const isSpanishLanguage='),helperEnd=js.indexOf('\n function apexPage',helperStart);
+  assert.ok(helperStart>=0&&helperEnd>helperStart,'Spanish visibility helpers must be included in the isolated CRM renderer scope');
+  vm.runInNewContext(js.slice(helperStart,helperEnd)+'\n'+js.slice(start,end),sandbox);
   assert.throws(()=>sandbox.verifiedPortfolioAccounts({}),/ACCOUNT_PORTFOLIO_RESPONSE_UNVERIFIED/);
   assert.throws(()=>sandbox.verifiedPortfolioAccounts({accounts:null}),/ACCOUNT_PORTFOLIO_RESPONSE_UNVERIFIED/);
   const empty=[];assert.equal(sandbox.verifiedPortfolioAccounts({accounts:empty}),empty);

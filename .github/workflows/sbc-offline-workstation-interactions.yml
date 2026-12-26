@@ -8,6 +8,18 @@ on:
       - 'public/lead-research.js'
       - 'public/sbc-account-manager-v1.js'
       - 'browser_public/sbc-account-manager-v1.js'
+      - 'public/sbc-account-manager-v1.html'
+      - 'browser_public/sbc-account-manager-v1.html'
+      - 'public/sbc-account-manager-v1.css'
+      - 'browser_public/sbc-account-manager-v1.css'
+      - 'public/sbc-crm-sales-workspace-v1.css'
+      - 'browser_public/sbc-crm-sales-workspace-v1.css'
+      - 'enterprise/sbc-call-routing-v1.cjs'
+      - 'test/sbc-crm-sales-workspace-v1.test.cjs'
+      - 'test/sbc-am-language-eligibility-v1.test.cjs'
+      - 'test/sbc-workstation-loader.test.cjs'
+      - 'scripts/lead-address-visibility.test.cjs'
+      - 'package.json'
       - 'browser_public/sbc-lorna-handoff-v1.js'
       - 'scripts/sbc-offline-interaction-audit.py'
       - 'test/sbc-workstation-browser-wiring.test.cjs'
@@ -33,7 +45,7 @@ jobs:
           node-version: '22'
       - name: Verify production asset wiring and isolated workforce guards
         run: |
-          node --test test/sbc-workstation-browser-wiring.test.cjs test/sbc-lorna-urgent-contrast.test.cjs test/sbc-lorna-one-click-handoff.test.cjs test/sbc-account-manager-fast-search.test.cjs
+          node --test test/sbc-workstation-browser-wiring.test.cjs test/sbc-lorna-urgent-contrast.test.cjs test/sbc-lorna-one-click-handoff.test.cjs test/sbc-account-manager-fast-search.test.cjs && npm run test:am:language-eligibility
       - name: Install Chromium browser audit runtime
         run: |
           python -m pip install playwright==1.56.0

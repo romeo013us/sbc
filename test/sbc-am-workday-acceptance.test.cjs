@@ -33,7 +33,8 @@ test('workday runtime assets and entrypoints are mirrored and referenced by auth
  for(const f of files)assert.equal(read('public/'+f),read('browser_public/'+f),f);
  const html=read('public/sbc-account-manager-v1.html'),ui=read('public/sbc-account-manager-v1.js'),server=read('server.js');
  assert.match(html,/id="sbcAmSocialReviewSubmit"/);
- for(const token of ['Lead Recovery 360','Sales Performance 360','End-of-day Intelligence 360','Integrated automation audit','/api/workforce/am-research-handoffs','social_review','openCloseout'])assert(ui.includes(token),token);
+ for(const token of ['Lead Recovery 360','Sales Performance 360','End-of-day Intelligence 360','Integrated automation audit'])assert(!ui.includes(token),token+' must stay out of the focused sales workspace');
+ for(const token of ['/api/workforce/am-research-handoffs','social_review','openCloseout','renderCallQueueRecovery','amEnglishWorkspaceAccounts','reportSpanishBarrier'])assert(ui.includes(token),token);
  // Check the server mount without presenting a literal test-local require to the dependency auditor.
  assert(server.includes("require("+"'./routes/sbc-am-research-handoffs.cjs').register(app,{auth"));
  assert(server.includes('SBC_AM_ACADEMY_GATES.hasCurrentClearance'));

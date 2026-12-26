@@ -116,14 +116,41 @@ def manager_case(context,origin,port,label):
     page.on("pageerror",lambda e:errors.append(str(e)))
     load(page,origin,"/sbc-account-manager-v1.html","manager",state,port)
     page.locator("#rolePill").get_by_text("ACCOUNT MANAGER",exact=False).wait_for(timeout=15000)
-    # Today is the new authenticated landing view; exercise the real Accounts navigation.
+    # Capture the real JavaScript-driven My Day workspace before changing views.
+    page.locator("#sbcAmTodaySummary .sbc-am-sales-desk-intro").wait_for(timeout=12000)
+    check("My Day sales desk rendered",page.locator("#sbcAmTodaySummary .sbc-am-sales-desk-intro").count()==1,
+          "authenticated sales desk and next-best-action panel rendered",label)
+    check("My Day has no horizontal overflow",evaluate_overflow(page)<=12,
+          "overflow="+str(evaluate_overflow(page))+"px",label)
+    page.screenshot(path=str(OUT/(f"account-manager-day-{label}.png")),full_page=True,animations="disabled")
+    # Exercise and capture the real call center queue without placing a call.
+    page.locator('[data-view="calls"]').click()
+    page.locator("#sbcCallQueueRecovery360").wait_for(timeout=8000)
+    check("Call Center queue rendered",page.locator("#sbcCallQueueRecovery360 .sbc-am-call-queue-head").count()==1,
+          "live work-queue header rendered; no call placed",label)
+    check("Call Center has no horizontal overflow",evaluate_overflow(page)<=12,
+          "overflow="+str(evaluate_overflow(page))+"px",label)
+    page.screenshot(path=str(OUT/(f"account-manager-call-center-{label}.png")),full_page=True,animations="disabled")
+    # My Accounts is a separate relationship worklist with visible activity filters.
     page.locator('[data-view="accounts"]').click()
+    page.locator("#sbcAmAccountActivity360").wait_for(timeout=8000)
+    primary=page.locator("#sbcAmAccountActivity360 > .sbc-am-activity-filters [data-activity-filter]")
+    advanced=page.locator("#sbcAmAccountActivity360 details.sbc-am-activity-more")
+    check("My Accounts keeps four primary work filters",primary.count()==4,
+          "remaining calls, all accounts, follow-ups and worked",label)
+    check("secondary activity filters are collapsed",advanced.count()==1 and not advanced.evaluate("(el)=>el.open"),
+          "history evidence filters stay out of the primary workflow",label)
+    check("secondary activity filters remain available",advanced.locator("[data-activity-filter]").count()==5,
+          "optional history and review filters remain accessible",label)
     name=page.locator("#sbcAccountSearch")
     name.fill("miranda")
     page.wait_for_timeout(170)
     card=page.locator("#accountGrid .account-card")
     found=card.count()==1 and "Synthetic Miranda Repairs" in card.first.inner_text()
     check("find assigned business by name",found,"exact one synthetic matching card",label)
+    check("My Accounts has no horizontal overflow",evaluate_overflow(page)<=12,
+          "overflow="+str(evaluate_overflow(page))+"px",label)
+    page.screenshot(path=str(OUT/(f"account-manager-list-{label}.png")),full_page=True,animations="disabled")
     for q in ("CRM-118","922-0061"):
         name.fill(q)
         page.wait_for_timeout(75)

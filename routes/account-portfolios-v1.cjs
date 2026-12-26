@@ -12,6 +12,7 @@ const Revenue=require('../enterprise/sbc-revenue-reporting-truth-v66142.cjs');
 const ProductionFollowup=require('../enterprise/sbc-production-followup.cjs');
 const SmartAssignment=require('../enterprise/sbc-smart-lead-assignment.cjs');
 const STATUS_BLOCKED=new Set(['do not call','do not contact','dnc','opt out','unsubscribe','lost','bad number','wrong number','deleted']);
+const isSpanishLanguage=value=>{const v=String(value||'').trim().toLowerCase().replace(/_/g,'-');return v==='es'||v.startsWith('es-')||v==='spanish'||v.startsWith('spanish ')||v.startsWith('spanish-')||v==='español'||v.startsWith('español ')||v.startsWith('español-')||v==='espanol'||v.startsWith('espanol ')||v.startsWith('espanol-');};
 const fail=(res,status,code)=>res.status(status).json({ok:false,code});
 function safeTenant(req){
  const tenant=positiveTenantId(requireTenantContext().tenantId);
@@ -127,8 +128,13 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
    let notes;try{notes=typeof r.account_notes_json==='string'?JSON.parse(r.account_notes_json):r.account_notes_json||[];}catch{notes=null;}
    if((Array.isArray(notes)&&notes.some(n=>n?.outcome==='DO_NOT_CONTACT'))||logs.some(l=>String(l.outcome||'').trim().toLowerCase()==='do not call')){hold('CONTACT_RESTRICTED');continue;}
    const evidence=queueEvidence(r,c,logs,tid,now),lang=String(c.preferredContactLanguage||'').trim().toLowerCase();
-   const spanish=lang==='es'||['spanish_callback','callback_assigned'].includes(String(c.salesQueueState||''));
+   const spanish=isSpanishLanguage(lang)||['spanish_callback','callback_assigned'].includes(String(c.salesQueueState||''));
    let reason=evidence.eligible?'READY':evidence.reason;
+   // Ownership review is not permission to contact. Unknown-language research and
+   // incomplete marketing verification must not prevent an owner from assigning
+   // an otherwise active, non-Spanish relationship. Phone, suppression, DNC,
+   // tenant and Spanish-routing protections remain mandatory.
+   if(!spanish&&['','unknown'].includes(lang)&&['READY','RESEARCH_UNVERIFIED'].includes(reason))reason='LANGUAGE_REVIEW';
    if(!String(r.phone??'').trim())reason='PHONE_MISSING';
    else if(!phone(r.phone))reason='PHONE_INVALID';
    else if(phone(r.phone)!==phone(c.phone))reason='PHONE_CONFLICT';
@@ -161,7 +167,8 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
    const evidence=queueEvidence(r,c,history.get(r.id)||[],tid,now,ownershipReview);
    if(!evidence.eligible){hold(evidence.reason);continue;}
    const brief=c.leadIntelligence?.researchBrief;
-  candidates.push({id:r.id,ready:!ownershipReview||queueEvidence(r,c,history.get(r.id)||[],tid,now).eligible,gap:brief?.websitePresence==='not_found'&&brief?.googleBusinessPresence==='found',smartGap:brief?.websitePresence==='not_found',confirmed:c.preferredContactLanguage==='en',created:String(r.created_at||'')});
+  const languageNeedsReview=ownershipReview&&['','unknown'].includes(String(c.preferredContactLanguage||'').trim().toLowerCase());
+  candidates.push({id:r.id,ready:!ownershipReview?true:languageNeedsReview?false:queueEvidence(r,c,history.get(r.id)||[],tid,now).eligible,reason:languageNeedsReview?'LANGUAGE_REVIEW':undefined,gap:brief?.websitePresence==='not_found'&&brief?.googleBusinessPresence==='found',smartGap:brief?.websitePresence==='not_found',confirmed:c.preferredContactLanguage==='en',created:String(r.created_at||'')});
  }
  candidates.sort((a,b)=>Number(b.ready)-Number(a.ready)||(portfolio?(a.rank-b.rank):0)||(smartPriority?Number(b.confirmed)-Number(a.confirmed):0)||(smartPriority==='oldest'?(a.created||'9999').localeCompare(b.created||'9999'):smartPriority==='identified_need'?Number(b.smartGap)-Number(a.smartGap):smartPriority==='standard'?0:Number(b.gap)-Number(a.gap))||a.id.localeCompare(b.id));
  const eligibleManagers=[...managers.values()];
@@ -217,7 +224,7 @@ function planAllocation({rows,customers,users,callLogs,tenantId,limit=25,now=Dat
   if(!['lead','prospect','contacted','qualified'].includes(st)||Routing.hasDnc(c)||c.optedOut===true||c.isTestRecord===true||c.test===true||Revenue.isQaCustomer(c))return held('CONTACT_RESTRICTED');
   const phone=SBCVoicePreflightV2.phone(row.phone);
   if(!phone||phone!==SBCVoicePreflightV2.phone(c.phone))return held('PHONE_RESEARCH_REQUIRED');
-  if(c.preferredContactLanguage!=='en'||c.salesLanguageReviewPending===true){if(!ownershipReview||!['en','','unknown'].includes(String(c.preferredContactLanguage||'').trim().toLowerCase()))return held('LANGUAGE_REVIEW');}
+  // AM work-queue visibility is language-simple by owner policy: confirmed Spanish is routed separately; blank and every non-Spanish value remain eligible. Language research is not a calling blocker.
   if(c.researchRejected===true||(!ownershipReview&&!['Verified','Sales Ready'].includes(String(c.verificationStatus||''))))return held('RESEARCH_UNVERIFIED');
   if(Date.parse(c.websiteSalesBadNumberUntil||'')>now)return held('PHONE_RESEARCH_REQUIRED');
   let notes=[];try{notes=typeof row.account_notes_json==='string'?JSON.parse(row.account_notes_json):row.account_notes_json||[];}catch{return held('INTERACTION_EVIDENCE_UNREADABLE');}
@@ -393,11 +400,11 @@ function register(app,{auth,getContext}){
      cached?.doNotContact===true||cached?.doNotCall===true||cached?.salesSuppressed===true;
     const spanishAssigned=cached?.salesQueueState==='callback_assigned'&&String(cached?.salesCallbackAssignedTo||'')===uid&&Routing.isSpanishApproved(req.user);
     const queue=req.user.role==='account_manager'?queueEvidence(row,cached,x.ctx.db?.callLogs||[],x.tenant):null;
-    const spanishHeld=queue&&!spanishAssigned&&(cached?.preferredContactLanguage==='es'||['spanish_callback','callback_assigned'].includes(String(cached?.salesQueueState||'')));
+    const spanishHeld=queue&&!spanishAssigned&&(isSpanishLanguage(cached?.preferredContactLanguage)||['spanish_callback','callback_assigned'].includes(String(cached?.salesQueueState||'')));
     return {id:String(row.id),businessName:String(row.business_name||'').slice(0,220),
      phone:String(row.phone||'').slice(0,80),phoneStatus:!String(row.phone||'').trim()?'missing':SBCVoicePreflightV2.phone(row.phone)?'recorded':'invalid',status:String(row.status||'').slice(0,60),
      managerId:ownerView?String(row.assigned_to||''):uid,followUp:row.follow_up||null,doNotContact,phoneReconciliationStatus:parityById.get(String(row.id))||'CACHE_UNAVAILABLE',
-     preferredContactLanguage:cached?.preferredContactLanguage==='es'?'es':cached?.preferredContactLanguage==='en'?'en':'',
+     preferredContactLanguage:isSpanishLanguage(cached?.preferredContactLanguage)?'es':cached?.preferredContactLanguage==='en'?'en':String(cached?.preferredContactLanguage||''),
      salesQueueState:['spanish_callback','callback_assigned'].includes(String(cached?.salesQueueState||''))?cached.salesQueueState:'',
      spanishCallbackCallable:cached?.salesQueueState==='callback_assigned'&&String(cached?.salesCallbackAssignedTo||'')===uid&&Routing.isSpanishApproved(req.user),
      callQueueEligible:queue&&!spanishAssigned?queue.eligible:undefined,
@@ -408,7 +415,7 @@ function register(app,{auth,getContext}){
    });
    // Account Managers see every usable-phone record except confirmed Spanish contacts and Spanish handoffs. Language blanks are intentionally not a blocker.
    // Keep excluded relationships in the owner CRM; this is a workstation visibility filter, not deletion.
-   const managerWorkset=req.user.role==='account_manager'?accounts.filter(a=>a.phoneStatus==='recorded'&&a.preferredContactLanguage!=='es'&&!['spanish_callback','callback_assigned'].includes(a.salesQueueState)):accounts;
+   const managerWorkset=req.user.role==='account_manager'?accounts.filter(a=>a.phoneStatus==='recorded'&&!isSpanishLanguage(a.preferredContactLanguage)&&!['spanish_callback','callback_assigned'].includes(a.salesQueueState)):accounts;
    const portfolioSummary=req.user.role==='account_manager'?{assignedRelationshipCount:records.length,englishReadyCount:managerWorkset.length,languageReviewCount:0,phoneResearchCount:accounts.filter(a=>a.phoneStatus==='missing'||a.phoneStatus==='invalid').length,spanishExcludedCount:accounts.filter(a=>a.preferredContactLanguage==='es'||['spanish_callback','callback_assigned'].includes(a.salesQueueState)).length}:null;
    res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,data:{tenantId:x.tenant,accounts:managerWorkset,portfolioSummary,source:ownerView?'AUTHORITATIVE_OWNER_CRM':'AUTHORITATIVE_CRM_ASSIGNMENT',
