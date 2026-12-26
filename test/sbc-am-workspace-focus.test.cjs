@@ -9,7 +9,9 @@ test('AM shortcuts and readiness are in sidebar, not above every workspace page'
 });
 test('call center reuses assigned portfolio and existing guarded console; does not add arbitrary dialing',()=>{
  const js=read('public','sbc-account-manager-v1.js');
- assert.match(js,/SBCCallCommand\?\.reviewQueue\(state\.accounts\)/);
+ assert.match(js,/SBCCallCommand\?\.reviewQueue\(visibleAccounts\)/);
+ assert.match(js,/queueRecovery\?\.\(visibleAccounts\)/);
+ assert.match(js,/amEnglishWorkspaceAccounts\(state\.accounts\)/);
  assert.match(js,/sbcAmCallsHost/);assert.match(js,/state\.role==='account_manager'/);
  assert.match(js,/ACCOUNT_MANAGER_ACADEMY_CERTIFICATION_REQUIRED/);
  const live=read('public','sbc-call-command-live-v3.js');assert.match(live,/button\.disabled=!call/);assert.match(live,/if\(digit&&call\)/);
