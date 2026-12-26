@@ -9,10 +9,6 @@
  const escapeHtml=v=>String(v??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
  const blockedAccount=a=>a?.doNotContact===true||a?.doNotCall===true||a?.salesSuppressed===true||a?.optedOut===true||a?.isSuppressed===true||
   /^(?:do not call|do not contact|dnc|opt.?out|unsubscribe|not interested|lost|deleted|bad number|wrong number)$/i.test(String(a?.status||'').trim());
- // Confirmed Spanish contacts belong in the Spanish Call Station, not the English AM workspace.
- const isSpanishLanguage=value=>{const v=String(value||'').trim().toLowerCase().replace(/_/g,'-');return v==='es'||v.startsWith('es-')||v==='spanish'||v.startsWith('spanish ')||v.startsWith('spanish-')||v==='español'||v.startsWith('español ')||v.startsWith('español-')||v==='espanol'||v.startsWith('espanol ')||v.startsWith('espanol-');};
- function isSpanishAssignedAccount(account){return Boolean(account&&(isSpanishLanguage(account.preferredContactLanguage)||['spanish_callback','callback_assigned'].includes(String(account.salesQueueState||''))));}
- function amEnglishWorkspaceAccounts(accounts){return (Array.isArray(accounts)?accounts:[]).filter(account=>!isSpanishAssignedAccount(account));}
  const CALLBACK_ZONES=['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','America/Phoenix','America/Anchorage','Pacific/Honolulu','America/Puerto_Rico'];
  function callbackWall(ms,zone){
   const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(ms).map(x=>[x.type,x.value]));
@@ -342,6 +338,10 @@ function bindFollowup360(){
   const assigned=new Set(accounts.filter(a=>a&&a.id!=null&&!isSpanishAssignedAccount(a)).map(a=>String(a.id)));
   return rows.find(row=>row&&row.customerId!=null&&assigned.has(String(row.customerId)))||null;
  }
+ // Confirmed Spanish contacts belong in the Spanish Call Station, not the English AM workspace.
+ const isSpanishLanguage=value=>{const v=String(value||'').trim().toLowerCase().replace(/_/g,'-');return v==='es'||v.startsWith('es-')||v==='spanish'||v.startsWith('spanish ')||v.startsWith('spanish-')||v==='español'||v.startsWith('español ')||v.startsWith('español-')||v==='espanol'||v.startsWith('espanol ')||v.startsWith('espanol-');};
+ function isSpanishAssignedAccount(account){return Boolean(account&&(isSpanishLanguage(account.preferredContactLanguage)||['spanish_callback','callback_assigned'].includes(String(account.salesQueueState||''))));}
+ function amEnglishWorkspaceAccounts(accounts){return (Array.isArray(accounts)?accounts:[]).filter(account=>!isSpanishAssignedAccount(account));}
  function apexPage(rows,index,size=40){
   size=Number.isSafeInteger(size)&&size>0&&size<=40?size:40;
   const total=Math.max(1,Math.ceil(rows.length/size));
