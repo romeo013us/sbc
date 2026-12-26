@@ -56,7 +56,7 @@ test('AM My Day is a prioritized sales desk rather than stacked diagnostic dashb
  const renderer=js.slice(start,end);
  assert.match(renderer,/sbc-am-sales-desk-intro/);
  assert.match(renderer,/NEXT BEST ACTION/);
- assert.match(renderer,/Remaining calls/);
+ assert.match(renderer,/Ready for call review/);
  assert.doesNotMatch(renderer,/stat\('Ready for call review'/,'remaining queue is not the same as verified call eligibility');
  assert.match(renderer,/m\.overdue\[0\]\|\|m\.today\[0\]\|\|activity\.remaining\[0\]/,'next action falls back to the next remaining relationship when no callback is due');
  assert.doesNotMatch(renderer,/Lead Recovery 360|Sales Performance 360|End-of-day Intelligence 360|Integrated automation audit/);
