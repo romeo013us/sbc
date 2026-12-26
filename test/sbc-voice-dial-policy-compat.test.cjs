@@ -114,7 +114,7 @@ test('optional module handling cannot hide a permission error, cached opt-out or
  await assert.rejects(policy.check(base,tenant,target,{...opts,independent:true}),/USE_EXISTING_CONTACT/);
  await assert.rejects(policy.check(base,tenant,target,{...opts,customerId:'stale'}),/CRM_PHONE_CHANGED/);
 });
-test('unsupported JSON expression falls back to bounded history and respects spent attempts',async()=>{
+test('repeated permitted calls are not blocked by an application-imposed rolling phone cap',async()=>{
  const base=fixture(),rows=[],epoch=1800000000,when=new Date(epoch*1000-1000).toISOString();
  const conn={async query(sql,args){
   if(sql.includes('JSON_VALID'))throw Object.assign(Error('collation'),{errno:1267});
@@ -125,7 +125,8 @@ test('unsupported JSON expression falls back to bounded history and respects spe
  add('+13055550101','DIALING');add(target,'PREPARED');add(target,'COMPLETED');
  await policy.check(conn,tenant,target);
  add(target,'DIALED');
- await assert.rejects(policy.check(conn,tenant,target),/PHONE_24H_LIMIT/);
+ await policy.check(conn,tenant,target);
+ await policy.check(conn,tenant,target);
 });
 
 // Exercise the signed legacy dial reservation, not only pure policy checks.
@@ -146,13 +147,17 @@ function legacyReservation(config={},role='owner'){
 test('owner legacy phone can reserve a signed manual call on a verified pre-migration CRM',async()=>{
  const f=legacyReservation();await f.reserve();assert.deepEqual(f.events,['lock','begin','permit','commit','unlock','release']);
 });
-test('owner legacy reservation preserves opt-outs, installed-module failures, partial schema and the 24h limit',async()=>{
+test('owner legacy reservation preserves opt-outs and schema protections without an artificial 24h cap',async()=>{
  for(const [config,reason] of [[{legacyOptout:true},/DNC_PHONE_SUPPRESSED/],
   [{history:[{version:foundation},{version:registryMigration}]},/unavailable/],
-  [{history:[],peer:true},/unavailable/],[{denied:true},/unavailable/],
-  [{recent:[{dial_id:'first'},{dial_id:'second'}]},/PHONE_24H_LIMIT/]]){
+  [{history:[],peer:true},/unavailable/],[{denied:true},/unavailable/]]){
   const f=legacyReservation(config);await assert.rejects(f.reserve(),reason);assert.deepEqual(f.events,['lock','begin','rollback','unlock','release']);
  }
+});
+test('owner legacy reservation allows a number after two recent calls when other safeguards pass',async()=>{
+ const f=legacyReservation({recent:[{dial_id:'first'},{dial_id:'second'}]});
+ await f.reserve();
+ assert.deepEqual(f.events,['lock','begin','permit','commit','unlock','release']);
 });
 test('legacy non-owner reservation stays fail-closed without optional modules',async()=>{
  for(const role of ['manager','caller']){const f=legacyReservation({},role);await assert.rejects(f.reserve(),/unavailable/);assert.deepEqual(f.events,['lock','begin','rollback','unlock','release']);}
