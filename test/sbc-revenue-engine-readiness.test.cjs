@@ -2,6 +2,8 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { buildRevenueEngineReadiness } = require('../enterprise/sbc-revenue-engine-readiness.cjs');
 const route = require('../routes/sbc-revenue-engine-readiness.cjs');
 
@@ -121,4 +123,11 @@ test('route is owner-gated and serves a no-store read-only snapshot', () => {
   routes['/api/sbc/revenue-engine/readiness'][2]({}, res);
   assert.equal(cache, 'no-store');
   assert.equal(payload.readOnly, true);
+});
+
+test('server registers both the runtime readiness endpoint and Office Box evidence endpoint', () => {
+  const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  assert.match(server, /routes\/sbc-revenue-engine-readiness\.cjs'\)\.register/);
+  assert.match(server, /enterprise\/sbc-officebox-revenue360\.cjs'\)\.register/);
+  assert.match(server, /officeBoxCheckoutReady:/);
 });
