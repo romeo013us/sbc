@@ -180,7 +180,7 @@ test('Sales Command exposes an owner-visible, read-only Revenue Engine readiness
   assert.match(html, /id="sbcRevenueEngineReadiness"/);
   assert.match(html, /sbc-revenue-engine-readiness\.js/);
   assert.match(script, /\/api\/sbc\/revenue-engine\/readiness/);
-  assert.match(script, /readOnly !== true/);
+  assert.match(script, /data\\.readOnly\\s*!==\\s*true/);
   assert.match(script, /textContent/);
   assert.doesNotMatch(script, /fetch\([^)]*,\s*\{[^}]*method:\s*['"]POST['"]/s);
 });
