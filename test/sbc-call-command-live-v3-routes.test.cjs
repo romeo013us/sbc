@@ -293,10 +293,8 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   registryBlocked=false;paused=true;
   assert.equal((await twilioPost(web,params)).status,403,'revenue pause wins even with signed permit');
   paused=false;priorDials=2;
-  const capped=await request('GET',url+'/call-readiness');
-  assert(capped.data.reasons.includes('PHONE_24H_LIMIT'));
-  assert.equal((await twilioPost(web,params)).status,403,'late rolling limit prevents a third dial');
-  priorDials=1;
+  const uncapped=await request('GET',url+'/call-readiness');
+  assert.equal(uncapped.data.liveCallAvailable,true,'prior attempts do not impose an arbitrary rolling cap');
   const connection=await twilioPost(web,params);
   assert.equal(connection.status,200,connection.text);
   assert(connection.text.includes('+13055550147'),'Dial must use authoritative CRM phone');
@@ -349,7 +347,8 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
   registryBlocked=false;paused=true;
   assert.equal((await request('POST',manual+'/start',{phone:number,requestId:'2'.repeat(32)})).status,403,'manual path respects owner pause');
   paused=false;priorDials=2;
-  assert((await request('POST',manual+'/readiness',{phone:number})).data.reasons.includes('PHONE_24H_LIMIT'));
+  assert.equal((await request('POST',manual+'/readiness',{phone:number})).data.liveCallAvailable,true,
+   'manual keypad is not blocked by an arbitrary rolling call cap');
   priorDials=0;
   // A different number with no legacy permission record must reach the signed dial.
   const numberDirect='+17865550132';
