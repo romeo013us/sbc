@@ -12,9 +12,9 @@
  const card=(label,value,note)=>{
   const box=document.createElement('article');
   box.className='kpi';
-  const title=document.createElement('strong');title.textContent=label;
-  const metric=document.createElement('div');metric.className='value';metric.textContent=String(value??'—');
-  const detail=document.createElement('p');detail.className='help';detail.textContent=note||'';
+  const title=document.createElement('span');title.textContent=label;
+  const metric=document.createElement('strong');metric.textContent=String(value??'—');
+  const detail=document.createElement('small');detail.textContent=note||'';
   box.append(title,metric,detail);cards.append(box);
  };
  const label=value=>String(value||'unknown').replaceAll('_',' ');
