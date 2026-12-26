@@ -183,3 +183,11 @@ test('Call Center hides the duplicate portfolio heading and uses call-specific s
  assert.match(read('public/sbc-crm-sales-workspace-v1.css'),/#view-calls #sbcAmPortfolioContent > \.section-head\{display:none\}/);
  assert.match(read('public/sbc-crm-sales-workspace-v1.css'),/#view-today \.section-head/);
 });
+
+test('AM remaining-call counters exclude Spanish relationships hidden from the English workspace',()=>{
+ const js=read('public/sbc-account-manager-v1.js');
+ assert.doesNotMatch(js,/remainingBatch\(state\.accounts\)/,'Call Center and batch counters must not count hidden Spanish records');
+ assert.equal((js.match(/remainingBatch\(amEnglishWorkspaceAccounts\(state\.accounts\)\)/g)||[]).length,2,
+  'Call Center and My Accounts batch counters use the same visible English account set');
+ assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM queue count mirror');
+});
