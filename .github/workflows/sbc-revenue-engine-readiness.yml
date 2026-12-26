@@ -1,0 +1,25 @@
+name: SBC Revenue Engine runtime readiness
+on:
+  pull_request:
+    branches: [a-sbc-master]
+    paths:
+      - 'enterprise/sbc-revenue-engine-readiness.cjs'
+      - 'routes/sbc-revenue-engine-readiness.cjs'
+      - 'test/sbc-revenue-engine-readiness.test.cjs'
+      - 'server.js'
+      - '.github/workflows/sbc-revenue-engine-readiness.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  readiness-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check enterprise/sbc-revenue-engine-readiness.cjs
+      - run: node --check routes/sbc-revenue-engine-readiness.cjs
+      - run: node --check server.js
+      - run: node --test test/sbc-revenue-engine-readiness.test.cjs
