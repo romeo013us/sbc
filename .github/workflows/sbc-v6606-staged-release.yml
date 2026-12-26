@@ -440,6 +440,17 @@ jobs:
           identity.academyMediaManifestSha256=stamped.academyMediaManifestSha256;
           identity.runtimePatch='v66.0.24-static-assets-routed';
           identity.runtimePatchFrom='a-sbc-master';
+          // Keep the human-readable install manifest bound to this exact build.
+          // A stale source SHA/runtime label is unsafe even when server hashes pass.
+          const packageInfoPath='SBC-COMPLETE-APP-PACKAGE-INFO.json';
+          const packageInfo=JSON.parse(fs.readFileSync(packageInfoPath,'utf8'));
+          packageInfo.source_commit=identity.sourceCommit;
+          packageInfo.runtime_patch=identity.runtimePatch;
+          packageInfo.production_certified=false;
+          fs.writeFileSync(packageInfoPath,JSON.stringify(packageInfo,null,2)+'\n');
+          const packageInfoCheck=JSON.parse(fs.readFileSync(packageInfoPath,'utf8'));
+          assert.equal(packageInfoCheck.source_commit,identity.sourceCommit);
+          assert.equal(packageInfoCheck.runtime_patch,identity.runtimePatch);
           fs.writeFileSync('SBC-FLAT-RELEASE-IDENTITY.json',JSON.stringify(identity,null,2)+'\n');
           // GoDaddy extracts without cleaning /app. Omitting this file leaves the
           // old deployment receipt in place and causes a production rollback.
@@ -476,6 +487,14 @@ jobs:
              input=json.dumps(candidates),text=True,capture_output=True)
           assert selected.returncode==0,'SBC release selector failed: '+selected.stderr[-1500:]
           files=[pathlib.Path(name) for name in json.loads(selected.stdout)]
+          # The install manifest reports the actual packaged source-file count,
+          # not a stale count from an earlier application snapshot.
+          package_info_path=root/'SBC-COMPLETE-APP-PACKAGE-INFO.json'
+          package_info=json.loads(package_info_path.read_text())
+          package_info['app_file_count']=len(files)
+          package_info['production_certified']=False
+          package_info_path.write_text(json.dumps(package_info,indent=2)+'\n')
+          assert package_info['app_file_count']==len(files)
           assert len(files)==len(set(files)),'Duplicated release member selected'
           assert not any(str(p).endswith('.md') and len(p.parts)==1 and p.name!='README.md' for p in files),\
               'Historical root docs must not ship in GoDaddy ZIP'
