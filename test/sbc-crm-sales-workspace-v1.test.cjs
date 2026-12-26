@@ -3,6 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
+const vm=require('node:vm');
 const root=path.resolve(__dirname,'..');
 const read=p=>fs.readFileSync(path.join(root,p),'utf8');
 
@@ -211,4 +212,13 @@ test('AM My Accounts keeps the primary worklist simple and tucks evidence filter
  assert.match(js,/followups:'Follow-ups'/);
  assert.match(renderer,/These optional history filters do not block accounts from the worklist/);
  assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM account filters mirror');
+});
+
+test('owner CRM due-date boundary follows Miami time rather than UTC midnight',()=>{
+ const app=read('public/app.js');
+ const helper=app.split('\\n').find(line=>line.startsWith('function sbcCrmBusinessDate()'));
+ assert.ok(helper,'Miami CRM business-date helper exists');
+ class FixedDate extends Date{constructor(...args){super(...(args.length?args:['2026-12-26T00:30:00.000Z']));}}
+ const date=vm.runInNewContext('('+helper+')()', {Intl,Date:FixedDate});
+ assert.equal(date,'2026-12-25','00:30 UTC is still the prior business date in Miami');
 });
