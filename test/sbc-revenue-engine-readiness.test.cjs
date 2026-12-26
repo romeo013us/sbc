@@ -92,6 +92,9 @@ test('respects autonomy pause and per-engine runtime gates', () => {
   for (const key of ['revenueAutopilot', 'paidOrderReconciliation', 'outboundDispatch', 'smartCheckout']) {
     assert.equal(result.checks[key].gateEligible ?? result.checks[key].policyEligible, false);
   }
+  const outreachBlocked = buildRevenueEngineReadiness({ ...base, gates: { autonomousOutreach: true } });
+  assert.equal(outreachBlocked.checks.revenueAutopilot.gateEligible, false);
+  assert.equal(outreachBlocked.checks.revenueAutopilot.status, 'blocked');
   assert(result.blockers.includes('AUTONOMY_PAUSED'));
   assert(result.blockers.includes('NEW_CHECKOUTS_RUNTIME_GATE_BLOCKED'));
 });
