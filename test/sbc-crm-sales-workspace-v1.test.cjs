@@ -24,7 +24,7 @@ test('owner CRM lead list is a responsive relationship workspace, not a wide dat
  assert.match(view,/data-crm-scope="assigned"/);
  assert.match(view,/data-crm-scope="followups"/);
  assert.match(app,/\$\$\('\[data-crm-scope\]'\)\.forEach/,'saved-view buttons must bind as a collection, not a single DOM element');
- assert.doesNotMatch(app,/\$\('\[data-crm-scope\]'\)\.forEach/,'single-element selector cannot be iterated');
+ assert.doesNotMatch(app,/(?<!\$)\$\('\[data-crm-scope\]'\)\.forEach/,'single-element selector cannot be iterated');
  assert.doesNotMatch(view,/<table class="table">/);
  const rowStart=app.indexOf('function customerRows(');
  const rowEnd=app.indexOf('function isActiveSalesLead(',rowStart);
