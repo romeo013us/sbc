@@ -134,6 +134,14 @@ def manager_case(context,origin,port,label):
     # My Accounts is a separate relationship worklist with visible activity filters.
     page.locator('[data-view="accounts"]').click()
     page.locator("#sbcAmAccountActivity360").wait_for(timeout=8000)
+    primary=page.locator("#sbcAmAccountActivity360 > .sbc-am-activity-filters [data-activity-filter]")
+    advanced=page.locator("#sbcAmAccountActivity360 details.sbc-am-activity-more")
+    check("My Accounts keeps four primary work filters",primary.count()==4,
+          "remaining calls, all accounts, follow-ups and worked",label)
+    check("secondary activity filters are collapsed",advanced.count()==1 and not advanced.evaluate("(el)=>el.open"),
+          "history evidence filters stay out of the primary workflow",label)
+    check("secondary activity filters remain available",advanced.locator("[data-activity-filter]").count()==5,
+          "optional history and review filters remain accessible",label)
     name=page.locator("#sbcAccountSearch")
     name.fill("miranda")
     page.wait_for_timeout(170)
