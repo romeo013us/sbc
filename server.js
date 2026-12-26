@@ -11242,7 +11242,7 @@ const startOperationalRuntime=async()=>{if(SBC_RUNTIME_READ_ONLY){console.log('[
     SBC_REVENUE_AUTOPILOT_RUNTIME.lastBlockedReason='';
     try{
       if(db.fantastic4?.autonomous?.paused){SBC_REVENUE_AUTOPILOT_RUNTIME.lastBlockedReason='AUTONOMY_PAUSED';return;}
-      if(RUNTIME_GATE.blocked('REVENUE_AUTOPILOT')||RUNTIME_GATE.blocked('ROUTINE_AUTOMATION')){SBC_REVENUE_AUTOPILOT_RUNTIME.lastBlockedReason='RUNTIME_GATE_BLOCKED';return;}
+      if(RUNTIME_GATE.blocked('REVENUE_AUTOPILOT')||RUNTIME_GATE.blocked('ROUTINE_AUTOMATION')||RUNTIME_GATE.blocked('AUTONOMOUS_OUTREACH')){SBC_REVENUE_AUTOPILOT_RUNTIME.lastBlockedReason='RUNTIME_GATE_BLOCKED';return;}
       const limit=Math.max(1,Math.min(10,Number(process.env.SBC_REVENUE_AUTOPILOT_BATCH||5)));
       const tenantId=Number(process.env.SBC_AUTOMATION_TENANT_ID);
       if(!Number.isSafeInteger(tenantId)||tenantId<1){SBC_REVENUE_AUTOPILOT_RUNTIME.lastBlockedReason='TENANT_NOT_CONFIGURED';return;}
