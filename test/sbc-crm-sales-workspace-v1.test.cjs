@@ -192,3 +192,16 @@ test('AM remaining-call counters exclude Spanish relationships hidden from the E
   'Call Center and My Accounts batch counters use the same visible English account set');
  assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM queue count mirror');
 });
+
+test('AM My Accounts keeps the primary worklist simple and tucks evidence filters into an optional disclosure',()=>{
+ const js=read('public/sbc-account-manager-v1.js');
+ const start=js.indexOf('function renderAccountActivityFilters('),end=js.indexOf('function accountActivityNext(',start);
+ const renderer=js.slice(start,end);
+ assert.match(renderer,/sbc-am-activity-more/);
+ assert.match(renderer,/Activity history &amp; review/);
+ assert.match(renderer,/Remaining calls/);
+ assert.match(renderer,/All accounts/);
+ assert.match(renderer,/Follow-ups/);
+ assert.match(renderer,/These optional history filters do not block accounts from the worklist/);
+ assert.equal(js,read('browser_public/sbc-account-manager-v1.js'),'AM account filters mirror');
+});
