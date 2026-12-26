@@ -189,5 +189,9 @@ test('Sales Command exposes an owner-visible, read-only Revenue Engine readiness
   assert.match(script, /\/api\/sbc\/revenue-engine\/readiness/);
   assert.match(script, /data\.readOnly\s*!==\s*true/);
   assert.match(script, /textContent/);
+  assert.match(script, /lastBlockedReason/);
+  assert.match(script, /lastErrorCode/);
+  assert.match(script, /Last blocked:/);
+  assert.match(script, /Last error:/);
   assert.doesNotMatch(script, /fetch\([^)]*,\s*\{[^}]*method:\s*['"]POST['"]/s);
 });
