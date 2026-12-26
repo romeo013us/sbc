@@ -26,10 +26,13 @@ const base = {
 test('reports configured workers as eligible only when writer and runtime gates permit', () => {
   const result = buildRevenueEngineReadiness(base);
   assert.equal(result.readOnly, true);
-  assert.equal(result.checks.revenueAutopilot.runnable, true);
-  assert.equal(result.checks.paidOrderReconciliation.runnable, true);
-  assert.equal(result.checks.outboundDispatch.runnable, true);
-  assert.equal(result.checks.smartCheckout.runnable, true);
+  assert.equal(result.checks.revenueAutopilot.gateEligible, true);
+  assert.equal(result.checks.revenueAutopilot.execution, 'not_verified');
+  assert.equal(result.checks.paidOrderReconciliation.gateEligible, true);
+  assert.equal(result.checks.paidOrderReconciliation.execution, 'not_verified');
+  assert.equal(result.checks.outboundDispatch.policyEligible, true);
+  assert.equal(result.checks.outboundDispatch.execution, 'not_verified');
+  assert.equal(result.checks.smartCheckout.gateEligible, true);
   assert.equal(result.checks.organicCampaigns.publishing, 'not_verified');
   assert.equal(result.productionActivationPerformed, false);
 });
@@ -37,7 +40,7 @@ test('reports configured workers as eligible only when writer and runtime gates 
 test('fails closed when writer lease or recovery readiness is unavailable', () => {
   const result = buildRevenueEngineReadiness({ ...base, writerReady: false });
   for (const key of ['revenueAutopilot', 'paidOrderReconciliation', 'outboundDispatch']) {
-    assert.equal(result.checks[key].runnable, false);
+    assert.equal(result.checks[key].gateEligible ?? result.checks[key].policyEligible, false);
     assert.equal(result.checks[key].status, 'blocked');
   }
   assert(result.blockers.includes('WRITER_GATE_NOT_READY'));
@@ -57,7 +60,7 @@ test('respects autonomy pause and per-engine runtime gates', () => {
     gates: { revenueAutopilot: true, revenueReconciliation: true, autonomousOutreach: true, newCheckouts: true }
   });
   for (const key of ['revenueAutopilot', 'paidOrderReconciliation', 'outboundDispatch', 'smartCheckout']) {
-    assert.equal(result.checks[key].runnable, false);
+    assert.equal(result.checks[key].gateEligible ?? result.checks[key].policyEligible, false);
   }
   assert(result.blockers.includes('AUTONOMY_PAUSED'));
   assert(result.blockers.includes('NEW_CHECKOUTS_RUNTIME_GATE_BLOCKED'));
@@ -66,13 +69,13 @@ test('respects autonomy pause and per-engine runtime gates', () => {
 test('does not treat checkout as configured without Square readiness', () => {
   const result = buildRevenueEngineReadiness({ ...base, squareConfigured: false });
   assert.equal(result.checks.smartCheckout.configured, false);
-  assert.equal(result.checks.smartCheckout.runnable, false);
+  assert.equal(result.checks.smartCheckout.gateEligible, false);
 });
 
 test('does not treat messaging as configured outside the writer role', () => {
   const result = buildRevenueEngineReadiness({ ...base, runtimeRole: 'preview' });
   assert.equal(result.checks.outboundDispatch.configured, false);
-  assert.equal(result.checks.outboundDispatch.runnable, false);
+  assert.equal(result.checks.outboundDispatch.policyEligible, false);
 });
 
 test('bounds autopilot batch size and interval', () => {
