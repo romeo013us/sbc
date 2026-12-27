@@ -137,3 +137,13 @@ test('specialist recommendation endpoint uses server CRM context and queues a va
  assert.equal(res.body.reviewId,'review-7');assert.equal(res.body.executionEnabled,false);
  assert.equal(submissions.length,1);assert.equal(submissions[0].proposedPlan.recommendation.options[0].price,199);
 });
+
+test('specialist recommendation endpoint refuses caller tenant spoofing when authenticated tenant is absent',async()=>{
+ let calls=0;
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,tenantId:7,ledger:makeLedger()}),env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true',SBC_AI_SPECIALIST_RECOMMENDATIONS_ENABLED:'true'},fetchImpl:async()=>{calls++;return{ok:true,status:200,json:async()=>({input_tokens:10})};}});
+ const res=makeRes();
+ await h.recommendSpecialists({user:{id:'owner-1',role:'owner'},body:{approveModelExecution:true,tenantId:7,customerId:'cust-7',sourceRef:'crm-7',idempotencyKey:'key-7'}},res);
+ assert.equal(res.statusCode,403);
+ assert.equal(res.body.error,'VERIFIED_TENANT_CONTEXT_REQUIRED');
+ assert.equal(calls,0);
+});
