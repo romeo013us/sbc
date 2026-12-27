@@ -99,3 +99,18 @@ test('fails closed when an approved provider search function is absent',()=>{
  assert.equal(adapter.enabled,false);
  assert.equal(adapter.execute,undefined);
 });
+
+test('blocks a paid research provider when the weekly cap would be exceeded',async()=>{
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',estimatedMaxCostUsd:1,provider:{search:async()=>({observations:[]})}});
+ await assert.rejects(()=>adapter.execute({prospect:{businessName:'Miami Tile'},weekToDateUsd:99.50}),/weekly AI spend cap/);
+});
+test('requires explicit spend estimate and week-to-date spend for paid research',async()=>{
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',provider:{search:async()=>({observations:[]})}});
+ await assert.rejects(()=>adapter.execute({prospect:{businessName:'Miami Tile'},weekToDateUsd:0}),/paid provider requires estimatedMaxCostUsd/);
+});
+test('permits a paid research call only when its maximum estimate fits the weekly cap',async()=>{
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',estimatedMaxCostUsd:0.25,provider:{search:async()=>({observations:[],costUsd:0.20})}});
+ const brief=await adapter.execute({prospect:{businessName:'Miami Tile'},weekToDateUsd:50,now:'2026-12-27T12:00:00Z'});
+ assert.equal(brief.providerUsage.costUsd,0.20);
+ assert.equal(brief.providerUsage.authorized,true);
+});
