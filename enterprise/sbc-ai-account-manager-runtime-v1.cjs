@@ -23,6 +23,7 @@ const SPANISH=/\b(hola|necesito|quiero|tengo|mi negocio|mi empresa|cuánto|cuant
 const ENGLISH=/\b(the|and|need|want|business|website|hosting|email|price|customers|leads|please|thanks|speak|person|call|company|can|how|what)\b/i;
 const OPT_OUT=/\b(do not call|don't call|stop calling|remove my number|no me llamen|no llamar|dejen de llamar|bórrenme|borren mi número|borren mi numero)\b/i;
 const HUMAN=/\b(real person|human|live agent|speak to someone|talk to a person|persona real|hablar con una persona|quiero hablar con alguien)\b/i;
+const WRONG_PARTY=/\b(wrong person|wrong number|not the owner|i don’t own that business|i don't own that business|not my business|persona equivocada|número equivocado|numero equivocado|no soy el dueño|no soy el dueno|no soy propietario)\b/i;
 function detectLanguage(message,preferred){
  if(preferred==='en'||preferred==='es')return preferred;
  const es=SPANISH.test(message),en=ENGLISH.test(message);
@@ -37,6 +38,7 @@ function prepareTurn(input){
  const language=detectLanguage(message,input.preferredLanguage);
  let control='normal';
  if(OPT_OUT.test(message))control='suppress_outreach';
+ else if(WRONG_PARTY.test(message))control='wrong_party_stop';
  else if(HUMAN.test(message))control='human_handoff';
  else if(channel==='outbound_phone'&&consentStatus!=='verified')control='hold_for_consent';
  else if(channel==='outbound_phone'&&(input.suppressed===true||input.withinCallingWindow!==true))control='hold_for_contact_policy';
