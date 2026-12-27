@@ -55,3 +55,9 @@ The full suite includes the focused customer-intelligence test file through npm 
 - No Google Business Profile, website crawler, map, social, or paid enrichment connector is activated.
 - No model-generated narrative or customer-facing conversation is implemented by this module.
 - Tests have not been confirmed as executed in a Node runtime; GitHub Actions results must be checked before treating them as passing.
+
+## Provider adapter boundary
+
+The approved adapter receives only a normalized business profile, research timestamp, and freshness window. It does not receive contact names, email addresses, phone numbers, CRM notes, or conversation transcripts. The adapter caps returned observations (25 by default, hard maximum 100) and hypotheses (25). It does not execute arbitrary URLs supplied by the provider; returned source URLs are validated as public HTTP(S) sources before evidence can be considered.
+
+The adapter is an integration contract, not a connected search service. A provider must be separately reviewed and explicitly approved. No provider credentials, paid API, or live web-search connector are currently configured.
