@@ -2,7 +2,7 @@
 const {createSbcAiAccountManagerService}=require('./sbc-ai-account-manager-service-v1.cjs');
 const {createInitialKnowledgeBase}=require('./sbc-ai-knowledge-base-v1.cjs');
 const VERSION='1.0.0';
-function createHandlers({getRuntimeContext,env=process.env,fetchImpl=global.fetch}={}){
+function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,fetchImpl=global.fetch}={}){
  if(typeof getRuntimeContext!=='function')throw new TypeError('getRuntimeContext is required');
  function createServiceForRequest(req){
   const context=getRuntimeContext()||{};
@@ -58,8 +58,8 @@ function createHandlers({getRuntimeContext,env=process.env,fetchImpl=global.fetc
   const customerId=typeof req.body?.customerId==='string'?req.body.customerId.trim():'';
   if(customerId){
    if(customerId.length>100)return res.status(400).json({ok:false,error:'INVALID_CUSTOMER_ID'});
-   if(typeof dependencies.loadCustomerContext!=='function')return res.status(503).json({ok:false,error:'CRM_CONTEXT_READER_UNAVAILABLE'});
-   try{crmContext=dependencies.loadCustomerContext(req,customerId);}
+   if(typeof loadCustomerContext!=='function')return res.status(503).json({ok:false,error:'CRM_CONTEXT_READER_UNAVAILABLE'});
+   try{crmContext=loadCustomerContext(req,customerId);}
    catch(error){const status=Number.isInteger(error?.status)?error.status:503;return res.status(status).json({ok:false,error:status===404?'CRM_ACCOUNT_NOT_FOUND':status===403?'CRM_ACCESS_DENIED':'CRM_CONTEXT_UNAVAILABLE'});}
    if(!crmContext||typeof crmContext!=='object')return res.status(503).json({ok:false,error:'CRM_CONTEXT_UNAVAILABLE'});
   }
