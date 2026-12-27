@@ -56,7 +56,19 @@ function requireVerifiedClaim(input){
  if(!evidence.some(e=>e&&e.verified===true&&typeof e.source==='string'&&e.source.trim()))throw new Error('claim requires verified source evidence');
  return Object.freeze({claim:input.claim.trim(),verified:true,evidenceSources:Object.freeze(evidence.filter(e=>e&&e.verified===true).map(e=>e.source))});
 }
-function buildSpecialistHandoff(input){
+
+function retrieveKnowledgeForTurn(input){
+ if(!input||!input.knowledgeBase||typeof input.knowledgeBase.retrieve!=='function')throw new TypeError('knowledgeBase.retrieve is required');
+ const result=input.knowledgeBase.retrieve({query:input.query||'',domain:input.domain,now:input.now});
+ const evidence=result.facts.map(fact=>Object.freeze({
+  verified:true,id:fact.id,claimKey:fact.claimKey,content:fact.content,source:fact.source,
+  sourceType:fact.sourceType,owner:fact.owner,verifiedAt:fact.verifiedAt,
+  effectiveFrom:fact.effectiveFrom||null,effectiveTo:fact.effectiveTo||null,
+  confidence:fact.confidence,version:fact.version
+ }));
+ return Object.freeze({evidence:Object.freeze(evidence),conflicts:Object.freeze(result.conflicts),unsupported: evidence.length===0&&result.conflicts.length===0});
+}
+\nfunction buildSpecialistHandoff(input){
  if(!input||!input.turn||typeof input.turn!=='object')throw new TypeError('turn is required');
  const turn=input.turn;
  if(turn.control!=='normal'||turn.allowSalesContinuation!==true||!turn.specialistId)throw new Error('turn does not permit specialist sales handoff');
@@ -77,4 +89,4 @@ function buildSpecialistHandoff(input){
   handoffState:missingInputs.length?'needs_context':'ready_for_orchestrator_review'
  });
 }
-module.exports=Object.freeze({VERSION,SYSTEM_POLICY,prepareTurn,requireVerifiedClaim,detectLanguage,buildSpecialistHandoff});
+module.exports=Object.freeze({VERSION,SYSTEM_POLICY,prepareTurn,requireVerifiedClaim,detectLanguage,retrieveKnowledgeForTurn,buildSpecialistHandoff});
