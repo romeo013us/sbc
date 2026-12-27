@@ -83,12 +83,14 @@ function buildResearchBrief(input){
 }
 function createResearchAdapter(config={}){
  const provider=config.provider;
- const enabled=config.enabled===true&&config.approved===true&&provider&&typeof provider.search==='function';
+ const enabled=config.enabled===true&&config.approved===true&&typeof config.executionGate==='function'&&provider&&typeof provider.search==='function';
  if(!enabled)return Object.freeze({enabled:false,provider:null,execute:undefined});
  const maxObservations=Number.isInteger(config.maxObservations)&&config.maxObservations>0?Math.min(config.maxObservations,100):25;
  const costType=config.costType==='paid'?'paid':'free';
  return Object.freeze({enabled:true,providerName:typeof config.providerName==='string'?config.providerName:'approved-provider',execute:async input=>{
   if(!input||typeof input!=='object')throw new TypeError('research input is required');
+  const decision=await config.executionGate({providerName:typeof config.providerName==='string'?config.providerName:'approved-provider',costType,category:'search'});
+  if(!decision||decision.enabled!==true||decision.approved!==true)throw new Error('Research execution requires explicit owner execution approval');
   const prospect=normalizeProspect(input.prospect);
   const request=Object.freeze({prospect,now:normalizeDate(input.now||new Date().toISOString()),freshnessDays:Number.isFinite(input.freshnessDays)&&input.freshnessDays>=0?input.freshnessDays:DEFAULT_FRESHNESS_DAYS});
   let result,providerUsage;
