@@ -64,3 +64,18 @@ test('does not claim model response delivery or activate customer-facing sending
  assert.equal(result.deliveryAuthorized,false);
  assert.equal(result.language,'es');
 });
+
+test('retrieves verified GoDaddy vendor knowledge for technical hosting questions',async()=>{
+ const knowledgeBase=require('../enterprise/sbc-ai-knowledge-base-v1.cjs').createInitialKnowledgeBase();
+ const deps=dependencies({knowledgeBase});
+ await runtime.createConversationResponse({message:'Does GoDaddy support Node.js 22 hosting?',channel:'inbound_chat',turnId:'t-5'},deps);
+ assert.match(deps.calls[0].request.system,/GoDaddy currently advertises Node.js/);
+ assert.match(deps.calls[0].request.system,/Verify the customer.s actual plan/);
+});
+
+test('uses industry playbooks as discovery guidance and labels pain points as hypotheses',async()=>{
+ const deps=dependencies();
+ await runtime.createConversationResponse({message:'I run a roofing business.',channel:'inbound_chat',industryId:'construction',turnId:'t-6'},deps);
+ assert.match(deps.calls[0].request.system,/Which cities or ZIP codes do you actually serve/);
+ assert.match(deps.calls[0].request.system,/hypothesis_requires_confirmation/);
+});
