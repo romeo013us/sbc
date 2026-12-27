@@ -100,7 +100,16 @@
     card.append(el('strong','No-cost specialist diagnosis preview'));
     card.append(el('p','Confirmed needs: '+(preview.confirmedNeeds.join(', ')||'None')));
     card.append(el('p','Solution-fit status: '+preview.solutionFit.status+' · '+preview.solutionFit.reason));
-    for(const offer of preview.solutionFit.recommendations||[])card.append(el('p',offer.name+' · filter.addEventListener('change',()=>{selectedStatus=filter.value;load();});
+    for(const offer of preview.solutionFit.recommendations||[])card.append(el('p',offer.name+' · '+offer.price+' · '+offer.rationale));
+    card.append(el('p','Specialist sequence: '+preview.specialistPlan.steps.map(step=>step.specialistId+' ('+step.state+')').join(' → ')));
+    card.append(el('p','Missing context: '+([...new Set(preview.specialistPlan.steps.flatMap(step=>step.missingInputs))].join(', ')||'None listed')));
+    card.append(el('p','Paid model used: No · Spend: $0 · Human review created: No · External actions: Disabled'));
+    const details=el('details');details.append(el('summary','Inspect evidence and full specialist plan'));const body=el('pre');body.textContent=JSON.stringify({evidence:preview.evidence,specialistPlan:preview.specialistPlan},null,2);body.style.whiteSpace='pre-wrap';body.style.overflowWrap='anywhere';details.append(body);card.append(details);
+    previewOutput.replaceChildren(card);
+   }catch(error){previewOutput.replaceChildren(el('p','Specialist preview unavailable: '+error.message+'. No paid model or external action was run.'));}
+   finally{previewButton.disabled=activeNeedsCustomerId!==customerInput.value.trim();}
+  }
+  let busy=false,selectedStatus='pending';filter.addEventListener('change',()=>{selectedStatus=filter.value;load();});
   async function load(){if(busy||!panel.isConnected)return;busy=true;refresh.disabled=true;plan.disabled=true;filter.disabled=true;status.textContent='Loading owner review queue…';list.replaceChildren();
    try{const state=await request('/api/ai/human-review/status');if(!state.enabled){status.textContent='Review storage is not activated. Database migration and schema verification are still required.';return;}
     try{const ai=await request('/api/ai/account-manager/status');const recommendation=ai.specialistRecommendations||{};aiReadiness.textContent=recommendation.enabled?'AI enrichment ready · '+esc(recommendation.model||'approved model')+' · Shared weekly spend cap: $100.':'AI enrichment locked · '+esc(recommendation.reason||ai.reason||'service not ready')+' · Shared weekly spend cap: $100.';}catch(_){aiReadiness.textContent='AI enrichment readiness unavailable. Paid model execution remains gated.';}
