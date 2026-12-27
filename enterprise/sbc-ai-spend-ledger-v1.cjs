@@ -43,7 +43,7 @@ function createSpendLedger({repository,weeklyCapUsd=WEEKLY_CAP_USD}={}){
     await tx.insertReservation(reservation);return reservation;
    });
   }catch(e){
-   if(e?.code==='ER_DUP_ENTRY'||e?.code==='ER_DUP_ENTRY') {
+   if(e?.code==='ER_DUP_ENTRY') {
     const found=await repository.getReservationByIdempotency?.(data.idempotencyKey);
     if(found&&sameReservation(found,data)&&found.status==='reserved')return found;
     if(found)throw fail('Idempotency key reused with different reservation terms','SBC_AI_IDEMPOTENCY_CONFLICT');
@@ -88,11 +88,19 @@ function createSpendLedger({repository,weeklyCapUsd=WEEKLY_CAP_USD}={}){
    return {id:current.id,status:'released'};
   });
  }
+ async function freezeReservation(input){
+  await requireRepository();if(!input||typeof input.reservationId!=='string'||!input.reservationId)throw new TypeError('reservationId is required');
+  return repository.transaction(async tx=>{
+   const r=await tx.getReservation(input.reservationId);if(!r)throw fail('Reservation not found','SBC_AI_RESERVATION_NOT_FOUND');
+   await tx.lockWeek(r.weekStart);await tx.markWeekFrozen(r.weekStart);
+   return {id:r.id,status:r.status,frozen:true,reason:String(input.reason||'ambiguous_provider_outcome').slice(0,190)};
+  });
+ }
  async function getWeek(value){
   await requireRepository();const weekStart=getUtcWeekStart(value),row=await repository.getWeek(weekStart);
   const committed=normalizeMoney(row.committedUsd||0),reserved=normalizeMoney(row.reservedUsd||0);
   return Object.freeze({...row,weekStart,committedUsd:committed,reservedUsd:reserved,weeklyCapUsd:cap,availableUsd:round(Math.max(0,cap-committed-reserved)),frozen:row.frozen===true,categories:Object.freeze({...row.categories})});
  }
- return Object.freeze({version:VERSION,weeklyCapUsd:cap,reserve,commitUsage,release,getWeek});
+ return Object.freeze({version:VERSION,weeklyCapUsd:cap,reserve,commitUsage,release,freezeReservation,getWeek});
 }
 module.exports=Object.freeze({VERSION,WEEKLY_CAP_USD,CATEGORIES,normalizeMoney,getUtcWeekStart,validateReservation,createSpendLedger});
