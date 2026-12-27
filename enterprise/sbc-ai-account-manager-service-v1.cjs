@@ -68,6 +68,7 @@ function createSbcAiAccountManagerService(config={}){
     const currentUser=[...currentTurn].reverse().find(item=>item.role==='user');
     const sameUserMessage=Boolean(currentUser&&currentUser.content===conversationStoreHelpers.redact(input.message));
     const completedAssistant=[...currentTurn].reverse().find(item=>item.role==='assistant'&&typeof item.content==='string'&&item.content.trim());
+    if(completedAssistant&&!currentUser)throw Object.assign(new Error('A completed conversation turn has no matching user message'),{code:'CONVERSATION_HISTORY_INTEGRITY_FAILED'});
     const turn=runtime.prepareTurn(input);
     const replayableChannel=['chat','inbound_chat','website_chat'].includes(input.channel||'chat');
     if(turn.control==='normal'&&replayableChannel&&sameUserMessage&&completedAssistant){
