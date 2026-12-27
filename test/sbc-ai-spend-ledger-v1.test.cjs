@@ -15,11 +15,11 @@ function memoryRepository(){
    async insertReservation(r){if(state.reservations.has(r.id)||[...state.reservations.values()].some(x=>x.idempotencyKey===r.idempotencyKey))throw Object.assign(Error('duplicate'),{code:'ER_DUP_ENTRY'});state.reservations.set(r.id,{...r});const w=state.weeks.get(r.weekStart);w.reservedUsd=Number((w.reservedUsd+r.maxChargeUsd).toFixed(8));},
    async insertUsageEvent(e){if(state.events.has(e.idempotencyKey))throw Object.assign(Error('duplicate'),{code:'ER_DUP_ENTRY'});state.events.set(e.idempotencyKey,{...e});},
    async updateReservation(id,patch){state.reservations.set(id,{...state.reservations.get(id),...patch});},
-   async applyUsageToWeek(week,amount){const w=state.weeks.get(week);w.reservedUsd=Number((w.reservedUsd-amount).toFixed(8));w.committedUsd=Number((w.committedUsd+amount).toFixed(8));},
+   async applyUsageToWeek(week,reservedAmount,actualAmount){const w=state.weeks.get(week);w.reservedUsd=Number((w.reservedUsd-reservedAmount).toFixed(8));w.committedUsd=Number((w.committedUsd+actualAmount).toFixed(8));},
    async releaseWeekReservation(week,amount){const w=state.weeks.get(week);w.reservedUsd=Number((w.reservedUsd-amount).toFixed(8));},
    async getUsageEvent(k){const x=state.events.get(k);return x?{...x}:null;},
    async markWeekFrozen(week){state.weeks.get(week).frozen=true;},
-   async weekTotals(week){return {...state.weeks.get(week)||{weekStart:week,committedUsd:0,reservedUsd:0,frozen:false}};}
+   async weekTotals(week){return {...state.weeks.get(week)||{weekStart:week,committedUsd:0,reservedUsd:0,frozen:false}};},\n   async getWeek(week){const w={...state.weeks.get(week)||{weekStart:week,committedUsd:0,reservedUsd:0,frozen:false}};const categories={};for(const e of state.events.values())if(e.weekStart===week)categories[e.category]=(categories[e.category]||0)+e.actualCostUsd;return {...w,categories};}
   });}
  };
 }
