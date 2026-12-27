@@ -6,20 +6,33 @@ const DECISIONS=Object.freeze(['approved','rejected','needs_information']);
 const RISKS=Object.freeze(['low','medium','high','critical']);
 function fail(code,message){return Object.assign(new Error(message||code),{code});}
 function clean(value,max){return typeof value==='string'?value.trim().slice(0,max):'';}
+function redactText(value){
+ return clean(value,8000)
+  .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi,'[email redacted]')
+  .replace(/(?:\\+?1[ .-]?)?(?:\\(?\\d{3}\\)?[ .-]?)\\d{3}[ .-]?\\d{4}/g,'[phone redacted]')
+  .replace(/\\b\\d{3}-\\d{2}-\\d{4}\\b/g,'[ssn redacted]')
+  .replace(/\\b(?:\\d[ -]*?){13,19}\\b/g,'[number redacted]');
+}
+function redactDeep(value){
+ if(typeof value==='string')return redactText(value);
+ if(Array.isArray(value))return value.map(redactDeep);
+ if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([key,item])=>[key,redactDeep(item)]));
+ return value;
+}
 function jsonObject(value,maxBytes){
  if(!value||typeof value!=='object'||Array.isArray(value))throw new TypeError('structured review data must be an object');
- const encoded=JSON.stringify(value);
+ const encoded=JSON.stringify(redactDeep(value));
  if(Buffer.byteLength(encoded,'utf8')>maxBytes)throw new RangeError('review data exceeds the allowed size');
  return JSON.parse(encoded);
 }
 function normalizeSubmission(input={}){
  const idempotencyKey=clean(input.idempotencyKey,190);
  const taskType=clean(input.taskType,80),sourceRef=clean(input.sourceRef,190);
- const title=clean(input.title,180),recommendation=clean(input.recommendation,4000);
- const rationale=clean(input.rationale,6000);
+ const title=redactText(clean(input.title,180)),recommendation=redactText(clean(input.recommendation,4000));
+ const rationale=redactText(clean(input.rationale,6000));
  if(!idempotencyKey||!taskType||!sourceRef||!title||!recommendation||!rationale)throw fail('REVIEW_SUBMISSION_INVALID','Idempotency key, task type, source reference, title, recommendation and rationale are required');
  const risk=input.risk||'medium';if(!RISKS.includes(risk))throw fail('REVIEW_RISK_INVALID','Unsupported review risk');
- const missingInformation=Array.isArray(input.missingInformation)?input.missingInformation.map(x=>clean(x,300)).filter(Boolean).slice(0,20):[];
+ const missingInformation=Array.isArray(input.missingInformation)?input.missingInformation.map(x=>redactText(clean(x,300))).filter(Boolean).slice(0,20):[];
  const evidence=Array.isArray(input.evidence)?input.evidence.slice(0,20).map(x=>jsonObject(x,1200)):[];
  const proposedPlan=jsonObject(input.proposedPlan||{},12000);
  const expiresAt=input.expiresAt?new Date(input.expiresAt):null;
