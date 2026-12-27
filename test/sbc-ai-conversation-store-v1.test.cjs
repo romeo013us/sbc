@@ -59,5 +59,6 @@ test('history is bounded, chronological and scoped to tenant customer and conver
  await store.append({tenantId:8,customerId:'c1',conversationId:'conv1',turnId:'other',role:'user',content:'other tenant',actor});
  const history=await store.history({tenantId:7,customerId:'c1',conversationId:'conv1',actor,limit:3});
  assert.deepEqual(history.map(m=>m.content),['message 2','message 3','message 4']);
+ assert.deepEqual(history.map(m=>m.turnId),['t2','t3','t4']);
  assert.equal(history.length,3);
 });

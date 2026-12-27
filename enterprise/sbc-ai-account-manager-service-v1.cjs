@@ -1,5 +1,6 @@
 'use strict';
 const runtime=require('./sbc-ai-account-manager-runtime-v1.cjs');
+const conversationStoreHelpers=require('./sbc-ai-conversation-store-v1.cjs');
 const router=require('./sbc-ai-model-router-v1.cjs');
 const adapters=require('./sbc-ai-provider-adapters-v1.cjs');
 const specialistRecommendation=require('./sbc-ai-specialist-recommendation-service-v1.cjs');
@@ -62,12 +63,22 @@ function createSbcAiAccountManagerService(config={}){
    const turnId=String(input.turnId||input.idempotencyKey||'').slice(0,128);
    if(!turnId)throw Object.assign(new Error('Conversation turn ID is required'),{code:'CONVERSATION_SCOPE_REQUIRED'});
    const history=await conversationStore.history({...scoped,limit:20});
-   const priorHistory=Array.isArray(history)?history.slice():[];
-   const last=priorHistory[priorHistory.length-1];
-   if(last&&last.role==='user'&&last.content===input.message)priorHistory.pop();
-   await conversationStore.append({...scoped,turnId,role:'user',content:input.message});
-   effectiveInput={...input,conversationHistory:priorHistory};
-   memoryState='loaded';
+    const storedHistory=Array.isArray(history)?history.slice():[];
+    const currentTurn=storedHistory.filter(item=>item&&String(item.turnId||'')===turnId);
+    const currentUser=[...currentTurn].reverse().find(item=>item.role==='user');
+    const sameUserMessage=Boolean(currentUser&&currentUser.content===conversationStoreHelpers.redact(input.message));
+    const completedAssistant=[...currentTurn].reverse().find(item=>item.role==='assistant'&&typeof item.content==='string'&&item.content.trim());
+    if(completedAssistant&&!currentUser)throw Object.assign(new Error('A completed conversation turn has no matching user message'),{code:'CONVERSATION_HISTORY_INTEGRITY_FAILED'});
+    const turn=runtime.prepareTurn(input);
+    const replayableChannel=['chat','inbound_chat','website_chat'].includes(input.channel||'chat');
+    if(turn.control==='normal'&&replayableChannel&&sameUserMessage&&completedAssistant){
+     return Object.freeze({status:'shadow_only',control:'normal',language:turn.language,response:completedAssistant.content,
+      deliveryAuthorized:false,conversationMemory:'saved',replayed:true});
+    }
+    const priorHistory=storedHistory.filter(item=>!item||String(item.turnId||'')!==turnId);
+    await conversationStore.append({...scoped,turnId,role:'user',content:input.message});
+    effectiveInput={...input,conversationHistory:priorHistory};
+    memoryState='loaded';
   }
   const result=await runtime.createConversationResponse(effectiveInput,{knowledgeBase,ledger,providers,executionGate:ownerExecutionGate,executeRoutedTask});
   if(memoryState==='loaded'&&result.response){

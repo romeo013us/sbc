@@ -10,6 +10,7 @@ test('verified automation plans are persisted as human review items, never execu
  const result=await bridge.queueAutomationEventForHumanReview({reviewStore:store,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},event:makeEvent(7,'lead.followup','customer-ref-9')});
  assert.equal(result.status,'queued_for_human_review');
  assert.equal(result.reviewId,'91');
+ assert.equal(result.taskType,'first_contact');
  assert.equal(result.executionEnabled,false);
  assert.equal(result.externalActionsAuthorized,false);
  assert.equal(store.submissions.length,1);
@@ -71,6 +72,8 @@ test('validated specialist recommendation is queued with evidence and hard no-ac
  assert.equal(submitted.evidence[0].verified,true);
  assert.deepEqual(submitted.evidence[0].confirmedNeedCodes,['single_page_web_presence']);
  assert.equal(submitted.proposedPlan.paymentAuthorized,false);
+ assert(Array.isArray(submitted.missingInformation));
+ assert.equal(new Set(submitted.missingInformation).size,submitted.missingInformation.length);
 });
 test('rejects unsupported recommendations before writing to the review queue',async()=>{
  const store=fakeStore();

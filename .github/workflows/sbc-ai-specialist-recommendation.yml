@@ -4,6 +4,8 @@ on:
     branches: [a-sbc-master]
     paths:
       - 'enterprise/sbc-ai-*.cjs'
+      - 'public/sbc-ai-human-review-center-v1.js'
+      - 'browser_public/sbc-ai-human-review-center-v1.js'
       - 'test/sbc-ai-*.test.cjs'
       - 'migrations/*sbc_ai_human_reviews*'
       - 'migrations/*sbc_ai_customer_need_events*'
@@ -16,6 +18,8 @@ on:
     branches: [a-sbc-master]
     paths:
       - 'enterprise/sbc-ai-*.cjs'
+      - 'public/sbc-ai-human-review-center-v1.js'
+      - 'browser_public/sbc-ai-human-review-center-v1.js'
       - 'test/sbc-ai-*.test.cjs'
       - 'migrations/*sbc_ai_human_reviews*'
       - 'migrations/*sbc_ai_customer_need_events*'

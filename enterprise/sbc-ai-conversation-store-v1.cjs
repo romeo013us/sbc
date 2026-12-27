@@ -47,9 +47,9 @@ function createSbcAiConversationStore({pool,enabled=false,schemaVerified=false,a
   const scope=await access({...input,action:'read'});
   const requested=Number.isSafeInteger(input.limit)?input.limit:20;
   const limit=Math.max(1,Math.min(requested,40));
-  const [rows]=await pool.execute('SELECT speaker AS role,message_text AS content,created_at AS createdAt FROM sbc_ai_conversations WHERE tenant_id=? AND customer_id=? AND conversation_id=? ORDER BY created_at DESC,id DESC LIMIT ?',[scope.tenantId,scope.customerId,scope.conversationId,limit]);
+  const [rows]=await pool.execute('SELECT turn_id AS turnId,speaker AS role,message_text AS content,created_at AS createdAt FROM sbc_ai_conversations WHERE tenant_id=? AND customer_id=? AND conversation_id=? ORDER BY created_at DESC,id DESC LIMIT ?',[scope.tenantId,scope.customerId,scope.conversationId,limit]);
   return Object.freeze((Array.isArray(rows)?rows:[]).reverse().map(row=>Object.freeze({
-   role:row.role,content:row.content,createdAt:row.createdAt instanceof Date?row.createdAt.toISOString():row.createdAt
+   turnId:row.turnId,role:row.role,content:row.content,createdAt:row.createdAt instanceof Date?row.createdAt.toISOString():row.createdAt
   })));
  }
  return Object.freeze({enabled:Boolean(active),append,history});

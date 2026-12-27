@@ -138,41 +138,4 @@
  let scheduled=false;function queue(){if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;mount();});}
  function ready(){mount();if(window.MutationObserver)new MutationObserver(queue).observe(document.documentElement,{childList:true,subtree:true});window.addEventListener('sbc:state-updated',queue);}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready();
-})();+offer.price+' · '+offer.rationale));
-    card.append(el('p','Specialist sequence: '+preview.specialistPlan.steps.map(step=>step.specialistId+' ('+step.state+')').join(' → ')));
-    card.append(el('p','Missing context: '+[...new Set(preview.specialistPlan.steps.flatMap(step=>step.missingInputs))].join(', ')||'None listed'));
-    card.append(el('p','Paid model used: No · Spend: $0 · Human review created: No · External actions: Disabled'));
-    const details=el('details');details.append(el('summary','Inspect evidence and full specialist plan'));const body=el('pre');body.textContent=JSON.stringify({evidence:preview.evidence,specialistPlan:preview.specialistPlan},null,2);body.style.whiteSpace='pre-wrap';body.style.overflowWrap='anywhere';details.append(body);card.append(details);
-    previewOutput.replaceChildren(card);
-   }catch(error){previewOutput.replaceChildren(el('p','Specialist preview unavailable: '+error.message+'. No paid model or external action was run.'));}
-   finally{previewButton.disabled=false;}
-  }
-  let busy=false,selectedStatus='pending';filter.addEventListener('change',()=>{selectedStatus=filter.value;load();});
-  async function load(){if(busy||!panel.isConnected)return;busy=true;refresh.disabled=true;plan.disabled=true;filter.disabled=true;status.textContent='Loading owner review queue…';list.replaceChildren();
-   try{const state=await request('/api/ai/human-review/status');if(!state.enabled){status.textContent='Review storage is not activated. Database migration and schema verification are still required.';return;}
-    const data=await request('/api/ai/human-review/items?status='+encodeURIComponent(selectedStatus)+'&limit=100');status.textContent=data.count+' '+selectedStatus.replace('_',' ')+' item(s) · Owner review only';
-    if(!data.items?.length){list.append(el('p','No '+selectedStatus.replace('_',' ')+' AI recommendations.'));return;}
-    for(const item of data.items){const card=el('article');card.className='sbc-hr-item';card.dataset.risk=esc(item.risk);
-     card.append(el('strong',esc(item.title||'AI recommendation')),el('p',esc(item.recommendation)),el('p',esc(item.rationale)),el('p','Risk: '+esc(item.risk)+' · Stage: '+esc(item.taskType)+' · Customer: '+esc(item.customerId)),el('p','Source: '+esc(item.sourceRef||'Not supplied')),el('p','Created: '+esc(item.createdAt||'Not supplied')),el('p','Missing information: '+((item.missingInformation||[]).join('; ')||'None listed')));
-     if(item.proposedPlan&&Object.keys(item.proposedPlan).length){const planDetails=el('details');planDetails.append(el('summary','Proposed specialist plan'));const planBody=el('pre');planBody.textContent=JSON.stringify(item.proposedPlan,null,2);planBody.style.whiteSpace='pre-wrap';planBody.style.overflowWrap='anywhere';planDetails.append(planBody);card.append(planDetails);}
-     if(Array.isArray(item.evidence)&&item.evidence.length){const evidence=el('details');const summary=el('summary','Evidence ('+item.evidence.length+')');const body=el('pre');body.textContent=JSON.stringify(item.evidence,null,2);body.style.whiteSpace='pre-wrap';evidence.append(summary,body);card.append(evidence);}
-     if(item.status==='pending'){const controls=el('div');controls.className='sbc-hr-actions';
-      controls.append(btn('Approve recommendation',()=>decide(item,'approved')),btn('Reject',()=>decide(item,'rejected')),btn('Request information',()=>decide(item,'needs_information')));card.append(controls);
-     }else{card.append(el('p','Decision: '+esc(item.status)+' · '+esc(item.decidedAt||'Timestamp unavailable')),el('p','Decision note: '+esc(item.decisionNote||'No note recorded')));}
-     list.append(card);
-    }
-   }catch(error){status.textContent='Review queue unavailable: '+error.message+'. No action was taken.';}
-   finally{busy=false;refresh.disabled=false;plan.disabled=selectedStatus!=='pending';filter.disabled=false;}
-  }
-  async function decide(item,decision){if(window.state?.me?.role!=='owner')return;let note='';if(decision!=='approved'){note=window.prompt(decision==='rejected'?'Why are you rejecting this recommendation?':'What information is needed?')||'';if(!note.trim())return;}
-   if(!window.confirm(decision==='approved'?'Approve this recommendation for the next separately authorized step? This will not execute it.':'Record this human review decision?'))return;
-   try{await request('/api/ai/human-review/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reviewId:item.id,customerId:item.customerId,decision,note})});status.textContent='Decision recorded. No downstream action was executed.';await load();}
-   catch(error){status.textContent='Decision not confirmed: '+error.message+'. Refresh the queue before retrying.';}
-  }
-  async function planAutomation(){if(window.state?.me?.role!=='owner'||busy||selectedStatus!=='pending')return;plan.disabled=true;status.textContent='Preparing bounded automation recommendations…';try{const result=await request('/api/ai/human-review/automation/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({limit:10})});status.textContent='Automation planning complete: '+result.queued+' queued for review, '+result.held+' held. No actions executed.';await load();}catch(error){status.textContent='Automation planning unavailable: '+error.message+'. No actions were executed.';}finally{plan.disabled=false;}}
-  load();
- }
- let scheduled=false;function queue(){if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;mount();});}
- function ready(){mount();if(window.MutationObserver)new MutationObserver(queue).observe(document.documentElement,{childList:true,subtree:true});window.addEventListener('sbc:state-updated',queue);}
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready();
 })();
