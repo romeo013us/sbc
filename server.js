@@ -2990,6 +2990,12 @@ if(e?.code==='SESSION_STORE_UNAVAILABLE'){
 }
 function ownerOnly(req,res,next){if(req.user?.role!=='owner')return res.status(403).json({error:'Owner access required.'});next()}
 
+// SBC AI Account Manager: owner-only, spend-gated, shadow-only conversation runtime.
+require('./enterprise/sbc-ai-account-manager-routes-v1.cjs').registerSbcAiAccountManagerRoutes(app,{
+  auth,ownerOnly,
+  getRuntimeContext:()=>({ledger:sbcAiSpendLedger,readOnly:SBC_RUNTIME_READ_ONLY,writerLeaseReady:sbcWriterLeaseReady})
+});
+
 function sbcMarketSiteTenant(tenantId){
   try{
     const site=V569_PRODUCTION_EXPANSION.tenantFromHost(new URL(SBC_SEARCH_CONSOLE.PROPERTY).hostname);
