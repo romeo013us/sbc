@@ -7,7 +7,7 @@ const VERSION='1.0.0';
 function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,fetchImpl=global.fetch}={}){
  if(typeof getRuntimeContext!=='function')throw new TypeError('getRuntimeContext is required');
  function createServiceForRequest(req){
-  const context=getRuntimeContext()||{};
+  const context=getRuntimeContext(req)||{};
   const executionEnabled=env.SBC_AI_PROVIDER_EXECUTION_ENABLED==='true';
   const ownerExecutionGate=async()=>({
    enabled:executionEnabled,
@@ -27,7 +27,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
  }
  async function benchmark(req,res){
   if(req.body?.approveModelExecution!==true)return res.status(403).json({ok:false,error:'EXPLICIT_OWNER_MODEL_APPROVAL_REQUIRED'});
-  const context=getRuntimeContext()||{};
+  const context=getRuntimeContext(req)||{};
   if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
   const service=createServiceForRequest(req);
   if(!service.enabled)return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_NOT_READY',reason:service.status.reason});
@@ -44,7 +44,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
  }
  async function recommendSpecialists(req,res){
   if(req.body?.approveModelExecution!==true)return res.status(403).json({ok:false,error:'EXPLICIT_OWNER_MODEL_APPROVAL_REQUIRED'});
-  const context=getRuntimeContext()||{};
+  const context=getRuntimeContext(req)||{};
   if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
   const customerId=typeof req.body?.customerId==='string'?req.body.customerId.trim():'';
   const idempotencyKey=typeof req.body?.idempotencyKey==='string'?req.body.idempotencyKey.trim():'';
@@ -68,7 +68,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
  }
  async function previewSpecialists(req,res){
   if(req.user?.role!=='owner')return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
-  const context=getRuntimeContext()||{};
+  const context=getRuntimeContext(req)||{};
   if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
   const customerId=typeof req.body?.customerId==='string'?req.body.customerId.trim():'';
   const taskType=typeof req.body?.taskType==='string'?req.body.taskType:'solution_consulting';
@@ -96,7 +96,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
  }
  async function confirmCustomerNeeds(req,res){
   if(req.user?.role!=='owner')return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
-  const context=getRuntimeContext()||{};
+  const context=getRuntimeContext(req)||{};
   if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
   const store=context.customerNeedEvidenceStore;
   if(!store||store.enabled!==true||typeof store.confirm!=='function')return res.status(503).json({ok:false,error:'CUSTOMER_NEED_EVIDENCE_STORE_NOT_READY'});
@@ -128,7 +128,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
  }
  async function listCustomerInquiries(req,res){
   if(req.user?.role!=='owner')return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
-  const context=getRuntimeContext()||{};
+  const context=getRuntimeContext(req)||{};
   if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
   const customerId=typeof req.query?.customerId==='string'?req.query.customerId.trim():'';
   if(!customerId||customerId.length>100)return res.status(400).json({ok:false,error:'CUSTOMER_ID_REQUIRED'});
@@ -151,7 +151,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
  }
  async function listCustomerNeeds(req,res){
   if(req.user?.role!=='owner')return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
-  const context=getRuntimeContext()||{};
+  const context=getRuntimeContext(req)||{};
   if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
   const store=context.customerNeedEvidenceStore;
   if(!store||store.enabled!==true||typeof store.listActive!=='function')return res.status(503).json({ok:false,error:'CUSTOMER_NEED_EVIDENCE_STORE_NOT_READY'});
@@ -171,7 +171,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
  }
  async function revokeCustomerNeeds(req,res){
   if(req.user?.role!=='owner')return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
-  const context=getRuntimeContext()||{};
+  const context=getRuntimeContext(req)||{};
   if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
   const store=context.customerNeedEvidenceStore;
   if(!store||store.enabled!==true||typeof store.revoke!=='function')return res.status(503).json({ok:false,error:'CUSTOMER_NEED_EVIDENCE_STORE_NOT_READY'});
@@ -197,7 +197,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
   }
  }
  function status(req,res){
-  const context=getRuntimeContext()||{};
+  const context=getRuntimeContext(req)||{};
   if(context.readOnly===true||context.writerLeaseReady!==true){
    return res.status(503).json({ok:false,version:VERSION,enabled:false,reason:context.readOnly?'read_only_runtime':'exclusive_writer_lease_unavailable',voice:false,outboundDelivery:false});
   }
@@ -207,7 +207,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
  }
  async function shadow(req,res){
   if(req.body?.approveModelExecution!==true)return res.status(403).json({ok:false,error:'EXPLICIT_OWNER_MODEL_APPROVAL_REQUIRED'});
-  const context=getRuntimeContext()||{};
+  const context=getRuntimeContext(req)||{};
   if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
   const message=typeof req.body?.message==='string'?req.body.message.trim():'';
   const requestId=String(req.requestId||require('node:crypto').randomUUID()).slice(0,120);
@@ -251,7 +251,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
  }
  async function conversationTurn(req,res){
   if(req.body?.approveModelExecution!==true)return res.status(403).json({ok:false,error:'EXPLICIT_OWNER_MODEL_APPROVAL_REQUIRED'});
-  const context=getRuntimeContext()||{};
+  const context=getRuntimeContext(req)||{};
   if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
   if(context.conversationStore?.enabled!==true)return res.status(503).json({ok:false,error:'VERIFIED_CONVERSATION_STORE_REQUIRED'});
   if(!Number.isSafeInteger(Number(context.tenantId))||Number(context.tenantId)<1)return res.status(503).json({ok:false,error:'SERVER_TENANT_CONTEXT_REQUIRED'});
