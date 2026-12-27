@@ -1,0 +1,41 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const runtime=require('../enterprise/sbc-ai-account-manager-runtime-v1.cjs');
+
+test('creates a bilingual customer turn using customer language and conversation context',()=>{
+ const turn=runtime.prepareTurn({message:'Necesito email profesional para mi negocio',conversationId:'c-1',businessName:'Sol Cleaning',preferredLanguage:'es'});
+ assert.equal(turn.language,'es');assert.equal(turn.conversationId,'c-1');assert.equal(turn.customerBusiness,'Sol Cleaning');assert.ok(turn.systemPolicy.includes('Spanish'));
+});
+test('preserves code-switching instead of forcing an unsupported language switch',()=>{
+ const turn=runtime.prepareTurn({message:'Necesito more customers para mi negocio',conversationId:'c-2'});
+ assert.equal(turn.language,'mixed');
+});
+test('routes product and technical questions to appropriate specialist IDs',()=>{
+ assert.equal(runtime.prepareTurn({message:'Can I run a Node.js app with background jobs?'}).specialistId,'SOLUTION_ARCHITECT');
+ assert.equal(runtime.prepareTurn({message:'I need more qualified leads for my roofing company'}).specialistId,'NEEDS_DISCOVERY');
+});
+test('customer opt-out takes precedence and blocks sales continuation',()=>{
+ const turn=runtime.prepareTurn({message:'No me llamen más',channel:'phone'});
+ assert.equal(turn.control,'suppress_outreach');assert.equal(turn.specialistId,null);assert.equal(turn.allowSalesContinuation,false);
+});
+test('human handoff request is preserved and never concealed',()=>{
+ const turn=runtime.prepareTurn({message:'I want to speak to a real person'});
+ assert.equal(turn.control,'human_handoff');assert.equal(turn.allowSalesContinuation,false);
+});
+test('unknown outbound consent blocks initiation even when a lead exists',()=>{
+ const turn=runtime.prepareTurn({message:'Hello',channel:'outbound_phone',leadExists:true,consentStatus:'unknown'});
+ assert.equal(turn.control,'hold_for_consent');assert.equal(turn.allowOutbound,false);
+});
+test('verified permission allows outbound only when all other gates are explicitly true',()=>{
+ const turn=runtime.prepareTurn({message:'Hello',channel:'outbound_phone',consentStatus:'verified',suppressed:false,withinCallingWindow:true});
+ assert.equal(turn.allowOutbound,true);
+});
+test('does not invent product facts when catalog evidence is missing',()=>{
+ assert.throws(()=>runtime.requireVerifiedClaim({claim:'Office Box includes unlimited users',evidence:[]}),/verified source evidence/);
+ assert.equal(runtime.requireVerifiedClaim({claim:'Business email is available',evidence:[{source:'catalog-v1',verified:true}]}).verified,true);
+});
+test('rejects missing messages and invalid consent states',()=>{
+ assert.throws(()=>runtime.prepareTurn({message:'  '}),/message is required/);
+ assert.throws(()=>runtime.prepareTurn({message:'Hello',channel:'outbound_phone',consentStatus:'maybe'}),/consentStatus/);
+});
