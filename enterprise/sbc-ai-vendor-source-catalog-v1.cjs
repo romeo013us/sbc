@@ -1,0 +1,53 @@
+'use strict';
+
+const VERIFIED_AT_DEFAULT='2026-12-27T12:00:00.000Z';
+
+const SOURCES=Object.freeze([
+ {id:'godaddy-help-center',vendor:'GoDaddy',sourceType:'official_vendor_documentation',url:'https://www.godaddy.com/en/help',topics:['domains','Microsoft 365','SSL','cPanel hosting','Managed WordPress','VPS','reseller programs'],reviewIntervalDays:14,pricingVolatile:true},
+ {id:'godaddy-web-hosting',vendor:'GoDaddy',sourceType:'official_vendor_product_page',url:'https://www.godaddy.com/hosting/web-hosting',topics:['shared hosting','cPanel','Node.js','hosting plans','renewals','resource limits'],reviewIntervalDays:7,pricingVolatile:true},
+ {id:'godaddy-managed-wordpress-setup',vendor:'GoDaddy',sourceType:'official_vendor_documentation',url:'https://www.godaddy.com/help/set-up-my-managed-hosting-for-wordpress-site-40918',topics:['Managed WordPress','migration','SSL','setup'],reviewIntervalDays:14,pricingVolatile:true},
+ {id:'godaddy-hosting-account-types',vendor:'GoDaddy',sourceType:'official_vendor_documentation',url:'https://www.godaddy.com/help/what-type-of-hosting-account-do-i-have-6971',topics:['cPanel','Managed WordPress','Web Hosting Plus','Plesk','plan identification'],reviewIntervalDays:14,pricingVolatile:false},
+ {id:'vistaprint-marketing-materials',vendor:'VistaPrint',sourceType:'official_vendor_product_catalog',url:'https://www.vistaprint.com/marketing-materials',topics:['postcards','flyers','brochures','menus','booklets','rack cards'],reviewIntervalDays:14,pricingVolatile:true},
+ {id:'vistaprint-flyers',vendor:'VistaPrint',sourceType:'official_vendor_product_page',url:'https://www.vistaprint.com/marketing-materials/flyers',topics:['flyer sizes','paper stock','quantity','two-sided printing','shipping'],reviewIntervalDays:3,pricingVolatile:true}
+]);
+
+function getVendorSourceCatalog(){
+ return SOURCES.map(source=>Object.freeze({...source,topics:Object.freeze([...source.topics])}));
+}
+
+function createVendorKnowledgeFacts({verifiedAt=VERIFIED_AT_DEFAULT}={}){
+ const records=[
+  {
+   id:'godaddy-hosting-account-types-v1',domain:'vendor-godaddy-hosting',claimKey:'godaddy-hosting-product-types',
+   content:'GoDaddy documents distinct hosting products including Web Hosting (cPanel), Managed Hosting for WordPress, Web Hosting Plus, and Windows Hosting (Plesk). Confirm the customer\'s exact plan in their account before giving plan-specific instructions.',
+   source:'https://www.godaddy.com/help/what-type-of-hosting-account-do-i-have-6971',owner:'GoDaddy',reviewIntervalDays:14
+  },
+  {
+   id:'godaddy-web-hosting-node-v1',domain:'vendor-godaddy-hosting',claimKey:'godaddy-web-hosting-nodejs',
+   content:'GoDaddy currently advertises Node.js application hosting on its Web Hosting product page and describes support for Node.js 22. Verify the customer\'s actual plan, runtime availability, resource limits, and current product terms before promising compatibility.',
+   source:'https://www.godaddy.com/hosting/web-hosting',owner:'GoDaddy',reviewIntervalDays:7
+  },
+  {
+   id:'godaddy-managed-wordpress-v1',domain:'vendor-godaddy-wordpress',claimKey:'godaddy-managed-wordpress-features',
+   content:'GoDaddy documentation describes Managed Hosting for WordPress setup, site migration options, and an integrated SSL certificate. Confirm the specific plan and current account configuration before representing included features.',
+   source:'https://www.godaddy.com/help/set-up-my-managed-hosting-for-wordpress-site-40918',owner:'GoDaddy',reviewIntervalDays:14
+  },
+  {
+   id:'vistaprint-product-categories-v1',domain:'vendor-vistaprint-print',claimKey:'vistaprint-marketing-material-categories',
+   content:'VistaPrint\'s official marketing-material catalog lists product categories including postcards, flyers, brochures, menus, booklets, and rack cards. Product availability and specifications should be checked on the live product page.',
+   source:'https://www.vistaprint.com/marketing-materials',owner:'VistaPrint',reviewIntervalDays:14
+  },
+  {
+   id:'vistaprint-flyer-options-v1',domain:'vendor-vistaprint-print',claimKey:'vistaprint-flyer-spec-options',
+   content:'VistaPrint\'s flyer page lists multiple sizes, glossy/matte/uncoated/recycled stock options, two-sided printing, and quantity choices. Exact availability, finishing, minimum quantities, delivery dates, and final pricing must be rechecked for each order.',
+   source:'https://www.vistaprint.com/marketing-materials/flyers',owner:'VistaPrint',reviewIntervalDays:3
+  }
+ ];
+ return records.map(record=>Object.freeze({
+  ...record,sourceType:'official_vendor_documentation',verifiedAt,effectiveFrom:null,effectiveTo:null,
+  confidence:0.95,status:'approved',version:1,
+  sourceNote:'Public vendor reference only. Does not establish SBC account entitlement, reseller status, wholesale cost, partnership, or fulfillment authority.'
+ }));
+}
+
+module.exports={getVendorSourceCatalog,createVendorKnowledgeFacts};
