@@ -101,7 +101,7 @@ test('conversation memory scope comes from verified CRM context and server tenan
   env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true'},
   fetchImpl:async(url)=>url.endsWith('/input_tokens')?({ok:true,status:200,json:async()=>({input_tokens:10})}):({ok:true,status:200,json:async()=>({id:'resp-scope',output_text:'How can I help?',usage:{input_tokens:10,output_tokens:12}})})
  });
- const req={user:{id:'owner-1',role:'owner'},tenantId:999,body:{message:'Hello',customerId:'client-supplied-customer',conversationId:'conversation-9',approveModelExecution:true,tenantId:1234},requestId:'scoped-turn-9'};
+ const req={user:{id:'owner-1',role:'owner'},tenantId:999,body:{message:'Hello',customerId:'verified-customer-9',conversationId:'conversation-9',approveModelExecution:true,tenantId:1234},requestId:'scoped-turn-9'};
  const res=makeRes();await h.shadow(req,res);
  assert.equal(res.statusCode,200);
  assert.ok(stored.length===3);
