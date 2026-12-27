@@ -52,3 +52,27 @@ test('refuses specialist handoff when customer control requires suppression or h
  const turn=runtime.prepareTurn({message:'Stop calling me'});
  assert.throws(()=>runtime.buildSpecialistHandoff({turn,taskPayload:{}}),/does not permit specialist sales handoff/);
 });
+
+test('attaches only current approved knowledge with provenance to the Account Manager turn',()=>{
+ const {createKnowledgeBase}=require('../enterprise/sbc-ai-knowledge-base-v1.cjs');
+ const knowledgeBase=createKnowledgeBase({facts:[{
+  id:'fact-1',domain:'sbc-offers',claimKey:'starter-price',content:'Business Starter is $199.',
+  source:'catalog-v1',sourceType:'internal-code',owner:'SBC',verifiedAt:'2026-12-27T12:00:00.000Z',
+  effectiveFrom:null,effectiveTo:null,confidence:1,status:'approved',reviewIntervalDays:30,version:1
+ }]});
+ const result=runtime.retrieveKnowledgeForTurn({knowledgeBase,query:'starter price',domain:'sbc-offers',now:'2026-12-27T13:00:00.000Z'});
+ assert.equal(result.evidence.length,1);
+ assert.equal(result.evidence[0].verified,true);
+ assert.equal(result.evidence[0].source,'catalog-v1');
+ assert.equal(result.conflicts.length,0);
+});
+test('surfaces knowledge conflicts and never marks conflicting evidence verified',()=>{
+ const {createKnowledgeBase}=require('../enterprise/sbc-ai-knowledge-base-v1.cjs');
+ const fact={id:'fact-a',domain:'sbc-offers',claimKey:'starter-price',content:'Business Starter is $199.',
+  source:'catalog-v1',sourceType:'internal-code',owner:'SBC',verifiedAt:'2026-12-27T12:00:00.000Z',
+  effectiveFrom:null,effectiveTo:null,confidence:1,status:'approved',reviewIntervalDays:30,version:1};
+ const knowledgeBase=createKnowledgeBase({facts:[fact,{...fact,id:'fact-b',content:'Business Starter is $299.',version:2}]});
+ const result=runtime.retrieveKnowledgeForTurn({knowledgeBase,query:'starter price',now:'2026-12-27T13:00:00.000Z'});
+ assert.equal(result.evidence.length,0);
+ assert.equal(result.conflicts.length,1);
+});
