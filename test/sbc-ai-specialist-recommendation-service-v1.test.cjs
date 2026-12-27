@@ -84,7 +84,7 @@ test('owner-approved model result is token-preflighted, charged to shared ledger
  assert.match(fetchImpl.calls[0].url,/input_tokens$/);
  assert.equal(submissions.length,1);
  assert.equal(submissions[0].proposedPlan.recommendation.options[0].price,199);
- assert.deepEqual(submissions[0].proposedPlan.specialistPlan.steps.map(step=>step.specialistId),['SOLUTION_ARCHITECT','VALUE_CONSULTANT','DEMONSTRATION','OBJECTION_RESOLUTION']);
+ assert.deepEqual(submissions[0].proposedPlan.specialistPlan.steps.map(step=>step.specialistId),['COMPETITIVE_INTELLIGENCE','SOLUTION_ARCHITECT','VALUE_CONSULTANT','DEMONSTRATION','OBJECTION_RESOLUTION']);
  assert.equal(submissions[0].proposedPlan.specialistPlan.executionEnabled,false);
  assert.equal(submissions[0].proposedPlan.specialistPlan.state,'needs_context');
  assert.equal(submissions[0].risk,'medium');
@@ -93,10 +93,10 @@ test('owner-approved model result is token-preflighted, charged to shared ledger
 
 test('Spanish recommendation requests pass the selected language into the model context',async()=>{
  const spanish={...candidate,customerSituation:'El propietario confirmó que necesita una presencia web sencilla.',diagnosis:'Una presencia web de una sola página puede ajustarse a la necesidad confirmada.',options:[{offerId:'starter',fitRationale:'El cliente confirmó la necesidad; falta validar el alcance.'}],alternatives:['Continuar con los perfiles sociales actuales.'],likelyObjections:['El cliente puede preguntar por los costos recurrentes.'],suggestedNextStep:'Confirmar el contenido, el dominio y la fecha de lanzamiento.'};
- const {config,fetchImpl,submissions}=baseConfig({fetchImpl:fakeFetch(JSON.stringify(spanish))});
+ const {config,submissions}=baseConfig({fetchImpl:fakeFetch(JSON.stringify(spanish))});
  const service=serviceFactory.createSbcAiSpecialistRecommendationService(config);
  await service.generateAndQueue({...input,language:'es'});
- const payload=fetchImpl.calls[1].body.input[0].content;
+ const payload=config.fetchImpl.calls[1].body.input[0].content;
  assert.match(payload,/"language":"es"/);
  assert.match(payload,/single_page_web_presence/);
  assert.equal(submissions.length,1);

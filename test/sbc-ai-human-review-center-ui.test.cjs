@@ -6,11 +6,30 @@ const path=require('node:path');
 const vm=require('node:vm');
 const root=path.resolve(__dirname,'..');
 test('owner dashboard loads the human review center exactly once in both HTML mirrors',()=>{
+ // #sbc-owner-daily-home is generated dynamically by sbcOwnerDailyMarkup(state)
+ // during dashboard rendering; it is not static markup in index.html. The HTML
+ // shell only carries its CSS, and the review center mounts into the generated
+ // element via MutationObserver / sbc:state-updated once it appears.
  for(const dir of ['public','browser_public']){
   const html=fs.readFileSync(path.join(root,dir,'index.html'),'utf8');
+  const app=fs.readFileSync(path.join(root,dir,'app.js'),'utf8');
+  const review=fs.readFileSync(path.join(root,dir,'sbc-ai-human-review-center-v1.js'),'utf8');
   const tags=[...html.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*><\/script>/g)].map(m=>m[1]);
   assert.equal(tags.filter(x=>x.split('?')[0]==='/sbc-ai-human-review-center-v1.js').length,1);
-  assert.match(html,/id="sbc-owner-daily-home"/);
+  assert.match(html,/#sbc-owner-daily-home\{/);
+  assert.doesNotMatch(html,/<section id="sbc-owner-daily-home"/);
+  assert.match(app,/<section id="sbc-owner-daily-home" class="section" aria-label="Owner daily workspace">/);
+  assert.match(app,/\$\('#content'\)\.innerHTML=sbcOwnerDailyMarkup\(state\)/);
+  assert.match(review,/document\.querySelector\('#sbc-owner-daily-home'\)/);
+  assert.match(review,/new MutationObserver\(queue\)/);
+  assert.match(review,/addEventListener\('sbc:state-updated',queue\)/);
+ }
+ for(const file of ['index.html','app.js','sbc-ai-human-review-center-v1.js']){
+  assert.equal(
+   fs.readFileSync(path.join(root,'public',file),'utf8'),
+   fs.readFileSync(path.join(root,'browser_public',file),'utf8'),
+   file+' mirrors must stay identical'
+  );
  }
 });
 test('review UI is owner-only, uses same-origin authenticated no-store requests, and never executes downstream actions',()=>{

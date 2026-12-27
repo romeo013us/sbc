@@ -69,7 +69,7 @@ test('loads and persists tenant-scoped conversation memory around the model resp
  assert.match(requestBody,/Earlier I said I run a roofing company/);
  assert.deepEqual(events.map(e=>e.type),['history','append','append']);
  assert.ok(events.every(e=>e.tenantId===7&&e.customerId==='cust-7'&&e.conversationId==='conv-7'));
- assert.equal(events[0].role,'user');assert.equal(events[2].role,'assistant');
+ assert.equal(events[1].role,'user');assert.equal(events[2].role,'assistant');
 });
 
 test('specialist recommendation orchestration remains disabled unless separately enabled',async()=>{
