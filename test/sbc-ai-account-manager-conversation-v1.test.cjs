@@ -135,3 +135,11 @@ test('conversation prompt enforces consultative discovery, listening, transparen
  assert.match(system,/Handle objections by identifying the actual concern/);
  assert.match(system,/If no SBC offer is a supported fit/);
 });
+
+test('routes competitor-comparison questions through competitive intelligence specialists',async()=>{
+ const deps=dependencies();
+ const result=await runtime.createConversationResponse({message:'How do you compare with other providers?',channel:'inbound_chat',turnId:'specialist-competitive-1'},deps);
+ assert.equal(result.specialistPlan.taskType,'solution_consulting');
+ assert.equal(result.specialistPlan.steps[0].specialistId,'COMPETITIVE_INTELLIGENCE');
+ assert.equal(result.specialistPlan.steps[0].state,'needs_context');
+});
