@@ -2,6 +2,7 @@
 const runtime=require('./sbc-ai-account-manager-runtime-v1.cjs');
 const router=require('./sbc-ai-model-router-v1.cjs');
 const adapters=require('./sbc-ai-provider-adapters-v1.cjs');
+const specialistRecommendation=require('./sbc-ai-specialist-recommendation-service-v1.cjs');
 const VERSION='1.0.0';
 const REQUIRED_LEDGER_METHODS=['reserve','commitUsage','release','freezeReservation'];
 function validLedger(ledger){return Boolean(ledger&&REQUIRED_LEDGER_METHODS.every(name=>typeof ledger[name]==='function'));}
@@ -27,6 +28,14 @@ function createSbcAiAccountManagerService(config={}){
   openai:adapters.createOpenAIAdapter({...common,apiKey:openaiKey}),
   anthropic:adapters.createAnthropicAdapter({...common,apiKey:anthropicKey})
  });
+ const specialistRecommendations=specialistRecommendation.createSbcAiSpecialistRecommendationService({
+  enabled:config.specialistRecommendationsEnabled===true,
+  providerExecutionEnabled:config.providerExecutionEnabled===true,
+  spendLedgerSchemaVerified:config.spendLedgerSchemaVerified===true,
+  ledger,knowledgeBase,reviewStore:config.humanReviewStore,ownerExecutionGate,
+  authorizeScope:config.crmScopeAuthorizer,providers,preferredModel:selectedRoute?.model||preferredModel,
+  env,fetchImpl,maxOutputTokens
+ });
  const preferredModel=config.preferredModel||env.SBC_AI_PREFERRED_MODEL||(openaiKey?'gpt-6.1-terra':'claude-sonnet-5-6');
  let selectedRoute=null;
  try{selectedRoute=router.routeTask({taskType:'account_manager_conversation',preferredModel});}
@@ -38,7 +47,9 @@ function createSbcAiAccountManagerService(config={}){
   providers:Object.freeze({openai:providers.openai.enabled,anthropic:providers.anthropic.enabled}),
   selectedModel:enabled?selectedRoute.model:null,selectedProvider:enabled?selectedRoute.provider:null,
   spendLedger:validLedger(ledger),knowledgeBase:Boolean(knowledgeBase&&typeof knowledgeBase.retrieve==='function'),
-  ownerApprovalGate:typeof ownerExecutionGate==='function',voice:false,outboundDelivery:false
+  ownerApprovalGate:typeof ownerExecutionGate==='function',
+  specialistRecommendations:specialistRecommendations.status,
+  voice:false,outboundDelivery:false
  });
  async function respond(input){
   if(!enabled)return Object.freeze({status:'blocked',control:'ai_service_disabled',reason:status.reason,deliveryAuthorized:false,response:null});
@@ -62,6 +73,6 @@ function createSbcAiAccountManagerService(config={}){
   }
   return Object.freeze({...result,conversationMemory:memoryState});
  }
- return Object.freeze({enabled,status,respond});
+ return Object.freeze({enabled,status,respond,recommendSpecialists:specialistRecommendations.generateAndQueue});
 }
 module.exports=Object.freeze({VERSION,createSbcAiAccountManagerService});
