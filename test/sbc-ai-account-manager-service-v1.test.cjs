@@ -50,3 +50,24 @@ test('service does not activate outbound calling or voice adapters',async()=>{
  assert.equal(result.control,'outbound_voice_not_enabled');
  assert.equal(service.status.voice,false);
 });
+
+test('loads and persists tenant-scoped conversation memory around the model response',async()=>{
+ const events=[];
+ const conversationStore={
+  enabled:true,
+  async append(input){events.push({type:'append',role:input.role,tenantId:input.tenantId,customerId:input.customerId,conversationId:input.conversationId,turnId:input.turnId});return{status:'stored'};},
+  async history(input){events.push({type:'history',tenantId:input.tenantId,customerId:input.customerId,conversationId:input.conversationId});return[{role:'user',content:'Earlier I said I run a roofing company.'}];}
+ };
+ let requestBody='';
+ const service=createSbcAiAccountManagerService({
+  env:{OPENAI_API_KEY:'test-'+'openai'},ledger:ledger(),knowledgeBase:knowledgeBase(),conversationStore,
+  ownerExecutionGate:async()=>({enabled:true,approved:true}),providerExecutionEnabled:true,spendLedgerSchemaVerified:true,
+  fetchImpl:async(url,options={})=>url.endsWith('/input_tokens')?({ok:true,status:200,json:async()=>({input_tokens:100})}):(()=>{requestBody=String(options.body||'');return{ok:true,status:200,json:async()=>({id:'resp-memory',output_text:'What kind of roofing projects do you focus on?',usage:{input_tokens:100,output_tokens:20}})};})()
+ });
+ const result=await service.respond({message:'I need more estimates.',channel:'inbound_chat',turnId:'memory-turn-1',idempotencyKey:'memory-turn-1',actor:{id:'owner-1',role:'owner'},conversationScope:{tenantId:7,customerId:'cust-7',conversationId:'conv-7'}});
+ assert.equal(result.conversationMemory,'saved');
+ assert.match(requestBody,/Earlier I said I run a roofing company/);
+ assert.deepEqual(events.map(e=>e.type),['append','history','append']);
+ assert.ok(events.every(e=>e.tenantId===7&&e.customerId==='cust-7'&&e.conversationId==='conv-7'));
+ assert.equal(events[0].role,'user');assert.equal(events[2].role,'assistant');
+});
