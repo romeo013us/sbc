@@ -139,3 +139,13 @@ test('unverified server CRM context blocks before model execution',async()=>{
  assert.equal(fetchImpl.calls.length,0);
  assert.equal(submissions.length,0);
 });
+
+test('confirmed need without verified CRM evidence is rejected before paid model execution',async()=>{
+ const {config,fetchImpl,submissions}=baseConfig({
+  resolveCustomerContext:async({tenantId,customerId})=>({tenantId,customerId,verified:true,confirmedNeeds:['single_page_web_presence'],evidence:[{id:'crm-need-1',kind:'business_profile',summary:'Business profile only.',source:'verified CRM profile',verified:true}]})
+ });
+ const service=serviceFactory.createSbcAiSpecialistRecommendationService(config);
+ await assert.rejects(()=>service.generateAndQueue(input),error=>error.code==='AI_CONFIRMED_NEED_EVIDENCE_REQUIRED');
+ assert.equal(fetchImpl.calls.length,0);
+ assert.equal(submissions.length,0);
+});
