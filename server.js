@@ -3000,6 +3000,19 @@ const sbcAiHumanReviewStore=require('./enterprise/sbc-ai-human-review-store-v1.c
     try{return Number(tenantIdForUser(actor))===Number(tenantId);}catch{return false;}
   }
 });
+const sbcAiConversationStore=require('./enterprise/sbc-ai-conversation-store-v1.cjs').createSbcAiConversationStore({
+  pool:mysqlPool,
+  enabled:process.env.SBC_AI_CONVERSATION_STORE_ENABLED==='true',
+  schemaVerified:process.env.SBC_AI_CONVERSATION_SCHEMA_VERIFIED==='true',
+  authorize:async({tenantId,customerId,actor})=>{
+    if(actor?.role!=='owner'||!actor?.id)return false;
+    try{
+      if(Number(tenantIdForUser(actor))!==Number(tenantId))return false;
+      const detail=SBC_CUSTOMER_JOURNEY.detail(customerId,actor,tenantId);
+      return detail?.ok===true&&String(detail.account?.customerId||'')===String(customerId);
+    }catch{return false;}
+  }
+});
 const sbcAiCustomerNeedEvidenceStore=require('./enterprise/sbc-ai-customer-need-evidence-store-v1.cjs').createSbcAiCustomerNeedEvidenceStore({
   pool:mysqlPool,
   enabled:process.env.SBC_AI_CUSTOMER_NEED_EVIDENCE_ENABLED==='true',
@@ -3052,7 +3065,7 @@ const sbcAiCrmContextResolver=async({tenantId,customerId,actor})=>{
 };
 require('./enterprise/sbc-ai-account-manager-routes-v1.cjs').registerSbcAiAccountManagerRoutes(app,{
   auth,ownerOnly,
-  getRuntimeContext:()=>({ledger:sbcAiSpendLedger,humanReviewStore:sbcAiHumanReviewStore,customerNeedEvidenceStore:sbcAiCustomerNeedEvidenceStore,
+  getRuntimeContext:req=>({tenantId:requireRequestTenant(req),ledger:sbcAiSpendLedger,conversationStore:sbcAiConversationStore,humanReviewStore:sbcAiHumanReviewStore,customerNeedEvidenceStore:sbcAiCustomerNeedEvidenceStore,
     crmScopeAuthorizer:async({tenantId,actor})=>{
       if(actor?.role!=='owner'||!actor?.id)return false;
       try{return Number(tenantIdForUser(actor))===Number(tenantId);}catch{return false;}
