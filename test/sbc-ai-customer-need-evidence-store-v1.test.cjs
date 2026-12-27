@@ -8,7 +8,12 @@ function fakePool(){
  const events=[];let nextId=1;
  async function execute(sql,params=[]){
   if(sql.startsWith('INSERT INTO sbc_ai_customer_need_events')){
-   const [tenantId,customerId,needCode,eventType,sourceRef,sourceType,evidenceSummary,evidenceHash,idempotencyKey,requestHash,actorId]=params;
+   const revoked=sql.includes("VALUES (?,?,?,'revoked'");
+   const eventType=revoked?'revoked':'confirmed';
+   let tenantId,customerId,needCode,sourceRef,sourceType,evidenceSummary,evidenceHash,idempotencyKey,requestHash,actorId;
+   if(revoked)[tenantId,customerId,needCode,sourceRef,evidenceSummary,evidenceHash,idempotencyKey,requestHash,actorId]=params;
+   else [tenantId,customerId,needCode,sourceRef,sourceType,evidenceSummary,evidenceHash,idempotencyKey,requestHash,actorId]=params;
+   if(revoked)sourceType='owner_revocation';
    const prior=events.find(row=>row.tenantId===tenantId&&row.customerId===customerId&&row.needCode===needCode&&row.idempotencyKey===idempotencyKey);
    if(prior){const error=new Error('duplicate');error.code='ER_DUP_ENTRY';throw error;}
    const row={id:nextId++,tenantId,customerId,needCode,eventType,sourceRef,sourceType,evidenceSummary,evidenceHash,idempotencyKey,requestHash,actorId,createdAt:new Date().toISOString()};
