@@ -57,13 +57,15 @@ function createSpendLedger({repository,weeklyCapUsd=WEEKLY_CAP_USD}={}){
   if(typeof input.providerEventId!=='string'||!input.providerEventId)throw new TypeError('providerEventId is required');
   const actual=normalizeMoney(input.actualCostUsd),now=new Date(input.now||Date.now());if(!Number.isFinite(now.getTime()))throw new TypeError('valid usage timestamp required');
   const outcome=await repository.transaction(async tx=>{
-   const reservation=await tx.getReservation(input.reservationId);if(!reservation)throw fail('Reservation not found','SBC_AI_RESERVATION_NOT_FOUND');
-   const eventKey=reservation.provider+':'+input.providerEventId;
+   let reservation=await tx.getReservation(input.reservationId);if(!reservation)throw fail('Reservation not found','SBC_AI_RESERVATION_NOT_FOUND');
+   const week=await tx.lockWeek(reservation.weekStart);
+   reservation=await tx.getReservation(input.reservationId);
+   const eventKey=crypto.createHash('sha256').update(reservation.provider+'|'+input.providerEventId).digest('hex');
    const prior=await tx.getUsageEvent(eventKey);
    if(prior){if(prior.actualCostUsd!==actual||prior.reservationId!==reservation.id)throw fail('Provider event replay conflicts with recorded usage','SBC_AI_IDEMPOTENCY_CONFLICT');return {event:prior};}
-   const week=await tx.lockWeek(reservation.weekStart);
    if(reservation.status!=='reserved')throw fail('Reservation is not open','SBC_AI_RESERVATION_NOT_OPEN');
    if(actual>reservation.maxChargeUsd){await tx.markWeekFrozen(reservation.weekStart);return {overrun:true};}
+   if(input.providerEventId.length>190)throw new TypeError('providerEventId is too long');
    const event={id:crypto.randomUUID(),idempotencyKey:eventKey,provider:reservation.provider,category:reservation.category,weekStart:reservation.weekStart,reservationId:reservation.id,providerEventId:input.providerEventId,actualCostUsd:actual,occurredAt:now.toISOString(),status:'committed'};
    await tx.insertUsageEvent(event);
    await tx.applyUsageToWeek(reservation.weekStart,reservation.maxChargeUsd,actual);
@@ -78,10 +80,11 @@ function createSpendLedger({repository,weeklyCapUsd=WEEKLY_CAP_USD}={}){
   return repository.transaction(async tx=>{
    const r=await tx.getReservation(input.reservationId);if(!r)throw fail('Reservation not found','SBC_AI_RESERVATION_NOT_FOUND');
    await tx.lockWeek(r.weekStart);
-   if(r.status!=='reserved')throw fail('Reservation is not open','SBC_AI_RESERVATION_NOT_OPEN');
-   await tx.releaseWeekReservation(r.weekStart,r.maxChargeUsd);
-   await tx.updateReservation(r.id,{status:'released',releaseReason:String(input.reason||'not_provided').slice(0,190),completedAt:new Date().toISOString()});
-   return {id:r.id,status:'released'};
+   const current=await tx.getReservation(input.reservationId);
+   if(current.status!=='reserved')throw fail('Reservation is not open','SBC_AI_RESERVATION_NOT_OPEN');
+   await tx.releaseWeekReservation(current.weekStart,current.maxChargeUsd);
+   await tx.updateReservation(current.id,{status:'released',releaseReason:String(input.reason||'not_provided').slice(0,190),completedAt:new Date().toISOString()});
+   return {id:current.id,status:'released'};
   });
  }
  async function getWeek(value){
