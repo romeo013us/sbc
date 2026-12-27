@@ -20,10 +20,15 @@ test('releases reservation if provider execution fails',async()=>{
  await assert.rejects(()=>executeWithSpendLedger({ledger,providerName:'search',category:'search',maxChargeUsd:1,idempotencyKey:'task-1',provider:{execute:async()=>{throw Object.assign(Error('network down'),{definitelyNotCharged:true});}},request:{}}),/network down/);
  assert.deepEqual(ledger.calls.map(x=>x.type),['reserve','release']);
 });
-test('freezes the weekly budget when provider outcome is ambiguous',async()=>{\n const ledger=fakeLedger();\n await assert.rejects(()=>executeWithSpendLedger({ledger,providerName:'openai',category:'model',maxChargeUsd:1,idempotencyKey:'task-1',provider:{execute:async()=>{throw Error('connection lost after request');}},request:{}}),/connection lost/);\n assert.deepEqual(ledger.calls.map(x=>x.type),['reserve','freeze']);\n});\ntest('requires provider event id and actual cost for reconciliation',async()=>{
+test('freezes the weekly budget when provider outcome is ambiguous',async()=>{
+ const ledger=fakeLedger();
+ await assert.rejects(()=>executeWithSpendLedger({ledger,providerName:'openai',category:'model',maxChargeUsd:1,idempotencyKey:'task-1',provider:{execute:async()=>{throw Error('connection lost after request');}},request:{}}),/connection lost/);
+ assert.deepEqual(ledger.calls.map(x=>x.type),['reserve','freeze']);
+});
+test('requires provider event id and actual cost for reconciliation',async()=>{
  const ledger=fakeLedger();
  await assert.rejects(()=>executeWithSpendLedger({ledger,providerName:'openai',category:'model',maxChargeUsd:1,idempotencyKey:'task-1',provider:{execute:async()=>({output:'ok'})},request:{}}),/actualCostUsd/);
- assert.deepEqual(ledger.calls.map(x=>x.type),['reserve','release']);
+ assert.deepEqual(ledger.calls.map(x=>x.type),['reserve','freeze']);
 });
 test('does not attempt to release a reservation after ledger records a charge overrun',async()=>{
  const ledger=fakeLedger();
