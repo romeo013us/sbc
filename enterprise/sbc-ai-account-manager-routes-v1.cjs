@@ -45,10 +45,10 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
   const context=getRuntimeContext()||{};
   if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
   const customerId=typeof req.body?.customerId==='string'?req.body.customerId.trim():'';
-  const sourceRef=typeof req.body?.sourceRef==='string'?req.body.sourceRef.trim():'';
   const idempotencyKey=typeof req.body?.idempotencyKey==='string'?req.body.idempotencyKey.trim():'';
   const taskType=typeof req.body?.taskType==='string'?req.body.taskType:'solution_consulting';
-  if(!customerId||customerId.length>100||!sourceRef||sourceRef.length>190||!idempotencyKey||idempotencyKey.length>120)return res.status(400).json({ok:false,error:'CUSTOMER_SOURCE_AND_IDEMPOTENCY_REQUIRED'});
+  if(!customerId||customerId.length>100||!idempotencyKey||idempotencyKey.length>120)return res.status(400).json({ok:false,error:'CUSTOMER_AND_IDEMPOTENCY_REQUIRED'});
+  const sourceRef='crm-customer:'+customerId;
   const tenantId=Number(req.tenantId);
   if(!Number.isSafeInteger(tenantId)||tenantId<1)return res.status(403).json({ok:false,error:'VERIFIED_TENANT_CONTEXT_REQUIRED'});
   const service=createServiceForRequest(req);
