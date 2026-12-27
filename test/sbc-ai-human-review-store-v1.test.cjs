@@ -54,3 +54,12 @@ test('tenant-wide owner queue is bounded and authorized without accepting custom
  const items=await store.listTenant({tenantId:7,actor,limit:500});
  assert.equal(items.length,1);assert.equal(items[0].customerId,'c-1');assert.deepEqual(args,[7,'pending',100]);
 });
+
+test('numeric review IDs are accepted and approval remains non-executing',async()=>{
+ const statements=[];
+ const db={beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},release:()=>{},async execute(sql){statements.push(sql);if(sql.startsWith('SELECT id,status'))return[[{id:12,status:'pending',isExpired:0}]];if(sql.startsWith('UPDATE sbc_ai_human_reviews'))return[{affectedRows:1}];return[{affectedRows:1}];}};
+ const store=createSbcAiHumanReviewStore({pool:{getConnection:async()=>db},enabled:true,schemaVerified:true,authorize:async()=>true});
+ const result=await store.decide({...base,reviewId:'12',decision:'approved'});
+ assert.equal(result.status,'approved');assert.equal(result.actionExecuted,false);assert.equal(result.requiresSeparateAuthorization,true);
+ assert.equal(statements.length,3);
+});
