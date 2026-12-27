@@ -12,7 +12,7 @@ test('reserves shared budget before provider execution and commits actual usage'
 });
 test('does not invoke provider when shared budget reservation is denied',async()=>{
  const ledger=fakeLedger({deny:true});let called=false;
- await assert.rejects(()=>executeWithSpendLedger({ledger,providerName:'openai',category:'model',maxChargeUsd:1,idempotencyKey:'task-1',provider:{execute:async()=>{called=true;return{};}},request:{}}),{code:'SBC_AI_BUDGET_EXCEEDED});
+ await assert.rejects(()=>executeWithSpendLedger({ledger,providerName:'openai',category:'model',maxChargeUsd:1,idempotencyKey:'task-1',provider:{execute:async()=>{called=true;return{};}},request:{}}),{code:'SBC_AI_BUDGET_EXCEEDED'});
  assert.equal(called,false);
 });
 test('releases reservation if provider execution fails',async()=>{
