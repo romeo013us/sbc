@@ -221,7 +221,8 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    if(typeof loadCustomerContext!=='function')return res.status(503).json({ok:false,error:'CRM_CONTEXT_READER_UNAVAILABLE'});
    try{crmContext=loadCustomerContext(req,customerId);}
    catch(error){const status=Number.isInteger(error?.status)?error.status:503;return res.status(status).json({ok:false,error:status===404?'CRM_ACCOUNT_NOT_FOUND':status===403?'CRM_ACCESS_DENIED':'CRM_CONTEXT_UNAVAILABLE'});}
-   if(!crmContext||typeof crmContext!=='object')return res.status(503).json({ok:false,error:'CRM_CONTEXT_UNAVAILABLE'});\n   if(String(crmContext.customerId||'')!==customerId)return res.status(404).json({ok:false,error:'VERIFIED_CRM_CUSTOMER_MISMATCH'});
+   if(!crmContext||typeof crmContext!=='object')return res.status(503).json({ok:false,error:'CRM_CONTEXT_UNAVAILABLE'});
+   if(String(crmContext.customerId||'')!==customerId)return res.status(404).json({ok:false,error:'VERIFIED_CRM_CUSTOMER_MISMATCH'});
   }
   try{
    const result=await service.respond({
@@ -249,6 +250,30 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_EXECUTION_FAILED',code});
   }
  }
+ async function conversationHistory(req,res){
+  if(req.user?.role!=='owner')return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
+  const context=getRuntimeContext(req)||{};
+  if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
+  if(context.conversationStore?.enabled!==true||typeof context.conversationStore.history!=='function')return res.status(503).json({ok:false,error:'VERIFIED_CONVERSATION_STORE_REQUIRED'});
+  const tenantId=Number(context.tenantId);
+  if(!Number.isSafeInteger(tenantId)||tenantId<1)return res.status(503).json({ok:false,error:'SERVER_TENANT_CONTEXT_REQUIRED'});
+  const customerId=typeof req.query?.customerId==='string'?req.query.customerId.trim():'';
+  const conversationId=typeof req.query?.conversationId==='string'?req.query.conversationId.trim():'';
+  if(!customerId||customerId.length>100||!conversationId||conversationId.length>120)return res.status(400).json({ok:false,error:'CUSTOMER_AND_CONVERSATION_REQUIRED'});
+  if(typeof loadCustomerContext!=='function')return res.status(503).json({ok:false,error:'CRM_CONTEXT_READER_UNAVAILABLE'});
+  try{
+   const crm=loadCustomerContext(req,customerId);
+   if(!crm||String(crm.customerId||'')!==customerId)return res.status(404).json({ok:false,error:'VERIFIED_CRM_CUSTOMER_NOT_FOUND'});
+   const limit=Number.isSafeInteger(Number(req.query?.limit))?Math.max(1,Math.min(40,Number(req.query.limit))):40;
+   const messages=await context.conversationStore.history({tenantId,customerId,conversationId,actor:req.user,limit});
+   res.setHeader('Cache-Control','no-store');
+   return res.json({ok:true,customerId,conversationId,messages});
+  }catch(error){
+   const code=String(error?.code||'CONVERSATION_HISTORY_FAILED').slice(0,80);
+   const status=code==='CONVERSATION_ACCESS_DENIED'?403:code==='CONVERSATION_STORE_DISABLED'?503:400;
+   return res.status(status).json({ok:false,error:'CONVERSATION_HISTORY_FAILED',code});
+  }
+ }
  async function conversationTurn(req,res){
   if(req.body?.approveModelExecution!==true)return res.status(403).json({ok:false,error:'EXPLICIT_OWNER_MODEL_APPROVAL_REQUIRED'});
   const context=getRuntimeContext(req)||{};
@@ -261,21 +286,23 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
   if(typeof loadCustomerContext!=='function')return res.status(503).json({ok:false,error:'CRM_CONTEXT_READER_UNAVAILABLE'});
   return shadow(req,res);
  }
- return Object.freeze({status,shadow,conversationTurn,benchmark,recommendSpecialists,previewSpecialists,confirmCustomerNeeds,listCustomerNeeds,revokeCustomerNeeds,listCustomerInquiries});
+ return Object.freeze({status,shadow,conversationTurn,conversationHistory,benchmark,recommendSpecialists,previewSpecialists,confirmCustomerNeeds,listCustomerNeeds,revokeCustomerNeeds,listCustomerInquiries});
 }
 function registerSbcAiAccountManagerRoutes(app,dependencies){
  if(!app||typeof app.get!=='function'||typeof app.post!=='function')throw new TypeError('Express-compatible app is required');
  if(typeof dependencies?.auth!=='function'||typeof dependencies?.ownerOnly!=='function')throw new TypeError('auth and ownerOnly middleware are required');
  const handlers=createHandlers(dependencies);
  app.get('/api/ai/account-manager/status',dependencies.auth,dependencies.ownerOnly,handlers.status);
- app.post('/api/ai/account-manager/shadow',dependencies.auth,dependencies.ownerOnly,handlers.shadow);\n app.post('/api/ai/account-manager/conversation-turn',dependencies.auth,dependencies.ownerOnly,handlers.conversationTurn);
+ app.post('/api/ai/account-manager/shadow',dependencies.auth,dependencies.ownerOnly,handlers.shadow);
  app.post('/api/ai/account-manager/benchmark',dependencies.auth,dependencies.ownerOnly,handlers.benchmark);
  app.post('/api/ai/account-manager/specialist-recommendation',dependencies.auth,dependencies.ownerOnly,handlers.recommendSpecialists);
  app.post('/api/ai/account-manager/confirm-customer-needs',dependencies.auth,dependencies.ownerOnly,handlers.confirmCustomerNeeds);
  app.get('/api/ai/account-manager/customer-needs',dependencies.auth,dependencies.ownerOnly,handlers.listCustomerNeeds);
  app.get('/api/ai/account-manager/customer-inquiries',dependencies.auth,dependencies.ownerOnly,handlers.listCustomerInquiries);
  app.post('/api/ai/account-manager/revoke-customer-needs',dependencies.auth,dependencies.ownerOnly,handlers.revokeCustomerNeeds);
- app.post('/api/ai/account-manager/specialist-preview',dependencies.auth,dependencies.ownerOnly,handlers.previewSpecialists);\n app.post('/api/ai/account-manager/conversation-turn',dependencies.auth,dependencies.ownerOnly,handlers.conversationTurn);
+ app.post('/api/ai/account-manager/specialist-preview',dependencies.auth,dependencies.ownerOnly,handlers.previewSpecialists);
+ app.post('/api/ai/account-manager/conversation-turn',dependencies.auth,dependencies.ownerOnly,handlers.conversationTurn);
+ app.get('/api/ai/account-manager/conversation-history',dependencies.auth,dependencies.ownerOnly,handlers.conversationHistory);
  return handlers;
 }
 module.exports=Object.freeze({VERSION,createHandlers,registerSbcAiAccountManagerRoutes});
