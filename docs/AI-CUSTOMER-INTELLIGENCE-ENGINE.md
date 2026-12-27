@@ -61,3 +61,9 @@ The full suite includes the focused customer-intelligence test file through npm 
 The approved adapter receives only a normalized business profile, research timestamp, and freshness window. It does not receive contact names, email addresses, phone numbers, CRM notes, or conversation transcripts. The adapter caps returned observations (25 by default, hard maximum 100) and hypotheses (25). It does not execute arbitrary URLs supplied by the provider; returned source URLs are validated as public HTTP(S) sources before evidence can be considered.
 
 The adapter is an integration contract, not a connected search service. A provider must be separately reviewed and explicitly approved. No provider credentials, paid API, or live web-search connector are currently configured.
+
+## Weekly spend protection
+
+A provider configured as paid must declare an estimated maximum cost per research call. The caller must supply week-to-date spend. Before the provider is invoked, the adapter uses the shared AI model-router budget gate and blocks a call that would exceed the $100 weekly ceiling. Paid providers must return actual call cost for the usage receipt. The receipt records the estimate, actual cost, prior week-to-date spend, and whether actual cost exceeded the estimate.
+
+The usage receipt is not a durable accounting ledger. Production use still requires a shared, persistent spend ledger that aggregates model tokens, search/enrichment providers, realtime audio, telephony, and other AI-related costs before any provider call is authorized. The weekly ceiling is not allowed to reset in a way that hides unposted or delayed usage.
