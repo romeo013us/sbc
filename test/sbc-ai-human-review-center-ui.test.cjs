@@ -52,6 +52,10 @@ test('owner discovery UI confirms only selected needs from server-loaded verifie
   assert.match(source,/approveModelExecution:true/);
   assert.match(source,/100 weekly/);
   assert.match(source,/window\.confirm/);
+  assert.match(source,/preferredLanguageSelect/);
+  assert.match(source,/activeNeedsCustomerId!==customerId/);
+  assert.match(source,/pendingRecommendationKey\|\|\(pendingRecommendationKey=newId\(\)\)/);
+  assert.match(source,/Customer changed\. Reload CRM inquiries/);
   assert.match(source,/previewButton\.disabled=true/);
  }
 });
