@@ -3,6 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
+const vm=require('node:vm');
 const root=path.resolve(__dirname,'..');
 test('owner dashboard loads the human review center exactly once in both HTML mirrors',()=>{
  for(const dir of ['public','browser_public']){
@@ -15,6 +16,7 @@ test('owner dashboard loads the human review center exactly once in both HTML mi
 test('review UI is owner-only, uses same-origin authenticated no-store requests, and never executes downstream actions',()=>{
  for(const dir of ['public','browser_public']){
   const source=fs.readFileSync(path.join(root,dir,'sbc-ai-human-review-center-v1.js'),'utf8');
+  assert.doesNotThrow(()=>new vm.Script(source),dir+' human review center must parse');
   assert.match(source,/window\\.state\\?\\.me\\?\\.role!=='owner'/);
   assert.match(source,/credentials:'same-origin'/);
   assert.match(source,/cache:'no-store'/);
