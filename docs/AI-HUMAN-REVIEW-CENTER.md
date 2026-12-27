@@ -19,7 +19,8 @@ Rejection and information requests require a note. Decisions are recorded in a s
 - Disabled unless both `enabled: true` and `schemaVerified: true` are supplied.
 - Requires an injected authorization callback and an owner actor.
 - Tenant and customer scope must come from trusted server context, never from client-provided scope.
-- Idempotent submissions are unique within tenant/customer scope.
+- Idempotent submissions are unique within tenant/customer scope and reject reuse with different content.
+- Expired items are marked expired when a human attempts to decide them; they cannot be approved after expiry.
 - Review data is size-bounded; evidence and proposed plans are structured JSON.
 - Listing is tenant/customer scoped, status-filtered and bounded to 100 records.
 - No model provider, network, telephony or external action is invoked by this module.
