@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS sbc_ai_human_reviews (
   tenant_id BIGINT UNSIGNED NOT NULL,
   customer_id VARCHAR(128) NOT NULL,
   idempotency_key VARCHAR(190) NOT NULL,
+  request_hash CHAR(64) NOT NULL,
   status ENUM('pending','approved','rejected','needs_information','expired') NOT NULL DEFAULT 'pending',
   task_type VARCHAR(80) NOT NULL,
   source_ref VARCHAR(190) NOT NULL,
