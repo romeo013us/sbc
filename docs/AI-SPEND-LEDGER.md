@@ -23,13 +23,16 @@ The MySQL migrations create four InnoDB tables:
 
 - `sbc_ai_spend_weeks`: one locked aggregate row per UTC week, committed and reserved totals, and a frozen flag.
 - `sbc_ai_spend_reservations`: one idempotent maximum-charge reservation per provider operation.
-- `sbc_ai_spend_events`: immutable provider usage receipts with a unique hashed provider-event key.\n- `sbc_ai_spend_adjustments`: append-only, owner-approved invoice credits and corrections with source references.
+- `sbc_ai_spend_events`: immutable provider usage receipts with a unique hashed provider-event key.
+- `sbc_ai_spend_adjustments`: append-only, owner-approved invoice credits and corrections with source references.
 
 The MySQL repository pins each transaction session to UTC so reservation and usage timestamps align with the UTC weekly boundary. Reservation and usage transitions run inside MySQL transactions. The weekly aggregate row is locked with `SELECT ... FOR UPDATE` before a reservation is accepted. Unique idempotency constraints protect retries and duplicate webhooks. Actual usage and reservation release are committed atomically.
 
 ## Apply migration
 
-Migration files (apply in order):\n1. `migrations/20261227_sbc_ai_spend_ledger_v1.sql`\n2. `migrations/20261227_sbc_ai_spend_adjustments_v1_1.sql`
+Migration files (apply in order):
+1. `migrations/20261227_sbc_ai_spend_ledger_v1.sql`
+2. `migrations/20261227_sbc_ai_spend_adjustments_v1_1.sql`
 
 Apply it only through SBC's normal reviewed database migration process against the intended writable staging database first. Confirm backups, database engine/version, table creation, constraints, and rollback/recovery procedure. This repository change does not execute the migration or change the live database.
 
@@ -55,11 +58,14 @@ Apply it only through SBC's normal reviewed database migration process against t
 ## Tests
 
 - `npm run test:ai-spend-ledger`
-- `npm run test:ai-spend-execution`\n- `npm run test:ai-spend-adjustments`
+- `npm run test:ai-spend-execution`
+- `npm run test:ai-spend-adjustments`
 - `npm run test:ai-customer-intelligence`
 - `npm run test:all`
 
-Owner-approved adjustments require an injected `authorizeAdjustment` callback; the Published runtime does not currently inject one, so adjustment writes remain disabled until an authenticated owner-only reconciliation route is implemented. Refunds and invoice corrections are recorded as new rows and never rewrite provider usage receipts.\n\nThe tests are committed but must execute successfully in CI and against an isolated MySQL staging instance before production use.
+Owner-approved adjustments require an injected `authorizeAdjustment` callback; the Published runtime does not currently inject one, so adjustment writes remain disabled until an authenticated owner-only reconciliation route is implemented. Refunds and invoice corrections are recorded as new rows and never rewrite provider usage receipts.
+
+The tests are committed but must execute successfully in CI and against an isolated MySQL staging instance before production use.
 
 ## Not yet enabled
 
