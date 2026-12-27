@@ -50,7 +50,7 @@ test('route registration attaches authentication and owner authorization to all 
  const routes=[];const app={get:(...args)=>routes.push(['GET',...args]),post:(...args)=>routes.push(['POST',...args])};
  const auth=()=>{},ownerOnly=()=>{};
  registerSbcAiAccountManagerRoutes(app,{auth,ownerOnly,getRuntimeContext:()=>({})});
- assert.equal(routes.length,10);assert.equal(routes[0][1],'/api/ai/account-manager/status');assert.equal(routes[0][2],auth);assert.equal(routes[0][3],ownerOnly);
+ assert.equal(routes.length,11);assert.equal(routes[0][1],'/api/ai/account-manager/status');assert.equal(routes[0][2],auth);assert.equal(routes[0][3],ownerOnly);
  assert.equal(routes[1][1],'/api/ai/account-manager/shadow');assert.equal(routes[1][2],auth);assert.equal(routes[1][3],ownerOnly);
  assert.equal(routes[2][1],'/api/ai/account-manager/benchmark');assert.equal(routes[2][2],auth);assert.equal(routes[2][3],ownerOnly);
  assert.equal(routes[3][1],'/api/ai/account-manager/specialist-recommendation');assert.equal(routes[3][2],auth);assert.equal(routes[3][3],ownerOnly);
@@ -59,6 +59,8 @@ test('route registration attaches authentication and owner authorization to all 
  assert.equal(routes[6][0],'GET');assert.equal(routes[6][1],'/api/ai/account-manager/customer-inquiries');assert.equal(routes[6][2],auth);assert.equal(routes[6][3],ownerOnly);
  assert.equal(routes[7][1],'/api/ai/account-manager/revoke-customer-needs');assert.equal(routes[7][2],auth);assert.equal(routes[7][3],ownerOnly);
  assert.equal(routes[8][0],'POST');assert.equal(routes[8][1],'/api/ai/account-manager/specialist-preview');assert.equal(routes[8][2],auth);assert.equal(routes[8][3],ownerOnly);
+ assert.equal(routes[9][0],'POST');assert.equal(routes[9][1],'/api/ai/account-manager/conversation-turn');assert.equal(routes[9][2],auth);assert.equal(routes[9][3],ownerOnly);
+ assert.equal(routes[10][0],'GET');assert.equal(routes[10][1],'/api/ai/account-manager/conversation-history');assert.equal(routes[10][2],auth);assert.equal(routes[10][3],ownerOnly);
 });
 
 test('shadow route loads CRM context only through the injected server-side reader',async()=>{
