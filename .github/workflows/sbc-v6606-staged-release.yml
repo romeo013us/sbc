@@ -42,6 +42,7 @@ jobs:
       - name: Verify source quote and economic protections before staging
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
+          node --test test/sbc-staged-preview-package-info.test.cjs
           node --test test/sbc-customer-design-brief-routes.test.cjs test/sbc-workstation-refresh.test.cjs
           node --test test/sbc-private-audit-regressions.test.cjs test/sbc-connected-journey.test.cjs test/sbc-journey-http.test.cjs test/sbc-appointment-workflow.test.cjs
           node scripts/v6606-quote-server-hardening.cjs
@@ -597,8 +598,7 @@ jobs:
           assert.ok(code.includes('QA VERIFIED - NO FULFILLMENT'));
           assert.ok(code.includes('owner-verified-zero-vendor-cost'), 'QA zero-vendor-cost approval must be in compiled runtime');
           assert.ok(code.includes('SBC_V6630_CUSTOMER_JOURNEY_ORDER_GUARDS'), 'compiled customer journey safety guards missing');
-          assert.ok(code.includes('SBC_V6670_QUOTE_ORDER_TRANSACTION_INTEGRITY'), 'compiled quote-to-order integrity guard missing');
-          assert.ok(code.includes('SBC_V6671_SQUARE_AUTHORITATIVE_READBACK'), 'compiled Square provider readback proof missing');
+          assert.ok(code.includes('SBC_V6670_QUOTE_ORDER_TRANSACTION_INTEGRITY'), 'compiled quote-to-order integrity guard missing');          assert.ok(code.includes('SBC_V6671_SQUARE_AUTHORITATIVE_READBACK'), 'compiled Square provider readback proof missing');
           assert.ok(code.includes('SBC_V6672_SIGNED_WEBSITE_CHECKOUT'), 'compiled signed website checkout guard missing');
           assert.ok(code.includes('SBC_V6675_SQUARE_699_OWNER_LINK'), 'verified $699 hosted Square link absent from staged runtime');
           assert.ok(code.includes('SBC_V6678_OWNER_CONFIRMED_250_CARDS'), 'confirmed 250-card Square catalog not in packaged runtime');
@@ -697,8 +697,7 @@ jobs:
           const receipt=read('SBC-DEPLOY-RECEIPT.json');
           assert.equal(receipt.sourceCommit,release.sourceCommit,'Old GoDaddy receipt was not replaced');
           assert.equal(receipt.sourceFingerprint,release.sourceFingerprint);
-          assert.equal(receipt.artifactSha256,release.serverSha256);
-          require(path.join(root,'scripts/v6611-verify-stage-inventory.cjs')).verifyStagedInventory(root,release);
+          assert.equal(receipt.artifactSha256,release.serverSha256);          require(path.join(root,'scripts/v6611-verify-stage-inventory.cjs')).verifyStagedInventory(root,release);
           console.log('[SBC GODADDY OVERLAY] PASS: previous receipt overwritten with verified master identity');
           NODE
       - name: Reproduce GoDaddy production npm installation on extracted ZIP
@@ -797,8 +796,7 @@ jobs:
           name: SBC-LEAN-RUNTIME-PREVIEW-CLEAN-DIRECTORY-ONLY
           path: |
             dist-stage/SBC-V66-LEAN-RUNTIME-PREVIEW.zip
-            dist-stage/LEAN-RUNTIME-REPORT.json
-          retention-days: 30
+            dist-stage/LEAN-RUNTIME-REPORT.json          retention-days: 30
       - name: Upload isolated staging candidate (never publish)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -901,6 +899,8 @@ jobs:
           cp "$temp/browser_public/v10.js" browser_public/v10.js
           cp "$temp/SBC-FLAT-RELEASE-IDENTITY.json" SBC-FLAT-RELEASE-IDENTITY.json
           cp "$temp/SBC-STAGED-INVENTORY.json" SBC-STAGED-INVENTORY.json
+          # Keep package metadata from the same verified ZIP as its inventory.
+          cp "$temp/SBC-COMPLETE-APP-PACKAGE-INFO.json" SBC-COMPLETE-APP-PACKAGE-INFO.json
           cp "$temp/SBC-DEPLOY-RECEIPT.json" SBC-DEPLOY-RECEIPT.json
           node scripts/v6611-verify-stage-inventory.cjs .
           node --check server.js
@@ -912,11 +912,11 @@ jobs:
           node --check sbc-godaddy-flat-entrypoint.cjs
           BRANCH='a-sbc-master'
           git switch -c "sbc-master-verified-$(printf '%.12s' "$GITHUB_SHA")"
-          git add server.js enterprise/v56150-revenue-autopilot.js enterprise/sbc-unattended-notifications-v6504.cjs public/app.js browser_public/app.js public/v10.js browser_public/v10.js SBC-FLAT-RELEASE-IDENTITY.json SBC-STAGED-INVENTORY.json SBC-DEPLOY-RECEIPT.json
+          git add server.js enterprise/v56150-revenue-autopilot.js enterprise/sbc-unattended-notifications-v6504.cjs public/app.js browser_public/app.js public/v10.js browser_public/v10.js SBC-COMPLETE-APP-PACKAGE-INFO.json SBC-FLAT-RELEASE-IDENTITY.json SBC-STAGED-INVENTORY.json SBC-DEPLOY-RECEIPT.json
           node - <<'NODE'
           const cp=require('node:child_process'),assert=require('node:assert/strict');
           const paths=cp.execFileSync('git',['diff','--cached','--name-only'],{encoding:'utf8'}).trim().split('\n').filter(Boolean);
-          const allowed=new Set(['server.js','enterprise/v56150-revenue-autopilot.js','enterprise/sbc-unattended-notifications-v6504.cjs','public/app.js','browser_public/app.js','public/v10.js','browser_public/v10.js','SBC-FLAT-RELEASE-IDENTITY.json','SBC-STAGED-INVENTORY.json','SBC-DEPLOY-RECEIPT.json']);
+          const allowed=new Set(['server.js','enterprise/v56150-revenue-autopilot.js','enterprise/sbc-unattended-notifications-v6504.cjs','public/app.js','browser_public/app.js','public/v10.js','browser_public/v10.js','SBC-COMPLETE-APP-PACKAGE-INFO.json','SBC-FLAT-RELEASE-IDENTITY.json','SBC-STAGED-INVENTORY.json','SBC-DEPLOY-RECEIPT.json']);
           // Source-only UI or workflow improvements may preserve identical server bytes.
           // All ten candidate assets were copied and verified by the full SHA256
           // inventory above; Git correctly omits unchanged files from this diff.
