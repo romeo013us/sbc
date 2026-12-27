@@ -20,7 +20,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext}={}){
   const context=getRuntimeContext(req)||{};
   const enabled=context.reviewStore?.enabled===true&&context.readOnly!==true&&context.writerLeaseReady===true;
   res.setHeader('Cache-Control','no-store');
-  return res.json({ok:true,version:VERSION,enabled,decisionsRequireOwner:true,approvalExecutesActions:false,customerScopeRequired:true});
+  return res.json({ok:true,version:VERSION,enabled,decisionsRequireOwner:true,approvalExecutesActions:false,tenantWideQueue:true,customerScopeRequiredForDecisions:true});
  }
  async function list(req,res){
   const status=typeof req.query?.status==='string'?req.query.status:'pending';
