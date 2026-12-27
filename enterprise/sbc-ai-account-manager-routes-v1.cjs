@@ -270,7 +270,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    return res.json({ok:true,customerId,conversationId,messages});
   }catch(error){
    const code=String(error?.code||'CONVERSATION_HISTORY_FAILED').slice(0,80);
-   const status=code==='CONVERSATION_ACCESS_DENIED'?403:code==='CONVERSATION_STORE_DISABLED'?503:400;
+   const status=Number.isInteger(error?.status)?error.status:code==='CONVERSATION_ACCESS_DENIED'?403:code==='CONVERSATION_STORE_DISABLED'?503:400;
    return res.status(status).json({ok:false,error:'CONVERSATION_HISTORY_FAILED',code});
   }
  }
