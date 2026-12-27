@@ -50,9 +50,10 @@ test('route registration attaches authentication and owner authorization to all 
  const routes=[];const app={get:(...args)=>routes.push(['GET',...args]),post:(...args)=>routes.push(['POST',...args])};
  const auth=()=>{},ownerOnly=()=>{};
  registerSbcAiAccountManagerRoutes(app,{auth,ownerOnly,getRuntimeContext:()=>({})});
- assert.equal(routes.length,3);assert.equal(routes[0][1],'/api/ai/account-manager/status');assert.equal(routes[0][2],auth);assert.equal(routes[0][3],ownerOnly);
+ assert.equal(routes.length,4);assert.equal(routes[0][1],'/api/ai/account-manager/status');assert.equal(routes[0][2],auth);assert.equal(routes[0][3],ownerOnly);
  assert.equal(routes[1][1],'/api/ai/account-manager/shadow');assert.equal(routes[1][2],auth);assert.equal(routes[1][3],ownerOnly);
  assert.equal(routes[2][1],'/api/ai/account-manager/benchmark');assert.equal(routes[2][2],auth);assert.equal(routes[2][3],ownerOnly);
+ assert.equal(routes[3][1],'/api/ai/account-manager/specialist-recommendation');assert.equal(routes[3][2],auth);assert.equal(routes[3][3],ownerOnly);
 });
 
 test('shadow route loads CRM context only through the injected server-side reader',async()=>{
@@ -98,4 +99,41 @@ test('conversation memory scope comes from verified CRM context and server tenan
  assert.equal(res.statusCode,200);
  assert.ok(stored.length===3);
  assert.ok(stored.every(row=>row.tenantId===77&&row.customerId==='verified-customer-9'&&row.conversationId==='conversation-9'));
+});
+
+test('specialist recommendation endpoint requires explicit owner model approval before provider work',async()=>{
+ let calls=0;
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,tenantId:7,ledger:makeLedger()}),env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true',SBC_AI_SPECIALIST_RECOMMENDATIONS_ENABLED:'true'},fetchImpl:async()=>{calls++;return{ok:true,status:200,json:async()=>({input_tokens:10})};}});
+ const res=makeRes();
+ await h.recommendSpecialists({user:{role:'owner'},body:{approveModelExecution:false,customerId:'cust-7',sourceRef:'crm-7',idempotencyKey:'rec-7'}},res);
+ assert.equal(res.statusCode,403);assert.equal(calls,0);
+});
+test('specialist recommendation endpoint uses server CRM context and queues a validated draft only',async()=>{
+ const candidate={
+  status:'ready_for_human_review',customerSituation:'The owner confirmed a need for a simple web presence.',
+  diagnosis:'A simple web presence may fit the confirmed need.',evidenceRefs:['crm-need-1'],
+  options:[{offerId:'starter',fitRationale:'Confirmed single-page web presence; confirm scope.'}],
+  alternatives:['Continue with current social profiles.'],likelyObjections:['Ongoing costs.'],risks:[],
+  missingInformation:[],confidence:'medium',suggestedNextStep:'Confirm desired content and domain status.'
+ };
+ const submissions=[];
+ const reviewStore={enabled:true,async submit(value){submissions.push(value);return{reviewId:'review-7',reviewStatus:'pending'};}};
+ const h=createHandlers({
+  getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,tenantId:7,ledger:makeLedger(),humanReviewStore:reviewStore,
+   crmScopeAuthorizer:async()=>true,
+   crmContextResolver:async({tenantId,customerId})=>({tenantId,customerId,verified:true,
+    confirmedNeeds:['single_page_web_presence'],
+    evidence:[{id:'crm-need-1',kind:'customer_confirmed_need',summary:'Owner confirmed a simple web presence is needed.',source:'verified CRM note',verified:true}]
+   })
+  }),
+  env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true',SBC_AI_SPECIALIST_RECOMMENDATIONS_ENABLED:'true'},
+  fetchImpl:async(url)=>url.endsWith('/input_tokens')
+   ?({ok:true,status:200,json:async()=>({input_tokens:120})})
+   :({ok:true,status:200,json:async()=>({id:'recommendation-response',output_text:JSON.stringify(candidate),usage:{input_tokens:120,output_tokens:150}})})
+ });
+ const res=makeRes();
+ await h.recommendSpecialists({user:{id:'owner-1',role:'owner'},body:{approveModelExecution:true,customerId:'cust-7',sourceRef:'crm-7',idempotencyKey:'recommendation-7',taskType:'solution_consulting',preferredLanguage:'en'}},res);
+ assert.equal(res.statusCode,200);assert.equal(res.body.status,'queued_for_human_review');
+ assert.equal(res.body.reviewId,'review-7');assert.equal(res.body.executionEnabled,false);
+ assert.equal(submissions.length,1);assert.equal(submissions[0].proposedPlan.recommendation.options[0].price,199);
 });
