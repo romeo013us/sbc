@@ -1,6 +1,6 @@
 'use strict';
 const REQUIRED=Object.freeze({
- sbc_ai_human_reviews:['tenant_id','customer_id','idempotency_key','status','task_type','source_ref','title','recommendation','rationale','risk','missing_information','evidence','proposed_plan','decision_note','decided_by','decided_at','expires_at','created_at','updated_at'],
+ sbc_ai_human_reviews:['tenant_id','customer_id','idempotency_key','request_hash','status','task_type','source_ref','title','recommendation','rationale','risk','missing_information','evidence','proposed_plan','decision_note','decided_by','decided_at','expires_at','created_at','updated_at'],
  sbc_ai_human_review_audit:['review_id','tenant_id','customer_id','actor_id','event_type','decision_note','created_at']
 });
 async function rows(pool,sql,params=[]){const result=await pool.execute(sql,params);const value=Array.isArray(result)?result[0]:result;return Array.isArray(value)?value:[];}
