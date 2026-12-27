@@ -58,7 +58,8 @@ function createHandlers({getRuntimeContext,env=process.env,fetchImpl=global.fetc
    const result=await service.respond({
     message,channel:'inbound_chat',
     preferredLanguage:['en','es'].includes(req.body?.preferredLanguage)?req.body.preferredLanguage:undefined,
-    businessName:typeof req.body?.businessName==='string'?req.body.businessName.slice(0,160):undefined,\n    industryId:['construction','restaurant','barber-salon','cleaning','real-estate'].includes(req.body?.industryId)?req.body.industryId:undefined,
+    businessName:typeof req.body?.businessName==='string'?req.body.businessName.slice(0,160):undefined,
+    industryId:['construction','restaurant','barber-salon','cleaning','real-estate'].includes(req.body?.industryId)?req.body.industryId:undefined,
     conversationId:typeof req.body?.conversationId==='string'?req.body.conversationId.slice(0,120):undefined,
     conversationHistory:Array.isArray(req.body?.conversationHistory)?req.body.conversationHistory.slice(-20):[],
     turnId:requestId,
