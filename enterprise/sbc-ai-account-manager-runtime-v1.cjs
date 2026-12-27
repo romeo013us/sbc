@@ -1,5 +1,6 @@
 'use strict';
-const VERSION='1.0.0';
+const crypto=require('node:crypto');
+const VERSION='1.0.1';
 const SPECIALISTS=require('./sbc-ai-specialist-registry-v1.cjs');
 const VALID_CONSENT=new Set(['unknown','verified','not_required','denied']);
 const SYSTEM_POLICY=[
@@ -56,9 +57,6 @@ function requireVerifiedClaim(input){
  if(!evidence.some(e=>e&&e.verified===true&&typeof e.source==='string'&&e.source.trim()))throw new Error('claim requires verified source evidence');
  return Object.freeze({claim:input.claim.trim(),verified:true,evidenceSources:Object.freeze(evidence.filter(e=>e&&e.verified===true).map(e=>e.source))});
 }
-
-
-
 function prepareResearchHandoff(input){
  if(!input||!input.researchInput)throw new TypeError('researchInput is required');
  const research=require('./sbc-ai-customer-intelligence-v1.cjs');
@@ -72,18 +70,15 @@ function prepareResearchHandoff(input){
  }});
  return Object.freeze({brief,handoff});
 }
-
 function matchSolutions(input){
  const matcher=require('./sbc-ai-solution-fit-v1.cjs');
  return matcher.recommendSbcSolutions(input);
 }
-
 function getIndustryContext(input){
  if(!input||typeof input.industryId!=='string'||!input.industryId.trim())throw new TypeError('industryId is required');
  const playbooks=require('./sbc-ai-industry-playbooks-v1.cjs');
  return playbooks.getIndustryPlaybook(input.industryId);
 }
-
 function retrieveKnowledgeForTurn(input){
  if(!input||!input.knowledgeBase||typeof input.knowledgeBase.retrieve!=='function')throw new TypeError('knowledgeBase.retrieve is required');
  const result=input.knowledgeBase.retrieve({query:input.query||'',domain:input.domain,now:input.now});
@@ -93,9 +88,8 @@ function retrieveKnowledgeForTurn(input){
   effectiveFrom:fact.effectiveFrom||null,effectiveTo:fact.effectiveTo||null,
   confidence:fact.confidence,version:fact.version
  }));
- return Object.freeze({evidence:Object.freeze(evidence),conflicts:Object.freeze(result.conflicts),unsupported: evidence.length===0&&result.conflicts.length===0});
+ return Object.freeze({evidence:Object.freeze(evidence),conflicts:Object.freeze(result.conflicts),unsupported:evidence.length===0&&result.conflicts.length===0});
 }
-
 function buildSpecialistHandoff(input){
  if(!input||!input.turn||typeof input.turn!=='object')throw new TypeError('turn is required');
  const turn=input.turn;
@@ -105,16 +99,41 @@ function buildSpecialistHandoff(input){
  const payload=input.taskPayload&&typeof input.taskPayload==='object'?input.taskPayload:{};
  const missingInputs=agent.inputs.filter(key=>!Object.prototype.hasOwnProperty.call(payload,key)||payload[key]===null||payload[key]===undefined);
  return Object.freeze({
-  correlationId:input.correlationId||null,
-  executionEnabled:false,
+  correlationId:input.correlationId||null,executionEnabled:false,
   specialist:Object.freeze({id:agent.id,name:agent.name,version:agent.version,stage:agent.stage}),
-  taskPayload:Object.freeze({...payload}),
-  requiredInputs:agent.inputs,
-  missingInputs:Object.freeze(missingInputs),
-  allowedActions:agent.allowedActions,
-  prohibitedActions:agent.prohibitedActions,
-  knowledgeDomains:agent.knowledgeDomains,
+  taskPayload:Object.freeze({...payload}),requiredInputs:agent.inputs,missingInputs:Object.freeze(missingInputs),
+  allowedActions:agent.allowedActions,prohibitedActions:agent.prohibitedActions,knowledgeDomains:agent.knowledgeDomains,
   handoffState:missingInputs.length?'needs_context':'ready_for_orchestrator_review'
  });
 }
-module.exports=Object.freeze({VERSION,SYSTEM_POLICY,prepareTurn,requireVerifiedClaim,detectLanguage,retrieveKnowledgeForTurn,getIndustryContext,matchSolutions,buildSpecialistHandoff,prepareResearchHandoff});
+function safeHistory(history){
+ if(!Array.isArray(history))return [];
+ return history.slice(-20).filter(m=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string').map(m=>({role:m.role,content:m.content.slice(0,8000)}));
+}
+async function createConversationResponse(input,dependencies={}){
+ const turn=prepareTurn(input);
+ if(turn.control!=='normal')return Object.freeze({status:'blocked',control:turn.control,language:turn.language,deliveryAuthorized:false,response:null});
+ if(input.channel==='outbound_phone')return Object.freeze({status:'blocked',control:'outbound_voice_not_enabled',language:turn.language,deliveryAuthorized:false,response:null});
+ if(!['chat','inbound_chat','website_chat'].includes(input.channel||'chat'))return Object.freeze({status:'blocked',control:'channel_not_enabled',language:turn.language,deliveryAuthorized:false,response:null});
+ const knowledge=retrieveKnowledgeForTurn({knowledgeBase:dependencies.knowledgeBase,query:input.message,domain:input.knowledgeDomain,now:input.now});
+ const handoff=buildSpecialistHandoff({turn,correlationId:input.turnId||input.conversationId,taskPayload:{
+  customer_goal:input.message,conversation_history:safeHistory(input.conversationHistory),
+  verified_business_facts:knowledge.evidence,relevant_verified_catalog_entries:knowledge.evidence
+ }});
+ const evidenceText=knowledge.evidence.map(f=>'['+f.claimKey+'] '+f.content+' (Source: '+f.source+'; verified: '+f.verifiedAt+')').join('\n')||'No verified facts were retrieved. Do not state unsupported product claims or prices.';
+ const conflictText=knowledge.conflicts.length?'Conflicting knowledge was detected. Do not make claims about the conflicting facts.':'No knowledge conflicts were returned.';
+ const specialistText='Specialist routing: '+handoff.specialist.id+'. Handoff state: '+handoff.handoffState+'. Missing specialist inputs: '+handoff.missingInputs.join(', ');
+ const history=safeHistory(input.conversationHistory);
+ const system=[SYSTEM_POLICY,'Respond in language: '+turn.language+'.','Verified business facts:\n'+evidenceText,conflictText,specialistText,'Conversation history:\n'+history.map(m=>m.role+': '+m.content).join('\n')].join('\n\n');
+ const idempotencyKey=input.idempotencyKey||input.turnId;
+ if(typeof idempotencyKey!=='string'||!idempotencyKey.trim())throw new TypeError('idempotencyKey or turnId is required');
+ const execute=dependencies.executeRoutedTask||require('./sbc-ai-model-router-v1.cjs').executeRoutedTask;
+ const result=await execute({
+  taskType:'account_manager_conversation',request:{messages:[{role:'user',content:system+'\n\nCustomer message:\n'+input.message}]},
+  idempotencyKey:idempotencyKey.trim(),executionGate:dependencies.executionGate,ledger:dependencies.ledger,providers:dependencies.providers,now:input.now
+ });
+ const response=result&&result.output&&typeof result.output.text==='string'?result.output.text:'';
+ if(!response)throw new Error('Account Manager provider returned no text response');
+ return Object.freeze({status:'shadow_only',control:'normal',language:turn.language,specialist:handoff.specialist,missingSpecialistInputs:handoff.missingInputs,response,deliveryAuthorized:false,provider:result.route&&result.route.provider||null,model:result.route&&result.route.model||null,usage:result.usage||null,knowledgeEvidenceCount:knowledge.evidence.length,knowledgeConflicts:knowledge.conflicts.length});
+}
+module.exports=Object.freeze({VERSION,SYSTEM_POLICY,prepareTurn,requireVerifiedClaim,detectLanguage,retrieveKnowledgeForTurn,getIndustryContext,matchSolutions,buildSpecialistHandoff,prepareResearchHandoff,createConversationResponse});
