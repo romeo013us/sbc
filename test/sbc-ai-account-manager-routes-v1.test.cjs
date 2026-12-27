@@ -20,13 +20,13 @@ test('status never reveals credentials and reports provider readiness only',()=>
 
 test('shadow endpoint requires explicit owner approval before any provider request',async()=>{
  let calls=0;
- const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,ledger:makeLedger()}),env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true'},fetchImpl:async()=>{calls++;return{ok:true,status:200,json:async()=>({input_tokens:10})};}});
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,ledger:makeLedger()}),env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true'},fetchImpl:async()=>{calls++;return{ok:true,status:200,json:async()=>({input_tokens:10})};}});
  const res=makeRes();await h.shadow({user:{role:'owner'},body:{message:'Hello',approveModelExecution:false},requestId:'req-1'},res);
  assert.equal(res.statusCode,403);assert.equal(calls,0);
 });
 
 test('owner-approved shadow endpoint generates a response but never sends it to a customer',async()=>{
- const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,ledger:makeLedger()}),env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true'},fetchImpl:async(url)=>url.endsWith('/input_tokens')?({ok:true,status:200,json:async()=>({input_tokens:10})}):({ok:true,status:200,json:async()=>({id:'resp-1',output_text:'How can we help your business?',usage:{input_tokens:10,output_tokens:12}})})});
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,ledger:makeLedger()}),env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true'},fetchImpl:async(url)=>url.endsWith('/input_tokens')?({ok:true,status:200,json:async()=>({input_tokens:10})}):({ok:true,status:200,json:async()=>({id:'resp-1',output_text:'How can we help your business?',usage:{input_tokens:10,output_tokens:12}})})});
  const res=makeRes();await h.shadow({user:{role:'owner'},body:{message:'Hello',approveModelExecution:true,preferredLanguage:'en'},requestId:'req-2'},res);
  assert.equal(res.statusCode,200);assert.equal(res.body.status,'shadow_only');assert.equal(res.body.deliveryAuthorized,false);
  assert.equal(res.body.response,'How can we help your business?');
