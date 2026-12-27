@@ -268,10 +268,29 @@ test('persistent conversation-turn uses verified CRM customer and server tenant 
  const conversationStore={enabled:true,async append(input){stored.push({role:input.role,tenantId:input.tenantId,customerId:input.customerId,conversationId:input.conversationId});return{status:'stored'};},async history(input){stored.push({role:'history',tenantId:input.tenantId,customerId:input.customerId,conversationId:input.conversationId});return[];}};
  const context={readOnly:false,writerLeaseReady:true,tenantId:77,ledger:makeLedger(),conversationStore};
  const h=createHandlers({getRuntimeContext:()=>context,loadCustomerContext:()=>({customerId:'crm-customer-1',businessName:'Miami Roofing Co'}),env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true'},fetchImpl:async(url)=>url.endsWith('/input_tokens')?({ok:true,status:200,json:async()=>({input_tokens:10})}):({ok:true,status:200,json:async()=>({id:'resp-conversation',output_text:'What roofing services do you focus on?',usage:{input_tokens:10,output_tokens:12}})})});
- const req={user:{id:'owner-1',role:'owner'},tenantId:999,body:{approveModelExecution:true,customerId:'client-request-customer',conversationId:'conversation-1',message:'I need more roofing customers.'},requestId:'turn-1'};
+ const req={user:{id:'owner-1',role:'owner'},tenantId:999,body:{approveModelExecution:true,customerId:'crm-customer-1',conversationId:'conversation-1',message:'I need more roofing customers.'},requestId:'turn-1'};
  const res=makeRes();await h.conversationTurn(req,res);
  assert.equal(res.statusCode,200);assert.equal(res.body.deliveryAuthorized,false);
  assert.equal(res.body.conversationMemory,'saved');
  assert.equal(stored.length,3);
  assert.ok(stored.every(item=>item.tenantId===77&&item.customerId==='crm-customer-1'&&item.conversationId==='conversation-1'));
+});
+
+test('conversation history is owner-only and requires a verified conversation store',async()=>{
+ let crmReads=0,historyReads=0;
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,tenantId:7,conversationStore:{enabled:false,history:async()=>{historyReads++;return[];}}}),loadCustomerContext:()=>{crmReads++;return{customerId:'cust-1'};},env:{}});
+ const res=makeRes();
+ await h.conversationHistory({user:{id:'owner-1',role:'owner'},query:{customerId:'cust-1',conversationId:'conv-1'}},res);
+ assert.equal(res.statusCode,503);assert.equal(res.body.error,'VERIFIED_CONVERSATION_STORE_REQUIRED');
+ assert.equal(crmReads,0);assert.equal(historyReads,0);
+});
+test('conversation history returns only the CRM-verified customer conversation in chronological order',async()=>{
+ let requestedScope=null;
+ const history=[{role:'user',content:'Hello',createdAt:'2026-12-27T12:00:00.000Z'},{role:'assistant',content:'How can I help?',createdAt:'2026-12-27T12:00:01.000Z'}];
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,tenantId:77,conversationStore:{enabled:true,history:async(input)=>{requestedScope=input;return history;}}}),loadCustomerContext:(req,id)=>({customerId:id,businessName:'Miami Roofing Co'}),env:{}});
+ const res=makeRes();
+ await h.conversationHistory({user:{id:'owner-1',role:'owner'},tenantId:999,query:{customerId:'cust-1',conversationId:'conv-1',limit:'30'}},res);
+ assert.equal(res.statusCode,200);assert.equal(res.body.messages.length,2);
+ assert.equal(requestedScope.tenantId,77);assert.equal(requestedScope.customerId,'cust-1');assert.equal(requestedScope.conversationId,'conv-1');
+ assert.equal(requestedScope.actor.role,'owner');
 });
