@@ -45,5 +45,9 @@ test('owner discovery UI confirms only selected needs from server-loaded verifie
   assert.match(source,/item\.evidenceSummary/); 
   assert.match(source,/No change was made/);
   assert.match(source,/Revoke confirmation/);
+  assert.match(source,/Generate no-cost 30-specialist preview/);
+  assert.match(source,/api\\/ai\\/account-manager\\/specialist-preview/);
+  assert.match(source,/Paid model used: No/);
+  assert.match(source,/previewButton\.disabled=true/);
  }
 });
