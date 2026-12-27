@@ -98,3 +98,14 @@ test('seeds the three payable SBC checkout offers and preserves quote-only statu
   assert.match(advanced.evidence[0].content, /"price":799/);
   assert.match(advanced.evidence[0].content, /"action":"quote"/);
 });
+
+test('builds a combined initial SBC and official-vendor knowledge library',()=>{
+  const { createInitialKnowledgeBase } = require('../enterprise/sbc-ai-knowledge-base-v1.cjs');
+  const kb=createInitialKnowledgeBase({verifiedAt:now});
+  assert.equal(kb.verifyClaim({claimKey:'sbc-offer-starter',now}).status,'verified');
+  assert.equal(kb.verifyClaim({claimKey:'godaddy-web-hosting-nodejs',now}).status,'verified');
+  assert.equal(kb.verifyClaim({claimKey:'vistaprint-flyer-spec-options',now}).status,'verified');
+  const result=kb.retrieve({query:'Node.js',domain:'vendor-godaddy-hosting',now});
+  assert.equal(result.facts.length,1);
+  assert.match(result.facts[0].source,/godaddy.com/);
+});
