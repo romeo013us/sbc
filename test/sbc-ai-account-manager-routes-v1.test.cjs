@@ -132,7 +132,7 @@ test('specialist recommendation endpoint uses server CRM context and queues a va
    :({ok:true,status:200,json:async()=>({id:'recommendation-response',output_text:JSON.stringify(candidate),usage:{input_tokens:120,output_tokens:150}})})
  });
  const res=makeRes();
- await h.recommendSpecialists({user:{id:'owner-1',role:'owner'},body:{approveModelExecution:true,customerId:'cust-7',sourceRef:'crm-7',idempotencyKey:'recommendation-7',taskType:'solution_consulting',preferredLanguage:'en'}},res);
+ await h.recommendSpecialists({user:{id:'owner-1',role:'owner'},tenantId:7,body:{approveModelExecution:true,customerId:'cust-7',sourceRef:'crm-7',idempotencyKey:'recommendation-7',taskType:'solution_consulting',preferredLanguage:'en'}},res);
  assert.equal(res.statusCode,200);assert.equal(res.body.status,'queued_for_human_review');
  assert.equal(res.body.reviewId,'review-7');assert.equal(res.body.executionEnabled,false);
  assert.equal(submissions.length,1);assert.equal(submissions[0].proposedPlan.recommendation.options[0].price,199);
