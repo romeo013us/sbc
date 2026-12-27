@@ -5,7 +5,7 @@ const POLICIES=Object.freeze({
  outreach:Object.freeze(['humanApproval','contactPermissionVerified','dncScreened','localCallWindowVerified','callerIdentityVerified']),
  pricing_exception:Object.freeze(['humanApproval','marginCheckPassed','priceChangeWithinApprovedBounds']),
  checkout:Object.freeze(['humanApproval','verifiedCustomerIntent','approvedOfferId','checkoutProviderReady']),
- payment:Object.freeze(['providerPaymentConfirmation','orderReference','amountCurrencyMatch']),
+ payment:Object.freeze(['humanApproval','providerPaymentConfirmation','orderReference','amountCurrencyMatch']),
  fulfillment_release:Object.freeze(['humanApproval','providerPaymentConfirmation','orderStatusPaid','fulfillmentScopeVerified','idempotencyKey']),
  refund:Object.freeze(['humanApproval','providerRefundAuthorization','refundReason','originalPaymentReference']),
  account_changes:Object.freeze(['humanApproval','authenticatedCustomerRequest','changeScopeVerified'])
