@@ -121,7 +121,7 @@ test('reserves and reconciles paid research usage through shared ledger',async()
  const spendLedger=ledgerStub();
  const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',estimatedMaxCostUsd:0.25,spendLedger,provider:{search:async()=>({observations:[],costUsd:0.20,providerEventId:'event-1'})}});
  const brief=await adapter.execute({prospect:{businessName:'Miami Tile'},idempotencyKey:'research-1',now:'2026-12-27T12:00:00Z'});
- assert.equal(brief.providerUsage.costUsd,0.20);
+ assert.equal(brief.providerUsage.actualCostUsd,0.20);
  assert.equal(brief.providerUsage.authorized,true);
  assert.deepEqual(spendLedger.calls.map(x=>x.type),['reserve','commit']);
  assert.equal(spendLedger.calls[0].input.maxChargeUsd,0.25);
