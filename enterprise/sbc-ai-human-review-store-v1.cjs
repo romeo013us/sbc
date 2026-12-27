@@ -30,7 +30,7 @@ function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,au
  const active=enabled===true&&schemaVerified===true&&pool&&typeof pool.getConnection==='function'&&typeof authorize==='function';
  async function access(input,action){
   if(!active)throw fail('REVIEW_STORE_DISABLED','Human Review Center storage is disabled');
-  if(!input.actor||input.actor.role!=='owner')throw fail('REVIEW_ACCESS_DENIED','Owner authorization is required');
+  if(!input.actor||input.actor.role!=='owner'||!clean(String(input.actor.id||''),128))throw fail('REVIEW_ACCESS_DENIED','An identified owner actor is required');
   const tenantId=Number(input.tenantId);
   if(!Number.isSafeInteger(tenantId)||tenantId<=0)throw fail('REVIEW_SCOPE_REQUIRED','A server-derived tenant ID is required');
   const customerId=clean(String(input.customerId??''),128);
@@ -55,16 +55,17 @@ function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,au
  async function submit(input={}){
   const scope=await access(input,'submit');
   const data=normalizeSubmission(input);
+  const requestHash=crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
   return transaction(async db=>{
    try{
     const [result]=await db.execute('INSERT INTO sbc_ai_human_reviews (tenant_id,customer_id,idempotency_key,status,task_type,source_ref,title,recommendation,rationale,risk,missing_information,evidence,proposed_plan,expires_at,created_at,updated_at) VALUES (?,?,?,\'pending\',?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP(3),CURRENT_TIMESTAMP(3))',
-     [scope.tenantId,scope.customerId,data.idempotencyKey,data.taskType,data.sourceRef,data.title,data.recommendation,data.rationale,data.risk,JSON.stringify(data.missingInformation),JSON.stringify(data.evidence),JSON.stringify(data.proposedPlan),data.expiresAt]);
+     [scope.tenantId,scope.customerId,data.idempotencyKey,requestHash,data.taskType,data.sourceRef,data.title,data.recommendation,data.rationale,data.risk,JSON.stringify(data.missingInformation),JSON.stringify(data.evidence),JSON.stringify(data.proposedPlan),data.expiresAt]);
     return Object.freeze({status:'submitted',reviewId:String(result.insertId),reviewStatus:'pending'});
    }catch(error){
     if(error?.code!=='ER_DUP_ENTRY')throw error;
-    const [rows]=await db.execute('SELECT id,status,task_type AS taskType,source_ref AS sourceRef FROM sbc_ai_human_reviews WHERE tenant_id=? AND customer_id=? AND idempotency_key=? LIMIT 1',[scope.tenantId,scope.customerId,data.idempotencyKey]);
+    const [rows]=await db.execute('SELECT id,status,task_type AS taskType,source_ref AS sourceRef,request_hash AS requestHash FROM sbc_ai_human_reviews WHERE tenant_id=? AND customer_id=? AND idempotency_key=? LIMIT 1',[scope.tenantId,scope.customerId,data.idempotencyKey]);
     const prior=rows?.[0];if(!prior)throw error;
-    if(prior.taskType!==data.taskType||prior.sourceRef!==data.sourceRef)throw fail('REVIEW_IDEMPOTENCY_CONFLICT','Review idempotency key was reused for a different task');
+    if(prior.requestHash!==requestHash)throw fail('REVIEW_IDEMPOTENCY_CONFLICT','Review idempotency key was reused for different review content');
     return Object.freeze({status:'already_submitted',reviewId:String(prior.id),reviewStatus:prior.status});
    }
   });
@@ -85,9 +86,14 @@ function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,au
   const note=clean(input.note,2000);
   if(decision!=='approved'&&!note)throw fail('REVIEW_NOTE_REQUIRED','A reason is required for rejection or an information request');
   return transaction(async db=>{
-   const [rows]=await db.execute('SELECT id,status,task_type AS taskType,source_ref AS sourceRef FROM sbc_ai_human_reviews WHERE id=? AND tenant_id=? AND customer_id=? FOR UPDATE',[reviewId,scope.tenantId,scope.customerId]);
+   const [rows]=await db.execute('SELECT id,status,task_type AS taskType,source_ref AS sourceRef,expires_at AS expiresAt FROM sbc_ai_human_reviews WHERE id=? AND tenant_id=? AND customer_id=? FOR UPDATE',[reviewId,scope.tenantId,scope.customerId]);
    const review=rows?.[0];if(!review)throw fail('REVIEW_NOT_FOUND','Review item was not found in this tenant and customer scope');
    if(review.status!=='pending')throw fail('REVIEW_NOT_PENDING','Only pending review items can receive a decision');
+   if(review.expiresAt&&new Date(review.expiresAt).getTime()<=Date.now()){
+    await db.execute("UPDATE sbc_ai_human_reviews SET status='expired',decision_note='Automatically expired before human decision',decided_by='system:expiry',decided_at=CURRENT_TIMESTAMP(3),updated_at=CURRENT_TIMESTAMP(3) WHERE id=? AND tenant_id=? AND customer_id=? AND status='pending'",[reviewId,scope.tenantId,scope.customerId]);
+    await db.execute('INSERT INTO sbc_ai_human_review_audit (review_id,tenant_id,customer_id,actor_id,event_type,decision_note,created_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP(3))',[reviewId,scope.tenantId,scope.customerId,'system:expiry','system_expired','Review expired before a human decision']);
+    return Object.freeze({reviewId,status:'expired',decisionRecorded:false,actionExecuted:false,requiresSeparateAuthorization:true});
+   }
    const [updated]=await db.execute('UPDATE sbc_ai_human_reviews SET status=?,decision_note=?,decided_by=?,decided_at=CURRENT_TIMESTAMP(3),updated_at=CURRENT_TIMESTAMP(3) WHERE id=? AND tenant_id=? AND customer_id=? AND status=\'pending\'',[decision,note||null,clean(String(input.actor.id||''),128),reviewId,scope.tenantId,scope.customerId]);
    if(Number(updated.affectedRows)!==1)throw fail('REVIEW_DECISION_CONFLICT','Review item changed before the decision was recorded');
    await db.execute('INSERT INTO sbc_ai_human_review_audit (review_id,tenant_id,customer_id,actor_id,event_type,decision_note,created_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP(3))',[reviewId,scope.tenantId,scope.customerId,clean(String(input.actor.id||''),128),'human_decision:'+decision,note||null]);
