@@ -54,11 +54,21 @@ function createHandlers({getRuntimeContext,env=process.env,fetchImpl=global.fetc
   if(!message||message.length>4000)return res.status(400).json({ok:false,error:'MESSAGE_REQUIRED_OR_TOO_LONG'});
   const service=createServiceForRequest(req);
   if(!service.enabled)return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_NOT_READY',reason:service.status.reason});
+  let crmContext=null;
+  const customerId=typeof req.body?.customerId==='string'?req.body.customerId.trim():'';
+  if(customerId){
+   if(customerId.length>100)return res.status(400).json({ok:false,error:'INVALID_CUSTOMER_ID'});
+   if(typeof dependencies.loadCustomerContext!=='function')return res.status(503).json({ok:false,error:'CRM_CONTEXT_READER_UNAVAILABLE'});
+   try{crmContext=dependencies.loadCustomerContext(req,customerId);}
+   catch(error){const status=Number.isInteger(error?.status)?error.status:503;return res.status(status).json({ok:false,error:status===404?'CRM_ACCOUNT_NOT_FOUND':status===403?'CRM_ACCESS_DENIED':'CRM_CONTEXT_UNAVAILABLE'});}
+   if(!crmContext||typeof crmContext!=='object')return res.status(503).json({ok:false,error:'CRM_CONTEXT_UNAVAILABLE'});
+  }
   try{
    const result=await service.respond({
     message,channel:'inbound_chat',
     preferredLanguage:['en','es'].includes(req.body?.preferredLanguage)?req.body.preferredLanguage:undefined,
-    businessName:typeof req.body?.businessName==='string'?req.body.businessName.slice(0,160):undefined,
+    businessName:crmContext?.businessName||(typeof req.body?.businessName==='string'?req.body.businessName.slice(0,160):undefined),
+    crmContext,
     industryId:['construction','restaurant','barber-salon','cleaning','real-estate'].includes(req.body?.industryId)?req.body.industryId:undefined,
     conversationId:typeof req.body?.conversationId==='string'?req.body.conversationId.slice(0,120):undefined,
     conversationHistory:Array.isArray(req.body?.conversationHistory)?req.body.conversationHistory.slice(-20):[],
