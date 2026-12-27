@@ -93,11 +93,12 @@ function createResearchAdapter(config={}){
   const request=Object.freeze({prospect,now:normalizeDate(input.now||new Date().toISOString()),freshnessDays:Number.isFinite(input.freshnessDays)&&input.freshnessDays>=0?input.freshnessDays:DEFAULT_FRESHNESS_DAYS});
   let result,providerUsage;
   if(costType==='paid'){
-   if(!config.spendLedger)throw new Error('paid research requires the persistent shared spend ledger');
+   const sharedLedger=config.spendLedger||global.__SBC_AI_SPEND_LEDGER;
+   if(!sharedLedger)throw new Error('paid research requires the persistent shared spend ledger');
    if(typeof input.idempotencyKey!=='string'||!input.idempotencyKey)throw new Error('paid research requires an idempotencyKey');
    if(typeof config.estimatedMaxCostUsd!=='number'||!Number.isFinite(config.estimatedMaxCostUsd)||config.estimatedMaxCostUsd<=0)throw new Error('paid provider requires estimatedMaxCostUsd');
    const {executeWithSpendLedger}=require('./sbc-ai-spend-execution-v1.cjs');
-   const execution=await executeWithSpendLedger({ledger:config.spendLedger,providerName:typeof config.providerName==='string'?config.providerName:'approved-provider',category:'search',maxChargeUsd:config.estimatedMaxCostUsd,idempotencyKey:input.idempotencyKey,now:request.now,request,provider:{execute:async req=>{const response=await provider.search(req);return{output:response,actualCostUsd:response?.costUsd,providerEventId:response?.providerEventId};}}});
+   const execution=await executeWithSpendLedger({ledger:sharedLedger,providerName:typeof config.providerName==='string'?config.providerName:'approved-provider',category:'search',maxChargeUsd:config.estimatedMaxCostUsd,idempotencyKey:input.idempotencyKey,now:request.now,request,provider:{execute:async req=>{const response=await provider.search(req);return{output:response,actualCostUsd:response?.costUsd,providerEventId:response?.providerEventId};}}});
    result=execution.output;
    providerUsage=Object.freeze({...execution.usage,costType});
   }else{
