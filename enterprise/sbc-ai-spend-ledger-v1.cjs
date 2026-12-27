@@ -26,7 +26,13 @@ function validateReservation(input){
  return {idempotencyKey:input.idempotencyKey.trim(),provider:input.provider.trim(),category:input.category,maxChargeUsd,createdAt:createdAt.toISOString(),weekStart:getUtcWeekStart(createdAt)};
 }
 function sameReservation(a,b){return a.provider===b.provider&&a.category===b.category&&a.maxChargeUsd===b.maxChargeUsd&&a.weekStart===b.weekStart;}
-function createSpendLedger({repository,weeklyCapUsd=WEEKLY_CAP_USD}={}){
+function normalizeSignedMoney(value){
+ if(typeof value!=='number'||!Number.isFinite(value))throw new TypeError('adjustment amount must be finite');
+ if(Math.abs(value)>0&&Math.round(Math.abs(value)*1e8)!==Math.abs(value)*1e8)throw new RangeError('adjustment precision is limited to 8 decimal places');
+ return Number(value.toFixed(8));
+}
+function sameAdjustment(a,b){return a.provider===b.provider&&a.category===b.category&&a.weekStart===b.weekStart&&a.amountUsd===b.amountUsd&&a.reason===b.reason&&a.sourceReference===b.sourceReference;}
+function createSpendLedger({repository,weeklyCapUsd=WEEKLY_CAP_USD,authorizeAdjustment}={}){
  const cap=normalizeMoney(weeklyCapUsd);
  async function requireRepository(){if(!repository||typeof repository.transaction!=='function'||typeof repository.getWeek!=='function')throw fail('Durable spend ledger repository unavailable','SBC_AI_LEDGER_UNAVAILABLE');}
  async function reserve(input){
@@ -96,11 +102,39 @@ function createSpendLedger({repository,weeklyCapUsd=WEEKLY_CAP_USD}={}){
    return {id:r.id,status:r.status,frozen:true,reason:String(input.reason||'ambiguous_provider_outcome').slice(0,190)};
   });
  }
+ async function recordAdjustment(input){
+  await requireRepository();
+  if(typeof authorizeAdjustment!=='function')throw fail('Owner approval is required to record spend adjustments','SBC_AI_ADJUSTMENT_NOT_AUTHORIZED');
+  if(!input||typeof input!=='object')throw new TypeError('adjustment input is required');
+  for(const k of ['idempotencyKey','provider','category','weekStart','reason','sourceReference'])if(typeof input[k]!=='string'||!input[k].trim())throw new TypeError(k+' is required');
+  if(!CATEGORIES.includes(input.category))throw new TypeError('unsupported spend category');
+  const weekStart=input.weekStart.trim();
+  if(getUtcWeekStart(weekStart+'T00:00:00Z')!==weekStart)throw new TypeError('weekStart must be a Monday UTC week start');
+  const amountUsd=normalizeSignedMoney(input.amountUsd);if(amountUsd===0)throw new RangeError('adjustment amount must be non-zero');
+  if(input.idempotencyKey.length>190||input.provider.length>80||input.reason.length>190||input.sourceReference.length>190)throw new TypeError('adjustment metadata is too long');
+  const createdAt=new Date(input.now||Date.now());if(!Number.isFinite(createdAt.getTime()))throw new TypeError('valid adjustment timestamp required');
+  const data={idempotencyKey:input.idempotencyKey.trim(),provider:input.provider.trim(),category:input.category,weekStart,amountUsd,reason:input.reason.trim(),sourceReference:input.sourceReference.trim(),createdAt:createdAt.toISOString()};
+  const approval=await authorizeAdjustment(Object.freeze({...data}));
+  if(!approval||approval.authorized!==true||typeof approval.actorId!=='string'||!approval.actorId||typeof approval.approvalId!=='string'||!approval.approvalId)throw fail('Owner approval is required to record spend adjustments','SBC_AI_ADJUSTMENT_NOT_AUTHORIZED');
+  const outcome=await repository.transaction(async tx=>{
+   const week=await tx.lockWeek(data.weekStart);
+   const prior=await tx.getAdjustmentByIdempotency(data.idempotencyKey);
+   if(prior){if(!sameAdjustment(prior,data))throw fail('Adjustment idempotency key reused with different terms','SBC_AI_IDEMPOTENCY_CONFLICT');return prior;}
+   const committed=normalizeMoney(week.committedUsd||0),reserved=normalizeMoney(week.reservedUsd||0);
+   if(round(committed+amountUsd)<0)throw fail('Refund exceeds committed provider spend for the selected week','SBC_AI_ADJUSTMENT_EXCEEDS_COMMITTED');
+   const adjustment={id:crypto.randomUUID(),...data,actorId:approval.actorId,approvalId:approval.approvalId,status:'recorded'};
+   await tx.insertAdjustment(adjustment);
+   await tx.applyAdjustmentToWeek(data.weekStart,amountUsd);
+   if(round(committed+amountUsd+reserved)>cap)await tx.markWeekFrozen(data.weekStart);
+   return adjustment;
+  });
+  return outcome;
+ }
  async function getWeek(value){
   await requireRepository();const weekStart=getUtcWeekStart(value),row=await repository.getWeek(weekStart);
   const committed=normalizeMoney(row.committedUsd||0),reserved=normalizeMoney(row.reservedUsd||0);
   return Object.freeze({...row,weekStart,committedUsd:committed,reservedUsd:reserved,weeklyCapUsd:cap,availableUsd:round(Math.max(0,cap-committed-reserved)),frozen:row.frozen===true,categories:Object.freeze({...row.categories})});
  }
- return Object.freeze({version:VERSION,weeklyCapUsd:cap,reserve,commitUsage,release,freezeReservation,getWeek});
+ return Object.freeze({version:VERSION,weeklyCapUsd:cap,reserve,commitUsage,release,freezeReservation,recordAdjustment,getWeek});
 }
-module.exports=Object.freeze({VERSION,WEEKLY_CAP_USD,CATEGORIES,normalizeMoney,getUtcWeekStart,validateReservation,createSpendLedger});
+module.exports=Object.freeze({VERSION,WEEKLY_CAP_USD,CATEGORIES,normalizeMoney,normalizeSignedMoney,getUtcWeekStart,validateReservation,createSpendLedger});
