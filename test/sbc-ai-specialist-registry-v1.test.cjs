@@ -1,0 +1,8 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const registry=require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
+test('registers exactly 30 independently addressable lifecycle specialists',()=>{assert.equal(registry.AGENTS.length,30);assert.equal(new Set(registry.AGENTS.map(a=>a.id)).size,30);});
+test('every specialist has a complete independently versionable contract',()=>{for(const a of registry.AGENTS){assert.match(a.id,/^[A-Z][A-Z0-9_]+$/);assert.ok(a.name);assert.ok(a.stage>=1&&a.stage<=30);assert.ok(a.mission);assert.ok(a.inputs.length);assert.ok(a.outputs.length);assert.ok(Array.isArray(a.allowedActions));assert.ok(a.prohibitedActions.length);assert.ok(a.knowledgeDomains.length);assert.ok(a.kpis.length);assert.ok(a.evaluations.length);assert.ok(a.humanRole);assert.equal(a.version,'1.0.0');assert.equal(a.enabledByDefault,false);}});
+test('exposes one bilingual customer-facing account manager',()=>{assert.equal(registry.ACCOUNT_MANAGER.id,'SBC_ACCOUNT_MANAGER');assert.equal(registry.ACCOUNT_MANAGER.customerFacing,true);assert.deepEqual(registry.ACCOUNT_MANAGER.supportedLanguages,['en','es']);assert.equal(registry.ACCOUNT_MANAGER.specialistAgentIds.length,30);});
+test('weekly spend guard is fixed at one hundred dollars',()=>{assert.equal(registry.BUDGET.weeklyUsdCap,100);assert.equal(registry.BUDGET.autoIncreaseAllowed,false);});
+test('lookup is stable and rejects unknown identifiers',()=>{assert.equal(registry.getAgent('NEEDS_DISCOVERY').id,'NEEDS_DISCOVERY');assert.equal(registry.getAgent('not-a-real-agent'),null);assert.deepEqual(registry.listAgentIds(),registry.AGENTS.map(a=>a.id));});
