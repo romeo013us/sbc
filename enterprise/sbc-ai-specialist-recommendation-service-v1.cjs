@@ -29,7 +29,11 @@ function sanitizeEvidence(evidence){
  if(!Array.isArray(evidence)||evidence.length>40)throw fail('AI_EVIDENCE_INVALID','Evidence must be a bounded array');
  return evidence.map(item=>{
   if(!item||typeof item!=='object'||typeof item.id!=='string'||typeof item.kind!=='string'||typeof item.summary!=='string'||typeof item.source!=='string')throw fail('AI_EVIDENCE_INVALID','Evidence items require id, kind, summary, and source');
-  return Object.freeze({id:item.id.slice(0,120),kind:redact(item.kind).slice(0,80),summary:redact(item.summary),source:redact(item.source),verified:item.verified===true,observedAt:item.observedAt||null});
+  const id=item.id.trim();
+  if(!/^[A-Za-z0-9:_-]{1,120}$/.test(id))throw fail('AI_EVIDENCE_INVALID','Evidence IDs must be stable opaque identifiers without personal data');
+  let source=redact(item.source).slice(0,300);
+  try{const parsed=new URL(source);source=parsed.origin+parsed.pathname.slice(0,180);}catch(_){/* retain a redacted provenance label */}
+  return Object.freeze({id,kind:redact(item.kind).slice(0,80),summary:redact(item.summary),source,verified:item.verified===true,observedAt:item.observedAt||null});
  });
 }
 function parseCandidate(output){
