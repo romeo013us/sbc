@@ -12,29 +12,30 @@
   styles();const panel=el('section');panel.id=ROOT_ID;panel.setAttribute('aria-label','AI Human Review Center');
   const heading=el('h2','AI Human Review Center');const intro=el('p','Review AI recommendations before any separately controlled customer or business action. Approval does not execute calls, payments, checkout, or fulfillment.');
   const status=el('p','Checking review service…');status.className='sbc-hr-status';status.setAttribute('aria-live','polite');
-  const actions=el('div');actions.className='sbc-hr-actions';const refresh=btn('Refresh queue',load);const plan=btn('Prepare automation items for review',planAutomation);actions.append(refresh,plan);
+  const actions=el('div');actions.className='sbc-hr-actions';const filter=el('select');filter.setAttribute('aria-label','Review queue status');[['pending','Pending'],['approved','Approved'],['rejected','Rejected'],['needs_information','Needs information'],['expired','Expired']].forEach(([value,label])=>{const option=el('option',label);option.value=value;filter.append(option);});const refresh=btn('Refresh queue',load);const plan=btn('Prepare automation items for review',planAutomation);actions.append(filter,refresh,plan);
   const list=el('div');list.setAttribute('aria-live','polite');panel.append(heading,intro,status,actions,list);home.prepend(panel);
-  let busy=false;
-  async function load(){if(busy||!panel.isConnected)return;busy=true;refresh.disabled=true;plan.disabled=true;status.textContent='Loading owner review queue…';list.replaceChildren();
+  let busy=false,selectedStatus='pending';filter.addEventListener('change',()=>{selectedStatus=filter.value;load();});
+  async function load(){if(busy||!panel.isConnected)return;busy=true;refresh.disabled=true;plan.disabled=true;filter.disabled=true;status.textContent='Loading owner review queue…';list.replaceChildren();
    try{const state=await request('/api/ai/human-review/status');if(!state.enabled){status.textContent='Review storage is not activated. Database migration and schema verification are still required.';return;}
-    const data=await request('/api/ai/human-review/items?status=pending&limit=100');status.textContent=data.count+' pending item(s) · Owner review only';
-    if(!data.items?.length){list.append(el('p','No pending AI recommendations.'));return;}
+    const data=await request('/api/ai/human-review/items?status='+encodeURIComponent(selectedStatus)+'&limit=100');status.textContent=data.count+' '+selectedStatus.replace('_',' ')+' item(s) · Owner review only';
+    if(!data.items?.length){list.append(el('p','No '+selectedStatus.replace('_',' ')+' AI recommendations.'));return;}
     for(const item of data.items){const card=el('article');card.className='sbc-hr-item';card.dataset.risk=esc(item.risk);
      card.append(el('strong',esc(item.title||'AI recommendation')),el('p',esc(item.recommendation)),el('p',esc(item.rationale)),el('p','Risk: '+esc(item.risk)+' · Stage: '+esc(item.taskType)+' · Customer: '+esc(item.customerId)),el('p','Missing information: '+((item.missingInformation||[]).join('; ')||'None listed')));
      if(Array.isArray(item.evidence)&&item.evidence.length){const evidence=el('details');const summary=el('summary','Evidence ('+item.evidence.length+')');const body=el('pre');body.textContent=JSON.stringify(item.evidence,null,2);body.style.whiteSpace='pre-wrap';evidence.append(summary,body);card.append(evidence);}
-     const controls=el('div');controls.className='sbc-hr-actions';
-     controls.append(btn('Approve recommendation',()=>decide(item,'approved')),btn('Reject',()=>decide(item,'rejected')),btn('Request information',()=>decide(item,'needs_information')));
-     card.append(controls);list.append(card);
+     if(item.status==='pending'){const controls=el('div');controls.className='sbc-hr-actions';
+      controls.append(btn('Approve recommendation',()=>decide(item,'approved')),btn('Reject',()=>decide(item,'rejected')),btn('Request information',()=>decide(item,'needs_information')));card.append(controls);
+     }else{card.append(el('p','Decision: '+esc(item.status)+' · '+esc(item.decidedAt||'Timestamp unavailable')),el('p','Decision note: '+esc(item.decisionNote||'No note recorded')));}
+     list.append(card);
     }
    }catch(error){status.textContent='Review queue unavailable: '+error.message+'. No action was taken.';}
-   finally{busy=false;refresh.disabled=false;plan.disabled=false;}
+   finally{busy=false;refresh.disabled=false;plan.disabled=selectedStatus!=='pending';filter.disabled=false;}
   }
   async function decide(item,decision){if(window.state?.me?.role!=='owner')return;let note='';if(decision!=='approved'){note=window.prompt(decision==='rejected'?'Why are you rejecting this recommendation?':'What information is needed?')||'';if(!note.trim())return;}
    if(!window.confirm(decision==='approved'?'Approve this recommendation for the next separately authorized step? This will not execute it.':'Record this human review decision?'))return;
    try{await request('/api/ai/human-review/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reviewId:item.id,customerId:item.customerId,decision,note})});status.textContent='Decision recorded. No downstream action was executed.';await load();}
    catch(error){status.textContent='Decision not confirmed: '+error.message+'. Refresh the queue before retrying.';}
   }
-  async function planAutomation(){if(window.state?.me?.role!=='owner'||busy)return;plan.disabled=true;status.textContent='Preparing bounded automation recommendations…';try{const result=await request('/api/ai/human-review/automation/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({limit:10})});status.textContent='Automation planning complete: '+result.queued+' queued for review, '+result.held+' held. No actions executed.';await load();}catch(error){status.textContent='Automation planning unavailable: '+error.message+'. No actions were executed.';}finally{plan.disabled=false;}}
+  async function planAutomation(){if(window.state?.me?.role!=='owner'||busy||selectedStatus!=='pending')return;plan.disabled=true;status.textContent='Preparing bounded automation recommendations…';try{const result=await request('/api/ai/human-review/automation/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({limit:10})});status.textContent='Automation planning complete: '+result.queued+' queued for review, '+result.held+' held. No actions executed.';await load();}catch(error){status.textContent='Automation planning unavailable: '+error.message+'. No actions were executed.';}finally{plan.disabled=false;}}
   load();
  }
  let scheduled=false;function queue(){if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;mount();});}
