@@ -114,3 +114,11 @@ test('routes explicit existing-customer expansion intent to customer growth spec
  assert.equal(result.specialistPlan.taskType,'customer_growth');
  assert.deepEqual(result.specialistPlan.steps.map(step=>step.specialistId),['CUSTOMER_SUCCESS','RETENTION_RENEWAL','EXPANSION_REFERRAL']);
 });
+
+test('routes an explicit purchase decision to proposal and closing specialists',async()=>{
+ const deps=dependencies();
+ const result=await runtime.createConversationResponse({message:"I'm ready to buy. Let's get started.",channel:'inbound_chat',turnId:'specialist-close-1'},deps);
+ assert.equal(result.specialistPlan.taskType,'proposal_and_close');
+ assert.deepEqual(result.specialistPlan.steps.map(step=>step.specialistId),['PROPOSAL_BUILDER','FOLLOWUP_NEGOTIATION','CLOSING','PAYMENT_ORDER']);
+ assert.equal(result.specialistPlan.externalActionsAuthorized,false);
+});
