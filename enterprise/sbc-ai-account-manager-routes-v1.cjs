@@ -275,7 +275,7 @@ function registerSbcAiAccountManagerRoutes(app,dependencies){
  app.get('/api/ai/account-manager/customer-needs',dependencies.auth,dependencies.ownerOnly,handlers.listCustomerNeeds);
  app.get('/api/ai/account-manager/customer-inquiries',dependencies.auth,dependencies.ownerOnly,handlers.listCustomerInquiries);
  app.post('/api/ai/account-manager/revoke-customer-needs',dependencies.auth,dependencies.ownerOnly,handlers.revokeCustomerNeeds);
- app.post('/api/ai/account-manager/specialist-preview',dependencies.auth,dependencies.ownerOnly,handlers.previewSpecialists);
+ app.post('/api/ai/account-manager/specialist-preview',dependencies.auth,dependencies.ownerOnly,handlers.previewSpecialists);\n app.post('/api/ai/account-manager/conversation-turn',dependencies.auth,dependencies.ownerOnly,handlers.conversationTurn);
  return handlers;
 }
 module.exports=Object.freeze({VERSION,createHandlers,registerSbcAiAccountManagerRoutes});
