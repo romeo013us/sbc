@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {createSbcAiCustomerNeedEvidenceStore}=require('../enterprise/sbc-ai-customer-need-evidence-store-v1.cjs');
-const {verifyCustomerNeedSchema,REQUIRED}=require('../scripts/sbc-ai-customer-need-schema-verify.cjs');
+const {verifyCustomerNeedSchema,REQUIRED,REQUIRED_UNIQUE_INDEX}=require('../scripts/sbc-ai-customer-need-schema-verify.cjs');
 
 function fakePool(){
  const events=[];let nextId=1;
@@ -82,10 +82,24 @@ test('read-only schema verifier checks required columns and InnoDB engine',async
   if(sql.startsWith('SELECT DATABASE'))return[[{databaseName:'staging'}]];
   if(sql.includes('information_schema.TABLES'))return[[{engine:'InnoDB'}]];
   if(sql.includes('information_schema.COLUMNS'))return[REQUIRED.map(columnName=>({columnName}))];
+  if(sql.includes('information_schema.STATISTICS'))return[REQUIRED_UNIQUE_INDEX.map((columnName,index)=>({indexName:'uq_sbc_ai_customer_need_idempotency',nonUnique:0,sequenceNumber:index+1,columnName}))];
   return[[]];
  }};
  const result=await verifyCustomerNeedSchema(pool);
  assert.equal(result.ok,true);
  assert.equal(result.engineOk,true);
  assert.deepEqual(result.missingColumns,[]);
+});
+
+test('schema verifier rejects a missing composite idempotency index',async()=>{
+ const pool={async execute(sql){
+  if(sql.startsWith('SELECT DATABASE'))return[[{databaseName:'staging'}]];
+  if(sql.includes('information_schema.TABLES'))return[[{engine:'InnoDB'}]];
+  if(sql.includes('information_schema.COLUMNS'))return[REQUIRED.map(columnName=>({columnName}))];
+  if(sql.includes('information_schema.STATISTICS'))return[[]];
+  return[[]];
+ }};
+ const result=await verifyCustomerNeedSchema(pool);
+ assert.equal(result.ok,false);
+ assert.equal(result.uniqueIdempotencyIndex,false);
 });
