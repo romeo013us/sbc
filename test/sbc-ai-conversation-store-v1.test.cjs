@@ -25,12 +25,12 @@ test('conversation store is disabled by default and requires explicit activation
  assert.equal(store.enabled,false);
  await assert.rejects(()=>store.append({tenantId:7,customerId:'c1',conversationId:'conv1',turnId:'t1',role:'user',content:'hello',actor}),e=>e.code==='CONVERSATION_STORE_DISABLED');
 });
-test('requires owner authorization and server-scoped tenant/customer identifiers',async()=>{
- const store=createSbcAiConversationStore({pool:fakePool(),enabled:true,authorize:async()=>false});
+test('requires explicit schema verification even when persistence is requested',async()=>{\n const store=createSbcAiConversationStore({pool:fakePool(),enabled:true,authorize:async()=>true});\n assert.equal(store.enabled,false);\n await assert.rejects(()=>store.append({tenantId:7,customerId:'c1',conversationId:'conv1',turnId:'t1',role:'user',content:'hello',actor}),e=>e.code==='CONVERSATION_STORE_DISABLED');\n});\n\ntest('requires owner authorization and server-scoped tenant/customer identifiers',async()=>{
+ const store=createSbcAiConversationStore({pool:fakePool(),enabled:true,schemaVerified:true,authorize:async()=>false});
  await assert.rejects(()=>store.append({tenantId:7,customerId:'c1',conversationId:'conv1',turnId:'t1',role:'user',content:'hello',actor}),e=>e.code==='CONVERSATION_ACCESS_DENIED');
 });
 test('stores redacted user and assistant turns with idempotent duplicate handling',async()=>{
- const pool=fakePool();const store=createSbcAiConversationStore({pool,enabled:true,authorize:async()=>true});
+ const pool=fakePool();const store=createSbcAiConversationStore({pool,enabled:true,schemaVerified:true,authorize:async()=>true});
  const input={tenantId:7,customerId:'c1',conversationId:'conv1',turnId:'t1',role:'user',content:'Email me at owner@example.com, call 305-555-0199',actor};
  const first=await store.append(input);const duplicate=await store.append(input);
  assert.equal(first.status,'stored');assert.equal(duplicate.status,'already_stored');
@@ -39,7 +39,7 @@ test('stores redacted user and assistant turns with idempotent duplicate handlin
  assert.equal(pool.rows.length,2);
 });
 test('rejects an idempotency collision with different message content',async()=>{
- const store=createSbcAiConversationStore({pool:fakePool(),enabled:true,authorize:async()=>true});
+ const store=createSbcAiConversationStore({pool:fakePool(),enabled:true,schemaVerified:true,authorize:async()=>true});
  const input={tenantId:7,customerId:'c1',conversationId:'conv1',turnId:'t1',role:'user',content:'first',actor};
  await store.append(input);
  await assert.rejects(()=>store.append({...input,content:'different'}),e=>e.code==='CONVERSATION_IDEMPOTENCY_CONFLICT');
