@@ -26,7 +26,7 @@ function createSbcAiAccountManagerService(config={}){
   openai:adapters.createOpenAIAdapter({...common,apiKey:openaiKey}),
   anthropic:adapters.createAnthropicAdapter({...common,apiKey:anthropicKey})
  });
- const preferredModel=config.preferredModel||(openaiKey?'gpt-6.1-terra':'claude-sonnet-5-6');
+ const preferredModel=config.preferredModel||env.SBC_AI_PREFERRED_MODEL||(openaiKey?'gpt-6.1-terra':'claude-sonnet-5-6');
  let selectedRoute=null;
  try{selectedRoute=router.routeTask({taskType:'account_manager_conversation',preferredModel});}
  catch(_){reason=reason||'configured_model_not_approved';}
