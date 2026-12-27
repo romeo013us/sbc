@@ -13,7 +13,64 @@
   const heading=el('h2','AI Human Review Center');const intro=el('p','Review AI recommendations before any separately controlled customer or business action. Approval does not execute calls, payments, checkout, or fulfillment.');
   const status=el('p','Checking review service…');status.className='sbc-hr-status';status.setAttribute('aria-live','polite');
   const actions=el('div');actions.className='sbc-hr-actions';const filter=el('select');filter.setAttribute('aria-label','Review queue status');[['pending','Pending'],['approved','Approved'],['rejected','Rejected'],['needs_information','Needs information'],['expired','Expired']].forEach(([value,label])=>{const option=el('option',label);option.value=value;filter.append(option);});const refresh=btn('Refresh queue',load);const plan=btn('Prepare automation items for review',planAutomation);actions.append(filter,refresh,plan);
-  const list=el('div');list.setAttribute('aria-live','polite');panel.append(heading,intro,status,actions,list);home.prepend(panel);
+  const list=el('div');list.setAttribute('aria-live','polite');
+  const discovery=el('section');discovery.className='sbc-hr-item';discovery.append(el('strong','Verified customer discovery'));
+  discovery.append(el('p','Load a customer’s existing CRM inquiries, review the recorded wording, and explicitly confirm which business needs the customer stated. Only verified inquiries can be used.'));
+  const customerInput=el('input');customerInput.type='text';customerInput.maxLength=100;customerInput.placeholder='CRM customer ID';customerInput.setAttribute('aria-label','CRM customer ID');
+  const inquiryLoad=btn('Load CRM inquiries',loadInquiries);const inquiryStatus=el('p','No customer loaded.');inquiryStatus.setAttribute('aria-live','polite');
+  const inquiryList=el('div');const needsList=el('div');
+  const discoveryActions=el('div');discoveryActions.className='sbc-hr-actions';discoveryActions.append(customerInput,inquiryLoad);
+  discovery.append(discoveryActions,inquiryStatus,inquiryList,el('strong','Currently confirmed needs'),needsList);
+  panel.append(heading,intro,status,actions,discovery,list);home.prepend(panel);
+  let discoveryBusy=false;
+  const needCatalog=[
+   ['single_page_web_presence','One-page website / web presence'],
+   ['multi_page_web_presence','Multi-page website'],
+   ['google_business_profile_visibility','Google Business Profile visibility'],
+   ['custom_workflow_or_integration','Custom workflow or integration'],
+   ['social_profile_setup','Social profile setup']
+  ];
+  const newId=()=>window.crypto?.randomUUID?window.crypto.randomUUID():'need-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);
+  async function loadInquiries(){
+   if(discoveryBusy)return;const customerId=customerInput.value.trim();if(!customerId){inquiryStatus.textContent='Enter a CRM customer ID first.';return;}
+   discoveryBusy=true;inquiryLoad.disabled=true;inquiryStatus.textContent='Loading verified CRM inquiries…';inquiryList.replaceChildren();needsList.replaceChildren();
+   try{
+    const data=await request('/api/ai/account-manager/customer-inquiries?customerId='+encodeURIComponent(customerId));
+    inquiryStatus.textContent=(data.businessName||'Customer '+customerId)+' · '+data.inquiries.length+' CRM inquiry record(s). Review each inquiry before confirming needs.';
+    if(!data.inquiries.length)inquiryList.append(el('p','No CRM inquiries are available for this customer.'));
+    for(const inquiry of data.inquiries){
+     const card=el('article');card.className='sbc-hr-item';card.append(el('strong','Inquiry '+esc(inquiry.id)),el('p','Service: '+esc(inquiry.serviceSlug||'Not recorded')+' · Intent: '+esc(inquiry.intent||'Not recorded')+' · Status: '+esc(inquiry.status||'Not recorded')),el('p',esc(inquiry.message||'No inquiry text available.')));
+     if(inquiry.contactVerified!==true){card.append(el('p','Not eligible: CRM inquiry contact verification is missing.'));inquiryList.append(card);continue;}
+     const picks=el('div');picks.className='sbc-hr-actions';const selected=[];
+     for(const [code,label] of needCatalog){const wrap=el('label');const check=el('input');check.type='checkbox';check.value=code;check.addEventListener('change',()=>{if(check.checked)selected.push(code);else{const at=selected.indexOf(code);if(at>=0)selected.splice(at,1);}});wrap.append(check,document.createTextNode(' '+label));picks.append(wrap);}
+     const confirm=btn('Confirm selected customer needs',async()=>{
+      if(!selected.length){inquiryStatus.textContent='Select at least one need that the inquiry explicitly supports.';return;}
+      if(!window.confirm('Confirm that this CRM inquiry supports the selected customer need(s)?'))return;
+      confirm.disabled=true;
+      try{await request('/api/ai/account-manager/confirm-customer-needs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({customerId,inquiryId:inquiry.id,needCodes:[...selected],idempotencyKey:newId()})});inquiryStatus.textContent='Customer need confirmation recorded. Refreshing active needs…';await loadNeeds(customerId);}
+      catch(error){inquiryStatus.textContent='Confirmation not recorded: '+error.message+'.';}
+      finally{confirm.disabled=false;}
+     });
+     card.append(picks,confirm);inquiryList.append(card);
+    }
+    await loadNeeds(customerId);
+   }catch(error){inquiryStatus.textContent='CRM inquiry lookup unavailable: '+error.message+'. No change was made.';}
+   finally{discoveryBusy=false;inquiryLoad.disabled=false;}
+  }
+  async function loadNeeds(customerId){
+   needsList.replaceChildren();
+   try{const data=await request('/api/ai/account-manager/customer-needs?customerId='+encodeURIComponent(customerId));
+    if(!data.items?.length){needsList.append(el('p','No active owner-confirmed needs.'));return;}
+    for(const item of data.items){const row=el('div');row.className='sbc-hr-item';row.append(el('p',esc(item.needCode)+' · Evidence: '+esc(item.evidenceSummary)),el('p','CRM source: '+esc(item.sourceRef)+' · Confirmed: '+esc(item.confirmedAt||'Not recorded')));
+     row.append(btn('Revoke confirmation',async()=>{
+      const reason=window.prompt('Why should this customer need confirmation be revoked?');if(!reason?.trim())return;
+      if(!window.confirm('Record an auditable revocation?'))return;
+      try{await request('/api/ai/account-manager/revoke-customer-needs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({customerId,sourceRef:item.sourceRef,reason:reason.trim(),needCodes:[item.needCode],idempotencyKey:newId()})});await loadNeeds(customerId);inquiryStatus.textContent='Need confirmation revoked. The specialist engine will no longer treat it as active.';}
+      catch(error){inquiryStatus.textContent='Revocation not recorded: '+error.message+'.';}
+     }));needsList.append(row);
+    }
+   }catch(error){needsList.append(el('p','Active need records unavailable: '+error.message+'.'));}
+  }
   let busy=false,selectedStatus='pending';filter.addEventListener('change',()=>{selectedStatus=filter.value;load();});
   async function load(){if(busy||!panel.isConnected)return;busy=true;refresh.disabled=true;plan.disabled=true;filter.disabled=true;status.textContent='Loading owner review queue…';list.replaceChildren();
    try{const state=await request('/api/ai/human-review/status');if(!state.enabled){status.textContent='Review storage is not activated. Database migration and schema verification are still required.';return;}
