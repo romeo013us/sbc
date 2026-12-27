@@ -64,6 +64,36 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    return res.status(503).json({ok:false,error:'AI_SPECIALIST_RECOMMENDATION_FAILED',code});
   }
  }
+ async function confirmCustomerNeeds(req,res){
+  const context=getRuntimeContext()||{};
+  if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
+  const store=context.customerNeedEvidenceStore;
+  if(!store||store.enabled!==true||typeof store.confirm!=='function')return res.status(503).json({ok:false,error:'CUSTOMER_NEED_EVIDENCE_STORE_NOT_READY'});
+  const customerId=typeof req.body?.customerId==='string'?req.body.customerId.trim():'';
+  const inquiryId=typeof req.body?.inquiryId==='string'?req.body.inquiryId.trim():'';
+  const idempotencyKey=typeof req.body?.idempotencyKey==='string'?req.body.idempotencyKey.trim():'';
+  const needCodes=req.body?.needCodes;
+  if(!customerId||customerId.length>100||!inquiryId||inquiryId.length>80||!idempotencyKey||idempotencyKey.length>190||!Array.isArray(needCodes))return res.status(400).json({ok:false,error:'CUSTOMER_INQUIRY_NEEDS_AND_IDEMPOTENCY_REQUIRED'});
+  const tenantId=Number(req.tenantId);
+  if(!Number.isSafeInteger(tenantId)||tenantId<1)return res.status(403).json({ok:false,error:'VERIFIED_TENANT_CONTEXT_REQUIRED'});
+  if(typeof loadCustomerContext!=='function')return res.status(503).json({ok:false,error:'CRM_CONTEXT_READER_UNAVAILABLE'});
+  let crm;
+  try{crm=loadCustomerContext(req,customerId);}
+  catch(error){const status=Number.isInteger(error?.status)?error.status:503;return res.status(status).json({ok:false,error:status===404?'CRM_ACCOUNT_NOT_FOUND':status===403?'CRM_ACCESS_DENIED':'CRM_CONTEXT_UNAVAILABLE'});}
+  if(!crm||String(crm.customerId||'')!==customerId)return res.status(404).json({ok:false,error:'CRM_ACCOUNT_NOT_FOUND'});
+  const inquiry=(Array.isArray(crm.inquiries)?crm.inquiries:[]).find(item=>item.id===inquiryId);
+  if(!inquiry||!inquiry.message||inquiry.contactVerified!==true)return res.status(404).json({ok:false,error:'VERIFIED_CUSTOMER_INQUIRY_NOT_FOUND'});
+  try{
+   const result=await store.confirm({tenantId,customerId,actor:req.user,sourceRef:inquiry.id,sourceType:'crm_inquiry',
+    evidenceSummary:inquiry.message,needCodes,idempotencyKey});
+   res.setHeader('Cache-Control','no-store');
+   return res.json({ok:true,...result});
+  }catch(error){
+   const code=String(error?.code||'CUSTOMER_NEED_CONFIRMATION_FAILED').slice(0,80);
+   console.error('[SBC_AI_CUSTOMER_NEEDS] confirmation failed:',code);
+   return res.status(400).json({ok:false,error:'CUSTOMER_NEED_CONFIRMATION_FAILED',code});
+  }
+ }
  function status(req,res){
   const context=getRuntimeContext()||{};
   if(context.readOnly===true||context.writerLeaseReady!==true){
@@ -117,7 +147,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_EXECUTION_FAILED',code});
   }
  }
- return Object.freeze({status,shadow,benchmark,recommendSpecialists});
+ return Object.freeze({status,shadow,benchmark,recommendSpecialists,confirmCustomerNeeds});
 }
 function registerSbcAiAccountManagerRoutes(app,dependencies){
  if(!app||typeof app.get!=='function'||typeof app.post!=='function')throw new TypeError('Express-compatible app is required');
@@ -127,6 +157,7 @@ function registerSbcAiAccountManagerRoutes(app,dependencies){
  app.post('/api/ai/account-manager/shadow',dependencies.auth,dependencies.ownerOnly,handlers.shadow);
  app.post('/api/ai/account-manager/benchmark',dependencies.auth,dependencies.ownerOnly,handlers.benchmark);
  app.post('/api/ai/account-manager/specialist-recommendation',dependencies.auth,dependencies.ownerOnly,handlers.recommendSpecialists);
+ app.post('/api/ai/account-manager/confirm-customer-needs',dependencies.auth,dependencies.ownerOnly,handlers.confirmCustomerNeeds);
  return handlers;
 }
 module.exports=Object.freeze({VERSION,createHandlers,registerSbcAiAccountManagerRoutes});
