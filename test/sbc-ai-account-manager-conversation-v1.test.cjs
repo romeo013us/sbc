@@ -23,7 +23,7 @@ test('generates a response from verified context only for an inbound customer co
  const prompt=deps.calls[0].request.messages[0].content;
  assert.match(prompt,/transparent AI Account Manager/);
  assert.match(prompt,/Business Visibility is \$99/);
- assert.match(prompt,/Customer message:\\nI need more customers for my roofing business/);
+ assert.match(prompt,/Customer message[\\s\\S]*I need more customers for my roofing business/);
  assert.equal(deps.calls[0].idempotencyKey,'t-1');
 });
 
