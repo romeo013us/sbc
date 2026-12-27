@@ -9,7 +9,7 @@ test('research execution is disabled by default and performs no provider work',(
  assert.equal(adapter.execute,undefined);
 });
 test('does not enable research providers from configuration flags without an owner execution gate',()=>{
- const adapter=research.createResearchAdapter({enabled:true,approved:true,executionGate:async()=>({enabled:true,approved:true}),provider:{search:async()=>({observations:[]})}});
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,provider:{search:async()=>({observations:[]})}});
  assert.equal(adapter.enabled,false);assert.equal(adapter.execute,undefined);
 });
 test('normalizes a business identity without inventing missing fields',()=>{
@@ -96,7 +96,7 @@ test('sends only the minimum business research fields to the approved provider',
 });
 test('caps the number of observations accepted from an approved provider',async()=>{
  const observations=Array.from({length:5},(_,i)=>({claim:'Fact '+i,url:'https://miamitile.example/'+i,observedAt:'2026-12-27T11:00:00Z',sourceType:'website',identityMatch:'high'}));
- const adapter=research.createResearchAdapter({enabled:true,approved:true,maxObservations:2,provider:{search:async()=>({observations})}});
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,maxObservations:2,executionGate:async()=>({enabled:true,approved:true}),provider:{search:async()=>({observations})}});
  const brief=await adapter.execute({prospect:{businessName:'Miami Tile'},now:'2026-12-27T12:00:00Z'});
  assert.equal(brief.verifiedFacts.length,2);
 });
