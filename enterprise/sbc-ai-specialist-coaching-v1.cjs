@@ -80,10 +80,10 @@ function buildCoachingPlan(input={}){
  const assignments=[];let insufficientSampleCount=0;
  for(const group of groups.values()){
   const criticalFailureCount=group.criticalFailures.length;
-  if(group.observations.length<minimumSampleSize&&!criticalFailureCount){insufficientSampleCount++;continue;}
   const average=group.observations.length?Number((group.observations.reduce((sum,x)=>sum+x.score,0)/group.observations.length).toFixed(3)):null;
   const critical=criticalFailureCount>0;
   if(!critical&&average>=4)continue;
+  if(group.observations.length<minimumSampleSize&&!critical){insufficientSampleCount++;continue;}
   const agent=registry.getAgent(group.specialistId);
   const severity=critical?'critical':average<2.5?'high':average<3.5?'elevated':'focused';
   assignments.push(Object.freeze({
