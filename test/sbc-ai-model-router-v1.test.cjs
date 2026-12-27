@@ -10,3 +10,18 @@ test('blocks spend that would cross the hard one-hundred-dollar weekly ceiling',
 test('rejects negative, missing, or non-finite token and spend inputs',()=>{assert.throws(()=>router.estimateTextCost({model:'gpt-6-luna',inputTokens:-1,outputTokens:1}),/non-negative integers/);assert.throws(()=>router.checkBudget({weekToDateUsd:NaN,estimatedUsd:1}),/finite non-negative/);});
 test('does not route autonomous voice calls through the text model router',()=>{assert.throws(()=>router.routeTask({taskType:'live_voice_call'}),/separate realtime voice budget and adapter/);});
 test('reports provider independence and keeps paid execution disabled by default',()=>{assert.equal(router.PROVIDERS.length,2);assert.equal(router.EXECUTION.enabledByDefault,false);assert.equal(router.BUDGET.weeklyUsdCap,100);});
+
+test('routes model calls through the shared spend ledger before provider execution',async()=>{
+ const calls=[];const ledger={async reserve(x){calls.push('reserve');return{id:'r'};},async commitUsage(x){calls.push('commit');return{id:'evt'};},async release(x){calls.push('release');}};
+ const providers={openai:{async execute(input){calls.push('provider');return{output:{text:'hello'},actualCostUsd:0.01,providerEventId:'evt-1'};}}};
+ const result=await router.executeRoutedTask({taskType:'account_manager_conversation',providers,ledger,idempotencyKey:'conversation-1',maxChargeUsd:0.10,request:{messages:[]}});
+ assert.equal(result.route.model,'gpt-6.1-terra');assert.equal(result.output.text,'hello');assert.deepEqual(calls,['reserve','provider','commit']);
+});
+test('blocks model calls when the persistent shared ledger is unavailable',async()=>{
+ let called=false;const providers={openai:{async execute(){called=true;return{output:'x',actualCostUsd:0,providerEventId:'e'};}}};
+ await assert.rejects(()=>router.executeRoutedTask({taskType:'crm_summary',providers,idempotencyKey:'x',maxChargeUsd:0.1,request:{}}),/shared spend ledger/);
+ assert.equal(called,false);
+});
+test('keeps voice outside the text model router and shared text execution path',async()=>{
+ await assert.rejects(()=>router.executeRoutedTask({taskType:'live_voice_call',ledger:{},providers:{}}),/separate realtime voice budget/);
+});
