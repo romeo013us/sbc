@@ -62,12 +62,19 @@ function createSbcAiAccountManagerService(config={}){
    const turnId=String(input.turnId||input.idempotencyKey||'').slice(0,128);
    if(!turnId)throw Object.assign(new Error('Conversation turn ID is required'),{code:'CONVERSATION_SCOPE_REQUIRED'});
    const history=await conversationStore.history({...scoped,limit:20});
-   const priorHistory=Array.isArray(history)?history.slice():[];
-   const last=priorHistory[priorHistory.length-1];
-   if(last&&last.role==='user'&&last.content===input.message)priorHistory.pop();
-   await conversationStore.append({...scoped,turnId,role:'user',content:input.message});
-   effectiveInput={...input,conversationHistory:priorHistory};
-   memoryState='loaded';
+    const storedHistory=Array.isArray(history)?history.slice():[];
+    const currentTurn=storedHistory.filter(item=>item&&String(item.turnId||'')===turnId);
+    const completedAssistant=[...currentTurn].reverse().find(item=>item.role==='assistant'&&typeof item.content==='string'&&item.content.trim());
+    const turn=runtime.prepareTurn(input);
+    const replayableChannel=['chat','inbound_chat','website_chat'].includes(input.channel||'chat');
+    if(turn.control==='normal'&&replayableChannel&&completedAssistant){
+     return Object.freeze({status:'shadow_only',control:'normal',language:turn.language,response:completedAssistant.content,
+      deliveryAuthorized:false,conversationMemory:'saved',replayed:true});
+    }
+    const priorHistory=storedHistory.filter(item=>!item||String(item.turnId||'')!==turnId);
+    await conversationStore.append({...scoped,turnId,role:'user',content:input.message});
+    effectiveInput={...input,conversationHistory:priorHistory};
+    memoryState='loaded';
   }
   const result=await runtime.createConversationResponse(effectiveInput,{knowledgeBase,ledger,providers,executionGate:ownerExecutionGate,executeRoutedTask});
   if(memoryState==='loaded'&&result.response){
