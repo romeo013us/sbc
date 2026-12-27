@@ -14,7 +14,7 @@ test('reports provider independence and keeps paid execution disabled by default
 test('routes model calls through the shared spend ledger before provider execution',async()=>{
  const calls=[];const ledger={async reserve(x){calls.push('reserve');return{id:'r'};},async commitUsage(x){calls.push('commit');return{id:'evt'};},async release(x){calls.push('release');},async freezeReservation(x){calls.push('freeze');}};
  const providers={openai:{async execute(input){calls.push('provider');return{output:{text:'hello'},actualCostUsd:0.01,providerEventId:'evt-1'};}}};
- const result=await router.executeRoutedTask({taskType:'account_manager_conversation',providers,ledger,idempotencyKey:'conversation-1',maxChargeUsd:0.10,request:{messages:[]}});
+ const result=await router.executeRoutedTask({taskType:'account_manager_conversation',providers,ledger,executionGate:async()=>({enabled:true,approved:true}),idempotencyKey:'conversation-1',maxChargeUsd:0.10,request:{messages:[]}});
  assert.equal(result.route.model,'gpt-6.1-terra');assert.equal(result.output.text,'hello');assert.deepEqual(calls,['reserve','provider','commit']);
 });
 test('blocks model calls when the persistent shared ledger is unavailable',async()=>{
@@ -31,4 +31,14 @@ test('Anthropic catalog uses the currently active Sonnet model ID',()=>{
  assert.equal(router.MODELS['claude-sonnet-5-6'].inputPerMillion,2);
  assert.equal(router.MODELS['claude-sonnet-5-6'].outputPerMillion,10);
  assert.equal(Object.hasOwn(router.MODELS,'claude-sonnet-5-5'),false);
+});
+
+test('blocks model provider calls unless an explicit owner execution gate approves them',async()=>{
+ let called=false;
+ const ledger={async reserve(){return{id:'r'};},async commitUsage(){return{id:'evt'};},async release(){},async freezeReservation(){}};
+ const providers={openai:{async execute(){called=true;return{output:'x',actualCostUsd:0,providerEventId:'evt'};}}};
+ await assert.rejects(()=>router.executeRoutedTask({taskType:'crm_summary',providers,ledger,idempotencyKey:'x',maxChargeUsd:0.1,request:{}}),/explicit owner execution approval/);
+ assert.equal(called,false);
+ await assert.rejects(()=>router.executeRoutedTask({taskType:'crm_summary',providers,ledger,executionGate:async()=>({enabled:true,approved:false}),idempotencyKey:'x2',maxChargeUsd:0.1,request:{}}),/explicit owner execution approval/);
+ assert.equal(called,false);
 });
