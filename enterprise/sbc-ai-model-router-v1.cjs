@@ -51,6 +51,9 @@ function checkBudget(input){
 async function executeRoutedTask(input){
  if(!input||typeof input!=='object')throw new TypeError('routed task input is required');
  const route=routeTask({taskType:input.taskType,preferredModel:input.preferredModel});
+ if(typeof input.executionGate!=='function')throw new Error('AI model execution requires explicit owner execution approval');
+ const decision=await input.executionGate(Object.freeze({taskType:route.taskType,model:route.model,provider:route.provider}));
+ if(!decision||decision.enabled!==true||decision.approved!==true)throw new Error('AI model execution requires explicit owner execution approval');
  const adapter=input.providers&&input.providers[route.provider];
  if(!adapter||typeof adapter.execute!=='function')throw new Error('approved provider adapter is unavailable');
  const {executeWithSpendLedger}=require('./sbc-ai-spend-execution-v1.cjs');
