@@ -32,7 +32,7 @@ The specialist recommendation handoff converts a structured, untrusted model dra
 - Every queued item requires human review.
 - Execution, external actions, customer contact, checkout, payment, and fulfillment release remain false.
 - The Human Review Center store must be enabled and schema-verified independently. It remains disabled by default until staging validation.
-- The specialist recommendation service is exposed internally through the Account Manager service as `recommendSpecialists`, but remains separately disabled by default. Its model preference is independently configurable and defaults to a balanced model rather than inheriting a more expensive Account Manager model. No provider credentials or live paid model execution are configured by this code change.
+- The specialist recommendation service is exposed internally through the Account Manager service as `recommendSpecialists`, but remains separately disabled by default. It is not mounted as a customer-facing or owner HTTP endpoint yet: the current CRM projection does not expose a canonical, structured customer-confirmed-needs field, so a route must not accept caller-supplied need codes as proof. Its model preference is independently configurable and defaults to a balanced model rather than inheriting a more expensive Account Manager model. No provider credentials or live paid model execution are configured by this code change.
 - Provider calls require explicit service enablement, verified spend-ledger schema, a server owner execution approval, and the shared weekly budget gate.
 - No outbound calling or customer messaging is enabled by this handoff.
 - The shared AI spend ledger remains subject to the $100/week hard cap and owner approval gates.
