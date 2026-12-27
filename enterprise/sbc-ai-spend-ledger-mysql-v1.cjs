@@ -1,0 +1,41 @@
+'use strict';
+function unwrap(result){return Array.isArray(result)?result[0]:result;}
+function makeRepositoryError(code,message){return Object.assign(new Error(message),{code});}
+function createMysqlSpendLedgerRepository(pool){
+ if(!pool||typeof pool.getConnection!=='function'||typeof pool.execute!=='function')throw new TypeError('mysql2-compatible pool is required');
+ async function queryOne(executor,sql,params=[]){const rows=unwrap(await executor.execute(sql,params));return Array.isArray(rows)?(rows[0]||null):null;}
+ async function transaction(fn){
+  const conn=await pool.getConnection();let began=false;
+  try{
+   await conn.beginTransaction();began=true;
+   const tx={
+    async lockWeek(weekStart){
+     await conn.execute('INSERT IGNORE INTO sbc_ai_spend_weeks (week_start, committed_usd, reserved_usd, frozen) VALUES (?, 0, 0, 0)',[weekStart]);
+     const row=await queryOne(conn,'SELECT week_start AS weekStart, committed_usd AS committedUsd, reserved_usd AS reservedUsd, frozen FROM sbc_ai_spend_weeks WHERE week_start = ? FOR UPDATE',[weekStart]);
+     if(!row)throw makeRepositoryError('SBC_AI_LEDGER_ROW_MISSING','Weekly ledger row could not be locked');
+     return {...row,frozen:Boolean(row.frozen),committedUsd:Number(row.committedUsd),reservedUsd:Number(row.reservedUsd)};
+    },
+    async getReservation(id){const r=await queryOne(conn,'SELECT reservation_id AS id, idempotency_key AS idempotencyKey, provider, category, week_start AS weekStart, max_charge_usd AS maxChargeUsd, status, actual_cost_usd AS actualCostUsd, provider_event_id AS providerEventId FROM sbc_ai_spend_reservations WHERE reservation_id = ? FOR UPDATE',[id]);return r?{...r,maxChargeUsd:Number(r.maxChargeUsd),actualCostUsd:r.actualCostUsd===null?null:Number(r.actualCostUsd)}:null;},
+    async getReservationByIdempotency(k){const r=await queryOne(conn,'SELECT reservation_id AS id, idempotency_key AS idempotencyKey, provider, category, week_start AS weekStart, max_charge_usd AS maxChargeUsd, status, actual_cost_usd AS actualCostUsd, provider_event_id AS providerEventId FROM sbc_ai_spend_reservations WHERE idempotency_key = ? FOR UPDATE',[k]);return r?{...r,maxChargeUsd:Number(r.maxChargeUsd),actualCostUsd:r.actualCostUsd===null?null:Number(r.actualCostUsd)}:null;},
+    async insertReservation(r){await conn.execute('INSERT INTO sbc_ai_spend_reservations (reservation_id,idempotency_key,provider,category,week_start,max_charge_usd,status,created_at) VALUES (?,?,?,?,?,?,?,?)',[r.id,r.idempotencyKey,r.provider,r.category,r.weekStart,r.maxChargeUsd,r.status,r.createdAt]);await conn.execute('UPDATE sbc_ai_spend_weeks SET reserved_usd = reserved_usd + ?, updated_at = CURRENT_TIMESTAMP(3) WHERE week_start = ?',[r.maxChargeUsd,r.weekStart]);},
+    async getUsageEvent(k){const e=await queryOne(conn,'SELECT event_id AS id, idempotency_key AS idempotencyKey, provider, category, week_start AS weekStart, reservation_id AS reservationId, provider_event_id AS providerEventId, actual_cost_usd AS actualCostUsd, occurred_at AS occurredAt, status FROM sbc_ai_spend_events WHERE idempotency_key = ? FOR UPDATE',[k]);return e?{...e,actualCostUsd:Number(e.actualCostUsd)}:null;},
+    async insertUsageEvent(e){await conn.execute('INSERT INTO sbc_ai_spend_events (event_id,idempotency_key,provider,category,week_start,reservation_id,provider_event_id,actual_cost_usd,occurred_at,status) VALUES (?,?,?,?,?,?,?,?,?,?)',[e.id,e.idempotencyKey,e.provider,e.category,e.weekStart,e.reservationId,e.providerEventId,e.actualCostUsd,e.occurredAt,e.status]);},
+    async updateReservation(id,p){await conn.execute('UPDATE sbc_ai_spend_reservations SET status=?, actual_cost_usd=?, provider_event_id=?, release_reason=?, completed_at=? WHERE reservation_id=?',[p.status,p.actualCostUsd??null,p.providerEventId??null,p.releaseReason??null,p.completedAt??null,id]);},
+    async applyUsageToWeek(week,reservedAmount,actualAmount){const [result]=await conn.execute('UPDATE sbc_ai_spend_weeks SET reserved_usd=reserved_usd-?, committed_usd=committed_usd+?, updated_at=CURRENT_TIMESTAMP(3) WHERE week_start=? AND reserved_usd >= ?',[reservedAmount,actualAmount,week,reservedAmount]);if(result.affectedRows!==1)throw makeRepositoryError('SBC_AI_LEDGER_INVARIANT','Weekly reservation balance would become negative');},
+    async releaseWeekReservation(week,amount){const [result]=await conn.execute('UPDATE sbc_ai_spend_weeks SET reserved_usd=reserved_usd-?, updated_at=CURRENT_TIMESTAMP(3) WHERE week_start=? AND reserved_usd >= ?',[amount,week,amount]);if(result.affectedRows!==1)throw makeRepositoryError('SBC_AI_LEDGER_INVARIANT','Weekly reservation balance would become negative');},
+    async markWeekFrozen(week){await conn.execute('UPDATE sbc_ai_spend_weeks SET frozen=1, updated_at=CURRENT_TIMESTAMP(3) WHERE week_start=?',[week]);}
+   };
+   const value=await fn(tx);await conn.commit();began=false;return value;
+  }catch(e){if(began){try{await conn.rollback();}catch(_){}}throw e;}
+  finally{try{conn.release();}catch(_){}}
+ }
+ async function getReservationByIdempotency(k){const r=await queryOne(pool,'SELECT reservation_id AS id,idempotency_key AS idempotencyKey,provider,category,week_start AS weekStart,max_charge_usd AS maxChargeUsd,status,actual_cost_usd AS actualCostUsd,provider_event_id AS providerEventId FROM sbc_ai_spend_reservations WHERE idempotency_key=?',[k]);return r?{...r,maxChargeUsd:Number(r.maxChargeUsd),actualCostUsd:r.actualCostUsd===null?null:Number(r.actualCostUsd)}:null;}
+ async function getWeek(weekStart){
+  const row=await queryOne(pool,'SELECT week_start AS weekStart,committed_usd AS committedUsd,reserved_usd AS reservedUsd,frozen FROM sbc_ai_spend_weeks WHERE week_start=?',[weekStart]);
+  const rows=unwrap(await pool.execute("SELECT category, SUM(actual_cost_usd) AS total_usd FROM sbc_ai_spend_events WHERE week_start=? AND status='committed' GROUP BY category",[weekStart]));
+  const categories={};for(const x of rows||[])categories[x.category]=Number(x.total_usd);
+  return row?{...row,committedUsd:Number(row.committedUsd),reservedUsd:Number(row.reservedUsd),frozen:Boolean(row.frozen),categories}:{weekStart,committedUsd:0,reservedUsd:0,frozen:false,categories};
+ }
+ return Object.freeze({transaction,getReservationByIdempotency,getWeek});
+}
+module.exports=Object.freeze({createMysqlSpendLedgerRepository});
