@@ -58,7 +58,7 @@ function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,au
   const requestHash=crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
   return transaction(async db=>{
    try{
-    const [result]=await db.execute('INSERT INTO sbc_ai_human_reviews (tenant_id,customer_id,idempotency_key,request_hash,status,task_type,source_ref,title,recommendation,rationale,risk,missing_information,evidence,proposed_plan,expires_at,created_at,updated_at) VALUES (?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP(3),CURRENT_TIMESTAMP(3))',
+    const [result]=await db.execute("INSERT INTO sbc_ai_human_reviews (tenant_id,customer_id,idempotency_key,request_hash,status,task_type,source_ref,title,recommendation,rationale,risk,missing_information,evidence,proposed_plan,expires_at,created_at,updated_at) VALUES (?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP(3),CURRENT_TIMESTAMP(3))",
      [scope.tenantId,scope.customerId,data.idempotencyKey,requestHash,data.taskType,data.sourceRef,data.title,data.recommendation,data.rationale,data.risk,JSON.stringify(data.missingInformation),JSON.stringify(data.evidence),JSON.stringify(data.proposedPlan),data.expiresAt]);
     return Object.freeze({status:'submitted',reviewId:String(result.insertId),reviewStatus:'pending'});
    }catch(error){
