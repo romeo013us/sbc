@@ -103,7 +103,7 @@ test('coordinates the right on-demand specialist sequence without executing sepa
  const deps=dependencies();
  const result=await runtime.createConversationResponse({message:'Can you help me with website hosting and SSL?',channel:'inbound_chat',turnId:'specialist-plan-1'},deps);
  assert.equal(result.specialistPlan.taskType,'solution_consulting');
- assert.deepEqual(result.specialistPlan.steps.map(step=>step.specialistId),['SOLUTION_ARCHITECT','VALUE_CONSULTANT','DEMONSTRATION','OBJECTION_RESOLUTION']);
+ assert.deepEqual(result.specialistPlan.steps.map(step=>step.specialistId),['COMPETITIVE_INTELLIGENCE','SOLUTION_ARCHITECT','VALUE_CONSULTANT','DEMONSTRATION','OBJECTION_RESOLUTION']);
  assert.equal(result.specialistPlan.executionEnabled,false);
  assert.equal(result.specialistPlan.externalActionsAuthorized,false);
  assert.match(deps.calls[0].request.system,/Coordinating specialist sequence/);
