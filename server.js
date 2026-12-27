@@ -3,6 +3,7 @@
 function __sbcRequireTenantId(value){const n=Number(value);if(!Number.isSafeInteger(n)||n<=0)throw Object.assign(new Error('TENANT_CONTEXT_REQUIRED'),{code:'TENANT_CONTEXT_REQUIRED',status:403});return n;}
 let mysqlPool = null;
 let sessionMysqlPool = null;
+let sbcAiSpendLedger = null;
 // SBC_V6528_RUNTIME_WRITER_LEASE: exclusive process-wide MySQL writer lease.
 const SBC_RUNTIME_WRITER_LOCK_NAME='sbc:runtime:writer:v1';
 let sbcWriterLeaseConn=null,sbcWriterLeaseConnectionId=null,sbcWriterLeaseReady=false,sbcWriterLeaseTimer=null;
@@ -1603,6 +1604,18 @@ async function initMysql(){
  }
 },5000);sbcWriterLeaseTimer.unref&&sbcWriterLeaseTimer.unref();}catch(e){sbcWriterLeaseReady=false;try{if(leaseCandidate)await leaseCandidate.end()}catch{}MYSQL_RECOVERY_REQUIRED=true;MYSQL_RECOVERY_EVALUATED=true;storageMode='mysql-recovery-required';console.error('[SBC_V6528_RUNTIME_WRITER_LEASE] writer lease unavailable; refusing startup mutations:',String(e&&e.message||e));try{await readRelational();}catch(readError){console.warn('[SBC_V6528_RUNTIME_WRITER_LEASE] read-only hydration unavailable:',String(readError&&readError.message||readError));}return true;}}
     console.log('[SBC_V6524_SINGLE_WRITER_PREVIEW] runtime role=writer; this Published runtime owns MySQL mutations.');
+    // SBC AI: one shared persistent spend ledger for every specialist/provider.
+    // The ledger is instantiated only after the exclusive writer lease; it performs no DDL.
+    try {
+      const {createRuntimeSpendLedger}=require('./enterprise/sbc-ai-spend-ledger-runtime-v1.cjs');
+      sbcAiSpendLedger=createRuntimeSpendLedger({pool:mysqlPool,writerLeaseReady:sbcWriterLeaseReady,readOnly:SBC_RUNTIME_READ_ONLY});
+      global.__SBC_AI_SPEND_LEDGER=sbcAiSpendLedger;
+      console.log('[SBC_AI_SPEND_LEDGER] shared writer-only ledger initialized; provider execution remains separately gated.');
+    } catch (spendLedgerError) {
+      sbcAiSpendLedger=null;
+      global.__SBC_AI_SPEND_LEDGER=null;
+      console.warn('[SBC_AI_SPEND_LEDGER] unavailable; AI provider execution must fail closed:',String(spendLedgerError?.message||spendLedgerError));
+    }
     // SBC_V6533_STARTUP_DDL_GATE: create a small auth-only pool before schema/recovery work begins. Login is separately gated until recovery evaluation completes.
     try {
       sessionMysqlPool = wrapMySQLPool(mysql.createPool({host:process.env.DB_HOST,user:process.env.DB_USER,password:process.env.DB_PASSWORD,database:process.env.DB_NAME,port:Number(process.env.DB_PORT||3306),waitForConnections:true,connectionLimit:2,maxIdle:2,idleTimeout:Math.max(20000,Math.min(60000,Number(process.env.SBC_SESSION_DB_IDLE_TIMEOUT_MS||30000))),queueLimit:10,enableKeepAlive:true,keepAliveInitialDelay:Number(process.env.SBC_DB_KEEPALIVE_INITIAL_DELAY_MS||10000),connectTimeout:Number(process.env.SBC_DB_CONNECT_TIMEOUT_MS||10000),charset:'utf8mb4'}), {attempts:2,metrics:{queries:0,retries:0,recycled:0,failures:0,active:0},onRetry:info=>console.warn('[SBC AUTH MYSQL] transient '+info.operation+' retry '+info.attempt+': '+(info.code||info.message))});
