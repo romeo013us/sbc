@@ -20,10 +20,10 @@ test('generates a response from verified context only for an inbound customer co
  assert.equal(result.deliveryAuthorized,false);
  assert.equal(result.response,'Thanks for explaining your business. What is your biggest priority right now?');
  assert.equal(deps.calls.length,1);
- const prompt=deps.calls[0].request.messages[0].content;
+ const prompt=deps.calls[0].request.system;
  assert.match(prompt,/transparent AI Account Manager/);
  assert.match(prompt,/Business Visibility is \$99/);
- assert.match(prompt,/Customer message[\\s\\S]*I need more customers for my roofing business/);
+ assert.equal(deps.calls[0].request.messages.at(-1).content,'I need more customers for my roofing business.');
  assert.equal(deps.calls[0].idempotencyKey,'t-1');
 });
 
@@ -51,10 +51,10 @@ test('requires verified knowledge retrieval and fails closed on missing knowledg
 test('preserves specialist handoff context alongside verified evidence',async()=>{
  const deps=dependencies();
  await runtime.createConversationResponse({message:'Can you help with my website hosting?',channel:'inbound_chat',turnId:'t-3',conversationHistory:[{role:'user',content:'My website is slow.'}]},deps);
- const prompt=deps.calls[0].request.messages[0].content;
+ const prompt=deps.calls[0].request.system;
  assert.match(prompt,/SOLUTION_ARCHITECT/);
  assert.match(prompt,/verified business facts/i);
- assert.match(prompt,/My website is slow/);
+ assert.ok(deps.calls[0].request.messages.some(m=>m.content==='My website is slow.'));
 });
 
 test('does not claim model response delivery or activate customer-facing sending',async()=>{
