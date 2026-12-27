@@ -58,7 +58,6 @@ test('route registration attaches authentication and owner authorization to all 
  assert.equal(routes[5][0],'GET');assert.equal(routes[5][1],'/api/ai/account-manager/customer-needs');assert.equal(routes[5][2],auth);assert.equal(routes[5][3],ownerOnly);
  assert.equal(routes[6][0],'GET');assert.equal(routes[6][1],'/api/ai/account-manager/customer-inquiries');assert.equal(routes[6][2],auth);assert.equal(routes[6][3],ownerOnly);
  assert.equal(routes[7][1],'/api/ai/account-manager/revoke-customer-needs');assert.equal(routes[7][2],auth);assert.equal(routes[7][3],ownerOnly);
- assert.equal(routes[6][1],'/api/ai/account-manager/revoke-customer-needs');assert.equal(routes[6][2],auth);assert.equal(routes[6][3],ownerOnly);
 });
 
 test('shadow route loads CRM context only through the injected server-side reader',async()=>{
