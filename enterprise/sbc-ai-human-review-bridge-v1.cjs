@@ -58,7 +58,7 @@ async function queueValidatedRecommendationForHumanReview({
  const allowedTasks=new Set(['prospect_research','first_conversation','solution_consulting','proposal_and_close','paid_customer_handoff','customer_growth']);
  if(!allowedTasks.has(taskType))throw fail('REVIEW_TASK_TYPE_INVALID','Unsupported specialist task type');
  const recommendation=recommendationValidator.validateRecommendation({candidate,evidence,confirmedNeeds,knowledgeBase,now});
- const risk=recommendation.confidence==='low'?'high':recommendation.risks.length?'medium':'low';
+ const risk=recommendation.confidence==='low'||recommendation.status==='manual_review'?'high':recommendation.risks.length||recommendation.missingInformation.length||recommendation.status!=='ready_for_human_review'?'medium':'low';
  const result=await reviewStore.submit({
   tenantId,customerId:verifiedCustomerId,actor,idempotencyKey:key,taskType,sourceRef:ref,
   title:'AI specialist recommendation: '+taskType.replace(/_/g,' '),
