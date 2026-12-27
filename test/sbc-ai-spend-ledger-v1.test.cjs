@@ -41,7 +41,7 @@ test('reserves estimated maximum against shared weekly cap',async()=>{
 test('blocks reservation when committed plus reserved spend would exceed cap',async()=>{
  const db=memoryRepository(),store=ledger.createSpendLedger({repository:db});
  await store.reserve({idempotencyKey:'one',provider:'openai',category:'model',maxChargeUsd:70,now:'2026-12-27T12:00:00Z'});
- await assert.rejects(()=>store.reserve({idempotencyKey:'two',provider:'search',category:'research',maxChargeUsd:30.01,now:'2026-12-27T12:00:00Z'}),{code:'SBC_AI_BUDGET_EXCEEDED'});
+ await assert.rejects(()=>store.reserve({idempotencyKey:'two',provider:'search',category:'search',maxChargeUsd:30.01,now:'2026-12-27T12:00:00Z'}),{code:'SBC_AI_BUDGET_EXCEEDED'});
 });
 test('idempotent reserve returns original reservation without reserving twice',async()=>{
  const db=memoryRepository(),store=ledger.createSpendLedger({repository:db});
@@ -76,27 +76,27 @@ test('rejects a provider event replayed with a different actual amount',async()=
 });
 test('freezes future spend if actual provider charge exceeds reserved maximum',async()=>{
  const store=ledger.createSpendLedger({repository:memoryRepository()});
- const r=await store.reserve({idempotencyKey:'call-1',provider:'search',category:'research',maxChargeUsd:2,now:'2026-12-27T12:00:00Z'});
+ const r=await store.reserve({idempotencyKey:'call-1',provider:'search',category:'search',maxChargeUsd:2,now:'2026-12-27T12:00:00Z'});
  await assert.rejects(()=>store.commitUsage({reservationId:r.id,providerEventId:'evt-1',actualCostUsd:2.5,now:'2026-12-27T12:01:00Z'}),{code:'SBC_AI_RESERVATION_OVERRUN'});
  assert.equal((await store.getWeek('2026-12-27T12:00:00Z')).frozen,true);
 });
 test('does not release or commit a reservation twice',async()=>{
  const store=ledger.createSpendLedger({repository:memoryRepository()});
- const r=await store.reserve({idempotencyKey:'call-1',provider:'search',category:'research',maxChargeUsd:2,now:'2026-12-27T12:00:00Z'});
+ const r=await store.reserve({idempotencyKey:'call-1',provider:'search',category:'search',maxChargeUsd:2,now:'2026-12-27T12:00:00Z'});
  await store.release({reservationId:r.id,reason:'provider_not_called'});
  await assert.rejects(()=>store.release({reservationId:r.id,reason:'again'}),{code:'SBC_AI_RESERVATION_NOT_OPEN'});
 });
 test('released reservation restores available budget',async()=>{
  const store=ledger.createSpendLedger({repository:memoryRepository()});
- const r=await store.reserve({idempotencyKey:'call-1',provider:'search',category:'research',maxChargeUsd:90,now:'2026-12-27T12:00:00Z'});
+ const r=await store.reserve({idempotencyKey:'call-1',provider:'search',category:'search',maxChargeUsd:90,now:'2026-12-27T12:00:00Z'});
  await store.release({reservationId:r.id,reason:'provider_not_called'});
  const w=await store.getWeek('2026-12-27T12:00:00Z');assert.equal(w.reservedUsd,0);assert.equal(w.availableUsd,100);
 });
 test('blocks all new reservations when week is frozen',async()=>{
  const db=memoryRepository(),store=ledger.createSpendLedger({repository:db});
- const r=await store.reserve({idempotencyKey:'call-1',provider:'search',category:'research',maxChargeUsd:2,now:'2026-12-27T12:00:00Z'});
+ const r=await store.reserve({idempotencyKey:'call-1',provider:'search',category:'search',maxChargeUsd:2,now:'2026-12-27T12:00:00Z'});
  await assert.rejects(()=>store.commitUsage({reservationId:r.id,providerEventId:'evt-1',actualCostUsd:3,now:'2026-12-27T12:01:00Z'}));
- await assert.rejects(()=>store.reserve({idempotencyKey:'call-2',provider:'search',category:'research',maxChargeUsd:1,now:'2026-12-27T12:02:00Z'}),{code:'SBC_AI_BUDGET_FROZEN'});
+ await assert.rejects(()=>store.reserve({idempotencyKey:'call-2',provider:'search',category:'search',maxChargeUsd:1,now:'2026-12-27T12:02:00Z'}),{code:'SBC_AI_BUDGET_FROZEN'});
 });
 test('returns category totals for model, search, voice, telephony and transcription',async()=>{
  const store=ledger.createSpendLedger({repository:memoryRepository()});
