@@ -31,3 +31,19 @@ test('review UI is owner-only, uses same-origin authenticated no-store requests,
   assert.match(source,/\\/api\\/ai\\/human-review\\/decision/);
  }
 });
+
+test('owner discovery UI confirms only selected needs from server-loaded verified CRM inquiries',()=>{
+ for(const dir of ['public','browser_public']){
+  const source=fs.readFileSync(path.join(root,dir,'sbc-ai-human-review-center-v1.js'),'utf8');
+  assert.match(source,/Verified customer discovery/);
+  assert.match(source,/\/api\/ai\/account-manager\/customer-inquiries/);
+  assert.match(source,/\/api\/ai\/account-manager\/confirm-customer-needs/);
+  assert.match(source,/\/api\/ai\/account-manager\/customer-needs/);
+  assert.match(source,/\/api\/ai\/account-manager\/revoke-customer-needs/);
+  assert.match(source,/inquiry\.contactVerified!==true/);
+  assert.match(source,/needCatalog/);
+  assert.match(source,/evidenceSummary:/); 
+  assert.match(source,/No change was made/);
+  assert.match(source,/Revoke confirmation/);
+ }
+});
