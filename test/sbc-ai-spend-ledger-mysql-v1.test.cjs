@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {createMysqlSpendLedgerRepository}=require('../enterprise/sbc-ai-spend-ledger-mysql-v1.cjs');
 function poolFixture(){
  const state={calls:[],begins:0,commits:0,rollbacks:0,releases:0};
- const connection={async beginTransaction(){state.begins++;},async commit(){state.commits++;},async rollback(){state.rollbacks++;},release(){state.releases++;},async execute(sql,args=[]){state.calls.push({sql,args});if(sql.startsWith('SELECT week_start AS weekStart'))return [[{weekStart:'2026-12-21',committedUsd:'2.5',reservedUsd:'1.5',frozen:0}],[]];if(sql.startsWith('SELECT reservation_id'))return [[],[]];if(sql.startsWith('SELECT event_id'))return [[],[]];return [{affectedRows:1},[]];}};
+ const connection={async beginTransaction(){state.begins++;},async commit(){state.commits++;},async rollback(){state.rollbacks++;},release(){state.releases++;},async execute(sql,args=[]){state.calls.push({sql,args});if(sql.startsWith('SELECT DATE_FORMAT'))return [[{weekStart:'2026-12-21',committedUsd:'2.5',reservedUsd:'1.5',frozen:0}],[]];if(sql.startsWith('SELECT reservation_id'))return [[],[]];if(sql.startsWith('SELECT event_id'))return [[],[]];return [{affectedRows:1},[]];}};
  const pool={async getConnection(){return connection;},async execute(sql,args=[]){state.calls.push({sql,args});if(sql.startsWith('SELECT DATE_FORMAT'))return [[{weekStart:'2026-12-21',committedUsd:'2.5',reservedUsd:'1.5',frozen:0}],[]];if(sql.startsWith('SELECT category'))return [[{category:'model',total_usd:'2.5'}],[]];return [[],[]];}};
  return{pool,state};
 }
