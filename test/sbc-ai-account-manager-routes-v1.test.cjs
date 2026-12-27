@@ -50,7 +50,7 @@ test('route registration attaches authentication and owner authorization to all 
  const routes=[];const app={get:(...args)=>routes.push(['GET',...args]),post:(...args)=>routes.push(['POST',...args])};
  const auth=()=>{},ownerOnly=()=>{};
  registerSbcAiAccountManagerRoutes(app,{auth,ownerOnly,getRuntimeContext:()=>({})});
- assert.equal(routes.length,8);assert.equal(routes[0][1],'/api/ai/account-manager/status');assert.equal(routes[0][2],auth);assert.equal(routes[0][3],ownerOnly);
+ assert.equal(routes.length,9);assert.equal(routes[0][1],'/api/ai/account-manager/status');assert.equal(routes[0][2],auth);assert.equal(routes[0][3],ownerOnly);
  assert.equal(routes[1][1],'/api/ai/account-manager/shadow');assert.equal(routes[1][2],auth);assert.equal(routes[1][3],ownerOnly);
  assert.equal(routes[2][1],'/api/ai/account-manager/benchmark');assert.equal(routes[2][2],auth);assert.equal(routes[2][3],ownerOnly);
  assert.equal(routes[3][1],'/api/ai/account-manager/specialist-recommendation');assert.equal(routes[3][2],auth);assert.equal(routes[3][3],ownerOnly);
@@ -58,6 +58,7 @@ test('route registration attaches authentication and owner authorization to all 
  assert.equal(routes[5][0],'GET');assert.equal(routes[5][1],'/api/ai/account-manager/customer-needs');assert.equal(routes[5][2],auth);assert.equal(routes[5][3],ownerOnly);
  assert.equal(routes[6][0],'GET');assert.equal(routes[6][1],'/api/ai/account-manager/customer-inquiries');assert.equal(routes[6][2],auth);assert.equal(routes[6][3],ownerOnly);
  assert.equal(routes[7][1],'/api/ai/account-manager/revoke-customer-needs');assert.equal(routes[7][2],auth);assert.equal(routes[7][3],ownerOnly);
+ assert.equal(routes[8][0],'POST');assert.equal(routes[8][1],'/api/ai/account-manager/specialist-preview');assert.equal(routes[8][2],auth);assert.equal(routes[8][3],ownerOnly);
 });
 
 test('shadow route loads CRM context only through the injected server-side reader',async()=>{
@@ -226,4 +227,29 @@ test('non-owner cannot retrieve customer inquiry discovery evidence',async()=>{
  const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true}),loadCustomerContext:()=>{lookups++;return null;},env:{}});
  const res=makeRes();await h.listCustomerInquiries({user:{id:'staff-1',role:'account_manager'},tenantId:7,query:{customerId:'cust-7'}},res);
  assert.equal(res.statusCode,403);assert.equal(lookups,0);
+});
+
+test('no-cost specialist preview uses server CRM evidence and performs no paid model or write operation',async()=>{
+ let resolverInput=null,reviewWrites=0,providerCalls=0;
+ const context={
+  readOnly:false,writerLeaseReady:true,
+  crmScopeAuthorizer:async()=>true,
+  crmContextResolver:async(input)=>{resolverInput=input;return{tenantId:7,customerId:'cust-7',verified:true,confirmedNeeds:['single_page_web_presence'],availableInputs:['lead_record','business_profile','discovery_record'],evidence:[{id:'need-1',kind:'customer_confirmed_need',summary:'Owner confirmed one-page site.',source:'CRM inquiry',verified:true,confirmedNeedCodes:['single_page_web_presence']}]};},
+  humanReviewStore:{enabled:true,async submit(){reviewWrites++;}}
+ };
+ const h=createHandlers({getRuntimeContext:()=>context,env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true'},fetchImpl:async()=>{providerCalls++;throw Error('must not call provider');}});
+ const req={user:{id:'owner-1',role:'owner'},tenantId:7,body:{customerId:'cust-7',taskType:'solution_consulting',confirmedNeeds:['forged_need']}};
+ const res=makeRes();await h.previewSpecialists(req,res);
+ assert.equal(res.statusCode,200);assert.equal(res.body.preview.paidModelUsed,false);assert.equal(res.body.preview.spendUsd,0);
+ assert.equal(res.body.preview.confirmedNeeds[0],'single_page_web_presence');
+ assert.equal(res.body.preview.solutionFit.recommendations[0].price,199);
+ assert.equal(res.body.preview.specialistPlan.executionEnabled,false);
+ assert.equal(resolverInput.sourceRef,'crm-customer:cust-7');
+ assert.equal(providerCalls,0);assert.equal(reviewWrites,0);
+});
+test('specialist preview refuses non-owner before resolving customer context',async()=>{
+ let calls=0;
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,crmScopeAuthorizer:async()=>{calls++;return true;}}),env:{}});
+ const res=makeRes();await h.previewSpecialists({user:{id:'staff',role:'account_manager'},tenantId:7,body:{customerId:'cust-7'}},res);
+ assert.equal(res.statusCode,403);assert.equal(calls,0);
 });
