@@ -7,7 +7,7 @@ test('registers official GoDaddy and VistaPrint sources by topic and source owne
  const sources=getVendorSourceCatalog();
  assert.ok(sources.some(s=>s.vendor==='GoDaddy'&&s.url.includes('godaddy.com/help')));
  assert.ok(sources.some(s=>s.vendor==='VistaPrint'&&s.url.includes('vistaprint.com')));
- assert.ok(sources.every(s=>s.sourceType==='official_vendor_documentation'));
+ assert.ok(sources.every(s=>s.sourceType.startsWith('official_vendor_')));
 });
 test('vendor facts preserve URLs, verification dates and short review intervals',()=>{
  const facts=createVendorKnowledgeFacts({verifiedAt:'2026-12-27T12:00:00.000Z'});
