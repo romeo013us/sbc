@@ -83,7 +83,7 @@ function getIndustryContext(input){
 }
 function retrieveKnowledgeForTurn(input){
  if(!input||!input.knowledgeBase||typeof input.knowledgeBase.retrieve!=='function')throw new TypeError('knowledgeBase.retrieve is required');
- const result=input.knowledgeBase.retrieve({query:input.query||'',domain:input.domain,now:input.now});
+ const result=input.knowledgeBase.retrieve({query:input.query||'',domain:input.domain,now:input.now??new Date().toISOString()});
  const evidence=result.facts.map(fact=>Object.freeze({
   verified:true,id:fact.id,claimKey:fact.claimKey,content:fact.content,source:fact.source,
   sourceType:fact.sourceType,owner:fact.owner,verifiedAt:fact.verifiedAt,
