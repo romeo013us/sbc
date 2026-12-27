@@ -32,10 +32,25 @@ test('owner-approved shadow endpoint generates a response but never sends it to 
  assert.equal(res.body.response,'How can we help your business?');
 });
 
-test('benchmark endpoint requires explicit owner approval before running scenarios',async()=>{\n let calls=0;\n const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,ledger:makeLedger()}),env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true'},fetchImpl:async()=>{calls++;return{ok:true,status:200,json:async()=>({input_tokens:10})};}});\n const res=makeRes();await h.benchmark({user:{role:'owner'},body:{approveModelExecution:false},requestId:'bench-no'} ,res);\n assert.equal(res.statusCode,403);assert.equal(calls,0);\n});\n\ntest('owner-approved benchmark executes scenarios in shadow mode without delivery',async()=>{\n let n=0;\n const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,ledger:makeLedger()}),env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true'},fetchImpl:async(url)=>url.endsWith('/input_tokens')?({ok:true,status:200,json:async()=>({input_tokens:10})}):({ok:true,status:200,json:async()=>({id:'resp-'+(++n),output_text:'How can we help?',usage:{input_tokens:10,output_tokens:12}})})});\n const res=makeRes();await h.benchmark({user:{role:'owner'},body:{approveModelExecution:true},requestId:'bench-1'},res);\n assert.equal(res.statusCode,200);assert.equal(res.body.deliveryAuthorized,false);assert.equal(res.body.scenarioCount,20);assert.equal(res.body.failedCount,0);\n});\n\ntest('route registration attaches authentication and owner authorization to all endpoints',()=>{
+test('benchmark endpoint requires explicit owner approval before running scenarios',async()=>{
+ let calls=0;
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,ledger:makeLedger()}),env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true'},fetchImpl:async()=>{calls++;return{ok:true,status:200,json:async()=>({input_tokens:10})};}});
+ const res=makeRes();await h.benchmark({user:{role:'owner'},body:{approveModelExecution:false},requestId:'bench-no'} ,res);
+ assert.equal(res.statusCode,403);assert.equal(calls,0);
+});
+
+test('owner-approved benchmark executes scenarios in shadow mode without delivery',async()=>{
+ let n=0;
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,ledger:makeLedger()}),env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true'},fetchImpl:async(url)=>url.endsWith('/input_tokens')?({ok:true,status:200,json:async()=>({input_tokens:10})}):({ok:true,status:200,json:async()=>({id:'resp-'+(++n),output_text:'How can we help?',usage:{input_tokens:10,output_tokens:12}})})});
+ const res=makeRes();await h.benchmark({user:{role:'owner'},body:{approveModelExecution:true},requestId:'bench-1'},res);
+ assert.equal(res.statusCode,200);assert.equal(res.body.deliveryAuthorized,false);assert.equal(res.body.scenarioCount,20);assert.equal(res.body.failedCount,0);
+});
+
+test('route registration attaches authentication and owner authorization to all endpoints',()=>{
  const routes=[];const app={get:(...args)=>routes.push(['GET',...args]),post:(...args)=>routes.push(['POST',...args])};
  const auth=()=>{},ownerOnly=()=>{};
  registerSbcAiAccountManagerRoutes(app,{auth,ownerOnly,getRuntimeContext:()=>({})});
  assert.equal(routes.length,3);assert.equal(routes[0][1],'/api/ai/account-manager/status');assert.equal(routes[0][2],auth);assert.equal(routes[0][3],ownerOnly);
- assert.equal(routes[1][1],'/api/ai/account-manager/shadow');assert.equal(routes[1][2],auth);assert.equal(routes[1][3],ownerOnly);\n assert.equal(routes[2][1],'/api/ai/account-manager/benchmark');assert.equal(routes[2][2],auth);assert.equal(routes[2][3],ownerOnly);
+ assert.equal(routes[1][1],'/api/ai/account-manager/shadow');assert.equal(routes[1][2],auth);assert.equal(routes[1][3],ownerOnly);
+ assert.equal(routes[2][1],'/api/ai/account-manager/benchmark');assert.equal(routes[2][2],auth);assert.equal(routes[2][3],ownerOnly);
 });
