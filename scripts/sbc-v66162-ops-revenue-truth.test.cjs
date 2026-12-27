@@ -25,6 +25,13 @@ test('operations dashboard excludes status-only sales, refunded payments and syn
  assert.equal(result.cost,50,'only paid captured order direct costs deducted');
  assert.equal(result.margin,150);
 });
+test('CRM reports never label won or paid quote totals as recorded revenue',()=>{
+ const code=read('public/app.js');
+ assert(!code.includes("revenue=sbcQuoteValue(won)"),'won quote value must not be assigned to a revenue variable');
+ assert(code.includes('WON QUOTE VALUE'));
+ assert(code.includes('not payment or settlement evidence'));
+ assert.equal(code,read('browser_public/app.js'),'the two browser mirrors must stay identical');
+});
 test('operations UI labels ledger-derived figures conservatively',()=>{
  const code=read('public/v32-2-upgrade.js');
  assert(!code.includes('NET RECORDED MARGIN'));
