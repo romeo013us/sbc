@@ -25,7 +25,7 @@ function fakePool(){
   }
   if(sql.startsWith('SELECT c.id')){
    const [tenantId,customerId]=params;
-   const selected=events.filter(row=>row.tenantId===tenantId&&row.customerId===customerId&&row.eventType==='confirmed'&&!events.some(other=>other.tenantId===tenantId&&other.customerId===customerId&&other.needCode===row.needCode&&other.eventType==='revoked'&&other.id>row.id));
+   const selected=events.filter(row=>row.tenantId===tenantId&&row.customerId===customerId&&row.eventType==='confirmed'&&!events.some(other=>other.tenantId===tenantId&&other.customerId===customerId&&other.needCode===row.needCode&&((other.eventType==='revoked'&&other.id>row.id)||(other.eventType==='confirmed'&&other.id>row.id))));
    return[selected.sort((a,b)=>b.id-a.id).slice(0,40).map(row=>({id:row.id,needCode:row.needCode,sourceRef:row.sourceRef,sourceType:row.sourceType,evidenceSummary:row.evidenceSummary,evidenceHash:row.evidenceHash,confirmedBy:row.actorId,confirmedAt:row.createdAt}))];
   }
   return[[]];
@@ -107,4 +107,14 @@ test('schema verifier rejects a missing composite idempotency index',async()=>{
  const result=await verifyCustomerNeedSchema(pool);
  assert.equal(result.ok,false);
  assert.equal(result.uniqueIdempotencyIndex,false);
+});
+
+test('active need projection returns only the newest confirmation per need code',async()=>{
+ const pool=fakePool(),store=makeStore(pool);
+ const base={tenantId:7,customerId:'c1',actor:actor(),sourceRef:'inquiry-9',evidenceSummary:'Customer explicitly requested a one-page website.',needCodes:['single_page_web_presence']};
+ await store.confirm({...base,idempotencyKey:'confirm-old'});
+ await store.confirm({...base,sourceRef:'inquiry-10',evidenceSummary:'Customer reconfirmed a one-page website need.',idempotencyKey:'confirm-new'});
+ const active=await store.listActive({tenantId:7,customerId:'c1',actor:actor()});
+ assert.equal(active.length,1);
+ assert.equal(active[0].sourceRef,'inquiry-10');
 });
