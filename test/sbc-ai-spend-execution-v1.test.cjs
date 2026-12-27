@@ -3,7 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {executeWithSpendLedger}=require('../enterprise/sbc-ai-spend-execution-v1.cjs');
 function fakeLedger({deny=false}={}){
- const calls=[];return {calls,async reserve(x){calls.push({type:'reserve',x});if(deny)throw Object.assign(Error('cap exceeded'),{code:'SBC_AI_BUDGET_EXCEEDED'});return{id:'r-1'};},async commitUsage(x){calls.push({type:'commit',x});if(x.actualCostUsd>1)throw Object.assign(Error('overrun'),{code:'SBC_AI_RESERVATION_OVERRUN'});return{status:'committed'};},async release(x){calls.push({type:'release',x});return{status:'released'};}};
+ const calls=[];return {calls,async reserve(x){calls.push({type:'reserve',x});if(deny)throw Object.assign(Error('cap exceeded'),{code:'SBC_AI_BUDGET_EXCEEDED'});return{id:'r-1'};},async commitUsage(x){calls.push({type:'commit',x});if(x.actualCostUsd>1)throw Object.assign(Error('overrun'),{code:'SBC_AI_RESERVATION_OVERRUN'});return{status:'committed'};},async release(x){calls.push({type:'release',x});return{status:'released'};},async freezeReservation(x){calls.push({type:'freeze',x});return{status:'frozen'};}};
 }
 test('reserves shared budget before provider execution and commits actual usage',async()=>{
  const ledger=fakeLedger(),order=[];
