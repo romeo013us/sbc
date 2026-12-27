@@ -59,9 +59,9 @@ function createSbcAiSpecialistRecommendationService(config={}){
  else if(!reviewStore||reviewStore.enabled!==true||typeof reviewStore.submit!=='function')reason='enabled_human_review_store_required';
  else if(typeof ownerExecutionGate!=='function')reason='server_owner_execution_gate_required';
  else if(typeof authorizeScope!=='function')reason='server_customer_scope_authorizer_required';
- else if(!openaiKey&&!anthropicKey)reason='provider_credentials_missing';
+ else if(!config.providers&&!openaiKey&&!anthropicKey)reason='provider_credentials_missing';
  const common={enabled:reason===null,approved:reason===null,fetchImpl:config.fetchImpl,executionGate:ownerExecutionGate,maxOutputTokens:config.maxOutputTokens};
- const providers=Object.freeze({
+ const providers=config.providers||Object.freeze({
   openai:adapters.createOpenAIAdapter({...common,apiKey:openaiKey}),
   anthropic:adapters.createAnthropicAdapter({...common,apiKey:anthropicKey})
  });
