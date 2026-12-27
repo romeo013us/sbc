@@ -3,6 +3,7 @@
 const router=require('./sbc-ai-model-router-v1.cjs');
 const adapters=require('./sbc-ai-provider-adapters-v1.cjs');
 const reviewBridge=require('./sbc-ai-human-review-bridge-v1.cjs');
+const orchestrator=require('./sbc-ai-specialist-orchestrator-v1.cjs');
 const solutionFit=require('./sbc-ai-solution-fit-v1.cjs');
 const VERSION='1.0.0';
 const TASKS=new Set(['prospect_research','first_conversation','solution_consulting','proposal_and_close','paid_customer_handoff','customer_growth']);
@@ -97,7 +98,8 @@ function createSbcAiSpecialistRecommendationService(config={}){
   }
   const payload={
    taskType,language:input.language==='es'?'es':'en',
-   confirmedNeeds,evidence
+   confirmedNeeds,evidence,
+   specialistPlan:{state:specialistPlan.state,steps:specialistPlan.steps.map(step=>({specialistId:step.specialistId,stage:step.stage,mission:step.mission,missingInputs:step.missingInputs,state:step.state}))}
   };
   const generated=await router.executeRoutedTask({
    taskType:'complex_solution_design',preferredModel:route.model,executionGate:ownerExecutionGate,
@@ -108,7 +110,7 @@ function createSbcAiSpecialistRecommendationService(config={}){
   const queued=await reviewBridge.queueValidatedRecommendationForHumanReview({
    reviewStore,tenantId,customerId,actor:input.actor,idempotencyKey:'specialist-review:'+idempotencyKey,
    sourceRef,taskType,candidate,evidence,confirmedNeeds,knowledgeBase,now:input.now,
-   specialistPlan:input.specialistPlan||null
+   specialistPlan
   });
   return Object.freeze({...queued,model:route.model,provider:route.provider,usage:generated.usage,executionEnabled:false,externalActionsAuthorized:false});
  }
