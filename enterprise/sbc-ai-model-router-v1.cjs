@@ -7,12 +7,13 @@ const MODELS=Object.freeze({
 'gpt-6.2-sol':Object.freeze({provider:'openai',inputPerMillion:2.00,outputPerMillion:10.00,tier:'advanced',supportsText:true,approved:true}),
 'gpt-6.3-astra':Object.freeze({provider:'openai',inputPerMillion:8.00,outputPerMillion:40.00,tier:'frontier',supportsText:true,approved:true}),
 'claude-haiku-5-5':Object.freeze({provider:'anthropic',inputPerMillion:0.10,outputPerMillion:0.50,tier:'economy',supportsText:true,approved:true}),
-'claude-sonnet-5-5':Object.freeze({provider:'anthropic',inputPerMillion:2.00,outputPerMillion:10.00,tier:'balanced',supportsText:true,approved:true}),
+'claude-sonnet-5-6':Object.freeze({provider:'anthropic',inputPerMillion:2.00,outputPerMillion:10.00,tier:'balanced',supportsText:true,approved:true}),
 'claude-opus-5-6':Object.freeze({provider:'anthropic',inputPerMillion:4.00,outputPerMillion:20.00,tier:'frontier',supportsText:true,approved:true})
 });
+const CATALOG_META=Object.freeze({pricingVerifiedAt:'2026-12-27',pricingBasis:'Published standard API text-token rates; excludes cached tokens, batch/flex discounts, long-context surcharges where applicable, tools, realtime audio, telephony and taxes.',sources:Object.freeze({openai:'https://developers.openai.com/api/docs/pricing',anthropic:'https://platform.claude.com/docs/en/models/overview'})});
 const PROVIDERS=Object.freeze([
 Object.freeze({id:'openai',models:Object.freeze(['gpt-6-luna','gpt-6.1-terra','gpt-6.2-sol','gpt-6.3-astra']),adapter:'provider adapter required; no credentials or network calls in this module'}),
-Object.freeze({id:'anthropic',models:Object.freeze(['claude-haiku-5-5','claude-sonnet-5-5','claude-opus-5-6']),adapter:'provider adapter required; no credentials or network calls in this module'})
+Object.freeze({id:'anthropic',models:Object.freeze(['claude-haiku-5-5','claude-sonnet-5-6','claude-opus-5-6']),adapter:'provider adapter required; no credentials or network calls in this module'})
 ]);
 const ROUTES=Object.freeze({
 lead_classification:'gpt-6-luna',crm_summary:'gpt-6-luna',contact_research_summary:'gpt-6-luna',language_detection:'gpt-6-luna',routine_translation:'gpt-6-luna',callback_extraction:'gpt-6-luna',structured_data_extraction:'gpt-6-luna',
@@ -57,4 +58,4 @@ async function executeRoutedTask(input){
  const result=await executeWithSpendLedger({ledger:sharedLedger,providerName:route.provider+':'+route.model,category:'model',maxChargeUsd:input.maxChargeUsd,idempotencyKey:input.idempotencyKey,now:input.now,request:{model:route.model,taskType:route.taskType,payload:input.request},provider:adapter});
  return Object.freeze({route,output:result.output,usage:result.usage});
 }
-module.exports=Object.freeze({VERSION,BUDGET,MODELS,PROVIDERS,ROUTES,EXECUTION,routeTask,estimateTextCost,checkBudget,executeRoutedTask});
+module.exports=Object.freeze({VERSION,BUDGET,MODELS,CATALOG_META,PROVIDERS,ROUTES,EXECUTION,routeTask,estimateTextCost,checkBudget,executeRoutedTask});
