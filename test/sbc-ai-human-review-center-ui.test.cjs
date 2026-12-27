@@ -23,6 +23,10 @@ test('review UI is owner-only, uses same-origin authenticated no-store requests,
   assert.match(source,/proposedPlan/);
   assert.match(source,/sourceRef/);
   assert.match(source,/needs_information/);
+  assert.match(source,/selectedStatus/);
+  assert.match(source,/decidedAt/);
+  assert.match(source,/decisionNote/);
+  assert.match(source,/item.status==='pending'/);
   assert.match(source,/\\/api\\/ai\\/human-review\\/automation\\/plan/);
   assert.match(source,/\\/api\\/ai\\/human-review\\/decision/);
  }
