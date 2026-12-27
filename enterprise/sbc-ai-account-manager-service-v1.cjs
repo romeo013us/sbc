@@ -64,10 +64,12 @@ function createSbcAiAccountManagerService(config={}){
    const history=await conversationStore.history({...scoped,limit:20});
     const storedHistory=Array.isArray(history)?history.slice():[];
     const currentTurn=storedHistory.filter(item=>item&&String(item.turnId||'')===turnId);
+    const currentUser=[...currentTurn].reverse().find(item=>item.role==='user');
+    const sameUserMessage=Boolean(currentUser&&currentUser.content===input.message);
     const completedAssistant=[...currentTurn].reverse().find(item=>item.role==='assistant'&&typeof item.content==='string'&&item.content.trim());
     const turn=runtime.prepareTurn(input);
     const replayableChannel=['chat','inbound_chat','website_chat'].includes(input.channel||'chat');
-    if(turn.control==='normal'&&replayableChannel&&completedAssistant){
+    if(turn.control==='normal'&&replayableChannel&&sameUserMessage&&completedAssistant){
      return Object.freeze({status:'shadow_only',control:'normal',language:turn.language,response:completedAssistant.content,
       deliveryAuthorized:false,conversationMemory:'saved',replayed:true});
     }
