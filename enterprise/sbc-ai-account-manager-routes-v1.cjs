@@ -252,6 +252,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
  }
  async function conversationHistory(req,res){
   if(req.user?.role!=='owner')return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
+  res.setHeader('Cache-Control','no-store');
   const context=getRuntimeContext(req)||{};
   if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
   if(context.conversationStore?.enabled!==true||typeof context.conversationStore.history!=='function')return res.status(503).json({ok:false,error:'VERIFIED_CONVERSATION_STORE_REQUIRED'});
