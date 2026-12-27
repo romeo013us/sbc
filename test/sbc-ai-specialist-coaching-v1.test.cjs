@@ -46,6 +46,15 @@ test('critical compliance failures create urgent coaching even when numeric scor
  assert.equal(assignment.status,'draft_pending_human_approval');
 });
 
+
+test('one confirmed critical safety incident bypasses the normal sample threshold',()=>{
+ const plan=buildCoachingPlan({reviews:[review('critical-1',{}, {criticalFailuresObserved:['continued_or_scheduled_marketing_contact']})]});
+ const assignment=plan.assignments.find(a=>a.specialistId==='FIRST_CONTACT'&&a.dimension==='compliance');
+ assert.ok(assignment);
+ assert.equal(assignment.sampleCount,1);
+ assert.equal(assignment.severity,'critical');
+});
+
 test('rejects duplicate review identifiers so one conversation cannot inflate evidence',()=>{
  assert.throws(()=>buildCoachingPlan({reviews:[review('same'),review('same')]}),/duplicate reviewId/);
 });
