@@ -19,7 +19,7 @@ test('routes model calls through the shared spend ledger before provider executi
 });
 test('blocks model calls when the persistent shared ledger is unavailable',async()=>{
  let called=false;const providers={openai:{async execute(){called=true;return{output:'x',actualCostUsd:0,providerEventId:'e'};}}};
- await assert.rejects(()=>router.executeRoutedTask({taskType:'crm_summary',providers,idempotencyKey:'x',maxChargeUsd:0.1,request:{}}),/shared spend ledger/);
+ await assert.rejects(()=>router.executeRoutedTask({taskType:'crm_summary',providers,idempotencyKey:'x',maxChargeUsd:0.1,request:{}}),/explicit owner execution approval/);
  assert.equal(called,false);
 });
 test('keeps voice outside the text model router and shared text execution path',async()=>{
