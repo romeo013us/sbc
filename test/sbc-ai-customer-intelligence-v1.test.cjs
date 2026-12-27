@@ -9,7 +9,7 @@ test('research execution is disabled by default and performs no provider work',(
  assert.equal(adapter.execute,undefined);
 });
 test('does not enable research providers from configuration flags without an owner execution gate',()=>{
- const adapter=research.createResearchAdapter({enabled:true,approved:true,provider:{search:async()=>({observations:[]})}});
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,executionGate:async()=>({enabled:true,approved:true}),provider:{search:async()=>({observations:[]})}});
  assert.equal(adapter.enabled,false);assert.equal(adapter.execute,undefined);
 });
 test('normalizes a business identity without inventing missing fields',()=>{
@@ -81,14 +81,14 @@ test('does not enable a provider without explicit approval and a research functi
  assert.equal(adapter.enabled,false);
 });
 test('only invokes an explicitly approved provider adapter and normalizes its result',async()=>{
- const adapter=research.createResearchAdapter({enabled:true,approved:true,provider:{search:async()=>({observations:[{claim:'Lists tile services',url:'https://miamitile.example/services',observedAt:'2026-12-27T11:00:00Z',sourceType:'website',identityMatch:'high'}]})}});
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,executionGate:async()=>({enabled:true,approved:true}),provider:{search:async()=>({observations:[{claim:'Lists tile services',url:'https://miamitile.example/services',observedAt:'2026-12-27T11:00:00Z',sourceType:'website',identityMatch:'high'}]})}});
  const result=await adapter.execute({prospect:{businessName:'Miami Tile'},now:'2026-12-27T12:00:00Z'});
  assert.equal(result.verifiedFacts.length,1);
 });
 
 test('sends only the minimum business research fields to the approved provider',async()=>{
  let received;
- const adapter=research.createResearchAdapter({enabled:true,approved:true,provider:{search:async input=>{received=input;return {observations:[]};}}});
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,executionGate:async()=>({enabled:true,approved:true}),provider:{search:async input=>{received=input;return {observations:[]};}}});
  await adapter.execute({prospect:{businessName:'Miami Tile',location:'Miami',industry:'construction'},customerEmail:'private@example.com',contactPhone:'3055550100',now:'2026-12-27T12:00:00Z'});
  assert.deepEqual(Object.keys(received).sort(),['freshnessDays','now','prospect']);
  assert.equal(received.customerEmail,undefined);
