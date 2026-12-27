@@ -25,7 +25,7 @@ The MySQL migration creates three InnoDB tables:
 - `sbc_ai_spend_reservations`: one idempotent maximum-charge reservation per provider operation.
 - `sbc_ai_spend_events`: immutable provider usage receipts with a unique hashed provider-event key.
 
-Reservation and usage transitions run inside MySQL transactions. The weekly aggregate row is locked with `SELECT ... FOR UPDATE` before a reservation is accepted. Unique idempotency constraints protect retries and duplicate webhooks. Actual usage and reservation release are committed atomically.
+The MySQL repository pins each transaction session to UTC so reservation and usage timestamps align with the UTC weekly boundary. Reservation and usage transitions run inside MySQL transactions. The weekly aggregate row is locked with `SELECT ... FOR UPDATE` before a reservation is accepted. Unique idempotency constraints protect retries and duplicate webhooks. Actual usage and reservation release are committed atomically.
 
 ## Apply migration
 
