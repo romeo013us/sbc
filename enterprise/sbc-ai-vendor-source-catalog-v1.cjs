@@ -36,6 +36,21 @@ function createVendorKnowledgeFacts({verifiedAt=VERIFIED_AT_DEFAULT}={}){
    source:'https://www.godaddy.com/help/set-up-my-managed-hosting-for-wordpress-site-40918',owner:'GoDaddy',reviewIntervalDays:14
   },
   {
+   id:'godaddy-dns-management-v1',domain:'vendor-godaddy-domains',claimKey:'godaddy-dns-management',
+   content:'GoDaddy documents DNS management based on the domain\'s nameserver configuration. When a domain is not using GoDaddy nameservers, DNS changes generally must be made with the provider operating the active DNS zone. Verify nameservers before advising where to edit records.',
+   source:'https://www.godaddy.com/help/manage-dns-records-680',owner:'GoDaddy',reviewIntervalDays:14
+  },
+  {
+   id:'godaddy-microsoft365-dns-v1',domain:'vendor-godaddy-email',claimKey:'godaddy-microsoft365-dns',
+   content:'GoDaddy\'s Microsoft 365 documentation describes configuring TXT, CNAME and MX records when directing a domain to Microsoft 365. Record values must be taken from the customer\'s actual Email & Office dashboard; never guess or reuse generic values.',
+   source:'https://www.godaddy.com/help/set-mail-destination-for-my-domain-in-another-godaddy-account-9199',owner:'GoDaddy',reviewIntervalDays:14
+  },
+  {
+   id:'vistaprint-business-card-options-v1',domain:'vendor-vistaprint-print',claimKey:'vistaprint-business-card-options',
+   content:'VistaPrint\'s standard business-card page describes standard 3.5 x 2 inch cards, matte/glossy/uncoated stock options, and optional upgrades such as double-sided printing, premium stocks and rounded corners. Verify the live product configuration, quantity, price and delivery before quoting.',
+   source:'https://www.vistaprint.com/business-cards/standard',owner:'VistaPrint',reviewIntervalDays:3
+  },
+  {
    id:'vistaprint-product-categories-v1',domain:'vendor-vistaprint-print',claimKey:'vistaprint-marketing-material-categories',
    content:'VistaPrint\'s official marketing-material catalog lists product categories including postcards, flyers, brochures, menus, booklets, and rack cards. Product availability and specifications should be checked on the live product page.',
    source:'https://www.vistaprint.com/marketing-materials',owner:'VistaPrint',reviewIntervalDays:14
