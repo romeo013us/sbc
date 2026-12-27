@@ -20,7 +20,7 @@ test('service enables text adapters only with server ledger, credentials and own
  assert.equal(service.status.voice,false);
 });
 
-test('provider keys alone never enable paid model execution',()=>{
+test('supports selecting the Anthropic model when only its credential is configured',()=>{\n const service=createSbcAiAccountManagerService({env:{ANTHROPIC_API_KEY:'test-anthropic',SBC_AI_PREFERRED_MODEL:'claude-sonnet-5-6'},ledger:ledger(),knowledgeBase:knowledgeBase(),ownerExecutionGate:async()=>({enabled:true,approved:true}),providerExecutionEnabled:true,spendLedgerSchemaVerified:true,fetchImpl:async()=>({ok:true,status:200,json:async()=>({input_tokens:1})})});\n assert.equal(service.enabled,true);assert.equal(service.status.selectedProvider,'anthropic');assert.equal(service.status.selectedModel,'claude-sonnet-5-6');\n});\n\ntest('provider keys alone never enable paid model execution',()=>{
  const service=createSbcAiAccountManagerService({env:{OPENAI_API_KEY:'test-openai'},ledger:ledger(),knowledgeBase:knowledgeBase(),ownerExecutionGate:async()=>({enabled:true,approved:true}),fetchImpl:async()=>({ok:true,status:200,json:async()=>({input_tokens:1})})});
  assert.equal(service.enabled,false);
  assert.equal(service.status.reason,'provider_execution_not_explicitly_enabled');
