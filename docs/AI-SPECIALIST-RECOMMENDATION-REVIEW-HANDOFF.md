@@ -6,7 +6,7 @@ The specialist recommendation handoff converts a structured, untrusted model dra
 
 ## Flow
 
-1. The service authorizes tenant/customer scope and resolves CRM context server-side. Caller-supplied evidence, confirmed-need codes, and specialist plans are ignored. The caller supplies only a verified customer ID, stable source reference, idempotency key, and task/language hints.
+1. The service authorizes tenant/customer scope and resolves CRM context server-side. Caller-supplied evidence, confirmed-need codes, and specialist plans are ignored. The caller supplies a verified customer ID, idempotency key, and task/language hints; the server derives the source reference from the CRM customer scope.
 2. An owner can confirm need codes against a specific verified CRM inquiry through `/api/ai/account-manager/confirm-customer-needs`. The route reads the inquiry from the canonical Customer Journey CRM; it does not accept caller-supplied evidence text. Confirmations and revocations are append-only events in `sbc_ai_customer_need_events`.
 3. The service requires both a server-side customer-scope authorizer and CRM context resolver. It verifies the resolved tenant/customer, confirmed-need codes, and evidence coverage before any model spend. It also checks its explicit enable flag, provider configuration, verified spend-ledger schema, knowledge base, review store, and owner execution gate. It builds the task-specific specialist sequence from the 30-agent registry and includes missing inputs in the review plan.
 4. The service minimizes/redacts evidence before sending it to the model, routes the task through the approved model router, performs provider token preflight, and reserves/settles usage through the shared spend ledger.
