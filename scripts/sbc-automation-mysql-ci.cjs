@@ -117,7 +117,7 @@ async function main(pool){
  // The current voice policy intentionally has no arbitrary per-number rolling cap.
  await reserve('f');
  await pool.query("UPDATE sbc_activities SET created_at=UTC_TIMESTAMP()-INTERVAL 26 HOUR WHERE activity_type='sbc_legacy_voice_permit' AND tenant_id=1");
- await reserve('g');
+ await reserve('0');
  await pool.query("ALTER TABLE sbc_customers ADD COLUMN updated_at DATETIME, ADD COLUMN email VARCHAR(255) DEFAULT 'valid@fixture.test', ADD COLUMN source VARCHAR(100) DEFAULT 'Research', ADD COLUMN industry VARCHAR(120) DEFAULT 'Retail', ADD COLUMN follow_up DATE NULL, ADD COLUMN website VARCHAR(500) DEFAULT ''");
  await pool.query('CREATE TABLE sbc_quotes (id VARCHAR(80),tenant_id BIGINT,status VARCHAR(40),updated_at DATETIME,valid_until DATE NULL)');
  await pool.query("INSERT INTO sbc_customers (id,tenant_id,status,updated_at) VALUES ('stale',1,'New',UTC_TIMESTAMP()-INTERVAL 5 HOUR),('recent',1,'New',UTC_TIMESTAMP()),('other',2,'New',UTC_TIMESTAMP()-INTERVAL 8 HOUR)");
