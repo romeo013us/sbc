@@ -12,8 +12,9 @@ function normalizeRequest(input,provider){
  const model=router.MODELS[input.model];
  if(!model||!model.approved||model.provider!==provider)throw new Error('Model is not in the approved model catalog for this provider');
  const payload=input.payload;
- if(!payload||typeof payload!=='object'||!Array.isArray(payload.messages)||payload.messages.length===0)throw new TypeError('payload.messages is required');
+ if(!payload||typeof payload!=='object')throw new TypeError('payload is required');
  if(payload.tools!==undefined||payload.functions!==undefined||payload.mcp_servers!==undefined)throw new Error('Provider tools are disabled in the guarded text adapter');
+ if(!Array.isArray(payload.messages)||payload.messages.length===0)throw new TypeError('payload.messages is required');
  const messages=payload.messages.map((m)=>{
   if(!m||!['user','assistant'].includes(m.role)||typeof m.content!=='string')throw new TypeError('messages must contain only user/assistant text messages');
   return {role:m.role,content:m.content};
