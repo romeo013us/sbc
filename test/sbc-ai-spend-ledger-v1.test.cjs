@@ -78,7 +78,7 @@ test('freezes future spend if actual provider charge exceeds reserved maximum',a
  const store=ledger.createSpendLedger({repository:memoryRepository()});
  const r=await store.reserve({idempotencyKey:'call-1',provider:'search',category:'search',maxChargeUsd:2,now:'2026-12-27T12:00:00Z'});
  await assert.rejects(()=>store.commitUsage({reservationId:r.id,providerEventId:'evt-1',actualCostUsd:2.5,now:'2026-12-27T12:01:00Z'}),{code:'SBC_AI_RESERVATION_OVERRUN'});
- assert.equal((await store.getWeek('2026-12-27T12:00:00Z')).frozen,true);
+ const week=await store.getWeek('2026-12-27T12:00:00Z');assert.equal(week.frozen,true);assert.equal(week.committedUsd,2.5);assert.equal(week.reservedUsd,0);
 });
 test('does not release or commit a reservation twice',async()=>{
  const store=ledger.createSpendLedger({repository:memoryRepository()});
