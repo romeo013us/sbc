@@ -65,7 +65,7 @@ async function queueValidatedRecommendationForHumanReview({
   recommendation:recommendation.diagnosis,
   rationale:recommendation.customerSituation+' Next step: '+recommendation.suggestedNextStep,
   risk,missingInformation:recommendation.missingInformation,
-  evidence:recommendation.evidence.map(item=>({id:item.id,kind:item.kind,summary:item.summary,source:item.source,observedAt:item.observedAt,verified:item.verified})),
+  evidence:recommendation.evidence.map(item=>({id:item.id,kind:item.kind,summary:item.summary,source:item.source,observedAt:item.observedAt,verified:item.verified,confirmedNeedCodes:item.confirmedNeedCodes})),
   proposedPlan:{
    specialistPlan:specialistPlan||null,
    recommendation,
