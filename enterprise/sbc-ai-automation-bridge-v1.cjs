@@ -11,7 +11,7 @@ const EVENT_ROUTES=Object.freeze({
  'lead.source':'prospect_research',
  'lead.normalize':'prospect_research',
  'lead.duplicate':'prospect_research',
- 'lead.followup':'first_conversation',
+ 'lead.followup':'first_contact',
  'quote.stalled':'solution_consulting',
  'quote.expired':'solution_consulting',
  'order.paid':'paid_customer_handoff',
