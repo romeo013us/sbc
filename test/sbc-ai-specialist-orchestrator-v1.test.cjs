@@ -2,10 +2,11 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {buildSpecialistPlan,getTaskRoutes}=require('../enterprise/sbc-ai-specialist-orchestrator-v1.cjs');
+const {listAgentIds}=require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
 test('selects only the specialists needed for prospect research in lifecycle order',()=>{
  const plan=buildSpecialistPlan({taskType:'prospect_research',availableInputs:['lead_record','public_evidence','verification_sources','lead_score','prior_interactions']});
  assert.deepEqual(plan.steps.map(s=>s.specialistId),getTaskRoutes().prospect_research);
- assert.deepEqual(plan.steps.map(s=>s.stage),[3,4,5,6,8]);
+ assert.deepEqual(plan.steps.map(s=>s.stage),[1,2,3,4,5,6,7,8]);
  assert.equal(plan.executionEnabled,false);
 });
 test('marks missing inputs instead of fabricating context or invoking an agent',()=>{
@@ -28,4 +29,15 @@ test('rejects unknown specialists and invalid customer control values',()=>{
 test('deduplicates requested specialist IDs and orders them by lifecycle stage',()=>{
  const plan=buildSpecialistPlan({specialistIds:['OBJECTION_RESOLUTION','NEEDS_DISCOVERY','OBJECTION_RESOLUTION']});
  assert.deepEqual(plan.steps.map(s=>s.specialistId),['NEEDS_DISCOVERY','OBJECTION_RESOLUTION']);
+});
+
+test('task routes collectively cover all 30 registered specialists exactly once',()=>{
+ const routes=getTaskRoutes();
+ const routed=Object.values(routes).flat();
+ assert.equal(routed.length,30);
+ assert.deepEqual([...routed].sort(),[...listAgentIds()].sort());
+});
+test('first-contact and competitive workflows include their dedicated specialists',()=>{
+ assert.deepEqual(getTaskRoutes().first_contact,['FIRST_CONTACT','ENGAGEMENT_MANAGER','NEEDS_DISCOVERY','QUALIFICATION','PROBLEM_DIAGNOSIS']);
+ assert.deepEqual(getTaskRoutes().solution_consulting,['COMPETITIVE_INTELLIGENCE','SOLUTION_ARCHITECT','VALUE_CONSULTANT','DEMONSTRATION','OBJECTION_RESOLUTION']);
 });
