@@ -128,10 +128,10 @@ test('conversation prompt enforces consultative discovery, listening, transparen
  await runtime.createConversationResponse({message:'I run a small construction business and need more customers.',channel:'inbound_chat',turnId:'consultative-policy-1'},deps);
  const system=deps.calls[0].request.system;
  assert.match(system,/Ask one focused question at a time/);
- assert.match(system,/Reflect the customer's actual answer/);
- assert.match(system,/Understand the business problem before proposing a solution/);
- assert.match(system,/separate one-time and recurring charges/);
+ assert.match(system,/Reflect the customer/);
+ assert.match(system,/Diagnose the business problem before recommending an SBC service/);
+ assert.match(system,/distinguish one-time charges from recurring charges/);
  assert.match(system,/natural Latin American Spanish/);
- assert.match(system,/Acknowledge objections without repeating the pitch/);
- assert.match(system,/Do not recommend a service when the evidence does not establish fit/);
+ assert.match(system,/Handle objections by identifying the actual concern/);
+ assert.match(system,/If no SBC offer is a supported fit/);
 });
