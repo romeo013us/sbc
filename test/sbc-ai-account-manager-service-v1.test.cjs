@@ -114,3 +114,21 @@ test('replays a completed conversation turn without another paid provider call',
  assert.equal(result.conversationMemory,'saved');
  assert.equal(providerCalls,0);
 });
+test('rejects a reused turn ID with different user content instead of replaying the old answer',async()=>{
+ let providerCalls=0;
+ const conversationStore={
+  enabled:true,
+  async history(){return[
+   {turnId:'conflict-turn',role:'user',content:'Original request'},
+   {turnId:'conflict-turn',role:'assistant',content:'Original answer'}
+  ];},
+  async append(){throw Object.assign(new Error('different content'),{code:'CONVERSATION_IDEMPOTENCY_CONFLICT'});}
+ };
+ const service=createSbcAiAccountManagerService({
+  env:{OPENAI_API_KEY:'test-openai'},ledger:ledger(),knowledgeBase:knowledgeBase(),conversationStore,
+  ownerExecutionGate:async()=>({enabled:true,approved:true}),providerExecutionEnabled:true,spendLedgerSchemaVerified:true,
+  fetchImpl:async()=>{providerCalls++;return{ok:true,status:200,json:async()=>({input_tokens:100})};}
+ });
+ await assert.rejects(()=>service.respond({message:'Different request',channel:'inbound_chat',turnId:'conflict-turn',idempotencyKey:'conflict-turn',actor:{id:'owner-1',role:'owner'},conversationScope:{tenantId:7,customerId:'cust-7',conversationId:'conv-7'}}),error=>error.code==='CONVERSATION_IDEMPOTENCY_CONFLICT');
+ assert.equal(providerCalls,0);
+});
