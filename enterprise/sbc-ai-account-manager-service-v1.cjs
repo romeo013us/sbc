@@ -37,7 +37,7 @@ function createSbcAiAccountManagerService(config={}){
   providerExecutionEnabled:config.providerExecutionEnabled===true,
   spendLedgerSchemaVerified:config.spendLedgerSchemaVerified===true,
   ledger,knowledgeBase,reviewStore:config.humanReviewStore,ownerExecutionGate,
-  authorizeScope:config.crmScopeAuthorizer,providers,preferredModel:config.specialistPreferredModel||(providers.openai.enabled?'gpt-6.1-terra':'claude-sonnet-5-6'),
+  authorizeScope:config.crmScopeAuthorizer,resolveCustomerContext:config.crmContextResolver,providers,preferredModel:config.specialistPreferredModel||(providers.openai.enabled?'gpt-6.1-terra':'claude-sonnet-5-6'),
   env,fetchImpl,maxOutputTokens
  });
  const enabled=reason===null&&Boolean(selectedRoute)&&Boolean(providers[selectedRoute.provider]?.enabled);
