@@ -20,10 +20,10 @@ function fakePool(){
  }};
 }
 const actor={id:'owner-1',role:'owner'};
-test('conversation store is disabled by default and requires explicit activation',()=>{
+test('conversation store is disabled by default and requires explicit activation',async()=>{
  const store=createSbcAiConversationStore({pool:fakePool(),authorize:async()=>true});
  assert.equal(store.enabled,false);
- assert.rejects(()=>store.append({tenantId:7,customerId:'c1',conversationId:'conv1',turnId:'t1',role:'user',content:'hello',actor}),e=>e.code==='CONVERSATION_STORE_DISABLED');
+ await assert.rejects(()=>store.append({tenantId:7,customerId:'c1',conversationId:'conv1',turnId:'t1',role:'user',content:'hello',actor}),e=>e.code==='CONVERSATION_STORE_DISABLED');
 });
 test('requires owner authorization and server-scoped tenant/customer identifiers',async()=>{
  const store=createSbcAiConversationStore({pool:fakePool(),enabled:true,authorize:async()=>false});
