@@ -103,7 +103,7 @@ test('fails closed when an approved provider search function is absent',()=>{
 
 function ledgerStub({rejectReserve=false}={}){
  const calls=[];
- return {calls,async reserve(input){calls.push({type:'reserve',input});if(rejectReserve)throw Object.assign(Error('Weekly AI spend cap would be exceeded'),{code:'SBC_AI_BUDGET_EXCEEDED'});return{id:'reservation-1'};},async commitUsage(input){calls.push({type:'commit',input});return{status:'committed'};},async release(input){calls.push({type:'release',input});return{status:'released'};}};
+ return {calls,async reserve(input){calls.push({type:'reserve',input});if(rejectReserve)throw Object.assign(Error('Weekly AI spend cap would be exceeded'),{code:'SBC_AI_BUDGET_EXCEEDED'});return{id:'reservation-1'};},async commitUsage(input){calls.push({type:'commit',input});return{status:'committed'};},async release(input){calls.push({type:'release',input});return{status:'released'};},async freezeReservation(input){calls.push({type:'freeze',input});return{status:'frozen'};}};
 }
 test('blocks a paid research provider when shared ledger refuses reservation',async()=>{
  let called=false;const spendLedger=ledgerStub({rejectReserve:true});
@@ -129,7 +129,14 @@ test('reserves and reconciles paid research usage through shared ledger',async()
 });
 test('releases paid research reservation when provider call fails',async()=>{
  const spendLedger=ledgerStub();
- const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',estimatedMaxCostUsd:0.25,spendLedger,provider:{search:async()=>{throw Error('provider unavailable');}}});
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',estimatedMaxCostUsd:0.25,spendLedger,provider:{search:async()=>{throw Object.assign(Error('provider unavailable'),{definitelyNotCharged:true});}}});
  await assert.rejects(()=>adapter.execute({prospect:{businessName:'Miami Tile'},idempotencyKey:'research-1'}),/provider unavailable/);
  assert.deepEqual(spendLedger.calls.map(x=>x.type),['reserve','release']);
+});
+
+test('freezes shared weekly spend after an ambiguous research provider outcome',async()=>{
+ const spendLedger=ledgerStub();
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',estimatedMaxCostUsd:0.25,spendLedger,provider:{search:async()=>{throw Error('connection lost after provider request');}}});
+ await assert.rejects(()=>adapter.execute({prospect:{businessName:'Miami Tile'},idempotencyKey:'research-ambiguous'}),/connection lost/);
+ assert.deepEqual(spendLedger.calls.map(x=>x.type),['reserve','freeze']);
 });
