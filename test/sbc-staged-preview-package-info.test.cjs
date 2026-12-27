@@ -26,6 +26,9 @@ test('verified preview candidate copies and commits package metadata from the ex
   const checkedAssignment = workflow.indexOf('checked=subprocess.run(', hygieneMessage);
   assert.ok(hygieneMessage >= 0 && checkedAssignment > hygieneMessage,
     'the Python release hygiene assertion and following checked assignment must both exist');
-  assert.ok(workflow.slice(hygieneMessage, checkedAssignment).includes('\\n'),
+  // The workflow's Python uses a backslash line continuation before the
+  // message, then a real newline before checked=...; assert that actual
+  // syntax so the hygiene assertion and assignment stay separate statements.
+  assert.match(workflow, /assert not any\(str\(p\)\.endswith\('\.md'\)[^\n]*,\\\n\s+'Historical root docs must not ship in GoDaddy ZIP'\n\s+checked=subprocess\.run\(/,
     'the Python release hygiene assertion and following checked assignment must be separate statements');
 });

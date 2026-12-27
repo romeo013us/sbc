@@ -165,3 +165,57 @@ test('Filipino labels preserve the owner five-stylesheet contract and use identi
   assert(style);assert.equal(style[1],fs.readFileSync(path.join(root,dir,'sbc-fil-labels-v1.css'),'utf8'));
  }
 });
+
+test('owner AI panel bootstrap recovers from logout, role change and failed loads',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+ const html=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const stub=html.match(/<script id="sbc-lazy-ai-owner-panels">([\s\S]*?)<\/script>/)?.[1];
+ assert.ok(stub,'lazy owner panel bootstrap must exist');
+ const tick=()=>new Promise(r=>setImmediate(r));
+ function harness(initialMe){
+  const calls=[],pending=[],listeners={};
+  const owner={id:'owner-1',role:'owner'};
+  const window={state:{me:initialMe===undefined?owner:initialMe,view:'dashboard'},addEventListener:(n,fn)=>listeners[n]=fn,
+   sbcLoadWorkstation:key=>{calls.push(key);return new Promise((resolve,reject)=>pending.push({key,resolve,reject}));}};
+  window.MutationObserver=class{constructor(fn){this.fn=fn;}observe(){}};
+  const document={documentElement:{},getElementById:id=>id==='sbc-owner-daily-home'?{}:null};
+  vm.runInNewContext(stub,{window,document,console,queueMicrotask});
+  return {calls,pending,listeners,window,owner,
+   settle:async()=>{while(pending.length){pending.shift().resolve();await tick();}}};
+ }
+ // Non-owner never initiates owner-panel requests.
+ {
+  const h=harness({id:'am-1',role:'account_manager'});h.listeners['sbc:state-updated']();await tick();
+  assert.deepEqual(h.calls,[]);
+ }
+ // Logout during first load, then owner re-login: panels load again.
+ {
+  const h=harness();assert.deepEqual(h.calls,['ai-human-review']);
+  h.window.state.me=null;h.pending.shift().resolve();await tick();await tick();
+  assert.deepEqual(h.calls,['ai-human-review'],'second panel must not load after logout');
+  h.window.state.me=h.owner;h.listeners['sbc:state-updated']();await tick();
+  assert.deepEqual(h.calls,['ai-human-review','ai-human-review']);
+  await h.settle();assert.deepEqual(h.calls,['ai-human-review','ai-human-review','ai-account-manager']);
+ }
+ // Role change during load blocks second panel; restoring owner recovers.
+ {
+  const h=harness();h.window.state.me={id:'owner-1',role:'account_manager'};
+  h.pending.shift().resolve();await tick();await tick();
+  assert.deepEqual(h.calls,['ai-human-review']);
+  h.window.state.me=h.owner;h.listeners['sbc:state-updated']();await tick();await h.settle();
+  assert.deepEqual(h.calls,['ai-human-review','ai-human-review','ai-account-manager']);
+ }
+ // Leaving dashboard during load resets; returning loads both.
+ {
+  const h=harness();h.window.state.view='crm';h.pending.shift().resolve();await tick();await tick();
+  assert.deepEqual(h.calls,['ai-human-review']);
+  h.window.state.view='dashboard';h.listeners['sbc:state-updated']();await tick();await h.settle();
+  assert.deepEqual(h.calls,['ai-human-review','ai-human-review','ai-account-manager']);
+ }
+ // Failed load retries on next state update.
+ {
+  const h=harness();h.pending.shift().reject(new Error('offline'));await tick();await tick();
+  h.listeners['sbc:state-updated']();await tick();await h.settle();
+  assert.deepEqual(h.calls,['ai-human-review','ai-human-review','ai-account-manager']);
+ }
+});
