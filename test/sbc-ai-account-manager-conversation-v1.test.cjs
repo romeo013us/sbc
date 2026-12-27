@@ -13,16 +13,18 @@ function dependencies(overrides={}) {
  };
 }
 
-test('generates a bilingual-capable response only for an inbound customer conversation',async()=>{
+test('generates a response from verified context only for an inbound customer conversation',async()=>{
  const deps=dependencies();
- const result=await runtime.createConversationResponse({message:'I need more customers for my roofing business.',businessName:'ABC Roofing',conversationId:'c-1',channel:'inbound_chat',conversationHistory:[]},deps);
+ const result=await runtime.createConversationResponse({message:'I need more customers for my roofing business.',businessName:'ABC Roofing',conversationId:'c-1',turnId:'t-1',channel:'inbound_chat',conversationHistory:[]},deps);
  assert.equal(result.status,'shadow_only');
  assert.equal(result.deliveryAuthorized,false);
  assert.equal(result.response,'Thanks for explaining your business. What is your biggest priority right now?');
  assert.equal(deps.calls.length,1);
- assert.match(deps.calls[0].request.messages[0].content,/transparent AI Account Manager/);
- assert.match(deps.calls[0].request.messages[0].content,/Business Visibility is \$99/);
- assert.equal(deps.calls[0].request.messages.at(-1).content,'I need more customers for my roofing business.');
+ const prompt=deps.calls[0].request.messages[0].content;
+ assert.match(prompt,/transparent AI Account Manager/);
+ assert.match(prompt,/Business Visibility is \$99/);
+ assert.match(prompt,/Customer message:\\nI need more customers for my roofing business/);
+ assert.equal(deps.calls[0].idempotencyKey,'t-1');
 });
 
 test('honors opt-out before any model execution',async()=>{
@@ -42,22 +44,22 @@ test('does not invoke a model for outbound calling even when consent is marked v
 
 test('requires verified knowledge retrieval and fails closed on missing knowledge base',async()=>{
  const deps=dependencies({knowledgeBase:null});
- await assert.rejects(()=>runtime.createConversationResponse({message:'How much is it?',channel:'inbound_chat'},deps),/knowledgeBase.retrieve is required/);
+ await assert.rejects(()=>runtime.createConversationResponse({message:'How much is it?',channel:'inbound_chat',turnId:'t-2'},deps),/knowledgeBase.retrieve is required/);
  assert.equal(deps.calls.length,0);
 });
 
 test('preserves specialist handoff context alongside verified evidence',async()=>{
  const deps=dependencies();
- await runtime.createConversationResponse({message:'Can you help with my website hosting?',channel:'inbound_chat',conversationHistory:[{role:'user',content:'My website is slow.'}]},deps);
- const system=deps.calls[0].request.messages[0].content;
- assert.match(system,/SOLUTION_ARCHITECT/);
- assert.match(system,/verified business facts/i);
- assert.match(system,/My website is slow/);
+ await runtime.createConversationResponse({message:'Can you help with my website hosting?',channel:'inbound_chat',turnId:'t-3',conversationHistory:[{role:'user',content:'My website is slow.'}]},deps);
+ const prompt=deps.calls[0].request.messages[0].content;
+ assert.match(prompt,/SOLUTION_ARCHITECT/);
+ assert.match(prompt,/verified business facts/i);
+ assert.match(prompt,/My website is slow/);
 });
 
 test('does not claim model response delivery or activate customer-facing sending',async()=>{
  const deps=dependencies();
- const result=await runtime.createConversationResponse({message:'Hola, necesito más clientes para mi negocio.',channel:'inbound_chat',preferredLanguage:'es'},deps);
+ const result=await runtime.createConversationResponse({message:'Hola, necesito más clientes para mi negocio.',channel:'inbound_chat',preferredLanguage:'es',turnId:'t-4'},deps);
  assert.equal(result.status,'shadow_only');
  assert.equal(result.deliveryAuthorized,false);
  assert.equal(result.language,'es');
