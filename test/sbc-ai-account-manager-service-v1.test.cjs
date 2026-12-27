@@ -83,3 +83,17 @@ test('specialist recommendation orchestration remains disabled unless separately
  assert.equal(result.status,'blocked');
  assert.equal(result.executionEnabled,false);
 });
+
+test('does not repeat the current user message when a retried turn already exists in history',async()=>{
+ let requestBody='';
+ const conversationStore={enabled:true,async append(){return{status:'already_stored'};},async history(){return[{role:'user',content:'I need more estimates.'},{role:'assistant',content:'What kind of estimates?'}];}};
+ const service=createSbcAiAccountManagerService({
+  env:{OPENAI_API_KEY:'test-openai'},ledger:ledger(),knowledgeBase:knowledgeBase(),conversationStore,
+  ownerExecutionGate:async()=>({enabled:true,approved:true}),providerExecutionEnabled:true,spendLedgerSchemaVerified:true,
+  fetchImpl:async(url,options={})=>url.endsWith('/input_tokens')?({ok:true,status:200,json:async()=>({input_tokens:100})}):(()=>{requestBody=String(options.body||'');return{ok:true,status:200,json:async()=>({id:'resp-retry',output_text:'Which projects are you targeting?',usage:{input_tokens:100,output_tokens:20}})};})()
+ });
+ await service.respond({message:'I need more estimates.',channel:'inbound_chat',turnId:'retry-turn',idempotencyKey:'retry-turn',actor:{id:'owner-1',role:'owner'},conversationScope:{tenantId:7,customerId:'cust-7',conversationId:'conv-7'}});
+ const payload=JSON.parse(requestBody);
+ const messages=payload.input||payload.messages||[];
+ assert.equal(messages.filter(item=>item.content==='I need more estimates.').length,1);
+});
