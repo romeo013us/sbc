@@ -47,6 +47,19 @@ test('critical compliance failures create urgent coaching even when numeric scor
 });
 
 
+
+test('coaching assignments include Spanish practice and the matching human training role',()=>{
+ const plan=buildCoachingPlan({reviews:[
+  review('es-1',{discovery:2},{language:'es'}),
+  review('es-2',{discovery:2},{language:'es'}),
+  review('es-3',{discovery:2},{language:'es'})
+ ]});
+ const assignment=plan.assignments.find(a=>a.specialistId==='NEEDS_DISCOVERY');
+ assert.ok(assignment.humanRole);
+ assert.match(assignment.practiceDrillEs,/Simula una conversación/);
+ assert.equal(assignment.languageSampleCounts.es,3);
+});
+
 test('one confirmed critical safety incident bypasses the normal sample threshold',()=>{
  const plan=buildCoachingPlan({reviews:[review('critical-1',{}, {criticalFailuresObserved:['continued_or_scheduled_marketing_contact']})]});
  const assignment=plan.assignments.find(a=>a.specialistId==='FIRST_CONTACT'&&a.dimension==='compliance');
