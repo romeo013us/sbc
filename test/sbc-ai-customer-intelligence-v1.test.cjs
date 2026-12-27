@@ -79,3 +79,23 @@ test('only invokes an explicitly approved provider adapter and normalizes its re
  const result=await adapter.execute({prospect:{businessName:'Miami Tile'},now:'2026-12-27T12:00:00Z'});
  assert.equal(result.verifiedFacts.length,1);
 });
+
+test('sends only the minimum business research fields to the approved provider',async()=>{
+ let received;
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,provider:{search:async input=>{received=input;return {observations:[]};}}});
+ await adapter.execute({prospect:{businessName:'Miami Tile',location:'Miami',industry:'construction'},customerEmail:'private@example.com',contactPhone:'3055550100',now:'2026-12-27T12:00:00Z'});
+ assert.deepEqual(Object.keys(received).sort(),['freshnessDays','now','prospect']);
+ assert.equal(received.customerEmail,undefined);
+ assert.equal(received.contactPhone,undefined);
+});
+test('caps the number of observations accepted from an approved provider',async()=>{
+ const observations=Array.from({length:5},(_,i)=>({claim:'Fact '+i,url:'https://miamitile.example/'+i,observedAt:'2026-12-27T11:00:00Z',sourceType:'website',identityMatch:'high'}));
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,maxObservations:2,provider:{search:async()=>({observations})}});
+ const brief=await adapter.execute({prospect:{businessName:'Miami Tile'},now:'2026-12-27T12:00:00Z'});
+ assert.equal(brief.verifiedFacts.length,2);
+});
+test('fails closed when an approved provider search function is absent',()=>{
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,provider:{}});
+ assert.equal(adapter.enabled,false);
+ assert.equal(adapter.execute,undefined);
+});
