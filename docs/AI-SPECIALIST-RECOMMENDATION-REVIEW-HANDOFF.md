@@ -15,6 +15,16 @@ The specialist recommendation handoff converts a structured, untrusted model dra
 7. `queueValidatedRecommendationForHumanReview` persists the validated recommendation to the Human Review Center.
 8. An owner reviews the recommendation. Approval is only a review decision; each downstream action still requires its own authorization, current CRM/permission evidence, and applicable payment or fulfillment checks.
 
+## Owner dashboard operation
+
+- The dashboard offers a no-cost specialist preview using verified server-resolved CRM evidence. It displays confirmed needs, deterministic solution-fit results, the task-specific specialist sequence, and missing context. This preview does not call a model, create a review item, or write to CRM.
+- A separate **Generate AI-enriched recommendation** action is available only after active owner-confirmed needs are loaded for the same CRM customer. Changing the customer ID invalidates the loaded state and disables both generation actions until inquiries and needs are reloaded.
+- Before a paid model call, the owner must explicitly confirm the one-time action in the browser. The request carries `approveModelExecution=true`; the server independently checks the authenticated owner, feature gates, provider readiness, CRM scope, and owner execution gate. A browser confirmation is not a substitute for server authorization.
+- The owner can select English or Spanish. The selected language is sent to the model-backed recommendation service; customer-facing narrative fields must follow that language.
+- The dashboard reads `/api/ai/account-manager/status` and displays specialist-recommendation readiness and its blocking reason. A disabled service remains visibly locked; the dashboard does not activate credentials, migrations, or provider execution.
+- Recommendation retries reuse the same idempotency key after an uncertain response. Changing the customer resets that key, preventing a retry from silently creating a second billable request for the same attempt.
+- Successful model output is validated and submitted to the Human Review Center. The dashboard refreshes the pending queue. Provider model and usage metadata are shown when returned; no recommendation is sent to a customer.
+
 ## Recommendation fields
 
 - Customer situation and diagnosis
