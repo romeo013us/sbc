@@ -6,8 +6,8 @@ The specialist recommendation handoff converts a structured, untrusted model dra
 
 ## Flow
 
-1. The server obtains tenant-scoped CRM context and verified evidence. The caller must supply a verified customer ID, stable source reference, and idempotency key.
-2. The specialist recommendation service checks its explicit enable flag, provider configuration, verified spend-ledger schema, knowledge base, review store, owner execution gate, and server-side customer-scope authorizer. It builds the task-specific specialist sequence from the 30-agent registry and includes missing inputs in the review plan.
+1. The service authorizes tenant/customer scope and resolves CRM context server-side. Caller-supplied evidence, confirmed-need codes, and specialist plans are ignored. The caller supplies only a verified customer ID, stable source reference, idempotency key, and task/language hints.
+2. The service requires both a server-side customer-scope authorizer and CRM context resolver. It verifies the resolved tenant/customer, confirmed-need codes, and evidence coverage before any model spend. It also checks its explicit enable flag, provider configuration, verified spend-ledger schema, knowledge base, review store, and owner execution gate. It builds the task-specific specialist sequence from the 30-agent registry and includes missing inputs in the review plan.
 3. The service minimizes/redacts evidence before sending it to the model, routes the task through the approved model router, performs provider token preflight, and reserves/settles usage through the shared spend ledger.
 4. The model candidate is parsed as strict JSON and passed to `sbc-ai-recommendation-validator-v1.cjs`.
 5. The validator checks evidence references, verified status, required narrative fields, confidence/status enums, missing information, and offer eligibility against the deterministic current SBC solution-fit catalog. Current knowledge-base conflicts block the handoff.
