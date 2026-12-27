@@ -54,11 +54,11 @@ async function executeRoutedTask(input){
  if(typeof input.executionGate!=='function')throw new Error('AI model execution requires explicit owner execution approval');
  const decision=await input.executionGate(Object.freeze({taskType:route.taskType,model:route.model,provider:route.provider}));
  if(!decision||decision.enabled!==true||decision.approved!==true)throw new Error('AI model execution requires explicit owner execution approval');
- const adapter=input.providers&&input.providers[route.provider];
- if(!adapter||typeof adapter.preflight!=='function'||typeof adapter.execute!=='function')throw new Error('approved provider adapter with token preflight is unavailable');
  const {executeWithSpendLedger}=require('./sbc-ai-spend-execution-v1.cjs');
  const sharedLedger=input.ledger||global.__SBC_AI_SPEND_LEDGER;
  if(!sharedLedger||typeof sharedLedger.reserve!=='function'||typeof sharedLedger.commitUsage!=='function'||typeof sharedLedger.release!=='function'||typeof sharedLedger.freezeReservation!=='function')throw new Error('persistent shared spend ledger is unavailable');
+ const adapter=input.providers&&input.providers[route.provider];
+ if(!adapter||typeof adapter.preflight!=='function'||typeof adapter.execute!=='function')throw new Error('approved provider adapter with token preflight is unavailable');
  const request={model:route.model,taskType:route.taskType,payload:input.request};
  const preflight=await adapter.preflight(request);
  if(!preflight||preflight.model!==route.model||!Number.isFinite(preflight.maxChargeUsd)||preflight.maxChargeUsd<=0)throw new Error('provider token preflight did not return a valid maximum charge');
