@@ -16,7 +16,7 @@ const SYSTEM_POLICY=[
 ].join('\n');
 const ROUTES=[
  {terms:['node.js','node js','hosting','wordpress','ssl','not secure','domain','email setup','microsoft 365','integration','website slow'],id:'SOLUTION_ARCHITECT'},
- {terms:['more customers','more leads','need customers','business goals','what do you need','grow my business','necesito clientes','más clientes','mas clientes'],id:'NEEDS_DISCOVERY'}
+ {terms:['more customers','more leads','qualified leads','more qualified leads','estimates','roofing company','need customers','business goals','what do you need','grow my business','necesito clientes','más clientes','mas clientes'],id:'NEEDS_DISCOVERY'}
 ];
 const SPANISH=/\b(hola|necesito|quiero|tengo|mi negocio|mi empresa|cuánto|cuanto|precio|llamen|llamar|página|pagina|sitio|correo|cita|clientes|más|mas|por favor|gracias|hablar|persona)\b/i;
 const ENGLISH=/\b(the|and|need|want|business|website|hosting|email|price|customers|leads|please|thanks|speak|person|call|company|can|how|what)\b/i;
