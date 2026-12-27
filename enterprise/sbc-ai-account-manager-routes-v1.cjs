@@ -221,7 +221,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    if(typeof loadCustomerContext!=='function')return res.status(503).json({ok:false,error:'CRM_CONTEXT_READER_UNAVAILABLE'});
    try{crmContext=loadCustomerContext(req,customerId);}
    catch(error){const status=Number.isInteger(error?.status)?error.status:503;return res.status(status).json({ok:false,error:status===404?'CRM_ACCOUNT_NOT_FOUND':status===403?'CRM_ACCESS_DENIED':'CRM_CONTEXT_UNAVAILABLE'});}
-   if(!crmContext||typeof crmContext!=='object')return res.status(503).json({ok:false,error:'CRM_CONTEXT_UNAVAILABLE'});
+   if(!crmContext||typeof crmContext!=='object')return res.status(503).json({ok:false,error:'CRM_CONTEXT_UNAVAILABLE'});\n   if(String(crmContext.customerId||'')!==customerId)return res.status(404).json({ok:false,error:'VERIFIED_CRM_CUSTOMER_MISMATCH'});
   }
   try{
    const result=await service.respond({
