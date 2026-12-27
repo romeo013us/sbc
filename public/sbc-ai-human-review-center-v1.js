@@ -18,9 +18,9 @@
   discovery.append(el('p','Load a customer’s existing CRM inquiries, review the recorded wording, and explicitly confirm which business needs the customer stated. Only verified inquiries can be used.'));
   const customerInput=el('input');customerInput.type='text';customerInput.maxLength=100;customerInput.placeholder='CRM customer ID';customerInput.setAttribute('aria-label','CRM customer ID');
   const inquiryLoad=btn('Load CRM inquiries',loadInquiries);const inquiryStatus=el('p','No customer loaded.');inquiryStatus.setAttribute('aria-live','polite');
-  const inquiryList=el('div');const needsList=el('div');
+  const inquiryList=el('div');const needsList=el('div');const previewOutput=el('div');const previewButton=btn('Generate no-cost 30-specialist preview',runSpecialistPreview);previewButton.disabled=true;const previewActions=el('div');previewActions.className='sbc-hr-actions';previewActions.append(previewButton);
   const discoveryActions=el('div');discoveryActions.className='sbc-hr-actions';discoveryActions.append(customerInput,inquiryLoad);
-  discovery.append(discoveryActions,inquiryStatus,inquiryList,el('strong','Currently confirmed needs'),needsList);
+  discovery.append(discoveryActions,inquiryStatus,inquiryList,el('strong','Currently confirmed needs'),needsList,previewActions,previewOutput);
   panel.append(heading,intro,status,actions,discovery,list);home.prepend(panel);
   let discoveryBusy=false;
   const needCatalog=[
@@ -60,7 +60,7 @@
   async function loadNeeds(customerId){
    needsList.replaceChildren();
    try{const data=await request('/api/ai/account-manager/customer-needs?customerId='+encodeURIComponent(customerId));
-    if(!data.items?.length){needsList.append(el('p','No active owner-confirmed needs.'));return;}
+    if(!data.items?.length){previewButton.disabled=true;needsList.append(el('p','No active owner-confirmed needs.'));return;}previewButton.disabled=false;
     for(const item of data.items){const row=el('div');row.className='sbc-hr-item';row.append(el('p',esc(item.needCode)+' · Evidence: '+esc(item.evidenceSummary)),el('p','CRM source: '+esc(item.sourceRef)+' · Confirmed: '+esc(item.confirmedAt||'Not recorded')));
      row.append(btn('Revoke confirmation',async()=>{
       const reason=window.prompt('Why should this customer need confirmation be revoked?');if(!reason?.trim())return;
@@ -69,7 +69,54 @@
       catch(error){inquiryStatus.textContent='Revocation not recorded: '+error.message+'.';}
      }));needsList.append(row);
     }
-   }catch(error){needsList.append(el('p','Active need records unavailable: '+error.message+'.'));}
+   }catch(error){previewButton.disabled=true;needsList.append(el('p','Active need records unavailable: '+error.message+'.'));}
+  }
+  async function runSpecialistPreview(){
+   if(window.state?.me?.role!=='owner'||previewButton.disabled)return;
+   const customerId=customerInput.value.trim();if(!customerId)return;
+   previewButton.disabled=true;previewOutput.replaceChildren(el('p','Building evidence-backed preview. No paid model call or customer action will occur…'));
+   try{
+    const result=await request('/api/ai/account-manager/specialist-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({customerId,taskType:'solution_consulting',preferredLanguage:'en'})});
+    const preview=result.preview;const card=el('article');card.className='sbc-hr-item';
+    card.append(el('strong','No-cost specialist diagnosis preview'));
+    card.append(el('p','Confirmed needs: '+(preview.confirmedNeeds.join(', ')||'None')));
+    card.append(el('p','Solution-fit status: '+preview.solutionFit.status+' · '+preview.solutionFit.reason));
+    for(const offer of preview.solutionFit.recommendations||[])card.append(el('p',offer.name+' · filter.addEventListener('change',()=>{selectedStatus=filter.value;load();});
+  async function load(){if(busy||!panel.isConnected)return;busy=true;refresh.disabled=true;plan.disabled=true;filter.disabled=true;status.textContent='Loading owner review queue…';list.replaceChildren();
+   try{const state=await request('/api/ai/human-review/status');if(!state.enabled){status.textContent='Review storage is not activated. Database migration and schema verification are still required.';return;}
+    const data=await request('/api/ai/human-review/items?status='+encodeURIComponent(selectedStatus)+'&limit=100');status.textContent=data.count+' '+selectedStatus.replace('_',' ')+' item(s) · Owner review only';
+    if(!data.items?.length){list.append(el('p','No '+selectedStatus.replace('_',' ')+' AI recommendations.'));return;}
+    for(const item of data.items){const card=el('article');card.className='sbc-hr-item';card.dataset.risk=esc(item.risk);
+     card.append(el('strong',esc(item.title||'AI recommendation')),el('p',esc(item.recommendation)),el('p',esc(item.rationale)),el('p','Risk: '+esc(item.risk)+' · Stage: '+esc(item.taskType)+' · Customer: '+esc(item.customerId)),el('p','Source: '+esc(item.sourceRef||'Not supplied')),el('p','Created: '+esc(item.createdAt||'Not supplied')),el('p','Missing information: '+((item.missingInformation||[]).join('; ')||'None listed')));
+     if(item.proposedPlan&&Object.keys(item.proposedPlan).length){const planDetails=el('details');planDetails.append(el('summary','Proposed specialist plan'));const planBody=el('pre');planBody.textContent=JSON.stringify(item.proposedPlan,null,2);planBody.style.whiteSpace='pre-wrap';planBody.style.overflowWrap='anywhere';planDetails.append(planBody);card.append(planDetails);}
+     if(Array.isArray(item.evidence)&&item.evidence.length){const evidence=el('details');const summary=el('summary','Evidence ('+item.evidence.length+')');const body=el('pre');body.textContent=JSON.stringify(item.evidence,null,2);body.style.whiteSpace='pre-wrap';evidence.append(summary,body);card.append(evidence);}
+     if(item.status==='pending'){const controls=el('div');controls.className='sbc-hr-actions';
+      controls.append(btn('Approve recommendation',()=>decide(item,'approved')),btn('Reject',()=>decide(item,'rejected')),btn('Request information',()=>decide(item,'needs_information')));card.append(controls);
+     }else{card.append(el('p','Decision: '+esc(item.status)+' · '+esc(item.decidedAt||'Timestamp unavailable')),el('p','Decision note: '+esc(item.decisionNote||'No note recorded')));}
+     list.append(card);
+    }
+   }catch(error){status.textContent='Review queue unavailable: '+error.message+'. No action was taken.';}
+   finally{busy=false;refresh.disabled=false;plan.disabled=selectedStatus!=='pending';filter.disabled=false;}
+  }
+  async function decide(item,decision){if(window.state?.me?.role!=='owner')return;let note='';if(decision!=='approved'){note=window.prompt(decision==='rejected'?'Why are you rejecting this recommendation?':'What information is needed?')||'';if(!note.trim())return;}
+   if(!window.confirm(decision==='approved'?'Approve this recommendation for the next separately authorized step? This will not execute it.':'Record this human review decision?'))return;
+   try{await request('/api/ai/human-review/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reviewId:item.id,customerId:item.customerId,decision,note})});status.textContent='Decision recorded. No downstream action was executed.';await load();}
+   catch(error){status.textContent='Decision not confirmed: '+error.message+'. Refresh the queue before retrying.';}
+  }
+  async function planAutomation(){if(window.state?.me?.role!=='owner'||busy||selectedStatus!=='pending')return;plan.disabled=true;status.textContent='Preparing bounded automation recommendations…';try{const result=await request('/api/ai/human-review/automation/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({limit:10})});status.textContent='Automation planning complete: '+result.queued+' queued for review, '+result.held+' held. No actions executed.';await load();}catch(error){status.textContent='Automation planning unavailable: '+error.message+'. No actions were executed.';}finally{plan.disabled=false;}}
+  load();
+ }
+ let scheduled=false;function queue(){if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;mount();});}
+ function ready(){mount();if(window.MutationObserver)new MutationObserver(queue).observe(document.documentElement,{childList:true,subtree:true});window.addEventListener('sbc:state-updated',queue);}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready();
+})();+offer.price+' · '+offer.rationale));
+    card.append(el('p','Specialist sequence: '+preview.specialistPlan.steps.map(step=>step.specialistId+' ('+step.state+')').join(' → ')));
+    card.append(el('p','Missing context: '+[...new Set(preview.specialistPlan.steps.flatMap(step=>step.missingInputs))].join(', ')||'None listed'));
+    card.append(el('p','Paid model used: No · Spend: $0 · Human review created: No · External actions: Disabled'));
+    const details=el('details');details.append(el('summary','Inspect evidence and full specialist plan'));const body=el('pre');body.textContent=JSON.stringify({evidence:preview.evidence,specialistPlan:preview.specialistPlan},null,2);body.style.whiteSpace='pre-wrap';body.style.overflowWrap='anywhere';details.append(body);card.append(details);
+    previewOutput.replaceChildren(card);
+   }catch(error){previewOutput.replaceChildren(el('p','Specialist preview unavailable: '+error.message+'. No paid model or external action was run.'));}
+   finally{previewButton.disabled=false;}
   }
   let busy=false,selectedStatus='pending';filter.addEventListener('change',()=>{selectedStatus=filter.value;load();});
   async function load(){if(busy||!panel.isConnected)return;busy=true;refresh.disabled=true;plan.disabled=true;filter.disabled=true;status.textContent='Loading owner review queue…';list.replaceChildren();
