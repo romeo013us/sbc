@@ -7,6 +7,7 @@ function createMysqlSpendLedgerRepository(pool){
  async function transaction(fn){
   const conn=await pool.getConnection();let began=false;
   try{
+   await conn.execute("SET time_zone = '+00:00'");
    await conn.beginTransaction();began=true;
    const tx={
     async lockWeek(weekStart){
