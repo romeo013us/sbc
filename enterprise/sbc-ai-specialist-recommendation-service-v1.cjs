@@ -2,7 +2,6 @@
 
 const router=require('./sbc-ai-model-router-v1.cjs');
 const adapters=require('./sbc-ai-provider-adapters-v1.cjs');
-const knowledge=require('./sbc-ai-knowledge-base-v1.cjs');
 const reviewBridge=require('./sbc-ai-human-review-bridge-v1.cjs');
 const VERSION='1.0.0';
 const TASKS=new Set(['prospect_research','first_conversation','solution_consulting','proposal_and_close','paid_customer_handoff','customer_growth']);
@@ -15,6 +14,7 @@ const SYSTEM_PROMPT=[
  'Use this exact shape: {status,customerSituation,diagnosis,evidenceRefs,options:[{offerId,fitRationale}],alternatives,likelyObjections,risks,missingInformation,confidence,suggestedNextStep}.',
  'status must be ready_for_human_review, needs_discovery, needs_clarification, or manual_review. confidence must be low, medium, or high.',
  'Keep all text concise. A ready_for_human_review status requires verified evidenceRefs and an empty missingInformation array.',
+ 'If language is es, write every customer-facing narrative field in Spanish; otherwise write in English.',
  'This is a draft for human review only. Never authorize customer contact, checkout, payment, fulfillment, or external actions.'
 ].join(' ');
 function fail(code,message){return Object.assign(new Error(message||code),{code});}
@@ -79,14 +79,15 @@ function createSbcAiSpecialistRecommendationService(config={}){
   const taskType=input.taskType||'solution_consulting';
   if(!TASKS.has(taskType))throw fail('AI_RECOMMENDATION_TASK_INVALID','Unsupported specialist task type');
   const evidence=sanitizeEvidence(input.evidence);
-  const confirmedNeeds=Array.isArray(input.confirmedNeeds)?input.confirmedNeeds.slice(0,12):[];
+  if(input.confirmedNeeds!==undefined&&(!Array.isArray(input.confirmedNeeds)||input.confirmedNeeds.length>12))throw fail('AI_CONFIRMED_NEEDS_INVALID','confirmedNeeds must be an array of at most 12 need codes');
+  const confirmedNeeds=Array.isArray(input.confirmedNeeds)?input.confirmedNeeds.slice():[];
   const payload={
    taskType,language:input.language==='es'?'es':'en',
    confirmedNeeds,evidence
   };
   const generated=await router.executeRoutedTask({
    taskType:'complex_solution_design',preferredModel:route.model,executionGate:ownerExecutionGate,
-   ledger,providers,idempotencyKey:'specialist-recommendation:'+idempotencyKey,
+   ledger,providers,idempotencyKey:'specialist-recommendation:'+require('node:crypto').createHash('sha256').update([tenantId,customerId,sourceRef,idempotencyKey].join('|')).digest('hex'),
    request:{system:SYSTEM_PROMPT,messages:[{role:'user',content:JSON.stringify(payload)}]}
   });
   const candidate=parseCandidate(generated.output);
