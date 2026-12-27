@@ -86,3 +86,15 @@ test('validates date inputs and confidence bounds', () => {
   assert.throws(() => createKnowledgeBase({ facts: [{ ...base, confidence: 1.5 }] }), /confidence/i);
   assert.throws(() => createKnowledgeBase({ facts: [{ ...base, effectiveFrom: 'not-a-date' }] }), /date/i);
 });
+
+test('seeds the three payable SBC checkout offers and preserves quote-only status', () => {
+  const { createSbcInitialKnowledgeBase } = require('../enterprise/sbc-ai-knowledge-base-v1.cjs');
+  const kb = createSbcInitialKnowledgeBase({ verifiedAt: now });
+  const starter = kb.verifyClaim({ claimKey: 'sbc-offer-starter', now });
+  const advanced = kb.verifyClaim({ claimKey: 'sbc-offer-website-advanced', now });
+  assert.equal(starter.status, 'verified');
+  assert.match(starter.evidence[0].content, /"price":199/);
+  assert.match(starter.evidence[0].content, /"action":"review"/);
+  assert.match(advanced.evidence[0].content, /"price":799/);
+  assert.match(advanced.evidence[0].content, /"action":"quote"/);
+});
