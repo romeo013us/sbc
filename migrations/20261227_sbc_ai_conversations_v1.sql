@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS sbc_ai_conversations (
   content_hash CHAR(64) NOT NULL,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
-  UNIQUE KEY uq_sbc_ai_conversation_turn (tenant_id, conversation_id, turn_id, speaker),
+  UNIQUE KEY uq_sbc_ai_conversation_turn (tenant_id, customer_id, conversation_id, turn_id, speaker),
   KEY idx_sbc_ai_conversation_history (tenant_id, customer_id, conversation_id, created_at, id),
   KEY idx_sbc_ai_conversation_customer (tenant_id, customer_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
