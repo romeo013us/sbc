@@ -1,0 +1,12 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const router=require('../enterprise/sbc-ai-model-router-v1.cjs');
+test('routes routine work to the lowest-cost capable model',()=>{assert.equal(router.routeTask({taskType:'lead_classification'}).model,'gpt-6-luna');assert.equal(router.routeTask({taskType:'crm_summary'}).model,'gpt-6-luna');});
+test('routes customer-facing consultation to the tested balanced tier',()=>{assert.equal(router.routeTask({taskType:'account_manager_conversation'}).model,'gpt-6.1-terra');});
+test('escalates difficult or high-risk reasoning to a stronger tier',()=>{assert.equal(router.routeTask({taskType:'complex_solution_design'}).model,'gpt-6.2-sol');assert.equal(router.routeTask({taskType:'compliance_interpretation'}).model,'gpt-6.3-astra');});
+test('supports explicit approved model override without accepting unknown model ids',()=>{assert.equal(router.routeTask({taskType:'crm_summary',preferredModel:'gpt-6.2-sol'}).model,'gpt-6.2-sol');assert.throws(()=>router.routeTask({taskType:'crm_summary',preferredModel:'made-up-model'}),/not in the approved catalog/);});
+test('calculates text inference estimates from published per-million token rates',()=>{const e=router.estimateTextCost({model:'gpt-6.1-terra',inputTokens:10000,outputTokens:2000});assert.equal(e.usd,0.02);});
+test('blocks spend that would cross the hard one-hundred-dollar weekly ceiling',()=>{assert.equal(router.checkBudget({weekToDateUsd:99.9,estimatedUsd:0.2}).allowed,false);assert.equal(router.checkBudget({weekToDateUsd:99,estimatedUsd:0.2}).allowed,true);});
+test('rejects negative, missing, or non-finite token and spend inputs',()=>{assert.throws(()=>router.estimateTextCost({model:'gpt-6-luna',inputTokens:-1,outputTokens:1}),/non-negative integers/);assert.throws(()=>router.checkBudget({weekToDateUsd:NaN,estimatedUsd:1}),/finite non-negative/);});
+test('does not route autonomous voice calls through the text model router',()=>{assert.throws(()=>router.routeTask({taskType:'live_voice_call'}),/separate realtime voice budget and adapter/);});
+test('reports provider independence and keeps paid execution disabled by default',()=>{assert.equal(router.PROVIDERS.length,2);assert.equal(router.EXECUTION.enabledByDefault,false);assert.equal(router.BUDGET.weeklyUsdCap,100);});
