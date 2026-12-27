@@ -69,7 +69,7 @@ test('rejects unknown models, tools, malformed token counts and mismatched prefl
 test('fails closed on denied owner gate, HTTP errors and missing usage receipts',async()=>{
  let called=0;
  const denied=createOpenAIAdapter({enabled:true,approved:true,apiKey:'test-key',fetchImpl:async()=>{called++;return response(200,{input_tokens:1});},executionGate:async()=>({enabled:true,approved:false})});
- await assert.rejects(()=>denied.preflight({model:'gpt-6.1-terra',payload:{messages:[]}}),/explicit owner approval/);
+ await assert.rejects(()=>denied.preflight({model:'gpt-6.1-terra',payload:{messages:[{role:'user',content:'hello'}]}}),/explicit owner approval/);
  assert.equal(called,0);
  const failing=createAnthropicAdapter({enabled:true,approved:true,apiKey:'test-key',fetchImpl:async()=>response(500,{error:{message:'unavailable'}}),executionGate:approved()});
  await assert.rejects(()=>failing.preflight({model:'claude-sonnet-5-6',payload:{messages:[{role:'user',content:'x'}]}}),/provider request failed/);
