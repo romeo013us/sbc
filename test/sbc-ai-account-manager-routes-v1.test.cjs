@@ -296,3 +296,11 @@ test('conversation history returns only the CRM-verified customer conversation i
  assert.equal(requestedScope.tenantId,77);assert.equal(requestedScope.customerId,'cust-1');assert.equal(requestedScope.conversationId,'conv-1');
  assert.equal(requestedScope.actor.role,'owner');
 });
+
+test('conversation history refuses a customer ID that does not match the canonical CRM record',async()=>{
+ let historyReads=0;
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,tenantId:7,conversationStore:{enabled:true,history:async()=>{historyReads++;return[];}}}),loadCustomerContext:()=>({customerId:'different-customer'}),env:{}});
+ const res=makeRes();
+ await h.conversationHistory({user:{id:'owner-1',role:'owner'},query:{customerId:'requested-customer',conversationId:'conv-1'}},res);
+ assert.equal(res.statusCode,404);assert.equal(res.body.error,'VERIFIED_CRM_CUSTOMER_NOT_FOUND');assert.equal(historyReads,0);
+});
