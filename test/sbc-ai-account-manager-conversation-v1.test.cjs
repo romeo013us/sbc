@@ -143,3 +143,10 @@ test('routes competitor-comparison questions through competitive intelligence sp
  assert.equal(result.specialistPlan.steps[0].specialistId,'COMPETITIVE_INTELLIGENCE');
  assert.equal(result.specialistPlan.steps[0].state,'needs_context');
 });
+
+test('routes paid customers with active setup needs through onboarding and fulfillment specialists',async()=>{
+ const deps=dependencies();
+ const result=await runtime.createConversationResponse({message:'I paid for the website. How do I get started?',channel:'inbound_chat',turnId:'specialist-onboarding-1',crmContext:{paidOrders:1,openOrders:1}},deps);
+ assert.equal(result.specialistPlan.taskType,'paid_customer_handoff');
+ assert.deepEqual(result.specialistPlan.steps.map(step=>step.specialistId),['CUSTOMER_ONBOARDING','FULFILLMENT_COORDINATOR','PRODUCTION','QUALITY_ASSURANCE','DELIVERY_ACCEPTANCE']);
+});
