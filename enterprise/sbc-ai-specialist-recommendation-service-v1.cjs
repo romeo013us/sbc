@@ -47,7 +47,7 @@ function parseCandidate(output){
 function createSbcAiSpecialistRecommendationService(config={}){
  const env=config.env||process.env||{};
  const ledger=config.ledger,knowledgeBase=config.knowledgeBase,reviewStore=config.reviewStore;
- const ownerExecutionGate=config.ownerExecutionGate,authorizeScope=config.authorizeScope;
+ const ownerExecutionGate=config.ownerExecutionGate,authorizeScope=config.authorizeScope,resolveCustomerContext=config.resolveCustomerContext;
  const openaiKey=typeof env.OPENAI_API_KEY==='string'?env.OPENAI_API_KEY:'';
  const anthropicKey=typeof env.ANTHROPIC_API_KEY==='string'?env.ANTHROPIC_API_KEY:'';
  let reason=null;
@@ -59,6 +59,7 @@ function createSbcAiSpecialistRecommendationService(config={}){
  else if(!reviewStore||reviewStore.enabled!==true||typeof reviewStore.submit!=='function')reason='enabled_human_review_store_required';
  else if(typeof ownerExecutionGate!=='function')reason='server_owner_execution_gate_required';
  else if(typeof authorizeScope!=='function')reason='server_customer_scope_authorizer_required';
+ else if(typeof resolveCustomerContext!=='function')reason='server_crm_context_resolver_required';
  else if(!config.providers&&!openaiKey&&!anthropicKey)reason='provider_credentials_missing';
  const common={enabled:reason===null,approved:reason===null,fetchImpl:config.fetchImpl,executionGate:ownerExecutionGate,maxOutputTokens:config.maxOutputTokens};
  const providers=config.providers||Object.freeze({
@@ -82,9 +83,11 @@ function createSbcAiSpecialistRecommendationService(config={}){
   if(!idempotencyKey||!sourceRef)throw fail('AI_RECOMMENDATION_IDEMPOTENCY_REQUIRED','Stable idempotencyKey and sourceRef are required');
   const taskType=input.taskType||'solution_consulting';
   if(!TASKS.has(taskType))throw fail('AI_RECOMMENDATION_TASK_INVALID','Unsupported specialist task type');
-  const evidence=sanitizeEvidence(input.evidence);
-  if(input.confirmedNeeds!==undefined&&(!Array.isArray(input.confirmedNeeds)||input.confirmedNeeds.length>12))throw fail('AI_CONFIRMED_NEEDS_INVALID','confirmedNeeds must be an array of at most 12 need codes');
-  const confirmedNeeds=Array.isArray(input.confirmedNeeds)?input.confirmedNeeds.slice():[];
+  const resolved=await resolveCustomerContext({tenantId,customerId,actor:input.actor,sourceRef});
+  if(!resolved||Number(resolved.tenantId)!==tenantId||String(resolved.customerId||'')!==customerId||resolved.verified!==true)throw fail('AI_RECOMMENDATION_CONTEXT_UNVERIFIED','Server CRM context did not verify the requested tenant and customer scope');
+  const evidence=sanitizeEvidence(resolved.evidence);
+  if(!Array.isArray(resolved.confirmedNeeds)||resolved.confirmedNeeds.length>12)throw fail('AI_CONFIRMED_NEEDS_INVALID','Server CRM context must provide at most 12 confirmed need codes');
+  const confirmedNeeds=resolved.confirmedNeeds.slice();
   const payload={
    taskType,language:input.language==='es'?'es':'en',
    confirmedNeeds,evidence
