@@ -8,6 +8,10 @@ test('research execution is disabled by default and performs no provider work',(
  assert.equal(adapter.enabled,false);
  assert.equal(adapter.execute,undefined);
 });
+test('does not enable research providers from configuration flags without an owner execution gate',()=>{
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,provider:{search:async()=>({observations:[]})}});
+ assert.equal(adapter.enabled,false);assert.equal(adapter.execute,undefined);
+});
 test('normalizes a business identity without inventing missing fields',()=>{
  const result=research.normalizeProspect({businessName:'  Miami Tile Co. ',location:'Miami, FL'});
  assert.equal(result.businessName,'Miami Tile Co.');
@@ -109,19 +113,19 @@ function ledgerStub({rejectReserve=false}={}){
 }
 test('blocks a paid research provider when shared ledger refuses reservation',async()=>{
  let called=false;const spendLedger=ledgerStub({rejectReserve:true});
- const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',estimatedMaxCostUsd:1,spendLedger,provider:{search:async()=>{called=true;return{observations:[]};}}});
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,executionGate:async()=>({enabled:true,approved:true}),costType:'paid',estimatedMaxCostUsd:1,spendLedger,provider:{search:async()=>{called=true;return{observations:[]};}}});
  await assert.rejects(()=>adapter.execute({prospect:{businessName:'Miami Tile'},idempotencyKey:'research-1',now:'2026-12-27T12:00:00Z'}),{code:'SBC_AI_BUDGET_EXCEEDED'});
  assert.equal(called,false);
 });
 test('requires durable shared ledger and maximum charge before paid research',async()=>{
- const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',estimatedMaxCostUsd:1,provider:{search:async()=>({observations:[]})}});
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,executionGate:async()=>({enabled:true,approved:true}),costType:'paid',estimatedMaxCostUsd:1,provider:{search:async()=>({observations:[]})}});
  await assert.rejects(()=>adapter.execute({prospect:{businessName:'Miami Tile'},idempotencyKey:'research-1'}),/persistent shared spend ledger/);
- const withLedger=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',spendLedger:ledgerStub(),provider:{search:async()=>({observations:[]})}});
+ const withLedger=research.createResearchAdapter({enabled:true,approved:true,executionGate:async()=>({enabled:true,approved:true}),costType:'paid',spendLedger:ledgerStub(),provider:{search:async()=>({observations:[]})}});
  await assert.rejects(()=>withLedger.execute({prospect:{businessName:'Miami Tile'},idempotencyKey:'research-1'}),/estimatedMaxCostUsd/);
 });
 test('reserves and reconciles paid research usage through shared ledger',async()=>{
  const spendLedger=ledgerStub();
- const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',estimatedMaxCostUsd:0.25,spendLedger,provider:{search:async()=>({observations:[],costUsd:0.20,providerEventId:'event-1'})}});
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,executionGate:async()=>({enabled:true,approved:true}),costType:'paid',estimatedMaxCostUsd:0.25,spendLedger,provider:{search:async()=>({observations:[],costUsd:0.20,providerEventId:'event-1'})}});
  const brief=await adapter.execute({prospect:{businessName:'Miami Tile'},idempotencyKey:'research-1',now:'2026-12-27T12:00:00Z'});
  assert.equal(brief.providerUsage.actualCostUsd,0.20);
  assert.equal(brief.providerUsage.authorized,true);
@@ -131,14 +135,14 @@ test('reserves and reconciles paid research usage through shared ledger',async()
 });
 test('releases paid research reservation when provider call fails',async()=>{
  const spendLedger=ledgerStub();
- const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',estimatedMaxCostUsd:0.25,spendLedger,provider:{search:async()=>{throw Object.assign(Error('provider unavailable'),{definitelyNotCharged:true});}}});
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,executionGate:async()=>({enabled:true,approved:true}),costType:'paid',estimatedMaxCostUsd:0.25,spendLedger,provider:{search:async()=>{throw Object.assign(Error('provider unavailable'),{definitelyNotCharged:true});}}});
  await assert.rejects(()=>adapter.execute({prospect:{businessName:'Miami Tile'},idempotencyKey:'research-1'}),/provider unavailable/);
  assert.deepEqual(spendLedger.calls.map(x=>x.type),['reserve','release']);
 });
 
 test('freezes shared weekly spend after an ambiguous research provider outcome',async()=>{
  const spendLedger=ledgerStub();
- const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',estimatedMaxCostUsd:0.25,spendLedger,provider:{search:async()=>{throw Error('connection lost after provider request');}}});
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,executionGate:async()=>({enabled:true,approved:true}),costType:'paid',estimatedMaxCostUsd:0.25,spendLedger,provider:{search:async()=>{throw Error('connection lost after provider request');}}});
  await assert.rejects(()=>adapter.execute({prospect:{businessName:'Miami Tile'},idempotencyKey:'research-ambiguous'}),/connection lost/);
  assert.deepEqual(spendLedger.calls.map(x=>x.type),['reserve','freeze']);
 });
