@@ -31,3 +31,12 @@ Rejection and information requests require a note. Decisions are recorded in a s
 - `migrations/20261227_sbc_ai_human_reviews_v1.sql`
 - `scripts/sbc-ai-human-review-schema-verify.cjs`
 - `test/sbc-ai-human-review-store-v1.test.cjs`
+
+
+## Owner API routes
+The server registers owner-only routes:
+- `GET /api/ai/human-review/status`
+- `GET /api/ai/human-review/items?customerId=<verified CRM customer>&status=pending`
+- `POST /api/ai/human-review/decision`
+
+The route layer resolves the customer through the existing tenant-scoped CRM context loader and derives the tenant from the authenticated request. It ignores client-supplied tenant/customer scope for persistence. The queue remains disabled unless both `SBC_AI_HUMAN_REVIEW_ENABLED=true` and `SBC_AI_HUMAN_REVIEW_SCHEMA_VERIFIED=true` are deliberately configured after the migration is applied and the read-only staging schema verifier succeeds. Do not set these flags merely to bypass schema validation.
