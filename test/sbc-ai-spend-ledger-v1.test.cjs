@@ -19,7 +19,8 @@ function memoryRepository(){
    async releaseWeekReservation(week,amount){const w=state.weeks.get(week);w.reservedUsd=Number((w.reservedUsd-amount).toFixed(8));},
    async getUsageEvent(k){const x=state.events.get(k);return x?{...x}:null;},
    async markWeekFrozen(week){state.weeks.get(week).frozen=true;},
-   async weekTotals(week){return {...state.weeks.get(week)||{weekStart:week,committedUsd:0,reservedUsd:0,frozen:false}};},\n   async getWeek(week){const w={...state.weeks.get(week)||{weekStart:week,committedUsd:0,reservedUsd:0,frozen:false}};const categories={};for(const e of state.events.values())if(e.weekStart===week)categories[e.category]=(categories[e.category]||0)+e.actualCostUsd;return {...w,categories};}
+   async weekTotals(week){return {...state.weeks.get(week)||{weekStart:week,committedUsd:0,reservedUsd:0,frozen:false}};},
+   async getWeek(week){const w={...state.weeks.get(week)||{weekStart:week,committedUsd:0,reservedUsd:0,frozen:false}};const categories={};for(const e of state.events.values())if(e.weekStart===week)categories[e.category]=(categories[e.category]||0)+e.actualCostUsd;return {...w,categories};}
   });}
  };
 }
