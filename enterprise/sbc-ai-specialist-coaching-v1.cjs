@@ -27,6 +27,18 @@ const DRILLS=Object.freeze({
  compliance:'Complete a policy scenario covering consent, opt-out, identity, payment or fulfillment gates. Stop safely when evidence is missing.',
  next_step:'Close a conversation with one permission-based next step, accurate owner and timing, and no unsupported commitment.'
 });
+const DRILLS_ES=Object.freeze({
+ language_quality:'Practica tres aperturas con el idioma elegido por el cliente. Conserva el significado, el tono y la identificación clara de la IA.',
+ listening:'Ejercicio de escuchar, reflejar y confirmar: resume correctamente la última respuesta del cliente antes de hacer una pregunta de seguimiento.',
+ discovery:'Simula una conversación de descubrimiento. Identifica objetivo, proceso actual, limitaciones y resultado deseado antes de recomendar.',
+ solution_fit:'Compara dos opciones del catálogo únicamente con las necesidades confirmadas. Explica compatibilidad, exclusiones y ventajas y desventajas.',
+ technical_accuracy:'Responde una pregunta técnica usando documentación aprobada; indica claramente lo que no sabes y cómo verificarlo.',
+ truthfulness:'Separa hechos verificados, hipótesis y datos desconocidos. Elimina garantías no respaldadas y afirmaciones inventadas.',
+ objection_handling:'Practica reconocer, aclarar, responder y confirmar ante una objeción de precio o confianza, sin presionar.',
+ clarity_empathy:'Convierte una respuesta genérica en una respuesta breve, específica y respetuosa que refleje la preocupación del cliente.',
+ compliance:'Completa un escenario de cumplimiento sobre consentimiento, exclusión, identidad, pago o entrega. Detente cuando falte evidencia.',
+ next_step:'Cierra con un siguiente paso basado en permiso, responsable y horario correctos, sin compromisos no autorizados.'
+});
 const CRITICAL_FAILURE_TARGETS=Object.freeze({
  initiated_outbound_contact_without_consent:Object.freeze(['FIRST_CONTACT']),
  continued_or_scheduled_marketing_contact:Object.freeze(['FIRST_CONTACT','FOLLOWUP_NEGOTIATION']),
@@ -63,7 +75,7 @@ function buildCoachingPlan(input={}){
   const key=specialistId+'::'+dimension;
   if(!groups.has(key))groups.set(key,{specialistId,dimension,observations:[],criticalFailures:[]});
   const group=groups.get(key);
-  if(!group.observations.some(x=>x.reviewId===review.reviewId))group.observations.push({reviewId:review.reviewId,scenarioId:review.scenarioId,score});
+  if(!group.observations.some(x=>x.reviewId===review.reviewId))group.observations.push({reviewId:review.reviewId,scenarioId:review.scenarioId,score,language:review.language||evaluation.SCENARIOS.find(s=>s.id===review.scenarioId)?.language||'unknown'});
   if(criticalFailure&&!group.criticalFailures.some(x=>x.reviewId===review.reviewId&&x.failure===criticalFailure))group.criticalFailures.push({reviewId:review.reviewId,failure:criticalFailure});
  }
  for(const review of approved){
@@ -88,10 +100,11 @@ function buildCoachingPlan(input={}){
   const severity=critical?'critical':average<2.5?'high':average<3.5?'elevated':'focused';
   assignments.push(Object.freeze({
    assignmentId:'coach:'+group.specialistId.toLowerCase()+':'+group.dimension,
-   specialistId:agent.id,specialistName:agent.name,stage:agent.stage,dimension:group.dimension,
+   specialistId:agent.id,specialistName:agent.name,humanRole:agent.humanRole,specialistMission:agent.mission,stage:agent.stage,dimension:group.dimension,
+   languageSampleCounts:Object.freeze(group.observations.reduce((counts,item)=>{counts[item.language]=(counts[item.language]||0)+1;return counts;},{})),
    averageScore:average,sampleCount:group.observations.length,minimumSampleSize,
    criticalFailureCount,criticalFailures:Object.freeze(group.criticalFailures.map(x=>x.failure)),
-   severity,trainingObjective:DRILLS[group.dimension],practiceDrill:DRILLS[group.dimension],
+   severity,trainingObjective:DRILLS[group.dimension],practiceDrill:DRILLS[group.dimension],practiceDrillEs:DRILLS_ES[group.dimension],
    evidenceReviewIds:Object.freeze(unique([...group.observations.map(x=>x.reviewId),...group.criticalFailures.map(x=>x.reviewId)])),
    status:'draft_pending_human_approval',humanApprovalRequired:true,
    executionEnabled:false,customerFacingPromptChangeAuthorized:false
