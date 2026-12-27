@@ -25,3 +25,10 @@ test('blocks model calls when the persistent shared ledger is unavailable',async
 test('keeps voice outside the text model router and shared text execution path',async()=>{
  await assert.rejects(()=>router.executeRoutedTask({taskType:'live_voice_call',ledger:{},providers:{}}),/separate realtime voice budget/);
 });
+
+test('Anthropic catalog uses the currently active Sonnet model ID',()=>{
+ assert.ok(router.MODELS['claude-sonnet-5-6']);
+ assert.equal(router.MODELS['claude-sonnet-5-6'].inputPerMillion,2);
+ assert.equal(router.MODELS['claude-sonnet-5-6'].outputPerMillion,10);
+ assert.equal(Object.hasOwn(router.MODELS,'claude-sonnet-5-5'),false);
+});
