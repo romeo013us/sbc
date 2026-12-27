@@ -21,4 +21,7 @@ test('verified preview candidate copies and commits package metadata from the ex
   const allowlist = workflow.slice(allowlistStart, allowlistStart + 900);
   assert.match(allowlist, /SBC-COMPLETE-APP-PACKAGE-INFO\.json/,
     'the candidate mutation allowlist must permit the verified package metadata');
+
+  assert.match(workflow, /'Historical root docs must not ship in GoDaddy ZIP'\\n\\s+checked=subprocess\\.run\\(/,
+    'the Python release hygiene assertion and following checked assignment must be separate statements');
 });
