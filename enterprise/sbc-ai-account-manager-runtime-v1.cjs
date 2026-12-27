@@ -59,6 +59,20 @@ function requireVerifiedClaim(input){
 
 
 
+function prepareResearchHandoff(input){
+ if(!input||!input.researchInput)throw new TypeError('researchInput is required');
+ const research=require('./sbc-ai-customer-intelligence-v1.cjs');
+ const brief=research.buildResearchBrief(input.researchInput);
+ const turn={control:'normal',allowSalesContinuation:true,specialistId:'BUSINESS_RESEARCH'};
+ const handoff=buildSpecialistHandoff({turn,correlationId:input.correlationId,taskPayload:{
+  business_profile:brief.prospect,
+  research_queries:Array.isArray(input.researchInput.observations)?input.researchInput.observations:[],
+  research_brief:brief,
+  source_ledger:brief.verifiedFacts.map(f=>({url:f.sourceUrl,observedAt:f.observedAt,claim:f.claim}))
+ }});
+ return Object.freeze({brief,handoff});
+}
+
 function matchSolutions(input){
  const matcher=require('./sbc-ai-solution-fit-v1.cjs');
  return matcher.recommendSbcSolutions(input);
@@ -103,4 +117,4 @@ function buildSpecialistHandoff(input){
   handoffState:missingInputs.length?'needs_context':'ready_for_orchestrator_review'
  });
 }
-module.exports=Object.freeze({VERSION,SYSTEM_POLICY,prepareTurn,requireVerifiedClaim,detectLanguage,retrieveKnowledgeForTurn,getIndustryContext,matchSolutions,buildSpecialistHandoff});
+module.exports=Object.freeze({VERSION,SYSTEM_POLICY,prepareTurn,requireVerifiedClaim,detectLanguage,retrieveKnowledgeForTurn,getIndustryContext,matchSolutions,buildSpecialistHandoff,prepareResearchHandoff});
