@@ -2993,7 +2993,11 @@ function ownerOnly(req,res,next){if(req.user?.role!=='owner')return res.status(4
 // SBC AI Account Manager: owner-only, spend-gated, shadow-only conversation runtime.
 require('./enterprise/sbc-ai-account-manager-routes-v1.cjs').registerSbcAiAccountManagerRoutes(app,{
   auth,ownerOnly,
-  getRuntimeContext:()=>({ledger:sbcAiSpendLedger,readOnly:SBC_RUNTIME_READ_ONLY,writerLeaseReady:sbcWriterLeaseReady})
+  getRuntimeContext:()=>({ledger:sbcAiSpendLedger,readOnly:SBC_RUNTIME_READ_ONLY,writerLeaseReady:sbcWriterLeaseReady}),
+  loadCustomerContext:(req,customerId)=>require('./enterprise/sbc-ai-crm-context-v1.cjs').buildAiCrmContext({
+    detail:(id,actor,tenantId)=>SBC_CUSTOMER_JOURNEY.detail(id,actor,tenantId),
+    customerId,actor:req.user,tenantId:requireRequestTenant(req)
+  })
 });
 
 function sbcMarketSiteTenant(tenantId){
