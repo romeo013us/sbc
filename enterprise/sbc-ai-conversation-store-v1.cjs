@@ -10,8 +10,8 @@ function redact(value){
   .replace(/\b\d{3}-\d{2}-\d{4}\b/g,'[ssn redacted]')
   .replace(/\b(?:\d[ -]*?){13,19}\b/g,'[number redacted]');
 }
-function createSbcAiConversationStore({pool,enabled=false,authorize}={}){
- const active=enabled===true&&pool&&typeof pool.execute==='function'&&typeof authorize==='function';
+function createSbcAiConversationStore({pool,enabled=false,schemaVerified=false,authorize}={}){
+ const active=enabled===true&&schemaVerified===true&&pool&&typeof pool.execute==='function'&&typeof authorize==='function';
  async function access({tenantId,customerId,conversationId,actor,action}){
   if(!active)throw err('CONVERSATION_STORE_DISABLED','Conversation storage is not enabled');
   if(!actor||actor.role!=='owner')throw err('CONVERSATION_ACCESS_DENIED','Owner authorization is required');
