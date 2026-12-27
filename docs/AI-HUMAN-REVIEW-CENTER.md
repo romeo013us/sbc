@@ -36,6 +36,9 @@ Rejection and information requests require a note. Decisions are recorded in a s
 - `test/sbc-ai-human-review-store-v1.test.cjs`
 
 
+## Owner dashboard
+The owner dashboard renders a review panel with pending recommendations, evidence, missing information, proposed specialist plans, and source references. It supports separate filters for pending, approved, rejected, needs-information and expired records; only pending items expose decision controls. Decision history displays the recorded status, timestamp and note.
+
 ## Owner API routes
 The server registers owner-only routes:
 - `GET /api/ai/human-review/status`
