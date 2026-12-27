@@ -98,3 +98,19 @@ test('replaces unsupported price claims with a safe localized discovery fallback
  assert.match(result.response,/verify the scope and price/i);
  assert.equal(result.deliveryAuthorized,false);
 });
+
+test('coordinates the right on-demand specialist sequence without executing separate agents',async()=>{
+ const deps=dependencies();
+ const result=await runtime.createConversationResponse({message:'Can you help me with website hosting and SSL?',channel:'inbound_chat',turnId:'specialist-plan-1'},deps);
+ assert.equal(result.specialistPlan.taskType,'solution_consulting');
+ assert.deepEqual(result.specialistPlan.steps.map(step=>step.specialistId),['SOLUTION_ARCHITECT','VALUE_CONSULTANT','DEMONSTRATION','OBJECTION_RESOLUTION']);
+ assert.equal(result.specialistPlan.executionEnabled,false);
+ assert.equal(result.specialistPlan.externalActionsAuthorized,false);
+ assert.match(deps.calls[0].request.system,/Coordinating specialist sequence/);
+});
+test('routes explicit existing-customer expansion intent to customer growth specialists',async()=>{
+ const deps=dependencies();
+ const result=await runtime.createConversationResponse({message:'I want to add another location and renew our service.',channel:'inbound_chat',turnId:'specialist-growth-1',crmContext:{paidOrders:1}},deps);
+ assert.equal(result.specialistPlan.taskType,'customer_growth');
+ assert.deepEqual(result.specialistPlan.steps.map(step=>step.specialistId),['CUSTOMER_SUCCESS','RETENTION_RENEWAL','EXPANSION_REFERRAL']);
+});
