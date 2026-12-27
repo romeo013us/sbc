@@ -21,7 +21,7 @@ test('generates a response from verified context only for an inbound customer co
  assert.equal(result.response,'Thanks for explaining your business. What is your biggest priority right now?');
  assert.equal(deps.calls.length,1);
  const prompt=deps.calls[0].request.system;
- assert.match(prompt,/transparent AI Account Manager/);
+ assert.match(prompt,/transparent, highly capable AI Account Manager/);
  assert.match(prompt,/Business Visibility is \$99/);
  assert.equal(deps.calls[0].request.messages.at(-1).content,'I need more customers for my roofing business.');
  assert.equal(deps.calls[0].idempotencyKey,'t-1');
