@@ -26,7 +26,8 @@ function cleanEvidence(evidence) {
       throw Object.assign(new TypeError('evidence items require unique stable IDs'), { code: 'AI_EVIDENCE_INVALID' });
     }
     ids.add(item.id);
-    return Object.freeze({ id: item.id, kind: text(item.kind || 'verified_fact', 'evidence.kind', 80), summary: text(item.summary, 'evidence.summary', 500), source: text(item.source, 'evidence.source', 500), observedAt: item.observedAt || null, verified: item.verified === true });
+    const confirmedNeedCodes = Array.isArray(item.confirmedNeedCodes) ? item.confirmedNeedCodes.map(code => text(code, 'evidence.confirmedNeedCodes', 80)) : [];
+    return Object.freeze({ id: item.id, kind: text(item.kind || 'verified_fact', 'evidence.kind', 80), summary: text(item.summary, 'evidence.summary', 500), source: text(item.source, 'evidence.source', 500), observedAt: item.observedAt || null, verified: item.verified === true, confirmedNeedCodes: Object.freeze(confirmedNeedCodes) });
   });
 }
 function validateRecommendation({ candidate, evidence, confirmedNeeds = [], knowledgeBase, now } = {}) {
@@ -37,6 +38,12 @@ function validateRecommendation({ candidate, evidence, confirmedNeeds = [], know
     if (typeof id !== 'string' || !evidenceById.has(id) || !evidenceById.get(id).verified) throw Object.assign(new Error('recommendation references evidence that is absent or not verified'), { code: 'AI_EVIDENCE_REFERENCE_INVALID' });
     return id;
   });
+  const needs = Array.isArray(confirmedNeeds) ? confirmedNeeds : [];
+  if (!Array.isArray(confirmedNeeds) || needs.some(code => typeof code !== 'string' || !code.trim())) throw Object.assign(new TypeError('confirmedNeeds must be an array of non-empty need codes'), { code: 'AI_CONFIRMED_NEEDS_INVALID' });
+  for (const needCode of needs) {
+    const supportedByEvidence = refs.some(id => evidenceById.get(id).confirmedNeedCodes.includes(needCode));
+    if (!supportedByEvidence) throw Object.assign(new Error('each confirmed need must be backed by referenced, verified customer-confirmation evidence'), { code: 'AI_CONFIRMED_NEED_EVIDENCE_REQUIRED' });
+  }
   const diagnosis = text(candidate.diagnosis, 'diagnosis');
   const situation = text(candidate.customerSituation, 'customerSituation');
   const missingInformation = list(candidate.missingInformation || [], 'missingInformation').map(v => text(v, 'missingInformation item', 300));
@@ -69,8 +76,9 @@ function validateRecommendation({ candidate, evidence, confirmedNeeds = [], know
     for (const fact of retrieved.facts || []) knowledge.push(Object.freeze({ id: fact.id, claimKey: fact.claimKey, source: fact.source }));
     if ((retrieved.conflicts || []).length) throw Object.assign(new Error('knowledge base contains conflicting current offer facts'), { code: 'AI_KNOWLEDGE_CONFLICT' });
   }
+  const finalStatus = fit.status === 'candidate_matches_found' ? candidate.status : fit.status;
   return Object.freeze({
-    version: VERSION, status: fit.status === 'needs_discovery' && candidate.status === 'ready_for_human_review' ? 'needs_discovery' : candidate.status,
+    version: VERSION, status: finalStatus,
     customerSituation: situation, diagnosis, evidence: Object.freeze(refs.map(id => evidenceById.get(id))),
     options: Object.freeze(options), alternatives: Object.freeze(alternatives),
     likelyObjections: Object.freeze(objections), risks: Object.freeze(risks),
