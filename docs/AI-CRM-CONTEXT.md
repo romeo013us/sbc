@@ -48,7 +48,7 @@ A separate, durable conversation-history store and scoped access policy are stil
 
 ## Durable multi-turn history (prepared, not activated)
 
-The append-only conversation store is implemented in `enterprise/sbc-ai-conversation-store-v1.cjs`. Its table migration is `migrations/20261227_sbc_ai_conversations_v1.sql`. The store is disabled by default and requires an explicit authorization callback; it is not yet connected to the live Account Manager route.
+The append-only conversation store is implemented in `enterprise/sbc-ai-conversation-store-v1.cjs`. Its table migration is `migrations/20261227_sbc_ai_conversations_v1.sql`. The store is disabled by default and requires both explicit schema verification and an authorization callback; it is not yet connected to the live Account Manager route.
 
 Before connecting it:
 1. Apply the migration only to a dedicated staging database.
