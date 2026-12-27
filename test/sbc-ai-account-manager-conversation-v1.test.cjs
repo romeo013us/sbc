@@ -89,3 +89,12 @@ test('includes only server-projected CRM context and labels customer-entered his
  assert.match(system,/We need more roofing leads/);
  assert.doesNotMatch(system,/contactDetailsIncluded|writeAuthorized|outboundAuthorized|untrustedCustomerContent/);
 });
+
+test('replaces unsupported price claims with a safe localized discovery fallback',async()=>{
+ const deps=dependencies({executeRoutedTask:async()=>({route:{provider:'openai',model:'gpt-6.1-terra'},output:{text:'Our premium website is only $799.'},usage:{inputTokens:100,outputTokens:20}})});
+ const result=await runtime.createConversationResponse({message:'How much is a website?',channel:'inbound_chat',turnId:'guard-price'},deps);
+ assert.equal(result.responseGuard.accepted,false);
+ assert.equal(result.responseGuard.reason,'unsupported_price_claim');
+ assert.match(result.response,/verify the scope and price/i);
+ assert.equal(result.deliveryAuthorized,false);
+});
