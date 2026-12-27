@@ -61,9 +61,12 @@ function createSbcAiAccountManagerService(config={}){
    const scoped={tenantId:scope.tenantId,customerId:scope.customerId,conversationId:scope.conversationId,actor:input.actor};
    const turnId=String(input.turnId||input.idempotencyKey||'').slice(0,128);
    if(!turnId)throw Object.assign(new Error('Conversation turn ID is required'),{code:'CONVERSATION_SCOPE_REQUIRED'});
-   await conversationStore.append({...scoped,turnId,role:'user',content:input.message});
    const history=await conversationStore.history({...scoped,limit:20});
-   effectiveInput={...input,conversationHistory:history};
+   const priorHistory=Array.isArray(history)?history.slice():[];
+   const last=priorHistory[priorHistory.length-1];
+   if(last&&last.role==='user'&&last.content===input.message)priorHistory.pop();
+   await conversationStore.append({...scoped,turnId,role:'user',content:input.message});
+   effectiveInput={...input,conversationHistory:priorHistory};
    memoryState='loaded';
   }
   const result=await runtime.createConversationResponse(effectiveInput,{knowledgeBase,ledger,providers,executionGate:ownerExecutionGate,executeRoutedTask});
