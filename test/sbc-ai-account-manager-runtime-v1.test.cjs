@@ -85,3 +85,11 @@ test('loads a bilingual industry discovery playbook only when the business verti
  assert.ok(result.operatingRule.includes('Treat pain points as hypotheses'));
  assert.equal(runtime.getIndustryContext({industryId:'unknown'}),null);
 });
+
+test('exposes evidence-gated consultative SBC solution matching through the Account Manager',()=>{
+ const result=runtime.matchSolutions({confirmedNeeds:['google_business_profile_visibility']});
+ assert.equal(result.status,'candidate_matches_found');
+ assert.equal(result.recommendations[0].offerId,'quickstart');
+ assert.equal(result.recommendations[0].checkoutAuthorized,false);
+ assert.equal(runtime.matchSolutions({confirmedNeeds:[]}).status,'needs_discovery');
+});
