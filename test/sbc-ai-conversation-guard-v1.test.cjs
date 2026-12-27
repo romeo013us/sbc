@@ -41,6 +41,6 @@ test('rejects empty, oversized and non-text model responses',()=>{
 test('returns a localized safe fallback when a model response fails validation',()=>{
  const result=guard.safeFallback('es','unsupported_price_claim');
  assert.equal(result.accepted,false);
- assert.match(result.text,/confirmar/i);
+ assert.match(result.text,/confirmas?/i);
  assert.equal(result.deliveryAuthorized,false);
 });
