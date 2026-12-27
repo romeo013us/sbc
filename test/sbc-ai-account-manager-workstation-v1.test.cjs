@@ -30,3 +30,13 @@ test('workstation is owner-only and uses authenticated no-store same-origin requ
   assert.doesNotMatch(source,/innerHTML\s*=/);
  }
 });
+
+test('workstation keeps paid generation locked until provider, spend ledger and durable memory are all ready',()=>{
+ const source=fs.readFileSync(path.join(root,'public','sbc-ai-account-manager-workstation-v1.js'),'utf8');
+ assert.match(source,/data\.enabled!==true/);
+ assert.match(source,/data\.conversationMemory!==true/);
+ assert.match(source,/data\.spendLedger!==true/);
+ assert.match(source,/function checkReady\(\)/);
+ assert.match(source,/async function loadHistory\(\)/);
+ assert.match(source,/send\.addEventListener\('click'/);
+});
