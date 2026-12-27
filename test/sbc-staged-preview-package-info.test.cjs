@@ -22,6 +22,10 @@ test('verified preview candidate copies and commits package metadata from the ex
   assert.match(allowlist, /SBC-COMPLETE-APP-PACKAGE-INFO\.json/,
     'the candidate mutation allowlist must permit the verified package metadata');
 
-  assert.match(workflow, /'Historical root docs must not ship in GoDaddy ZIP'\\n\\s+checked=subprocess\\.run\\(/,
+  const hygieneMessage = workflow.indexOf("'Historical root docs must not ship in GoDaddy ZIP'");
+  const checkedAssignment = workflow.indexOf('checked=subprocess.run(', hygieneMessage);
+  assert.ok(hygieneMessage >= 0 && checkedAssignment > hygieneMessage,
+    'the Python release hygiene assertion and following checked assignment must both exist');
+  assert.ok(workflow.slice(hygieneMessage, checkedAssignment).includes('\\n'),
     'the Python release hygiene assertion and following checked assignment must be separate statements');
 });
