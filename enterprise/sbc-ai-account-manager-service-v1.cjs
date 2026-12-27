@@ -17,6 +17,7 @@ function createSbcAiAccountManagerService(config={}){
  else if(!knowledgeBase||typeof knowledgeBase.retrieve!=='function')reason='approved_knowledge_base_required';
  else if(typeof ownerExecutionGate!=='function')reason='server_owner_execution_gate_required';
  else if(config.providerExecutionEnabled!==true)reason='provider_execution_not_explicitly_enabled';
+ else if(config.spendLedgerSchemaVerified!==true)reason='spend_ledger_schema_not_verified';
  else if(!openaiKey&&!anthropicKey)reason='provider_credentials_missing';
  const fetchImpl=config.fetchImpl;
  const maxOutputTokens=config.maxOutputTokens;
