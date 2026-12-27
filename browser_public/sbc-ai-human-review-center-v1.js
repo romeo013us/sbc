@@ -22,7 +22,8 @@
   const discoveryActions=el('div');discoveryActions.className='sbc-hr-actions';discoveryActions.append(customerInput,preferredLanguageSelect,inquiryLoad);
   discovery.append(discoveryActions,inquiryStatus,inquiryList,el('strong','Currently confirmed needs'),needsList,previewActions,previewOutput);
   panel.append(heading,intro,status,actions,discovery,list);home.prepend(panel);
-  let discoveryBusy=false;
+  let discoveryBusy=false,activeNeedsCustomerId=null,pendingRecommendationKey=null;
+  customerInput.addEventListener('input',()=>{activeNeedsCustomerId=null;pendingRecommendationKey=null;previewButton.disabled=true;aiRecommendationButton.disabled=true;previewOutput.replaceChildren();inquiryStatus.textContent='Customer changed. Reload CRM inquiries and active needs before generating a recommendation.';});
   const needCatalog=[
    ['single_page_web_presence','One-page website / web presence'],
    ['multi_page_web_presence','Multi-page website'],
@@ -58,9 +59,9 @@
    finally{discoveryBusy=false;inquiryLoad.disabled=false;}
   }
   async function loadNeeds(customerId){
-   needsList.replaceChildren();
+   activeNeedsCustomerId=null;previewButton.disabled=true;aiRecommendationButton.disabled=true;needsList.replaceChildren();
    try{const data=await request('/api/ai/account-manager/customer-needs?customerId='+encodeURIComponent(customerId));
-    if(!data.items?.length){previewButton.disabled=true;aiRecommendationButton.disabled=true;needsList.append(el('p','No active owner-confirmed needs.'));return;}previewButton.disabled=false;aiRecommendationButton.disabled=false;
+    if(!data.items?.length){needsList.append(el('p','No active owner-confirmed needs.'));return;}activeNeedsCustomerId=customerId;previewButton.disabled=false;aiRecommendationButton.disabled=false;
     for(const item of data.items){const row=el('div');row.className='sbc-hr-item';row.append(el('p',esc(item.needCode)+' · Evidence: '+esc(item.evidenceSummary)),el('p','CRM source: '+esc(item.sourceRef)+' · Confirmed: '+esc(item.confirmedAt||'Not recorded')));
      row.append(btn('Revoke confirmation',async()=>{
       const reason=window.prompt('Why should this customer need confirmation be revoked?');if(!reason?.trim())return;
@@ -73,25 +74,25 @@
   }
   async function runAiRecommendation(){
    if(window.state?.me?.role!=='owner'||aiRecommendationButton.disabled||discoveryBusy)return;
-   const customerId=customerInput.value.trim();if(!customerId)return;
+   const customerId=customerInput.value.trim();if(!customerId||activeNeedsCustomerId!==customerId)return;
    const approved=window.confirm('Authorize ONE AI-enriched specialist recommendation for this customer? This may incur model-provider charges. All usage must pass through the shared spend ledger and the $100 weekly total cap; the system must stop if budget or ledger checks fail. No customer message, phone call, checkout, payment, or fulfillment will be executed. Continue?');
    if(!approved)return;
    aiRecommendationButton.disabled=true;previewOutput.replaceChildren(el('p','Generating AI-enriched recommendation. Provider use is subject to the shared weekly spend ledger and owner execution gate…'));
    try{
-    const result=await request('/api/ai/account-manager/specialist-recommendation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({customerId,taskType:'solution_consulting',preferredLanguage:preferredLanguageSelect.value,approveModelExecution:true,idempotencyKey:newId()})});
+    const result=await request('/api/ai/account-manager/specialist-recommendation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({customerId,taskType:'solution_consulting',preferredLanguage:preferredLanguageSelect.value,approveModelExecution:true,idempotencyKey:(pendingRecommendationKey||(pendingRecommendationKey=newId()))})});
     const details=el('article');details.className='sbc-hr-item';
     details.append(el('strong','AI recommendation submitted for human review'));
     details.append(el('p','Status: '+esc(result.status||'Submitted')+' · Review ID: '+esc(result.reviewId||'Pending confirmation')));
     details.append(el('p','Model: '+esc(result.model||'Not reported')+' · Provider: '+esc(result.provider||'Not reported')));
     if(result.usage)details.append(el('p','Usage: '+esc(result.usage.inputTokens??result.usage.input_tokens??'—')+' input tokens · '+esc(result.usage.outputTokens??result.usage.output_tokens??'—')+' output tokens'));
     details.append(el('p','Human approval is still required. No customer contact, checkout, payment, fulfillment, or other external action was executed.'));
-    previewOutput.replaceChildren(details);status.textContent='AI recommendation submitted. Refreshing the pending human-review queue…';filter.value='pending';selectedStatus='pending';await load();
+    previewOutput.replaceChildren(details);pendingRecommendationKey=null;status.textContent='AI recommendation submitted. Refreshing the pending human-review queue…';filter.value='pending';selectedStatus='pending';await load();
    }catch(error){previewOutput.replaceChildren(el('p','AI recommendation was not confirmed: '+error.message+'. Check the spend ledger and service readiness before retrying.'));}
-   finally{aiRecommendationButton.disabled=false;}
+   finally{aiRecommendationButton.disabled=activeNeedsCustomerId!==customerInput.value.trim();}
   }
   async function runSpecialistPreview(){
    if(window.state?.me?.role!=='owner'||previewButton.disabled)return;
-   const customerId=customerInput.value.trim();if(!customerId)return;
+   const customerId=customerInput.value.trim();if(!customerId||activeNeedsCustomerId!==customerId)return;
    previewButton.disabled=true;previewOutput.replaceChildren(el('p','Building evidence-backed preview. No paid model call or customer action will occur…'));
    try{
     const result=await request('/api/ai/account-manager/specialist-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({customerId,taskType:'solution_consulting',preferredLanguage:preferredLanguageSelect.value})});
