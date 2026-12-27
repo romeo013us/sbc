@@ -39,3 +39,16 @@ test('rejects missing messages and invalid consent states',()=>{
  assert.throws(()=>runtime.prepareTurn({message:'  '}),/message is required/);
  assert.throws(()=>runtime.prepareTurn({message:'Hello',channel:'outbound_phone',consentStatus:'maybe'}),/consentStatus/);
 });
+
+test('creates a typed on-demand handoff to a registered specialist with missing context visible',()=>{
+ const turn=runtime.prepareTurn({message:'Can I run a Node.js app with background jobs?'});
+ const handoff=runtime.buildSpecialistHandoff({turn,taskPayload:{customer_goal:'Host a Node.js application'},correlationId:'corr-7'});
+ assert.equal(handoff.specialist.id,'SOLUTION_ARCHITECT');
+ assert.equal(handoff.correlationId,'corr-7');
+ assert.ok(handoff.missingInputs.includes('approved_catalog'));
+ assert.equal(handoff.executionEnabled,false);
+});
+test('refuses specialist handoff when customer control requires suppression or human takeover',()=>{
+ const turn=runtime.prepareTurn({message:'Stop calling me'});
+ assert.throws(()=>runtime.buildSpecialistHandoff({turn,taskPayload:{}}),/does not permit specialist sales handoff/);
+});
