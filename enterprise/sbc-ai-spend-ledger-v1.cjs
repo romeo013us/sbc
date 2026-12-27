@@ -1,0 +1,94 @@
+'use strict';
+const crypto=require('node:crypto');
+const VERSION='1.0.0';
+const WEEKLY_CAP_USD=100;
+const CATEGORIES=Object.freeze(['model','search','enrichment','voice','telephony','transcription','other']);
+const round=n=>Number(n.toFixed(8));
+function fail(message,code){return Object.assign(new Error(message),{code});}
+function normalizeMoney(value){
+ if(typeof value!=='number'||!Number.isFinite(value))throw new TypeError('cost must be finite');
+ if(value<0)throw new RangeError('cost must be non-negative');
+ if(Math.round(value*1e8)!==value*1e8)throw new RangeError('cost precision is limited to 8 decimal places');
+ return round(value);
+}
+function getUtcWeekStart(value){
+ const d=new Date(value);if(!value||!Number.isFinite(d.getTime()))throw new TypeError('valid timestamp required');
+ const day=d.getUTCDay(),delta=(day+6)%7;d.setUTCDate(d.getUTCDate()-delta);d.setUTCHours(0,0,0,0);return d.toISOString().slice(0,10);
+}
+function validateReservation(input){
+ if(!input||typeof input!=='object')throw new TypeError('reservation input is required');
+ for(const k of ['idempotencyKey','provider','category'])if(typeof input[k]!=='string'||!input[k].trim())throw new TypeError(k+' is required');
+ if(input.idempotencyKey.length>190||input.provider.length>80)throw new TypeError('reservation key or provider is too long');
+ if(!CATEGORIES.includes(input.category))throw new TypeError('unsupported spend category');
+ const maxChargeUsd=normalizeMoney(input.maxChargeUsd);
+ if(maxChargeUsd<=0)throw new RangeError('maximum charge must be greater than zero');
+ const createdAt=new Date(input.now||Date.now());if(!Number.isFinite(createdAt.getTime()))throw new TypeError('valid reservation timestamp required');
+ return {idempotencyKey:input.idempotencyKey.trim(),provider:input.provider.trim(),category:input.category,maxChargeUsd,createdAt:createdAt.toISOString(),weekStart:getUtcWeekStart(createdAt)};
+}
+function sameReservation(a,b){return a.provider===b.provider&&a.category===b.category&&a.maxChargeUsd===b.maxChargeUsd&&a.weekStart===b.weekStart;}
+function createSpendLedger({repository,weeklyCapUsd=WEEKLY_CAP_USD}={}){
+ const cap=normalizeMoney(weeklyCapUsd);
+ async function requireRepository(){if(!repository||typeof repository.transaction!=='function'||typeof repository.getWeek!=='function')throw fail('Durable spend ledger repository unavailable','SBC_AI_LEDGER_UNAVAILABLE');}
+ async function reserve(input){
+  await requireRepository();const data=validateReservation(input);let existing;
+  try{
+   return await repository.transaction(async tx=>{
+    const week=await tx.lockWeek(data.weekStart);
+    existing=await tx.getReservationByIdempotency(data.idempotencyKey);
+    if(existing){if(!sameReservation(existing,data))throw fail('Idempotency key reused with different reservation terms','SBC_AI_IDEMPOTENCY_CONFLICT');if(existing.status==='reserved')return existing;throw fail('Idempotency key already consumed','SBC_AI_IDEMPOTENCY_CONFLICT');}
+    if(week.frozen)throw fail('Weekly spend ledger is frozen; owner review required','SBC_AI_BUDGET_FROZEN');
+    const committed=normalizeMoney(week.committedUsd||0),reserved=normalizeMoney(week.reservedUsd||0);
+    if(round(committed+reserved+data.maxChargeUsd)>cap)throw fail('Weekly AI spend cap would be exceeded','SBC_AI_BUDGET_EXCEEDED');
+    const reservation={id:crypto.randomUUID(),...data,status:'reserved',createdAt:data.createdAt,actualCostUsd:null,providerEventId:null};
+    await tx.insertReservation(reservation);return reservation;
+   });
+  }catch(e){
+   if(e?.code==='ER_DUP_ENTRY'||e?.code==='ER_DUP_ENTRY') {
+    const found=await repository.getReservationByIdempotency?.(data.idempotencyKey);
+    if(found&&sameReservation(found,data)&&found.status==='reserved')return found;
+    if(found)throw fail('Idempotency key reused with different reservation terms','SBC_AI_IDEMPOTENCY_CONFLICT');
+   }
+   throw e;
+  }
+ }
+ async function commitUsage(input){
+  await requireRepository();
+  if(!input||typeof input.reservationId!=='string'||!input.reservationId)throw new TypeError('reservationId is required');
+  if(typeof input.providerEventId!=='string'||!input.providerEventId)throw new TypeError('providerEventId is required');
+  const actual=normalizeMoney(input.actualCostUsd),now=new Date(input.now||Date.now());if(!Number.isFinite(now.getTime()))throw new TypeError('valid usage timestamp required');
+  const outcome=await repository.transaction(async tx=>{
+   const reservation=await tx.getReservation(input.reservationId);if(!reservation)throw fail('Reservation not found','SBC_AI_RESERVATION_NOT_FOUND');
+   const eventKey=reservation.provider+':'+input.providerEventId;
+   const prior=await tx.getUsageEvent(eventKey);
+   if(prior){if(prior.actualCostUsd!==actual||prior.reservationId!==reservation.id)throw fail('Provider event replay conflicts with recorded usage','SBC_AI_IDEMPOTENCY_CONFLICT');return {event:prior};}
+   const week=await tx.lockWeek(reservation.weekStart);
+   if(reservation.status!=='reserved')throw fail('Reservation is not open','SBC_AI_RESERVATION_NOT_OPEN');
+   if(actual>reservation.maxChargeUsd){await tx.markWeekFrozen(reservation.weekStart);return {overrun:true};}
+   const event={id:crypto.randomUUID(),idempotencyKey:eventKey,provider:reservation.provider,category:reservation.category,weekStart:reservation.weekStart,reservationId:reservation.id,providerEventId:input.providerEventId,actualCostUsd:actual,occurredAt:now.toISOString(),status:'committed'};
+   await tx.insertUsageEvent(event);
+   await tx.applyUsageToWeek(reservation.weekStart,reservation.maxChargeUsd,actual);
+   await tx.updateReservation(reservation.id,{status:'committed',actualCostUsd:actual,providerEventId:input.providerEventId,completedAt:now.toISOString()});
+   return {event};
+  });
+  if(outcome.overrun)throw fail('Actual provider charge exceeded its reserved maximum; weekly spend ledger frozen','SBC_AI_RESERVATION_OVERRUN');
+  return outcome.event;
+ }
+ async function release(input){
+  await requireRepository();if(!input||typeof input.reservationId!=='string'||!input.reservationId)throw new TypeError('reservationId is required');
+  return repository.transaction(async tx=>{
+   const r=await tx.getReservation(input.reservationId);if(!r)throw fail('Reservation not found','SBC_AI_RESERVATION_NOT_FOUND');
+   await tx.lockWeek(r.weekStart);
+   if(r.status!=='reserved')throw fail('Reservation is not open','SBC_AI_RESERVATION_NOT_OPEN');
+   await tx.releaseWeekReservation(r.weekStart,r.maxChargeUsd);
+   await tx.updateReservation(r.id,{status:'released',releaseReason:String(input.reason||'not_provided').slice(0,190),completedAt:new Date().toISOString()});
+   return {id:r.id,status:'released'};
+  });
+ }
+ async function getWeek(value){
+  await requireRepository();const weekStart=getUtcWeekStart(value),row=await repository.getWeek(weekStart);
+  const committed=normalizeMoney(row.committedUsd||0),reserved=normalizeMoney(row.reservedUsd||0);
+  return Object.freeze({...row,weekStart,committedUsd:committed,reservedUsd:reserved,weeklyCapUsd:cap,availableUsd:round(Math.max(0,cap-committed-reserved)),frozen:row.frozen===true,categories:Object.freeze({...row.categories})});
+ }
+ return Object.freeze({version:VERSION,weeklyCapUsd:cap,reserve,commitUsage,release,getWeek});
+}
+module.exports=Object.freeze({VERSION,WEEKLY_CAP_USD,CATEGORIES,normalizeMoney,getUtcWeekStart,validateReservation,createSpendLedger});
