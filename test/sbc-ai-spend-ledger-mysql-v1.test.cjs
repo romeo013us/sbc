@@ -28,3 +28,18 @@ test('reads weekly committed, reserved, frozen, and category totals',async()=>{
 test('rejects a non-MySQL-compatible pool before use',()=>{
  assert.throws(()=>createMysqlSpendLedgerRepository({}),/mysql2-compatible pool/);
 });
+
+test('supports owner-approved append-only adjustment persistence and category totals',async()=>{
+ const {pool,state}=poolFixture(),repo=createMysqlSpendLedgerRepository(pool);
+ await repo.transaction(async tx=>{
+  await tx.lockWeek('2026-12-21');
+  assert.equal(await tx.getAdjustmentByIdempotency('refund-1'),null);
+  await tx.insertAdjustment({id:'adjustment-1',idempotencyKey:'refund-1',provider:'openai',category:'model',weekStart:'2026-12-21',amountUsd:-1,reason:'Invoice credit',sourceReference:'invoice-1',actorId:'owner-1',approvalId:'approval-1',createdAt:'2026-12-27T12:00:00.000Z',status:'recorded'});
+  await tx.applyAdjustmentToWeek('2026-12-21',-1);
+ });
+ const week=await repo.getWeek('2026-12-21');
+ assert.equal(week.categories.model,2.5);
+ assert.ok(state.calls.some(x=>x.sql.includes('INSERT INTO sbc_ai_spend_adjustments')));
+ assert.ok(state.calls.some(x=>x.sql.includes('committed_usd=committed_usd+?')));
+ assert.ok(state.calls.some(x=>x.sql.includes('sbc_ai_spend_adjustments WHERE week_start=?')));
+});
