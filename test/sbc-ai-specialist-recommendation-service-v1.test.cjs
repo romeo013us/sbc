@@ -45,7 +45,7 @@ function baseConfig(overrides={}){
    env:{OPENAI_API_KEY:'test-key',SBC_AI_PREFERRED_MODEL:'gpt-6.1-terra'},
    ledger,fetchImpl,knowledgeBase:createSbcInitialKnowledgeBase({verifiedAt:'2026-12-27T12:00:00Z'}),
    reviewStore,ownerExecutionGate:async()=>({enabled:true,approved:true}),
-   authorizeScope:async()=>true,resolveCustomerContext:async({tenantId,customerId})=>({tenantId,customerId,verified:true,confirmedNeeds:['single_page_web_presence'],evidence:[{id:'crm-need-1',kind:'customer_confirmed_need',summary:'Customer confirmed a single-page web presence is needed. Contact jane@example.com at 305-555-0199.',source:'verified CRM discovery note',verified:true}]}),maxOutputTokens:700,...overrides
+   authorizeScope:async()=>true,resolveCustomerContext:async({tenantId,customerId})=>({tenantId,customerId,verified:true,confirmedNeeds:['single_page_web_presence'],evidence:[{id:'crm-need-1',kind:'customer_confirmed_need',summary:'Customer confirmed a single-page web presence is needed. Contact jane@example.com at 305-555-0199.',source:'verified CRM discovery note',confirmedNeedCodes:['single_page_web_presence'],verified:true}]}),maxOutputTokens:700,...overrides
   },ledger,fetchImpl,submissions
  };
 }
