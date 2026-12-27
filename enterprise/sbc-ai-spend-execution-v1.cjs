@@ -11,7 +11,7 @@ async function executeWithSpendLedger(input){
   if(!result||typeof result!=='object'||typeof result.actualCostUsd!=='number'||!Number.isFinite(result.actualCostUsd)||result.actualCostUsd<0)throw new TypeError('provider result must include finite non-negative actualCostUsd');
   if(typeof result.providerEventId!=='string'||!result.providerEventId)throw new TypeError('provider result must include providerEventId');
   const usageEvent=await input.ledger.commitUsage({reservationId:reservation.id,providerEventId:result.providerEventId,actualCostUsd:result.actualCostUsd,now:input.now});
-  return Object.freeze({output:result.output,usage:Object.freeze({provider:input.providerName,category:input.category,reservationId:reservation.id,providerEventId:result.providerEventId,actualCostUsd:result.actualCostUsd,maxChargeUsd:input.maxChargeUsd,usageEventId:usageEvent.id||null})});
+  return Object.freeze({output:result.output,usage:Object.freeze({provider:input.providerName,category:input.category,reservationId:reservation.id,providerEventId:result.providerEventId,actualCostUsd:result.actualCostUsd,maxChargeUsd:input.maxChargeUsd,authorized:true,usageEventId:usageEvent.id||null})});
  }catch(error){
   if(error?.code!=='SBC_AI_RESERVATION_OVERRUN'){
    try{await input.ledger.release({reservationId:reservation.id,reason:'provider_failed_or_usage_unreconciled'});}
