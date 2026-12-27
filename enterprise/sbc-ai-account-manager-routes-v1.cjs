@@ -96,6 +96,29 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    return res.status(status).json({ok:false,error:'CUSTOMER_NEED_CONFIRMATION_FAILED',code});
   }
  }
+ async function listCustomerInquiries(req,res){
+  if(req.user?.role!=='owner')return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
+  const context=getRuntimeContext()||{};
+  if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
+  const customerId=typeof req.query?.customerId==='string'?req.query.customerId.trim():'';
+  if(!customerId||customerId.length>100)return res.status(400).json({ok:false,error:'CUSTOMER_ID_REQUIRED'});
+  const tenantId=Number(req.tenantId);
+  if(!Number.isSafeInteger(tenantId)||tenantId<1)return res.status(403).json({ok:false,error:'VERIFIED_TENANT_CONTEXT_REQUIRED'});
+  if(typeof loadCustomerContext!=='function')return res.status(503).json({ok:false,error:'CRM_CONTEXT_READER_UNAVAILABLE'});
+  try{
+   const crm=loadCustomerContext(req,customerId);
+   if(!crm||String(crm.customerId||'')!==customerId)return res.status(404).json({ok:false,error:'CRM_ACCOUNT_NOT_FOUND'});
+   const inquiries=(Array.isArray(crm.inquiries)?crm.inquiries:[]).slice(0,40).map(item=>({
+    id:item.id,serviceSlug:item.serviceSlug||'',intent:item.intent||'',status:item.status||'',
+    message:item.message||'',contactVerified:item.contactVerified===true,createdAt:item.at||null
+   }));
+   res.setHeader('Cache-Control','no-store');
+   return res.json({ok:true,customerId,businessName:crm.businessName||'',inquiries});
+  }catch(error){
+   const status=Number.isInteger(error?.status)?error.status:503;
+   return res.status(status).json({ok:false,error:status===404?'CRM_ACCOUNT_NOT_FOUND':status===403?'CRM_ACCESS_DENIED':'CRM_CONTEXT_UNAVAILABLE'});
+  }
+ }
  async function listCustomerNeeds(req,res){
   if(req.user?.role!=='owner')return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
   const context=getRuntimeContext()||{};
@@ -196,7 +219,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_EXECUTION_FAILED',code});
   }
  }
- return Object.freeze({status,shadow,benchmark,recommendSpecialists,confirmCustomerNeeds,listCustomerNeeds,revokeCustomerNeeds});
+ return Object.freeze({status,shadow,benchmark,recommendSpecialists,confirmCustomerNeeds,listCustomerNeeds,revokeCustomerNeeds,listCustomerInquiries});
 }
 function registerSbcAiAccountManagerRoutes(app,dependencies){
  if(!app||typeof app.get!=='function'||typeof app.post!=='function')throw new TypeError('Express-compatible app is required');
@@ -208,6 +231,7 @@ function registerSbcAiAccountManagerRoutes(app,dependencies){
  app.post('/api/ai/account-manager/specialist-recommendation',dependencies.auth,dependencies.ownerOnly,handlers.recommendSpecialists);
  app.post('/api/ai/account-manager/confirm-customer-needs',dependencies.auth,dependencies.ownerOnly,handlers.confirmCustomerNeeds);
  app.get('/api/ai/account-manager/customer-needs',dependencies.auth,dependencies.ownerOnly,handlers.listCustomerNeeds);
+ app.get('/api/ai/account-manager/customer-inquiries',dependencies.auth,dependencies.ownerOnly,handlers.listCustomerInquiries);
  app.post('/api/ai/account-manager/revoke-customer-needs',dependencies.auth,dependencies.ownerOnly,handlers.revokeCustomerNeeds);
  return handlers;
 }
