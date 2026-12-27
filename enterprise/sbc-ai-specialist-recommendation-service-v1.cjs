@@ -5,7 +5,6 @@ const adapters=require('./sbc-ai-provider-adapters-v1.cjs');
 const reviewBridge=require('./sbc-ai-human-review-bridge-v1.cjs');
 const orchestrator=require('./sbc-ai-specialist-orchestrator-v1.cjs');
 const solutionFit=require('./sbc-ai-solution-fit-v1.cjs');
-const orchestrator=require('./sbc-ai-specialist-orchestrator-v1.cjs');
 const VERSION='1.0.0';
 const TASKS=new Set(['prospect_research','first_conversation','solution_consulting','proposal_and_close','paid_customer_handoff','customer_growth']);
 const SYSTEM_PROMPT=[
@@ -97,6 +96,8 @@ function createSbcAiSpecialistRecommendationService(config={}){
   for(const needCode of confirmedNeeds){
    if(!evidence.some(item=>item.verified&&item.confirmedNeedCodes.includes(needCode)))throw fail('AI_CONFIRMED_NEED_EVIDENCE_REQUIRED','Every confirmed need must be backed by verified server CRM evidence before paid model execution');
   }
+  const availableInputs=Array.isArray(resolved.availableInputs)?resolved.availableInputs.filter(value=>typeof value==='string').slice(0,80):[];
+  const specialistPlan=orchestrator.buildSpecialistPlan({taskType,availableInputs,customerControl:resolved.customerControl||'normal',correlationId:sourceRef});
   const payload={
    taskType,language:input.language==='es'?'es':'en',
    confirmedNeeds,evidence,
