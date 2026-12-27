@@ -21,8 +21,10 @@ function redactDeep(value){
 }
 function jsonObject(value,maxBytes){
  if(!value||typeof value!=='object'||Array.isArray(value))throw new TypeError('structured review data must be an object');
+ const raw=JSON.stringify(value);
+ if(Buffer.byteLength(raw,'utf8')>maxBytes)throw new RangeError('review data exceeds the allowed size');
  const encoded=JSON.stringify(redactDeep(value));
- if(Buffer.byteLength(encoded,'utf8')>maxBytes)throw new RangeError('review data exceeds the allowed size');
+ if(Buffer.byteLength(encoded,'utf8')>maxBytes)throw new RangeError('redacted review data exceeds the allowed size');
  return JSON.parse(encoded);
 }
 function normalizeSubmission(input={}){
