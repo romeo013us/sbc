@@ -25,7 +25,7 @@ test('OpenAI preflight counts the exact Responses input and computes a bounded m
 });
 test('OpenAI generation uses the preflighted request, strict output cap and returns provider usage',async()=>{
  const calls=[];
- const adapter=createOpenAIAdapter({enabled:true,approved:true,apiKey:'test-key',fetchImpl:async(url,options)=>{calls.push({url,body:JSON.parse(options.body)});return response(200,{id:'resp_1',output_text:'Hola, cuéntame más.',usage:{input_tokens:1000,output_tokens:40}});},executionGate:approved(),maxOutputTokens:500});
+ const adapter=createOpenAIAdapter({enabled:true,approved:true,apiKey:'test-key',fetchImpl:async(url,options)=>{calls.push({url,body:JSON.parse(options.body)});return url.endsWith('/input_tokens')?response(200,{input_tokens:1000}):response(200,{id:'resp_1',output_text:'Hola, cuéntame más.',usage:{input_tokens:1000,output_tokens:40}});},executionGate:approved(),maxOutputTokens:500});
  const request={model:'gpt-6.1-terra',taskType:'account_manager_conversation',payload:{messages:[{role:'user',content:'Hola'}]}};
  const preflight=await adapter.preflight(request);
  const result=await adapter.execute(request,preflight);
@@ -49,7 +49,7 @@ test('Anthropic preflight uses its model-specific token counter and reserves out
 });
 test('Anthropic generation enforces max_tokens and normalizes usage and text',async()=>{
  const calls=[];
- const adapter=createAnthropicAdapter({enabled:true,approved:true,apiKey:'test-key',fetchImpl:async(url,options)=>{calls.push({url,body:JSON.parse(options.body)});return response(200,{id:'msg_1',content:[{type:'text',text:'Claro, te explico.'}],usage:{input_tokens:800,output_tokens:35}});},executionGate:approved(),maxOutputTokens:400});
+ const adapter=createAnthropicAdapter({enabled:true,approved:true,apiKey:'test-key',fetchImpl:async(url,options)=>{calls.push({url,body:JSON.parse(options.body)});return url.endsWith('/count_tokens')?response(200,{input_tokens:800}):response(200,{id:'msg_1',content:[{type:'text',text:'Claro, te explico.'}],usage:{input_tokens:800,output_tokens:35}});},executionGate:approved(),maxOutputTokens:400});
  const request={model:'claude-sonnet-5-6',taskType:'spanish_consultation',payload:{system:'Eres un asesor.',messages:[{role:'user',content:'Hola'}]}};
  const preflight=await adapter.preflight(request);
  const result=await adapter.execute(request,preflight);
@@ -61,7 +61,7 @@ test('Anthropic generation enforces max_tokens and normalizes usage and text',as
 test('rejects unknown models, tools, malformed token counts and mismatched preflight requests',async()=>{
  const adapter=createOpenAIAdapter({enabled:true,approved:true,apiKey:'test-key',fetchImpl:async()=>response(200,{input_tokens:20}),executionGate:approved()});
  await assert.rejects(()=>adapter.preflight({model:'not-approved',payload:{messages:[]}}),/approved model catalog/);
- await assert.rejects(()=>adapter.preflight({model:'gpt-6.1-terra',payload:{tools:[{type:'function'}],messages:[]}}),/tools are disabled/);
+ await assert.rejects(()=>adapter.preflight({model:'gpt-6.1-terra',payload:{tools:[{type:'function'}],messages:[{role:'user',content:'x'}]}}),/tools are disabled/);
  const request={model:'gpt-6.1-terra',payload:{messages:[{role:'user',content:'one'}]}};
  const preflight=await adapter.preflight(request);
  await assert.rejects(()=>adapter.execute({...request,payload:{messages:[{role:'user',content:'changed'}]}},preflight),/does not match/);
@@ -72,7 +72,7 @@ test('fails closed on denied owner gate, HTTP errors and missing usage receipts'
  await assert.rejects(()=>denied.preflight({model:'gpt-6.1-terra',payload:{messages:[{role:'user',content:'hello'}]}}),/explicit owner approval/);
  assert.equal(called,0);
  const failing=createAnthropicAdapter({enabled:true,approved:true,apiKey:'test-key',fetchImpl:async()=>response(500,{error:{message:'unavailable'}}),executionGate:approved()});
- await assert.rejects(()=>failing.preflight({model:'claude-sonnet-5-6',payload:{messages:[{role:'user',content:'x'}]}}),/provider request failed/);
+ await assert.rejects(()=>failing.preflight({model:'claude-sonnet-5-6',payload:{messages:[{role:'user',content:'x'}]}}),/provider request failed/i);
  const noUsage=createOpenAIAdapter({enabled:true,approved:true,apiKey:'test-key',fetchImpl:async(url)=>url.endsWith('input_tokens')?response(200,{input_tokens:1}):response(200,{id:'resp_no_usage',output_text:'x'}),executionGate:approved()});
  const req={model:'gpt-6.1-terra',payload:{messages:[{role:'user',content:'x'}]}};
  const pf=await noUsage.preflight(req);
