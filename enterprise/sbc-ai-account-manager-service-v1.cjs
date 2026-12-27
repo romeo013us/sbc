@@ -9,6 +9,7 @@ function createSbcAiAccountManagerService(config={}){
  const env=config.env||process.env||{};
  const ledger=config.ledger;
  const knowledgeBase=config.knowledgeBase;
+ const conversationStore=config.conversationStore;
  const ownerExecutionGate=config.ownerExecutionGate;
  const openaiKey=typeof env.OPENAI_API_KEY==='string'?env.OPENAI_API_KEY:'';
  const anthropicKey=typeof env.ANTHROPIC_API_KEY==='string'?env.ANTHROPIC_API_KEY:'';
@@ -42,7 +43,24 @@ function createSbcAiAccountManagerService(config={}){
  async function respond(input){
   if(!enabled)return Object.freeze({status:'blocked',control:'ai_service_disabled',reason:status.reason,deliveryAuthorized:false,response:null});
   const executeRoutedTask=task=>router.executeRoutedTask({...task,preferredModel:selectedRoute.model});
-  return runtime.createConversationResponse(input,{knowledgeBase,ledger,providers,executionGate:ownerExecutionGate,executeRoutedTask});
+  let effectiveInput=input;
+  let memoryState='not_configured';
+  const scope=input.conversationScope;
+  if(conversationStore?.enabled===true&&scope&&typeof conversationStore.history==='function'&&typeof conversationStore.append==='function'){
+   const scoped={tenantId:scope.tenantId,customerId:scope.customerId,conversationId:scope.conversationId,actor:input.actor};
+   const turnId=String(input.turnId||input.idempotencyKey||'').slice(0,128);
+   if(!turnId)throw Object.assign(new Error('Conversation turn ID is required'),{code:'CONVERSATION_SCOPE_REQUIRED'});
+   await conversationStore.append({...scoped,turnId,role:'user',content:input.message});
+   const history=await conversationStore.history({...scoped,limit:20});
+   effectiveInput={...input,conversationHistory:history};
+   memoryState='loaded';
+  }
+  const result=await runtime.createConversationResponse(effectiveInput,{knowledgeBase,ledger,providers,executionGate:ownerExecutionGate,executeRoutedTask});
+  if(memoryState==='loaded'&&result.response){
+   await conversationStore.append({tenantId:scope.tenantId,customerId:scope.customerId,conversationId:scope.conversationId,actor:input.actor,turnId:String(input.turnId||input.idempotencyKey).slice(0,128),role:'assistant',content:result.response});
+   memoryState='saved';
+  }
+  return Object.freeze({...result,conversationMemory:memoryState});
  }
  return Object.freeze({enabled,status,respond});
 }
