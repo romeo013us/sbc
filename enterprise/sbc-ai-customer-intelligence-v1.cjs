@@ -85,10 +85,20 @@ function createResearchAdapter(config={}){
  const provider=config.provider;
  const enabled=config.enabled===true&&config.approved===true&&provider&&typeof provider.search==='function';
  if(!enabled)return Object.freeze({enabled:false,provider:null,execute:undefined});
- return Object.freeze({enabled:true,provider,execute:async input=>{
-  const result=await provider.search(input);
+ const maxObservations=Number.isInteger(config.maxObservations)&&config.maxObservations>0?Math.min(config.maxObservations,100):25;
+ return Object.freeze({enabled:true,providerName:typeof config.providerName==='string'?config.providerName:'approved-provider',execute:async input=>{
+  if(!input||typeof input!=='object')throw new TypeError('research input is required');
+  const prospect=normalizeProspect(input.prospect);
+  const request=Object.freeze({
+   prospect,
+   now:normalizeDate(input.now||new Date().toISOString()),
+   freshnessDays:Number.isFinite(input.freshnessDays)&&input.freshnessDays>=0?input.freshnessDays:DEFAULT_FRESHNESS_DAYS
+  });
+  const result=await provider.search(request);
   if(!result||typeof result!=='object')throw new TypeError('research provider returned an invalid result');
-  return buildResearchBrief({...input,observations:Array.isArray(result.observations)?result.observations:[],hypotheses:Array.isArray(result.hypotheses)?result.hypotheses:[],websiteCheck:result.websiteCheck||input.websiteCheck});
+  const observations=Array.isArray(result.observations)?result.observations.slice(0,maxObservations):[];
+  const hypotheses=Array.isArray(result.hypotheses)?result.hypotheses.slice(0,25):[];
+  return buildResearchBrief({...request,observations,hypotheses,websiteCheck:result.websiteCheck});
  }});
 }
 module.exports=Object.freeze({VERSION,DEFAULT_FRESHNESS_DAYS,normalizeProspect,buildResearchBrief,createResearchAdapter,validatePublicUrl});
