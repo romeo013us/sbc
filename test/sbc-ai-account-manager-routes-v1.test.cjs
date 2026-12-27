@@ -284,6 +284,7 @@ test('conversation history is owner-only and requires a verified conversation st
  const res=makeRes();
  await h.conversationHistory({user:{id:'owner-1',role:'owner'},query:{customerId:'cust-1',conversationId:'conv-1'}},res);
  assert.equal(res.statusCode,503);assert.equal(res.body.error,'VERIFIED_CONVERSATION_STORE_REQUIRED');
+ assert.equal(res.headers['Cache-Control'],'no-store');
  assert.equal(crmReads,0);assert.equal(historyReads,0);
 });
 test('conversation history returns only the CRM-verified customer conversation in chronological order',async()=>{
