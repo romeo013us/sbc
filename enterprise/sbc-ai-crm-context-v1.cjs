@@ -12,7 +12,7 @@ function buildAiCrmContext({detail,customerId,actor,tenantId,now=()=>Date.now()}
  if(!source||source.ok!==true||!source.account)throw Object.assign(new Error('CRM_ACCOUNT_NOT_FOUND'),{code:'CRM_ACCOUNT_NOT_FOUND',status:404});
  const row=source.account;
  const inquiries=(Array.isArray(source.inquiries)?source.inquiries:[]).slice(-5).map(item=>Object.freeze({
-  serviceSlug:text(item.serviceSlug,80),packageId:text(item.packageId,80),intent:text(item.intent,40),
+  id:text(String(item.id??''),80),serviceSlug:text(item.serviceSlug,80),packageId:text(item.packageId,80),intent:text(item.intent,40),
   status:text(item.status,50),message:safeMessage(item.message),at:safeDate(item.at),contactVerified:item.contactVerified===true
  }));
  const events=(Array.isArray(source.events)?source.events:[]).slice(-10).map(item=>Object.freeze({
