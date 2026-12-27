@@ -14,8 +14,14 @@ async function executeWithSpendLedger(input){
   return Object.freeze({output:result.output,usage:Object.freeze({provider:input.providerName,category:input.category,reservationId:reservation.id,providerEventId:result.providerEventId,actualCostUsd:result.actualCostUsd,maxChargeUsd:input.maxChargeUsd,authorized:true,usageEventId:usageEvent.id||null})});
  }catch(error){
   if(error?.code!=='SBC_AI_RESERVATION_OVERRUN'){
-   try{await input.ledger.release({reservationId:reservation.id,reason:'provider_failed_or_usage_unreconciled'});}
-   catch(releaseError){error.releaseErrorCode=releaseError?.code||'RELEASE_FAILED';}
+   if(error?.definitelyNotCharged===true){
+    try{await input.ledger.release({reservationId:reservation.id,reason:'provider_confirmed_not_charged'});}
+    catch(releaseError){error.releaseErrorCode=releaseError?.code||'RELEASE_FAILED';}
+   }else{
+    try{await input.ledger.freezeReservation?.({reservationId:reservation.id,reason:'ambiguous_provider_outcome_requires_reconciliation'});}
+    catch(freezeError){error.freezeErrorCode=freezeError?.code||'FREEZE_FAILED';}
+    error.reconciliationRequired=true;
+   }
   }
   throw error;
  }
