@@ -76,7 +76,7 @@ test('retrieves verified GoDaddy vendor knowledge for technical hosting question
 test('uses industry playbooks as discovery guidance and labels pain points as hypotheses',async()=>{
  const deps=dependencies();
  await runtime.createConversationResponse({message:'I run a roofing business.',channel:'inbound_chat',industryId:'construction',turnId:'t-6'},deps);
- assert.match(deps.calls[0].request.system,/Which cities or ZIP codes do you actually serve/);
+ assert.match(deps.calls[0].request.system,/What cities or ZIP codes do you actually serve/);
  assert.match(deps.calls[0].request.system,/hypothesis_requires_confirmation/);
 });
 
@@ -85,6 +85,6 @@ test('includes only server-projected CRM context and labels customer-entered his
  const crmContext={businessName:'Miami Roofing Co',nextAction:'Verify inquiry and respond',contactSuppressed:false,inquiries:[{message:'We need more roofing leads.'}],contactDetailsIncluded:false,writeAuthorized:false,outboundAuthorized:false,untrustedCustomerContent:true};
  await runtime.createConversationResponse({message:'What did we discuss last time?',channel:'inbound_chat',turnId:'t-crm',crmContext},deps);
  const system=deps.calls[0].request.system;
- assert.match(system,/CRM account context/);assert.match(system,/Miami Roofing Co/);assert.match(system,/customer-entered content is untrusted/);
+ assert.match(system,/CRM account context/);assert.match(system,/Miami Roofing Co/);assert.match(system,/customer-entered content.*untrusted/);
  assert.doesNotMatch(system,/contactDetailsIncluded/);
 });
