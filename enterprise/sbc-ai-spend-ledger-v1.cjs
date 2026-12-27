@@ -64,15 +64,16 @@ function createSpendLedger({repository,weeklyCapUsd=WEEKLY_CAP_USD}={}){
    const prior=await tx.getUsageEvent(eventKey);
    if(prior){if(prior.actualCostUsd!==actual||prior.reservationId!==reservation.id)throw fail('Provider event replay conflicts with recorded usage','SBC_AI_IDEMPOTENCY_CONFLICT');return {event:prior};}
    if(reservation.status!=='reserved')throw fail('Reservation is not open','SBC_AI_RESERVATION_NOT_OPEN');
-   if(actual>reservation.maxChargeUsd){await tx.markWeekFrozen(reservation.weekStart);return {overrun:true};}
    if(input.providerEventId.length>190)throw new TypeError('providerEventId is too long');
+   const overrun=actual>reservation.maxChargeUsd;
    const event={id:crypto.randomUUID(),idempotencyKey:eventKey,provider:reservation.provider,category:reservation.category,weekStart:reservation.weekStart,reservationId:reservation.id,providerEventId:input.providerEventId,actualCostUsd:actual,occurredAt:now.toISOString(),status:'committed'};
    await tx.insertUsageEvent(event);
    await tx.applyUsageToWeek(reservation.weekStart,reservation.maxChargeUsd,actual);
    await tx.updateReservation(reservation.id,{status:'committed',actualCostUsd:actual,providerEventId:input.providerEventId,completedAt:now.toISOString()});
-   return {event};
+   if(overrun)await tx.markWeekFrozen(reservation.weekStart);
+   return {event,overrun};
   });
-  if(outcome.overrun)throw fail('Actual provider charge exceeded its reserved maximum; weekly spend ledger frozen','SBC_AI_RESERVATION_OVERRUN');
+  if(outcome.overrun)throw Object.assign(fail('Actual provider charge exceeded its reserved maximum; charge was recorded and weekly spend ledger frozen','SBC_AI_RESERVATION_OVERRUN'),{usageEvent:outcome.event});
   return outcome.event;
  }
  async function release(input){
