@@ -24,7 +24,7 @@ const SYSTEM_POLICY=[
  'Never collect or store payment card data. Never claim payment, order acceptance or fulfillment without authoritative confirmation.',
  'When evidence is missing or conflicting, state the uncertainty and request verification rather than guessing. Never invent live research or imply that an external source was checked when it was not.',
  'Keep each reply focused and conversational. Usually answer in a few clear sentences and end with at most one useful question or permission-based next step.'
-].join('\\n');
+].join('\n');
 const ROUTES=[
  {terms:['node.js','node js','hosting','wordpress','ssl','not secure','domain','email setup','microsoft 365','integration','website slow'],id:'SOLUTION_ARCHITECT'},
  {terms:['more customers','more leads','qualified leads','more qualified leads','estimates','roofing company','need customers','business goals','what do you need','grow my business','necesito clientes','más clientes','mas clientes'],id:'NEEDS_DISCOVERY'}
