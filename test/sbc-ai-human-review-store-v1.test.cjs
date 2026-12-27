@@ -1,0 +1,42 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {normalizeSubmission,createSbcAiHumanReviewStore}=require('../enterprise/sbc-ai-human-review-store-v1.cjs');
+const actor={id:'owner-1',role:'owner'};
+const base={tenantId:7,customerId:'customer-1',actor,idempotencyKey:'task-1',taskType:'solution_consulting',sourceRef:'lead-42',title:'Review website recommendation',recommendation:'Recommend a discovery call before selecting an offer.',rationale:'The business has not confirmed its current lead intake process.',risk:'medium',missingInformation:['Current website URL','Monthly lead volume'],evidence:[{source:'crm','fact':'No website URL verified'}],proposedPlan:{nextStep:'ask_discovery_questions'}};
+test('human review store is disabled by default',async()=>{
+ const store=createSbcAiHumanReviewStore({pool:{},authorize:async()=>true});
+ assert.equal(store.enabled,false);
+ await assert.rejects(()=>store.submit(base),e=>e.code==='REVIEW_STORE_DISABLED');
+});
+test('schema must be explicitly verified before activation',async()=>{
+ const store=createSbcAiHumanReviewStore({pool:{getConnection(){}},enabled:true,authorize:async()=>true});
+ assert.equal(store.enabled,false);
+ await assert.rejects(()=>store.submit(base),e=>e.code==='REVIEW_STORE_DISABLED');
+});
+test('review access requires an owner and explicit authorization',async()=>{
+ const pool={getConnection(){}};
+ const store=createSbcAiHumanReviewStore({pool,enabled:true,schemaVerified:true,authorize:async()=>false});
+ await assert.rejects(()=>store.submit(base),e=>e.code==='REVIEW_ACCESS_DENIED');
+ const denied=createSbcAiHumanReviewStore({pool,enabled:true,schemaVerified:true,authorize:async()=>true});
+ await assert.rejects(()=>denied.submit({...base,actor:{id:'staff-1',role:'employee'}}),e=>e.code==='REVIEW_ACCESS_DENIED');
+});
+test('submission requires complete, bounded, structured rationale and evidence',()=>{
+ const normalized=normalizeSubmission(base);
+ assert.equal(normalized.taskType,'solution_consulting');
+ assert.deepEqual(normalized.missingInformation,['Current website URL','Monthly lead volume']);
+ assert.throws(()=>normalizeSubmission({...base,risk:'urgent'}),e=>e.code==='REVIEW_RISK_INVALID');
+ assert.throws(()=>normalizeSubmission({...base,recommendation:''}),e=>e.code==='REVIEW_SUBMISSION_INVALID');
+ assert.throws(()=>normalizeSubmission({...base,proposedPlan:{payload:'x'.repeat(13000)}}),RangeError);
+});
+test('only explicit human decisions are accepted and notes are required for negative decisions',async()=>{
+ const store=createSbcAiHumanReviewStore({pool:{getConnection(){}},enabled:true,schemaVerified:true,authorize:async()=>true});
+ await assert.rejects(()=>store.decide({...base,reviewId:'1',decision:'auto_execute'}),e=>e.code==='REVIEW_DECISION_INVALID');
+ await assert.rejects(()=>store.decide({...base,reviewId:'1',decision:'rejected',note:''}),e=>e.code==='REVIEW_NOTE_REQUIRED');
+});
+test('review IDs and status filters are strictly validated',async()=>{
+ const pool={getConnection(){},execute:async()=>[[]]};
+ const store=createSbcAiHumanReviewStore({pool,enabled:true,schemaVerified:true,authorize:async()=>true});
+ await assert.rejects(()=>store.decide({...base,reviewId:'1; DROP TABLE x',decision:'approved'}),e=>e.code==='REVIEW_ID_INVALID');
+ await assert.rejects(()=>store.list({...base,status:'all'}),e=>e.code==='REVIEW_STATUS_INVALID');
+});
