@@ -148,7 +148,7 @@
     "test:ai-spend-ledger-mysql": "node --test test/sbc-ai-spend-ledger-mysql-v1.test.cjs",
     "test:ai-spend-ledger-runtime": "node --test test/sbc-ai-spend-ledger-runtime-v1.test.cjs",
     "test:ai-spend-adjustments": "node --test test/sbc-ai-spend-adjustments-v1.test.cjs",
-    "test:ai-provider-gates": "node --test test/sbc-ai-model-router-v1.test.cjs test/sbc-ai-customer-intelligence-v1.test.cjs"
+    "test:ai-provider-gates": "node --test test/sbc-ai-model-router-v1.test.cjs test/sbc-ai-customer-intelligence-v1.test.cjs test/sbc-ai-provider-adapters-v1.test.cjs"
   },
   "dependencies": {
     "amqplib": "^0.10.9",
