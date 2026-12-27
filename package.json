@@ -155,7 +155,7 @@
     "test:ai-spend-ledger-staging-verify": "node --test test/sbc-ai-spend-ledger-staging-verify.test.cjs",
     "verify:ai-spend-ledger-staging": "node scripts/sbc-ai-spend-ledger-staging-verify.cjs",
     "test:ai-account-manager-benchmark": "node --test test/sbc-ai-account-manager-benchmark-v1.test.cjs",
-    "test:ai-account-manager-integration": "node --test test/sbc-ai-account-manager-runtime-v1.test.cjs test/sbc-ai-account-manager-conversation-v1.test.cjs test/sbc-ai-account-manager-service-v1.test.cjs test/sbc-ai-account-manager-routes-v1.test.cjs test/sbc-ai-account-manager-benchmark-v1.test.cjs"
+    "test:ai-account-manager-integration": "node --check server.js && node --check enterprise/sbc-ai-account-manager-runtime-v1.cjs && node --check enterprise/sbc-ai-account-manager-service-v1.cjs && node --check enterprise/sbc-ai-account-manager-routes-v1.cjs && node --check enterprise/sbc-ai-account-manager-benchmark-v1.cjs && node --test test/sbc-ai-account-manager-runtime-v1.test.cjs test/sbc-ai-account-manager-conversation-v1.test.cjs test/sbc-ai-account-manager-service-v1.test.cjs test/sbc-ai-account-manager-routes-v1.test.cjs test/sbc-ai-account-manager-benchmark-v1.test.cjs"
   },
   "dependencies": {
     "amqplib": "^0.10.9",
