@@ -90,27 +90,32 @@ function createResearchAdapter(config={}){
  return Object.freeze({enabled:true,providerName:typeof config.providerName==='string'?config.providerName:'approved-provider',execute:async input=>{
   if(!input||typeof input!=='object')throw new TypeError('research input is required');
   const prospect=normalizeProspect(input.prospect);
-  let spendAuthorization=null;
+  let reservation=null;
   if(costType==='paid'){
-   if(typeof config.estimatedMaxCostUsd!=='number'||!Number.isFinite(config.estimatedMaxCostUsd)||config.estimatedMaxCostUsd<0)throw new Error('paid provider requires estimatedMaxCostUsd');
-   const router=require('./sbc-ai-model-router-v1.cjs');
-   spendAuthorization=router.checkBudget({weekToDateUsd:input.weekToDateUsd,estimatedUsd:config.estimatedMaxCostUsd});
-   if(!spendAuthorization.allowed)throw new Error('weekly AI spend cap would be exceeded; research provider call blocked');
+   if(!config.spendLedger||typeof config.spendLedger.reserve!=='function'||typeof config.spendLedger.commitUsage!=='function'||typeof config.spendLedger.release!=='function')throw new Error('paid research requires the persistent shared spend ledger');
+   if(typeof input.idempotencyKey!=='string'||!input.idempotencyKey)throw new Error('paid research requires an idempotencyKey');
+   if(typeof config.estimatedMaxCostUsd!=='number'||!Number.isFinite(config.estimatedMaxCostUsd)||config.estimatedMaxCostUsd<=0)throw new Error('paid provider requires estimatedMaxCostUsd');
+   reservation=await config.spendLedger.reserve({idempotencyKey:input.idempotencyKey,provider:typeof config.providerName==='string'?config.providerName:'approved-provider',category:'search',maxChargeUsd:config.estimatedMaxCostUsd,now:input.now||new Date().toISOString()});
   }
-  const request=Object.freeze({
-   prospect,
-   now:normalizeDate(input.now||new Date().toISOString()),
-   freshnessDays:Number.isFinite(input.freshnessDays)&&input.freshnessDays>=0?input.freshnessDays:DEFAULT_FRESHNESS_DAYS
-  });
-  const result=await provider.search(request);
-  if(!result||typeof result!=='object')throw new TypeError('research provider returned an invalid result');
-  const actualCost=costType==='paid'?result.costUsd:0;
-  if(typeof actualCost!=='number'||!Number.isFinite(actualCost)||actualCost<0)throw new TypeError('provider must return a finite non-negative actual cost');
-  const observations=Array.isArray(result.observations)?result.observations.slice(0,maxObservations):[];
-  const hypotheses=Array.isArray(result.hypotheses)?result.hypotheses.slice(0,25):[];
-  const brief=buildResearchBrief({...request,observations,hypotheses,websiteCheck:result.websiteCheck});
-  const providerUsage=Object.freeze({providerName:typeof config.providerName==='string'?config.providerName:'approved-provider',costType,costUsd:actualCost,estimatedMaxCostUsd:costType==='paid'?config.estimatedMaxCostUsd:0,authorized:costType==='free'||spendAuthorization.allowed,estimateExceeded:costType==='paid'&&actualCost>config.estimatedMaxCostUsd,weekToDateBeforeCallUsd:costType==='paid'?input.weekToDateUsd:0});
-  return Object.freeze({...brief,providerUsage});
+  const request=Object.freeze({prospect,now:normalizeDate(input.now||new Date().toISOString()),freshnessDays:Number.isFinite(input.freshnessDays)&&input.freshnessDays>=0?input.freshnessDays:DEFAULT_FRESHNESS_DAYS});
+  try{
+   const result=await provider.search(request);
+   if(!result||typeof result!=='object')throw new TypeError('research provider returned an invalid result');
+   const actualCost=costType==='paid'?result.costUsd:0;
+   if(typeof actualCost!=='number'||!Number.isFinite(actualCost)||actualCost<0)throw new TypeError('provider must return a finite non-negative actual cost');
+   if(costType==='paid'){
+    if(typeof result.providerEventId!=='string'||!result.providerEventId)throw new TypeError('paid provider must return providerEventId for idempotent reconciliation');
+    await config.spendLedger.commitUsage({reservationId:reservation.id,providerEventId:result.providerEventId,actualCostUsd:actualCost,now:request.now});
+   }
+   const observations=Array.isArray(result.observations)?result.observations.slice(0,maxObservations):[];
+   const hypotheses=Array.isArray(result.hypotheses)?result.hypotheses.slice(0,25):[];
+   const brief=buildResearchBrief({...request,observations,hypotheses,websiteCheck:result.websiteCheck});
+   const providerUsage=Object.freeze({providerName:typeof config.providerName==='string'?config.providerName:'approved-provider',costType,costUsd:actualCost,estimatedMaxCostUsd:costType==='paid'?config.estimatedMaxCostUsd:0,authorized:true,reservationId:reservation?.id||null,providerEventId:costType==='paid'?result.providerEventId:null});
+   return Object.freeze({...brief,providerUsage});
+  }catch(error){
+   if(reservation){try{await config.spendLedger.release({reservationId:reservation.id,reason:'provider_failed_or_usage_unreconciled'});}catch(releaseError){error.releaseErrorCode=releaseError?.code||'RELEASE_FAILED';}}
+   throw error;
+  }
  }});
 }
 module.exports=Object.freeze({VERSION,DEFAULT_FRESHNESS_DAYS,normalizeProspect,buildResearchBrief,createResearchAdapter,validatePublicUrl});
