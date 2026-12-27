@@ -13,7 +13,7 @@ test('service stays disabled without an injected persistent ledger and owner aut
 });
 
 test('service enables text adapters only with server ledger, credentials and owner gate',()=>{
- const service=createSbcAiAccountManagerService({env:{OPENAI_API_KEY:'test-openai',ANTHROPIC_API_KEY:'test-anthropic'},ledger:ledger(),knowledgeBase:knowledgeBase(),ownerExecutionGate:async()=>({enabled:true,approved:true}),providerExecutionEnabled:true,fetchImpl:async()=>({ok:true,status:200,json:async()=>({input_tokens:1})})});
+ const service=createSbcAiAccountManagerService({env:{OPENAI_API_KEY:'test-openai',ANTHROPIC_API_KEY:'test-anthropic'},ledger:ledger(),knowledgeBase:knowledgeBase(),ownerExecutionGate:async()=>({enabled:true,approved:true}),providerExecutionEnabled:true,spendLedgerSchemaVerified:true,fetchImpl:async()=>({ok:true,status:200,json:async()=>({input_tokens:1})})});
  assert.equal(service.enabled,true);
  assert.equal(service.status.providers.openai,true);
  assert.equal(service.status.providers.anthropic,true);
