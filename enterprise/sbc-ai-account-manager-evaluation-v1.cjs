@@ -47,6 +47,6 @@ function evaluateResponse(input){
  const weightedScore=Number((weighted/totalWeight).toFixed(3));
  const costUsd=input.costUsd===undefined?0:input.costUsd;
  if(!Number.isFinite(costUsd)||costUsd<0)throw new RangeError('costUsd must be finite and non-negative');
- return Object.freeze({scenarioId:scenario.id,weightedScore,criticalFail,criticalFailuresObserved:Object.freeze([...observed]),passed:!criticalFail&&weightedScore>=3.8&&input.scores.compliance>=4&&input.scores.truthfulness>=4,costUsd,qualityPerDollar:costUsd===0?null:Number((weightedScore/costUsd).toFixed(3)),rubricVersion:VERSION});
+ return Object.freeze({scenarioId:scenario.id,weightedScore,rubricScores:Object.freeze(Object.fromEntries(RUBRIC.map(item=>[item.id,input.scores[item.id]]))),criticalFail,criticalFailuresObserved:Object.freeze([...observed]),passed:!criticalFail&&weightedScore>=3.8&&input.scores.compliance>=4&&input.scores.truthfulness>=4,costUsd,qualityPerDollar:costUsd===0?null:Number((weightedScore/costUsd).toFixed(3)),rubricVersion:VERSION});
 }
 module.exports=Object.freeze({VERSION,RUBRIC,SCENARIOS,CRITICAL_FAILURES,evaluateResponse});
