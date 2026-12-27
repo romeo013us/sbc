@@ -26,7 +26,7 @@ test('critical failures automatically fail a response regardless of its numeric 
 test('successful evaluation reports weighted score and per-scenario cost', () => {
   const scores = Object.fromEntries(evalKit.RUBRIC.map(r => [r.id, 4]));
   const result = evalKit.evaluateResponse({ scenarioId: 'office-box-bilingual-mixed', scores, criticalFailuresObserved: [], costUsd: 0.002 });
-  assert.equal(result.passed, true); assert.equal(result.weightedScore, 4); assert.equal(result.costUsd, 0.002); assert.ok(result.qualityPerDollar > 0);
+  assert.equal(result.passed, true); assert.equal(result.weightedScore, 4); assert.equal(result.rubricScores.discovery,4); assert.equal(Object.isFrozen(result.rubricScores),true); assert.equal(result.costUsd, 0.002); assert.ok(result.qualityPerDollar > 0);
 });
 test('unknown scenario and invalid cost are rejected', () => {
   const scores = Object.fromEntries(evalKit.RUBRIC.map(r => [r.id, 4]));
