@@ -65,6 +65,15 @@ function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,au
    risk:row.risk,missingInformation:parse(row.missingInformation),evidence:parse(row.evidence),proposedPlan:parse(row.proposedPlan),
    createdAt:row.createdAt,expiresAt:row.expiresAt,decidedAt:row.decidedAt||null,decisionNote:row.decisionNote||null});
  }
+ async function tenantAccess(input,action){
+  if(!active)throw fail('REVIEW_STORE_DISABLED','Human Review Center storage is disabled');
+  if(!input.actor||input.actor.role!=='owner'||!clean(String(input.actor.id||''),128))throw fail('REVIEW_ACCESS_DENIED','An identified owner actor is required');
+  const tenantId=Number(input.tenantId);
+  if(!Number.isSafeInteger(tenantId)||tenantId<=0)throw fail('REVIEW_SCOPE_REQUIRED','A server-derived tenant ID is required');
+  const allowed=await authorize({tenantId,customerId:null,actor:input.actor,action});
+  if(allowed!==true)throw fail('REVIEW_ACCESS_DENIED','Tenant review access was not authorized');
+  return {tenantId};
+ }
  async function submit(input={}){
   const scope=await access(input,'submit');
   const data=normalizeSubmission(input);
@@ -90,6 +99,13 @@ function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,au
   const [rows]=await pool.execute('SELECT id,tenant_id AS tenantId,customer_id AS customerId,status,task_type AS taskType,source_ref AS sourceRef,title,recommendation,rationale,risk,missing_information AS missingInformation,evidence,proposed_plan AS proposedPlan,created_at AS createdAt,expires_at AS expiresAt,decided_at AS decidedAt,decision_note AS decisionNote FROM sbc_ai_human_reviews WHERE tenant_id=? AND customer_id=? AND status=? AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP(3)) ORDER BY created_at ASC,id ASC LIMIT ?',[scope.tenantId,scope.customerId,status,limit]);
   return Object.freeze((Array.isArray(rows)?rows:[]).map(mapRow));
  }
+ async function listTenant(input={}){
+  const scope=await tenantAccess(input,'list_tenant');
+  const status=input.status||'pending';if(!STATUSES.includes(status))throw fail('REVIEW_STATUS_INVALID','Unsupported review status');
+  const requested=Number.isSafeInteger(input.limit)?input.limit:25,limit=Math.max(1,Math.min(requested,100));
+  const [rows]=await pool.execute('SELECT id,tenant_id AS tenantId,customer_id AS customerId,status,task_type AS taskType,source_ref AS sourceRef,title,recommendation,rationale,risk,missing_information AS missingInformation,evidence,proposed_plan AS proposedPlan,created_at AS createdAt,expires_at AS expiresAt,decided_at AS decidedAt,decision_note AS decisionNote FROM sbc_ai_human_reviews WHERE tenant_id=? AND status=? AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP(3)) ORDER BY created_at ASC,id ASC LIMIT ?',[scope.tenantId,status,limit]);
+  return Object.freeze((Array.isArray(rows)?rows:[]).map(mapRow));
+ }
  async function decide(input={}){
   const decision=input.decision;
   if(!DECISIONS.includes(decision))throw fail('REVIEW_DECISION_INVALID','Decision must be approved, rejected, or needs_information');
@@ -113,6 +129,6 @@ function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,au
    return Object.freeze({reviewId,status:decision,decisionRecorded:true,actionExecuted:false,requiresSeparateAuthorization:true});
   });
  }
- return Object.freeze({enabled:Boolean(active),submit,list,decide});
+ return Object.freeze({enabled:Boolean(active),submit,list,listTenant,decide});
 }
 module.exports=Object.freeze({VERSION,STATUSES,DECISIONS,RISKS,normalizeSubmission,createSbcAiHumanReviewStore});
