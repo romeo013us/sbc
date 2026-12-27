@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'routes/account-portfolios-v1.cjs'
+      - 'server.js'
+      - 'test/sbc-account-portfolios-server-wiring.test.cjs'
       - 'scripts/account-portfolio-ownership-reconciliation.test.cjs'
       - '.github/workflows/sbc-account-portfolio-ownership-reconciliation.yml'
   push:
@@ -20,4 +22,4 @@ jobs:
         with:
           node-version: 22
       - run: node --check routes/account-portfolios-v1.cjs
-      - run: node --test scripts/account-portfolio-ownership-reconciliation.test.cjs
+      - run: node --test scripts/account-portfolio-ownership-reconciliation.test.cjs test/sbc-account-portfolios-server-wiring.test.cjs test/sbc-account-portfolios.test.cjs
