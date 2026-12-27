@@ -890,7 +890,8 @@ jobs:
           cp "$temp/browser_public/app.js" browser_public/app.js
           # V66.150 HR role selection is compiled into v10.js in the isolated ZIP.
           # Its mirror checksums must match the release inventory before publishing.
-          cp "$temp/public/v10.js" public/v10.js          cp "$temp/browser_public/v10.js" browser_public/v10.js
+          cp "$temp/public/v10.js" public/v10.js
+          cp "$temp/browser_public/v10.js" browser_public/v10.js
           cp "$temp/SBC-FLAT-RELEASE-IDENTITY.json" SBC-FLAT-RELEASE-IDENTITY.json
           cp "$temp/SBC-STAGED-INVENTORY.json" SBC-STAGED-INVENTORY.json
           # Keep package metadata from the same verified ZIP as its inventory.
