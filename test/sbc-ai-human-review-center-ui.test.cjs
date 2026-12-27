@@ -8,7 +8,7 @@ const root=path.resolve(__dirname,'..');
 test('owner dashboard loads the human review center exactly once in both HTML mirrors',()=>{
  for(const dir of ['public','browser_public']){
   const html=fs.readFileSync(path.join(root,dir,'index.html'),'utf8');
-  const tags=[...html.matchAll(/<script\\b[^>]*src="([^"]+)"[^>]*><\\/script>/g)].map(m=>m[1]);
+  const tags=[...html.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*><\/script>/g)].map(m=>m[1]);
   assert.equal(tags.filter(x=>x.split('?')[0]==='/sbc-ai-human-review-center-v1.js').length,1);
   assert.match(html,/id="sbc-owner-daily-home"/);
  }
@@ -17,7 +17,7 @@ test('review UI is owner-only, uses same-origin authenticated no-store requests,
  for(const dir of ['public','browser_public']){
   const source=fs.readFileSync(path.join(root,dir,'sbc-ai-human-review-center-v1.js'),'utf8');
   assert.doesNotThrow(()=>new vm.Script(source),dir+' human review center must parse');
-  assert.match(source,/window\\.state\\?\\.me\\?\\.role!=='owner'/);
+  assert.match(source,/window\.state\?\.me\?\.role!=='owner'/);
   assert.match(source,/credentials:'same-origin'/);
   assert.match(source,/cache:'no-store'/);
   assert.match(source,/approval does not execute calls, payments, checkout, or fulfillment/i);
@@ -29,8 +29,8 @@ test('review UI is owner-only, uses same-origin authenticated no-store requests,
   assert.match(source,/decidedAt/);
   assert.match(source,/decisionNote/);
   assert.match(source,/item.status==='pending'/);
-  assert.match(source,/\\/api\\/ai\\/human-review\\/automation\\/plan/);
-  assert.match(source,/\\/api\\/ai\\/human-review\\/decision/);
+  assert.match(source,/\/api\/ai\/human-review\/automation\/plan/);
+  assert.match(source,/\/api\/ai\/human-review\/decision/);
  }
 });
 
