@@ -3000,6 +3000,19 @@ const sbcAiHumanReviewStore=require('./enterprise/sbc-ai-human-review-store-v1.c
     try{return Number(tenantIdForUser(actor))===Number(tenantId);}catch{return false;}
   }
 });
+const sbcAiCustomerNeedEvidenceStore=require('./enterprise/sbc-ai-customer-need-evidence-store-v1.cjs').createSbcAiCustomerNeedEvidenceStore({
+  pool:mysqlPool,
+  enabled:process.env.SBC_AI_CUSTOMER_NEED_EVIDENCE_ENABLED==='true',
+  schemaVerified:process.env.SBC_AI_CUSTOMER_NEED_EVIDENCE_SCHEMA_VERIFIED==='true',
+  authorize:async({tenantId,customerId,actor})=>{
+    if(actor?.role!=='owner'||!actor?.id)return false;
+    try{
+      if(Number(tenantIdForUser(actor))!==Number(tenantId))return false;
+      const detail=SBC_CUSTOMER_JOURNEY.detail(customerId,actor,tenantId);
+      return detail?.ok===true&&String(detail.account?.customerId||'')===String(customerId);
+    }catch{return false;}
+  }
+});
 const sbcAiLoadCustomerContext=(req,customerId)=>require('./enterprise/sbc-ai-crm-context-v1.cjs').buildAiCrmContext({
   detail:(id,actor,tenantId)=>SBC_CUSTOMER_JOURNEY.detail(id,actor,tenantId),
   customerId,actor:req.user,tenantId:requireRequestTenant(req)
@@ -3025,14 +3038,21 @@ const sbcAiCrmContextResolver=async({tenantId,customerId,actor})=>{
     kind:'verified_crm_interaction_event',
     summary:'CRM interaction event recorded: '+item.type+'. Service: '+(item.serviceSlug||'not recorded')+'. Step: '+(item.step||'not recorded')+'.',
     source:'SBC Customer Journey CRM event record',observedAt:item.at,verified:true}));
+  const activeNeedEvidence=sbcAiCustomerNeedEvidenceStore.enabled
+    ?await sbcAiCustomerNeedEvidenceStore.listActive({tenantId,customerId,actor}):[];
+  const confirmedNeeds=[...new Set(activeNeedEvidence.map(item=>item.needCode))];
+  activeNeedEvidence.forEach(item=>evidence.push({id:'crm:confirmed-need:'+item.id,kind:'customer_confirmed_need',
+    summary:'An owner verified this customer need against a CRM inquiry: '+item.evidenceSummary,
+    source:'Owner-verified CRM inquiry '+item.sourceRef,observedAt:item.confirmedAt,verified:true,confirmedNeedCodes:[item.needCode]}));
   const availableInputs=['lead_record','business_profile','conversation_context','customer_messages','prior_interactions','customer_account'];
   if(crm.inquiries.length)availableInputs.push('interaction_history');
-  return {tenantId:Number(tenantId),customerId:crm.customerId,verified:true,evidence,confirmedNeeds:[],
+  if(confirmedNeeds.length)availableInputs.push('discovery_record');
+  return {tenantId:Number(tenantId),customerId:crm.customerId,verified:true,evidence,confirmedNeeds,
     availableInputs,customerControl:crm.contactSuppressed?'suppress_outreach':'normal'};
 };
 require('./enterprise/sbc-ai-account-manager-routes-v1.cjs').registerSbcAiAccountManagerRoutes(app,{
   auth,ownerOnly,
-  getRuntimeContext:()=>({ledger:sbcAiSpendLedger,humanReviewStore:sbcAiHumanReviewStore,
+  getRuntimeContext:()=>({ledger:sbcAiSpendLedger,humanReviewStore:sbcAiHumanReviewStore,customerNeedEvidenceStore:sbcAiCustomerNeedEvidenceStore,
     crmScopeAuthorizer:async({tenantId,actor})=>{
       if(actor?.role!=='owner'||!actor?.id)return false;
       try{return Number(tenantIdForUser(actor))===Number(tenantId);}catch{return false;}
