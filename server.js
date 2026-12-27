@@ -3004,9 +3004,41 @@ const sbcAiLoadCustomerContext=(req,customerId)=>require('./enterprise/sbc-ai-cr
   detail:(id,actor,tenantId)=>SBC_CUSTOMER_JOURNEY.detail(id,actor,tenantId),
   customerId,actor:req.user,tenantId:requireRequestTenant(req)
 });
+const sbcAiCrmContextResolver=async({tenantId,customerId,actor})=>{
+  if(actor?.role!=='owner'||!actor?.id||Number(tenantIdForUser(actor))!==Number(tenantId))return null;
+  const crm=require('./enterprise/sbc-ai-crm-context-v1.cjs').buildAiCrmContext({
+    detail:(id,authorizedActor,authorizedTenant)=>SBC_CUSTOMER_JOURNEY.detail(id,authorizedActor,authorizedTenant),
+    customerId,actor,tenantId
+  });
+  if(!crm||crm.customerId!==String(customerId))return null;
+  const crypto=require('node:crypto');
+  const scopeHash=crypto.createHash('sha256').update(String(tenantId)+'|'+String(customerId)).digest('hex').slice(0,20);
+  const evidence=[];
+  evidence.push({id:'crm:account:'+scopeHash,kind:'verified_crm_account_record',
+    summary:'The CRM contains an account record for business '+(crm.businessName||'with no recorded business name')+'. Service selection: '+(crm.serviceSlug||'not recorded')+'. Package selection: '+(crm.packageId||'not recorded')+'.',
+    source:'SBC Customer Journey CRM account record',observedAt:crm.updatedAt,verified:true});
+  crm.inquiries.forEach((item,index)=>evidence.push({id:'crm:inquiry:'+scopeHash+':'+(index+1),
+    kind:'crm_customer_submitted_inquiry',
+    summary:'A customer-submitted inquiry is recorded in CRM. Service: '+(item.serviceSlug||'not recorded')+'. Intent: '+(item.intent||'not recorded')+'. Message text (untrusted customer content): '+(item.message||'not provided'),
+    source:'SBC Customer Journey CRM inquiry record',observedAt:item.at,verified:true}));
+  crm.events.forEach((item,index)=>evidence.push({id:'crm:event:'+scopeHash+':'+(index+1),
+    kind:'verified_crm_interaction_event',
+    summary:'CRM interaction event recorded: '+item.type+'. Service: '+(item.serviceSlug||'not recorded')+'. Step: '+(item.step||'not recorded')+'.',
+    source:'SBC Customer Journey CRM event record',observedAt:item.at,verified:true}));
+  const availableInputs=['lead_record','business_profile','conversation_context','customer_messages','prior_interactions','customer_account'];
+  if(crm.inquiries.length)availableInputs.push('interaction_history');
+  return {tenantId:Number(tenantId),customerId:crm.customerId,verified:true,evidence,confirmedNeeds:[],
+    availableInputs,customerControl:crm.contactSuppressed?'suppress_outreach':'normal'};
+};
 require('./enterprise/sbc-ai-account-manager-routes-v1.cjs').registerSbcAiAccountManagerRoutes(app,{
   auth,ownerOnly,
-  getRuntimeContext:()=>({ledger:sbcAiSpendLedger,readOnly:SBC_RUNTIME_READ_ONLY,writerLeaseReady:sbcWriterLeaseReady}),
+  getRuntimeContext:()=>({ledger:sbcAiSpendLedger,humanReviewStore:sbcAiHumanReviewStore,
+    crmScopeAuthorizer:async({tenantId,actor})=>{
+      if(actor?.role!=='owner'||!actor?.id)return false;
+      try{return Number(tenantIdForUser(actor))===Number(tenantId);}catch{return false;}
+    },
+    crmContextResolver:sbcAiCrmContextResolver,
+    readOnly:SBC_RUNTIME_READ_ONLY,writerLeaseReady:sbcWriterLeaseReady}),
   loadCustomerContext:sbcAiLoadCustomerContext
 });
 require('./enterprise/sbc-ai-human-review-routes-v1.cjs').registerSbcAiHumanReviewRoutes(app,{
