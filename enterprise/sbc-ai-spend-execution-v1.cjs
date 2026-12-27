@@ -1,6 +1,6 @@
 'use strict';
 async function executeWithSpendLedger(input){
- if(!input||typeof input!=='object'||!input.ledger||typeof input.ledger.reserve!=='function'||typeof input.ledger.commitUsage!=='function'||typeof input.ledger.release!=='function')throw new TypeError('shared spend ledger is required');
+ if(!input||typeof input!=='object'||!input.ledger||typeof input.ledger.reserve!=='function'||typeof input.ledger.commitUsage!=='function'||typeof input.ledger.release!=='function'||typeof input.ledger.freezeReservation!=='function')throw new TypeError('shared spend ledger with freezeReservation is required');
  if(!input.provider||typeof input.provider.execute!=='function')throw new TypeError('provider.execute is required');
  if(typeof input.idempotencyKey!=='string'||!input.idempotencyKey)throw new TypeError('idempotencyKey is required');
  for(const k of ['providerName','category'])if(typeof input[k]!=='string'||!input[k])throw new TypeError(k+' is required');
