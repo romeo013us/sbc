@@ -53,6 +53,9 @@ test('owner discovery UI confirms only selected needs from server-loaded verifie
   assert.match(source,/100 weekly/);
   assert.match(source,/window\.confirm/);
   assert.match(source,/preferredLanguageSelect/);
+  assert.match(source,/api\\/ai\\/account-manager\\/status/);
+  assert.match(source,/AI enrichment locked/);
+  assert.match(source,/Español/);
   assert.match(source,/activeNeedsCustomerId!==customerId/);
   assert.match(source,/pendingRecommendationKey\|\|\(pendingRecommendationKey=newId\(\)\)/);
   assert.match(source,/Customer changed\. Reload CRM inquiries/);
