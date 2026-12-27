@@ -11,7 +11,7 @@
   const home=document.querySelector('#sbc-owner-daily-home');if(!home||document.getElementById(ROOT_ID))return;
   styles();const panel=el('section');panel.id=ROOT_ID;panel.setAttribute('aria-label','AI Human Review Center');
   const heading=el('h2','AI Human Review Center');const intro=el('p','Review AI recommendations before any separately controlled customer or business action. Approval does not execute calls, payments, checkout, or fulfillment.');
-  const status=el('p','Checking review service…');status.className='sbc-hr-status';status.setAttribute('aria-live','polite');
+  const status=el('p','Checking review service…');status.className='sbc-hr-status';status.setAttribute('aria-live','polite');const aiReadiness=el('p','Checking AI recommendation readiness…');aiReadiness.className='sbc-hr-status';aiReadiness.setAttribute('aria-live','polite');
   const actions=el('div');actions.className='sbc-hr-actions';const filter=el('select');filter.setAttribute('aria-label','Review queue status');[['pending','Pending'],['approved','Approved'],['rejected','Rejected'],['needs_information','Needs information'],['expired','Expired']].forEach(([value,label])=>{const option=el('option',label);option.value=value;filter.append(option);});const refresh=btn('Refresh queue',load);const plan=btn('Prepare automation items for review',planAutomation);actions.append(filter,refresh,plan);
   const list=el('div');list.setAttribute('aria-live','polite');
   const discovery=el('section');discovery.className='sbc-hr-item';discovery.append(el('strong','Verified customer discovery'));
@@ -21,7 +21,7 @@
   const inquiryList=el('div');const needsList=el('div');const previewOutput=el('div');const previewButton=btn('Generate no-cost 30-specialist preview',runSpecialistPreview);previewButton.disabled=true;const aiRecommendationButton=btn('Generate AI-enriched recommendation',runAiRecommendation);aiRecommendationButton.disabled=true;const previewActions=el('div');previewActions.className='sbc-hr-actions';previewActions.append(previewButton,aiRecommendationButton);
   const discoveryActions=el('div');discoveryActions.className='sbc-hr-actions';discoveryActions.append(customerInput,preferredLanguageSelect,inquiryLoad);
   discovery.append(discoveryActions,inquiryStatus,inquiryList,el('strong','Currently confirmed needs'),needsList,previewActions,previewOutput);
-  panel.append(heading,intro,status,actions,discovery,list);home.prepend(panel);
+  panel.append(heading,intro,status,aiReadiness,actions,discovery,list);home.prepend(panel);
   let discoveryBusy=false,activeNeedsCustomerId=null,pendingRecommendationKey=null;
   customerInput.addEventListener('input',()=>{activeNeedsCustomerId=null;pendingRecommendationKey=null;previewButton.disabled=true;aiRecommendationButton.disabled=true;previewOutput.replaceChildren();inquiryStatus.textContent='Customer changed. Reload CRM inquiries and active needs before generating a recommendation.';});
   const needCatalog=[
@@ -103,6 +103,7 @@
     for(const offer of preview.solutionFit.recommendations||[])card.append(el('p',offer.name+' · filter.addEventListener('change',()=>{selectedStatus=filter.value;load();});
   async function load(){if(busy||!panel.isConnected)return;busy=true;refresh.disabled=true;plan.disabled=true;filter.disabled=true;status.textContent='Loading owner review queue…';list.replaceChildren();
    try{const state=await request('/api/ai/human-review/status');if(!state.enabled){status.textContent='Review storage is not activated. Database migration and schema verification are still required.';return;}
+    try{const ai=await request('/api/ai/account-manager/status');const recommendation=ai.specialistRecommendations||{};aiReadiness.textContent=recommendation.enabled?'AI enrichment ready · '+esc(recommendation.model||'approved model')+' · Shared weekly spend cap: $100.':'AI enrichment locked · '+esc(recommendation.reason||ai.reason||'service not ready')+' · Shared weekly spend cap: $100.';}catch(_){aiReadiness.textContent='AI enrichment readiness unavailable. Paid model execution remains gated.';}
     const data=await request('/api/ai/human-review/items?status='+encodeURIComponent(selectedStatus)+'&limit=100');status.textContent=data.count+' '+selectedStatus.replace('_',' ')+' item(s) · Owner review only';
     if(!data.items?.length){list.append(el('p','No '+selectedStatus.replace('_',' ')+' AI recommendations.'));return;}
     for(const item of data.items){const card=el('article');card.className='sbc-hr-item';card.dataset.risk=esc(item.risk);
