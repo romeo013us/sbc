@@ -249,14 +249,26 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_EXECUTION_FAILED',code});
   }
  }
- return Object.freeze({status,shadow,benchmark,recommendSpecialists,previewSpecialists,confirmCustomerNeeds,listCustomerNeeds,revokeCustomerNeeds,listCustomerInquiries});
+ async function conversationTurn(req,res){
+  if(req.body?.approveModelExecution!==true)return res.status(403).json({ok:false,error:'EXPLICIT_OWNER_MODEL_APPROVAL_REQUIRED'});
+  const context=getRuntimeContext()||{};
+  if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
+  if(context.conversationStore?.enabled!==true)return res.status(503).json({ok:false,error:'VERIFIED_CONVERSATION_STORE_REQUIRED'});
+  if(!Number.isSafeInteger(Number(context.tenantId))||Number(context.tenantId)<1)return res.status(503).json({ok:false,error:'SERVER_TENANT_CONTEXT_REQUIRED'});
+  const customerId=typeof req.body?.customerId==='string'?req.body.customerId.trim():'';
+  const conversationId=typeof req.body?.conversationId==='string'?req.body.conversationId.trim():'';
+  if(!customerId||customerId.length>100||!conversationId||conversationId.length>120)return res.status(400).json({ok:false,error:'CUSTOMER_AND_CONVERSATION_REQUIRED'});
+  if(typeof loadCustomerContext!=='function')return res.status(503).json({ok:false,error:'CRM_CONTEXT_READER_UNAVAILABLE'});
+  return shadow(req,res);
+ }
+ return Object.freeze({status,shadow,conversationTurn,benchmark,recommendSpecialists,previewSpecialists,confirmCustomerNeeds,listCustomerNeeds,revokeCustomerNeeds,listCustomerInquiries});
 }
 function registerSbcAiAccountManagerRoutes(app,dependencies){
  if(!app||typeof app.get!=='function'||typeof app.post!=='function')throw new TypeError('Express-compatible app is required');
  if(typeof dependencies?.auth!=='function'||typeof dependencies?.ownerOnly!=='function')throw new TypeError('auth and ownerOnly middleware are required');
  const handlers=createHandlers(dependencies);
  app.get('/api/ai/account-manager/status',dependencies.auth,dependencies.ownerOnly,handlers.status);
- app.post('/api/ai/account-manager/shadow',dependencies.auth,dependencies.ownerOnly,handlers.shadow);
+ app.post('/api/ai/account-manager/shadow',dependencies.auth,dependencies.ownerOnly,handlers.shadow);\n app.post('/api/ai/account-manager/conversation-turn',dependencies.auth,dependencies.ownerOnly,handlers.conversationTurn);
  app.post('/api/ai/account-manager/benchmark',dependencies.auth,dependencies.ownerOnly,handlers.benchmark);
  app.post('/api/ai/account-manager/specialist-recommendation',dependencies.auth,dependencies.ownerOnly,handlers.recommendSpecialists);
  app.post('/api/ai/account-manager/confirm-customer-needs',dependencies.auth,dependencies.ownerOnly,handlers.confirmCustomerNeeds);
