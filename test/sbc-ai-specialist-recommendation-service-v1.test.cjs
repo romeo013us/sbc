@@ -124,11 +124,13 @@ test('sanitizes sensitive evidence fields and rejects identifiers that could con
 test('caller-supplied needs and evidence are ignored in favor of server-resolved CRM context',async()=>{
  const {config,fetchImpl,submissions}=baseConfig();
  const service=serviceFactory.createSbcAiSpecialistRecommendationService(config);
- await service.generateAndQueue({...input,confirmedNeeds:['custom_workflow_or_integration'],evidence:[{id:'fake',kind:'need',summary:'fake',source:'caller',verified:true}]});
+ await service.generateAndQueue({...input,confirmedNeeds:['custom_workflow_or_integration'],evidence:[{id:'fake',kind:'need',summary:'fake',source:'caller',verified:true}],specialistPlan:{state:'ready_for_review',steps:[]}});
  const sent=fetchImpl.calls[1].body.input[0].content;
  assert.match(sent,/crm-need-1/);
  assert.doesNotMatch(sent,/caller-injected|custom_workflow_or_integration/);
  assert.equal(submissions.length,1);
+ assert.equal(submissions[0].proposedPlan.specialistPlan.state,'needs_context');
+ assert.ok(submissions[0].proposedPlan.specialistPlan.steps.length>0);
 });
 test('unverified server CRM context blocks before model execution',async()=>{
  const {config,fetchImpl,submissions}=baseConfig({resolveCustomerContext:async()=>({tenantId:7,customerId:'customer-7',verified:false,evidence:[],confirmedNeeds:[]})});
