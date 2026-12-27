@@ -53,7 +53,7 @@ async function executeRoutedTask(input){
  const adapter=input.providers&&input.providers[route.provider];
  if(!adapter||typeof adapter.execute!=='function')throw new Error('approved provider adapter is unavailable');
  const {executeWithSpendLedger}=require('./sbc-ai-spend-execution-v1.cjs');
- const result=await executeWithSpendLedger({ledger:input.ledger,providerName:route.provider+':'+route.model,category:'model',maxChargeUsd:input.maxChargeUsd,idempotencyKey:input.idempotencyKey,now:input.now,request:{model:route.model,taskType:route.taskType,payload:input.request},provider:adapter});
+ const sharedLedger=input.ledger||global.__SBC_AI_SPEND_LEDGER;\n const result=await executeWithSpendLedger({ledger:sharedLedger,providerName:route.provider+':'+route.model,category:'model',maxChargeUsd:input.maxChargeUsd,idempotencyKey:input.idempotencyKey,now:input.now,request:{model:route.model,taskType:route.taskType,payload:input.request},provider:adapter});
  return Object.freeze({route,output:result.output,usage:result.usage});
 }
 module.exports=Object.freeze({VERSION,BUDGET,MODELS,PROVIDERS,ROUTES,EXECUTION,routeTask,estimateTextCost,checkBudget,executeRoutedTask});
