@@ -134,6 +134,7 @@ test('conversation prompt enforces consultative discovery, listening, transparen
  assert.match(system,/natural Latin American Spanish/);
  assert.match(system,/Handle objections by identifying the actual concern/);
  assert.match(system,/If no SBC offer is a supported fit/);
+ assert.match(system,/Conduct permitted transparent initial contact/);
 });
 
 test('routes competitor-comparison questions through competitive intelligence specialists',async()=>{
