@@ -123,7 +123,7 @@ test('specialist recommendation endpoint uses server CRM context and queues a va
    crmScopeAuthorizer:async()=>true,
    crmContextResolver:async({tenantId,customerId})=>({tenantId,customerId,verified:true,
     confirmedNeeds:['single_page_web_presence'],
-    evidence:[{id:'crm-need-1',kind:'customer_confirmed_need',summary:'Owner confirmed a simple web presence is needed.',source:'verified CRM note',verified:true}]
+    evidence:[{id:'crm-need-1',kind:'customer_confirmed_need',summary:'Owner confirmed a simple web presence is needed.',source:'verified CRM note',confirmedNeedCodes:['single_page_web_presence'],verified:true}]
    })
   }),
   env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true',SBC_AI_SPECIALIST_RECOMMENDATIONS_ENABLED:'true'},
