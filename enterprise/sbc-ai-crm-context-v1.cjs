@@ -2,7 +2,7 @@
 const VERSION='1.0.0';
 const text=(value,max=240)=>typeof value==='string'?value.trim().slice(0,max):'';
 function safeDate(value){const parsed=Date.parse(value);return Number.isFinite(parsed)?new Date(parsed).toISOString():null;}
-function safeMessage(value){return text(value,1200).replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,'[email redacted]').replace(/(?:\+?1[ .-]?)?(?:\(?\d{3}\)?[ .-]?)\d{3}[ .-]?\d{4}/g,'[phone redacted]');}
+function safeMessage(value){return text(value,1200).replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,'[email redacted]').replace(/(?:\+?1[ .-]?)?(?:\(?\d{3}\)?[ .-]?)\d{3}[ .-]?\d{4}/g,'[phone redacted]').replace(/\b\d{3}-\d{2}-\d{4}\b/g,'[ssn redacted]').replace(/\b(?:\d[ -]*?){13,19}\b/g,'[number redacted]');}
 function buildAiCrmContext({detail,customerId,actor,tenantId,now=()=>Date.now()}={}){
  if(typeof detail!=='function')throw new TypeError('authorized CRM detail reader is required');
  if(customerId===undefined||customerId===null||String(customerId).trim()==='')throw new TypeError('customerId is required');
