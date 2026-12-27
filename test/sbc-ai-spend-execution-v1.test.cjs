@@ -39,4 +39,6 @@ test('fails closed without ledger, provider adapter, or idempotency key',async()
  await assert.rejects(()=>executeWithSpendLedger({provider:{execute:async()=>({})}}),/ledger/);
  await assert.rejects(()=>executeWithSpendLedger({ledger:fakeLedger(),provider:{},idempotencyKey:'x'}),/provider.execute/);
  await assert.rejects(()=>executeWithSpendLedger({ledger:fakeLedger(),provider:{execute:async()=>({})}}),/idempotencyKey/);
+ const incompleteLedger={reserve:async()=>({id:'r'}),commitUsage:async()=>({}),release:async()=>({})};
+ await assert.rejects(()=>executeWithSpendLedger({ledger:incompleteLedger,provider:{execute:async()=>({})},idempotencyKey:'x',providerName:'openai',category:'model',maxChargeUsd:1}),/freezeReservation/);
 });
