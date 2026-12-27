@@ -150,3 +150,9 @@ test('routes paid customers with active setup needs through onboarding and fulfi
  assert.equal(result.specialistPlan.taskType,'paid_customer_handoff');
  assert.deepEqual(result.specialistPlan.steps.map(step=>step.specialistId),['CUSTOMER_ONBOARDING','FULFILLMENT_COORDINATOR','PRODUCTION','QUALITY_ASSURANCE','DELIVERY_ACCEPTANCE']);
 });
+
+test('does not assume an open order is paid when choosing the onboarding workflow',async()=>{
+ const deps=dependencies();
+ const result=await runtime.createConversationResponse({message:'How do I get started?',channel:'inbound_chat',turnId:'unpaid-onboarding-guard',crmContext:{paidOrders:0,openOrders:1}},deps);
+ assert.equal(result.specialistPlan.taskType,'first_contact');
+});
