@@ -5,6 +5,7 @@ const adapters=require('./sbc-ai-provider-adapters-v1.cjs');
 const reviewBridge=require('./sbc-ai-human-review-bridge-v1.cjs');
 const orchestrator=require('./sbc-ai-specialist-orchestrator-v1.cjs');
 const solutionFit=require('./sbc-ai-solution-fit-v1.cjs');
+const orchestrator=require('./sbc-ai-specialist-orchestrator-v1.cjs');
 const VERSION='1.0.0';
 const TASKS=new Set(['prospect_research','first_conversation','solution_consulting','proposal_and_close','paid_customer_handoff','customer_growth']);
 const SYSTEM_PROMPT=[
