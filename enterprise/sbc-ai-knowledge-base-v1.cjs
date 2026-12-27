@@ -71,7 +71,7 @@ function createKnowledgeBase({ facts = [] } = {}) {
     for (const [claimKey, group] of groups) {
       const distinctContent = new Set(group.map(item => item.content));
       if (distinctContent.size > 1) {
-        conflicts.push({ claimKey, factIds: group.map(item => item.id) });
+        conflicts.push({ claimKey, domain: group[0].domain, factIds: group.map(item => item.id) });
       } else {
         usable.push(...group);
       }
@@ -90,7 +90,7 @@ function createKnowledgeBase({ facts = [] } = {}) {
         const haystack = [fact.domain, fact.claimKey, fact.content].join(' ').toLowerCase();
         return terms.length === 0 || terms.some(term => haystack.includes(term));
       });
-      return { facts: factsFound, conflicts: conflicts.filter(item => !domain || usable.some(f => f.claimKey === item.claimKey && f.domain === domain)) };
+      return { facts: factsFound, conflicts: conflicts.filter(item => !domain || item.domain === domain) };
     },
 
     verifyClaim({ claimKey, now } = {}) {
