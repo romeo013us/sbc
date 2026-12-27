@@ -1,5 +1,6 @@
 'use strict';
 const VERSION='1.0.0';
+const SPECIALISTS=require('./sbc-ai-specialist-registry-v1.cjs');
 const VALID_CONSENT=new Set(['unknown','verified','not_required','denied']);
 const SYSTEM_POLICY=[
  'You are SBC’s transparent AI Account Manager. Never claim to be human.',
@@ -55,4 +56,25 @@ function requireVerifiedClaim(input){
  if(!evidence.some(e=>e&&e.verified===true&&typeof e.source==='string'&&e.source.trim()))throw new Error('claim requires verified source evidence');
  return Object.freeze({claim:input.claim.trim(),verified:true,evidenceSources:Object.freeze(evidence.filter(e=>e&&e.verified===true).map(e=>e.source))});
 }
-module.exports=Object.freeze({VERSION,SYSTEM_POLICY,prepareTurn,requireVerifiedClaim,detectLanguage});
+function buildSpecialistHandoff(input){
+ if(!input||!input.turn||typeof input.turn!=='object')throw new TypeError('turn is required');
+ const turn=input.turn;
+ if(turn.control!=='normal'||turn.allowSalesContinuation!==true||!turn.specialistId)throw new Error('turn does not permit specialist sales handoff');
+ const agent=SPECIALISTS.getAgent(turn.specialistId);
+ if(!agent)throw new Error('specialist is not registered');
+ const payload=input.taskPayload&&typeof input.taskPayload==='object'?input.taskPayload:{};
+ const missingInputs=agent.inputs.filter(key=>!Object.prototype.hasOwnProperty.call(payload,key)||payload[key]===null||payload[key]===undefined);
+ return Object.freeze({
+  correlationId:input.correlationId||null,
+  executionEnabled:false,
+  specialist:Object.freeze({id:agent.id,name:agent.name,version:agent.version,stage:agent.stage}),
+  taskPayload:Object.freeze({...payload}),
+  requiredInputs:agent.inputs,
+  missingInputs:Object.freeze(missingInputs),
+  allowedActions:agent.allowedActions,
+  prohibitedActions:agent.prohibitedActions,
+  knowledgeDomains:agent.knowledgeDomains,
+  handoffState:missingInputs.length?'needs_context':'ready_for_orchestrator_review'
+ });
+}
+module.exports=Object.freeze({VERSION,SYSTEM_POLICY,prepareTurn,requireVerifiedClaim,detectLanguage,buildSpecialistHandoff});
