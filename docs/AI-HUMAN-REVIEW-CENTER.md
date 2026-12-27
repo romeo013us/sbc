@@ -28,6 +28,9 @@ Rejection and information requests require a note. Decisions are recorded in a s
 
 ## Files
 - `enterprise/sbc-ai-human-review-store-v1.cjs`
+- `enterprise/sbc-ai-human-review-routes-v1.cjs`
+- `enterprise/sbc-ai-human-review-bridge-v1.cjs`
+- `public/sbc-ai-human-review-center-v1.js` and its `browser_public` mirror
 - `migrations/20261227_sbc_ai_human_reviews_v1.sql`
 - `scripts/sbc-ai-human-review-schema-verify.cjs`
 - `test/sbc-ai-human-review-store-v1.test.cjs`
