@@ -42,7 +42,7 @@ test('owner discovery UI confirms only selected needs from server-loaded verifie
   assert.match(source,/\/api\/ai\/account-manager\/revoke-customer-needs/);
   assert.match(source,/inquiry\.contactVerified!==true/);
   assert.match(source,/needCatalog/);
-  assert.match(source,/evidenceSummary:/); 
+  assert.match(source,/item\.evidenceSummary/); 
   assert.match(source,/No change was made/);
   assert.match(source,/Revoke confirmation/);
  }
