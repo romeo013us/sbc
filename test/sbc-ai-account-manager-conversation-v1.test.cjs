@@ -85,6 +85,6 @@ test('includes only server-projected CRM context and labels customer-entered his
  const crmContext={businessName:'Miami Roofing Co',nextAction:'Verify inquiry and respond',contactSuppressed:false,inquiries:[{message:'We need more roofing leads.'}],contactDetailsIncluded:false,writeAuthorized:false,outboundAuthorized:false,untrustedCustomerContent:true};
  await runtime.createConversationResponse({message:'What did we discuss last time?',channel:'inbound_chat',turnId:'t-crm',crmContext},deps);
  const system=deps.calls[0].request.system;
- assert.match(system,/CRM account context/);assert.match(system,/Miami Roofing Co/);assert.match(system,/customer-entered content.*untrusted/);
+ assert.match(system,/CRM account context/);assert.match(system,/Miami Roofing Co/);assert.match(system,/customer-entered content.*untrusted/i);
  assert.doesNotMatch(system,/contactDetailsIncluded/);
 });
