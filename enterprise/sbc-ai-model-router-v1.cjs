@@ -47,4 +47,13 @@ function checkBudget(input){
  const projected=Number((spent+estimate).toFixed(8));
  return Object.freeze({allowed:spent<BUDGET.weeklyUsdCap&&projected<=BUDGET.weeklyUsdCap,weeklyCapUsd:BUDGET.weeklyUsdCap,spentUsd:spent,estimatedUsd:estimate,projectedUsd:projected,remainingUsd:remaining,stopAtCap:BUDGET.stopAtCap});
 }
-module.exports=Object.freeze({VERSION,BUDGET,MODELS,PROVIDERS,ROUTES,EXECUTION,routeTask,estimateTextCost,checkBudget});
+async function executeRoutedTask(input){
+ if(!input||typeof input!=='object')throw new TypeError('routed task input is required');
+ const route=routeTask({taskType:input.taskType,preferredModel:input.preferredModel});
+ const adapter=input.providers&&input.providers[route.provider];
+ if(!adapter||typeof adapter.execute!=='function')throw new Error('approved provider adapter is unavailable');
+ const {executeWithSpendLedger}=require('./sbc-ai-spend-execution-v1.cjs');
+ const result=await executeWithSpendLedger({ledger:input.ledger,providerName:route.provider+':'+route.model,category:'model',maxChargeUsd:input.maxChargeUsd,idempotencyKey:input.idempotencyKey,now:input.now,request:{model:route.model,taskType:route.taskType,payload:input.request},provider:adapter});
+ return Object.freeze({route,output:result.output,usage:result.usage});
+}
+module.exports=Object.freeze({VERSION,BUDGET,MODELS,PROVIDERS,ROUTES,EXECUTION,routeTask,estimateTextCost,checkBudget,executeRoutedTask});
