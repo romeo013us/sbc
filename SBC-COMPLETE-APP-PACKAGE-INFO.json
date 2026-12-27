@@ -2,7 +2,7 @@
   "name": "SBC Command Center V66 Complete Application Code",
   "build_source": "verified V66 staged source, not live GoDaddy server export",
   "version": "66.0.0",
-  "source_commit": "3852e20c6a7748c87cff98a9c52e8b3b5d468907",
+  "source_commit": "b9221eb0975083f106f32f2963f278000f588189",
   "installation_target": "GoDaddy Node.js Command Center app project root (Preview first)",
   "includes": [
     "Node.js application entrypoint",
@@ -30,7 +30,7 @@
     "node_modules",
     "live GoDaddy app export"
   ],
-  "app_file_count": 1699,
-  "runtime_patch": "66.0.26-connected-journey-preview-candidate",
+  "app_file_count": 2894,
+  "runtime_patch": "v66.0.24-static-assets-routed",
   "production_certified": false
 }
