@@ -45,7 +45,7 @@ Apply it only through SBC's normal reviewed database migration process against t
 
 - A provider call must have a stable idempotency key before it begins.
 - Providers must return actual cost and a stable provider event ID. Without both, usage cannot be reconciled and the call fails closed.
-- Provider execution errors release the reservation when safe.
+- Provider execution errors release the reservation only when the adapter explicitly confirms that no charge occurred. Unknown or ambiguous outcomes retain the reservation and freeze the week for owner reconciliation.
 - A provider charge above its reserved maximum is recorded, the reservation is consumed, and the week is frozen. Owner reconciliation is required before reopening spend.
 - A database commit acknowledgement failure can leave an uncertain commit outcome. Never replay a provider charge. Reconcile reservation and provider event state before any retry.
 - This ledger is an authorization and accounting mechanism, not a substitute for provider-side hard spend limits or an audited billing statement.
