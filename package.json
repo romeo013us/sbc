@@ -160,7 +160,7 @@
     "test:ai-conversation-store": "node --test test/sbc-ai-conversation-store-v1.test.cjs",
     "test:ai-conversation-schema": "node --test test/sbc-ai-conversation-schema-verify.test.cjs",
     "verify:ai-conversation-schema": "node scripts/sbc-ai-conversation-schema-verify.cjs",
-    "test:ai-human-review": "node --check enterprise/sbc-ai-human-review-store-v1.cjs && node --check enterprise/sbc-ai-human-review-bridge-v1.cjs && node --check scripts/sbc-ai-human-review-schema-verify.cjs && node --test test/sbc-ai-human-review-store-v1.test.cjs test/sbc-ai-human-review-bridge-v1.test.cjs"
+    "test:ai-human-review": "node --check enterprise/sbc-ai-human-review-store-v1.cjs && node --check enterprise/sbc-ai-human-review-bridge-v1.cjs && node --check scripts/sbc-ai-human-review-schema-verify.cjs && node --test test/sbc-ai-human-review-store-v1.test.cjs test/sbc-ai-human-review-bridge-v1.test.cjs test/sbc-ai-human-review-schema-verify.test.cjs"
   },
   "dependencies": {
     "amqplib": "^0.10.9",
