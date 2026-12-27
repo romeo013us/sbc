@@ -1,6 +1,8 @@
 'use strict';
 const {createSbcAiAccountManagerService}=require('./sbc-ai-account-manager-service-v1.cjs');
 const {createInitialKnowledgeBase}=require('./sbc-ai-knowledge-base-v1.cjs');
+const specialistOrchestrator=require('./sbc-ai-specialist-orchestrator-v1.cjs');
+const solutionFit=require('./sbc-ai-solution-fit-v1.cjs');
 const VERSION='1.0.0';
 function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,fetchImpl=global.fetch}={}){
  if(typeof getRuntimeContext!=='function')throw new TypeError('getRuntimeContext is required');
@@ -62,6 +64,34 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    const code=String(error?.code||'AI_SPECIALIST_RECOMMENDATION_FAILED').slice(0,80);
    console.error('[SBC_AI_SPECIALIST_RECOMMENDATION] request failed:',code);
    return res.status(503).json({ok:false,error:'AI_SPECIALIST_RECOMMENDATION_FAILED',code});
+  }
+ }
+ async function previewSpecialists(req,res){
+  if(req.user?.role!=='owner')return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
+  const context=getRuntimeContext()||{};
+  if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
+  const customerId=typeof req.body?.customerId==='string'?req.body.customerId.trim():'';
+  const taskType=typeof req.body?.taskType==='string'?req.body.taskType:'solution_consulting';
+  if(!customerId||customerId.length>100)return res.status(400).json({ok:false,error:'CUSTOMER_ID_REQUIRED'});
+  if(!specialistOrchestrator.getTaskRoutes()[taskType])return res.status(400).json({ok:false,error:'SPECIALIST_TASK_TYPE_INVALID'});
+  const tenantId=Number(req.tenantId);
+  if(!Number.isSafeInteger(tenantId)||tenantId<1)return res.status(403).json({ok:false,error:'VERIFIED_TENANT_CONTEXT_REQUIRED'});
+  try{
+   if(typeof context.crmScopeAuthorizer!=='function'||await context.crmScopeAuthorizer({tenantId,actor:req.user,customerId,action:'ai_specialist_preview'})!==true)return res.status(403).json({ok:false,error:'CRM_ACCESS_DENIED'});
+   if(typeof context.crmContextResolver!=='function')return res.status(503).json({ok:false,error:'CRM_CONTEXT_READER_UNAVAILABLE'});
+   const crm=await context.crmContextResolver({tenantId,customerId,actor:req.user,sourceRef:'crm-customer:'+customerId});
+   if(!crm||Number(crm.tenantId)!==tenantId||String(crm.customerId||'')!==customerId||crm.verified!==true)return res.status(404).json({ok:false,error:'VERIFIED_CRM_CUSTOMER_NOT_FOUND'});
+   const evidence=Array.isArray(crm.evidence)?crm.evidence.filter(item=>item&&item.verified===true):[];
+   const confirmedNeeds=Array.isArray(crm.confirmedNeeds)?[...new Set(crm.confirmedNeeds.filter(code=>typeof code==='string'))]:[];
+   const fit=solutionFit.recommendSbcSolutions({confirmedNeeds});
+   const plan=specialistOrchestrator.buildSpecialistPlan({taskType,availableInputs:Array.isArray(crm.availableInputs)?crm.availableInputs:[],customerControl:crm.customerControl||'normal',correlationId:'crm-customer:'+customerId});
+   const result={customerId,taskType,language:req.body?.preferredLanguage==='es'?'es':'en',confirmedNeeds,solutionFit:fit,specialistPlan:plan,evidence:evidence.map(item=>({id:item.id,kind:item.kind,summary:item.summary,source:item.source,observedAt:item.observedAt||null,confirmedNeedCodes:item.confirmedNeedCodes||[]})),paidModelUsed:false,spendUsd:0,reviewCreated:false,externalActionsAuthorized:false,executionEnabled:false};
+   res.setHeader('Cache-Control','no-store');
+   return res.json({ok:true,preview:result});
+  }catch(error){
+   const code=String(error?.code||'SPECIALIST_PREVIEW_FAILED').slice(0,80);
+   console.error('[SBC_AI_SPECIALIST_PREVIEW] failed:',code);
+   return res.status(503).json({ok:false,error:'SPECIALIST_PREVIEW_FAILED',code});
   }
  }
  async function confirmCustomerNeeds(req,res){
@@ -219,7 +249,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_EXECUTION_FAILED',code});
   }
  }
- return Object.freeze({status,shadow,benchmark,recommendSpecialists,confirmCustomerNeeds,listCustomerNeeds,revokeCustomerNeeds,listCustomerInquiries});
+ return Object.freeze({status,shadow,benchmark,recommendSpecialists,previewSpecialists,confirmCustomerNeeds,listCustomerNeeds,revokeCustomerNeeds,listCustomerInquiries});
 }
 function registerSbcAiAccountManagerRoutes(app,dependencies){
  if(!app||typeof app.get!=='function'||typeof app.post!=='function')throw new TypeError('Express-compatible app is required');
@@ -228,6 +258,7 @@ function registerSbcAiAccountManagerRoutes(app,dependencies){
  app.get('/api/ai/account-manager/status',dependencies.auth,dependencies.ownerOnly,handlers.status);
  app.post('/api/ai/account-manager/shadow',dependencies.auth,dependencies.ownerOnly,handlers.shadow);
  app.post('/api/ai/account-manager/benchmark',dependencies.auth,dependencies.ownerOnly,handlers.benchmark);
+ app.post('/api/ai/account-manager/specialist-preview',dependencies.auth,dependencies.ownerOnly,handlers.previewSpecialists);
  app.post('/api/ai/account-manager/specialist-recommendation',dependencies.auth,dependencies.ownerOnly,handlers.recommendSpecialists);
  app.post('/api/ai/account-manager/confirm-customer-needs',dependencies.auth,dependencies.ownerOnly,handlers.confirmCustomerNeeds);
  app.get('/api/ai/account-manager/customer-needs',dependencies.auth,dependencies.ownerOnly,handlers.listCustomerNeeds);
