@@ -69,3 +69,13 @@ test('refuses to infer identity from name alone when an observation is marked am
  const brief=research.buildResearchBrief({prospect:{businessName:'ABC Services',location:'Miami'},observations:[{claim:'Offers cleaning',url:'https://abc.example',observedAt:'2026-12-27T12:00:00Z',sourceType:'website',identityMatch:'ambiguous'}]});
  assert.equal(brief.verifiedFacts.length,0);
 });
+
+test('does not enable a provider without explicit approval and a research function',()=>{
+ const adapter=research.createResearchAdapter({enabled:true,provider:{search:async()=>({observations:[]})}});
+ assert.equal(adapter.enabled,false);
+});
+test('only invokes an explicitly approved provider adapter and normalizes its result',async()=>{
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,provider:{search:async()=>({observations:[{claim:'Lists tile services',url:'https://miamitile.example/services',observedAt:'2026-12-27T11:00:00Z',sourceType:'website',identityMatch:'high'}]})}});
+ const result=await adapter.execute({prospect:{businessName:'Miami Tile'},now:'2026-12-27T12:00:00Z'});
+ assert.equal(result.verifiedFacts.length,1);
+});
