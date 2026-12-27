@@ -36,7 +36,9 @@ test('rejects refunds that would make committed spend negative',async()=>{
  await assert.rejects(()=>store.recordAdjustment({idempotencyKey:'refund-1',provider:'openai',category:'model',weekStart:'2026-12-21',amountUsd:-1,reason:'Refund',sourceReference:'invoice-1'}),{code:'SBC_AI_ADJUSTMENT_EXCEEDS_COMMITTED'});
 });
 test('is idempotent for the same adjustment and rejects changed replays',async()=>{
- const store=createSpendLedger({repository:repository(),authorizeAdjustment:approval});
+ const db=repository();
+ await db.transaction(async tx=>{await tx.lockWeek('2026-12-21');db.weeks.get('2026-12-21').committedUsd=10;});
+ const store=createSpendLedger({repository:db,authorizeAdjustment:approval});
  const input={idempotencyKey:'refund-1',provider:'openai',category:'model',weekStart:'2026-12-21',amountUsd:-1,reason:'Refund',sourceReference:'invoice-1',now:'2026-12-27T12:00:00Z'};
  const a=await store.recordAdjustment(input),b=await store.recordAdjustment(input);assert.equal(a.id,b.id);
  await assert.rejects(()=>store.recordAdjustment({...input,amountUsd:-2}),{code:'SBC_AI_IDEMPOTENCY_CONFLICT'});
