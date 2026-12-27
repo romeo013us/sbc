@@ -141,7 +141,7 @@ async function createConversationResponse(input,dependencies={}){
  }});
  const evidenceText=knowledge.evidence.map(f=>'['+f.claimKey+'] '+f.content+' (Source: '+f.source+'; verified: '+f.verifiedAt+')').join('\n')||'No verified facts were retrieved. Do not state unsupported product claims or prices.';
  const conflictText=knowledge.conflicts.length?'Conflicting knowledge was detected. Do not make claims about the conflicting facts.':'No knowledge conflicts were returned.';
- const paidCustomer=Number(input.crmContext?.paidOrders||0)>0||Number(input.crmContext?.openOrders||0)>0;
+ const paidCustomer=Number(input.crmContext?.paidOrders||0)>0;
  const onboardingIntent=/\b(onboard|onboarding|setup|set up|get started|start production|order status|website status|configurar|empezar|iniciar|mi pedido|estado del pedido)\b/i.test(input.message);
  const growthIntent=/\b(renew|renewal|refer|referral|another location|add a service|expand|cancel|cancellation|renovar|referir|otra sucursal|agregar un servicio|cancelar)\b/i.test(input.message);
  const explicitCloseIntent=/\b(ready to buy|ready to purchase|let.s get started|i want to buy|send the invoice|send me the proposal|quiero comprar|listo para empezar|envíame la propuesta|mandame la propuesta)\b/i.test(input.message);
