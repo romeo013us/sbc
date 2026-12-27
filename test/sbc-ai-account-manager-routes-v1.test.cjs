@@ -20,7 +20,7 @@ test('status never reveals credentials and reports provider readiness only',()=>
 
 test('shadow endpoint requires explicit owner approval before any provider request',async()=>{
  let calls=0;
- const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,ledger:makeLedger()}),env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true'},fetchImpl:async()=>{calls++;return{ok:true,status:200,json:async()=>({input_tokens:10})};}});
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,ledger:makeLedger()}),env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true'},fetchImpl:async()=>{calls++;return{ok:true,status:200,json:async()=>({input_tokens:10})};}});
  const res=makeRes();await h.shadow({user:{role:'owner'},body:{message:'Hello',approveModelExecution:false},requestId:'req-1'},res);
  assert.equal(res.statusCode,403);assert.equal(calls,0);
 });
