@@ -3,6 +3,7 @@
 const router=require('./sbc-ai-model-router-v1.cjs');
 const adapters=require('./sbc-ai-provider-adapters-v1.cjs');
 const reviewBridge=require('./sbc-ai-human-review-bridge-v1.cjs');
+const solutionFit=require('./sbc-ai-solution-fit-v1.cjs');
 const VERSION='1.0.0';
 const TASKS=new Set(['prospect_research','first_conversation','solution_consulting','proposal_and_close','paid_customer_handoff','customer_growth']);
 const SYSTEM_PROMPT=[
@@ -87,8 +88,13 @@ function createSbcAiSpecialistRecommendationService(config={}){
   const resolved=await resolveCustomerContext({tenantId,customerId,actor:input.actor,sourceRef});
   if(!resolved||Number(resolved.tenantId)!==tenantId||String(resolved.customerId||'')!==customerId||resolved.verified!==true)throw fail('AI_RECOMMENDATION_CONTEXT_UNVERIFIED','Server CRM context did not verify the requested tenant and customer scope');
   const evidence=sanitizeEvidence(resolved.evidence);
-  if(!Array.isArray(resolved.confirmedNeeds)||resolved.confirmedNeeds.length>12)throw fail('AI_CONFIRMED_NEEDS_INVALID','Server CRM context must provide at most 12 confirmed need codes');
-  const confirmedNeeds=resolved.confirmedNeeds.slice();
+  if(!Array.isArray(resolved.confirmedNeeds)||resolved.confirmedNeeds.length>12||resolved.confirmedNeeds.some(code=>typeof code!=='string'||!code.trim()))throw fail('AI_CONFIRMED_NEEDS_INVALID','Server CRM context must provide at most 12 non-empty confirmed need codes');
+  const confirmedNeeds=[...new Set(resolved.confirmedNeeds.map(code=>code.trim()))];
+  const fit=solutionFit.recommendSbcSolutions({confirmedNeeds});
+  if(Array.isArray(fit.unknownNeeds)&&fit.unknownNeeds.length)throw fail('AI_CONFIRMED_NEEDS_INVALID','CRM context contains unrecognized SBC need codes');
+  for(const needCode of confirmedNeeds){
+   if(!evidence.some(item=>item.verified&&item.confirmedNeedCodes.includes(needCode)))throw fail('AI_CONFIRMED_NEED_EVIDENCE_REQUIRED','Every confirmed need must be backed by verified server CRM evidence before paid model execution');
+  }
   const payload={
    taskType,language:input.language==='es'?'es':'en',
    confirmedNeeds,evidence
