@@ -18,7 +18,7 @@
   discovery.append(el('p','Load a customer’s existing CRM inquiries, review the recorded wording, and explicitly confirm which business needs the customer stated. Only verified inquiries can be used.'));
   const customerInput=el('input');customerInput.type='text';customerInput.maxLength=100;customerInput.placeholder='CRM customer ID';customerInput.setAttribute('aria-label','CRM customer ID');
   const inquiryLoad=btn('Load CRM inquiries',loadInquiries);const inquiryStatus=el('p','No customer loaded.');inquiryStatus.setAttribute('aria-live','polite');
-  const inquiryList=el('div');const needsList=el('div');const previewOutput=el('div');const previewButton=btn('Generate no-cost 30-specialist preview',runSpecialistPreview);previewButton.disabled=true;const previewActions=el('div');previewActions.className='sbc-hr-actions';previewActions.append(previewButton);
+  const inquiryList=el('div');const needsList=el('div');const previewOutput=el('div');const previewButton=btn('Generate no-cost 30-specialist preview',runSpecialistPreview);previewButton.disabled=true;const aiRecommendationButton=btn('Generate AI-enriched recommendation',runAiRecommendation);aiRecommendationButton.disabled=true;const previewActions=el('div');previewActions.className='sbc-hr-actions';previewActions.append(previewButton,aiRecommendationButton);
   const discoveryActions=el('div');discoveryActions.className='sbc-hr-actions';discoveryActions.append(customerInput,inquiryLoad);
   discovery.append(discoveryActions,inquiryStatus,inquiryList,el('strong','Currently confirmed needs'),needsList,previewActions,previewOutput);
   panel.append(heading,intro,status,actions,discovery,list);home.prepend(panel);
@@ -60,7 +60,7 @@
   async function loadNeeds(customerId){
    needsList.replaceChildren();
    try{const data=await request('/api/ai/account-manager/customer-needs?customerId='+encodeURIComponent(customerId));
-    if(!data.items?.length){previewButton.disabled=true;needsList.append(el('p','No active owner-confirmed needs.'));return;}previewButton.disabled=false;
+    if(!data.items?.length){previewButton.disabled=true;aiRecommendationButton.disabled=true;needsList.append(el('p','No active owner-confirmed needs.'));return;}previewButton.disabled=false;aiRecommendationButton.disabled=false;
     for(const item of data.items){const row=el('div');row.className='sbc-hr-item';row.append(el('p',esc(item.needCode)+' · Evidence: '+esc(item.evidenceSummary)),el('p','CRM source: '+esc(item.sourceRef)+' · Confirmed: '+esc(item.confirmedAt||'Not recorded')));
      row.append(btn('Revoke confirmation',async()=>{
       const reason=window.prompt('Why should this customer need confirmation be revoked?');if(!reason?.trim())return;
@@ -69,7 +69,25 @@
       catch(error){inquiryStatus.textContent='Revocation not recorded: '+error.message+'.';}
      }));needsList.append(row);
     }
-   }catch(error){previewButton.disabled=true;needsList.append(el('p','Active need records unavailable: '+error.message+'.'));}
+   }catch(error){previewButton.disabled=true;aiRecommendationButton.disabled=true;needsList.append(el('p','Active need records unavailable: '+error.message+'.'));}
+  }
+  async function runAiRecommendation(){
+   if(window.state?.me?.role!=='owner'||aiRecommendationButton.disabled||discoveryBusy)return;
+   const customerId=customerInput.value.trim();if(!customerId)return;
+   const approved=window.confirm('Authorize ONE AI-enriched specialist recommendation for this customer? This may incur model-provider charges. All usage must pass through the shared spend ledger and the $100 weekly total cap; the system must stop if budget or ledger checks fail. No customer message, phone call, checkout, payment, or fulfillment will be executed. Continue?');
+   if(!approved)return;
+   aiRecommendationButton.disabled=true;previewOutput.replaceChildren(el('p','Generating AI-enriched recommendation. Provider use is subject to the shared weekly spend ledger and owner execution gate…'));
+   try{
+    const result=await request('/api/ai/account-manager/specialist-recommendation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({customerId,taskType:'solution_consulting',preferredLanguage:'en',approveModelExecution:true,idempotencyKey:newId()})});
+    const details=el('article');details.className='sbc-hr-item';
+    details.append(el('strong','AI recommendation submitted for human review'));
+    details.append(el('p','Status: '+esc(result.status||'Submitted')+' · Review ID: '+esc(result.reviewId||'Pending confirmation')));
+    details.append(el('p','Model: '+esc(result.model||'Not reported')+' · Provider: '+esc(result.provider||'Not reported')));
+    if(result.usage)details.append(el('p','Usage: '+esc(result.usage.inputTokens??result.usage.input_tokens??'—')+' input tokens · '+esc(result.usage.outputTokens??result.usage.output_tokens??'—')+' output tokens'));
+    details.append(el('p','Human approval is still required. No customer contact, checkout, payment, fulfillment, or other external action was executed.'));
+    previewOutput.replaceChildren(details);status.textContent='AI recommendation submitted. Refreshing the pending human-review queue…';filter.value='pending';selectedStatus='pending';await load();
+   }catch(error){previewOutput.replaceChildren(el('p','AI recommendation was not confirmed: '+error.message+'. Check the spend ledger and service readiness before retrying.'));}
+   finally{aiRecommendationButton.disabled=false;}
   }
   async function runSpecialistPreview(){
    if(window.state?.me?.role!=='owner'||previewButton.disabled)return;
