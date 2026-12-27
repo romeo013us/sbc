@@ -63,7 +63,8 @@ function matchSolutions(input){
  const matcher=require('./sbc-ai-solution-fit-v1.cjs');
  return matcher.recommendSbcSolutions(input);
 }
-\nfunction getIndustryContext(input){
+
+function getIndustryContext(input){
  if(!input||typeof input.industryId!=='string'||!input.industryId.trim())throw new TypeError('industryId is required');
  const playbooks=require('./sbc-ai-industry-playbooks-v1.cjs');
  return playbooks.getIndustryPlaybook(input.industryId);
