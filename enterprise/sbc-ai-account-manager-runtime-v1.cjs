@@ -2,6 +2,7 @@
 const crypto=require('node:crypto');
 const VERSION='1.0.1';
 const SPECIALISTS=require('./sbc-ai-specialist-registry-v1.cjs');
+const responseGuard=require('./sbc-ai-conversation-guard-v1.cjs');
 const VALID_CONSENT=new Set(['unknown','verified','not_required','denied']);
 const SYSTEM_POLICY=[
  'You are SBC’s transparent AI Account Manager. Never claim to be human.',
@@ -150,8 +151,9 @@ async function createConversationResponse(input,dependencies={}){
   taskType:'account_manager_conversation',request:{system,messages:[...history,{role:'user',content:input.message}]},
   idempotencyKey:idempotencyKey.trim(),executionGate:dependencies.executionGate,ledger:dependencies.ledger,providers:dependencies.providers,now:input.now
  });
- const response=result&&result.output&&typeof result.output.text==='string'?result.output.text:'';
- if(!response)throw new Error('Account Manager provider returned no text response');
- return Object.freeze({status:'shadow_only',control:'normal',language:turn.language,specialist:handoff.specialist,missingSpecialistInputs:handoff.missingInputs,response,deliveryAuthorized:false,provider:result.route&&result.route.provider||null,model:result.route&&result.route.model||null,usage:result.usage||null,knowledgeEvidenceCount:knowledge.evidence.length,knowledgeConflicts:knowledge.conflicts.length});
+ const rawResponse=result&&result.output&&typeof result.output.text==='string'?result.output.text:'';
+ const checked=responseGuard.validateAssistantResponse({text:rawResponse,language:turn.language,evidence:knowledge.evidence});
+ const safe=checked.accepted?checked:responseGuard.safeFallback(turn.language,checked.reason);
+ return Object.freeze({status:'shadow_only',control:'normal',language:turn.language,specialist:handoff.specialist,missingSpecialistInputs:handoff.missingInputs,response:safe.text,responseGuard:Object.freeze({accepted:checked.accepted,reason:checked.reason,evidenceIds:checked.evidenceIds||[]}),deliveryAuthorized:false,provider:result.route&&result.route.provider||null,model:result.route&&result.route.model||null,usage:result.usage||null,knowledgeEvidenceCount:knowledge.evidence.length,knowledgeConflicts:knowledge.conflicts.length});
 }
 module.exports=Object.freeze({VERSION,SYSTEM_POLICY,prepareTurn,requireVerifiedClaim,detectLanguage,retrieveKnowledgeForTurn,getIndustryContext,matchSolutions,buildSpecialistHandoff,prepareResearchHandoff,createConversationResponse});
