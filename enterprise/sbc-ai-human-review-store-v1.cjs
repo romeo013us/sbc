@@ -113,7 +113,7 @@ function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,au
   if(!DECISIONS.includes(decision))throw fail('REVIEW_DECISION_INVALID','Decision must be approved, rejected, or needs_information');
   const scope=await access(input,'decide:'+decision);
   const reviewId=clean(String(input.reviewId??''),32);
-  if(!/^\\d+$/.test(reviewId))throw fail('REVIEW_ID_INVALID','A valid review ID is required');
+  if(!/^\d+$/.test(reviewId))throw fail('REVIEW_ID_INVALID','A valid review ID is required');
   const note=clean(input.note,2000);
   if(decision!=='approved'&&!note)throw fail('REVIEW_NOTE_REQUIRED','A reason is required for rejection or an information request');
   return transaction(async db=>{
