@@ -21,6 +21,9 @@ on:
       - 'package-lock.json'
       - '.github/workflows/sbc-ai-specialist-recommendation.yml'
   workflow_dispatch:
+concurrency:
+  group: sbc-ai-specialist-recommendation-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
