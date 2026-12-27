@@ -91,6 +91,17 @@ test('owner-approved model result is token-preflighted, charged to shared ledger
  assert.doesNotMatch(fetchImpl.calls[1].body.input[0].content,/jane@example\.com|305-555-0199/);
 });
 
+test('Spanish recommendation requests pass the selected language into the model context',async()=>{
+ const spanish={...candidate,customerSituation:'El propietario confirmó que necesita una presencia web sencilla.',diagnosis:'Una presencia web de una sola página puede ajustarse a la necesidad confirmada.',options:[{offerId:'starter',fitRationale:'El cliente confirmó la necesidad; falta validar el alcance.'}],alternatives:['Continuar con los perfiles sociales actuales.'],likelyObjections:['El cliente puede preguntar por los costos recurrentes.'],suggestedNextStep:'Confirmar el contenido, el dominio y la fecha de lanzamiento.'};
+ const {config,fetchImpl,submissions}=baseConfig({fetchImpl:fakeFetch(JSON.stringify(spanish))});
+ const service=serviceFactory.createSbcAiSpecialistRecommendationService(config);
+ await service.generateAndQueue({...input,language:'es'});
+ const payload=fetchImpl.calls[1].body.input[0].content;
+ assert.match(payload,/"language":"es"/);
+ assert.match(payload,/single_page_web_presence/);
+ assert.equal(submissions.length,1);
+ assert.match(submissions[0].proposedPlan.recommendation.diagnosis,/Una presencia web/);
+});
 test('scope denial stops before model execution and review submission',async()=>{
  const {config,fetchImpl,submissions}=baseConfig({authorizeScope:async()=>false});
  const service=serviceFactory.createSbcAiSpecialistRecommendationService(config);
