@@ -262,3 +262,16 @@ test('persistent conversation-turn endpoint refuses to run until the conversatio
  assert.equal(res.statusCode,503);assert.equal(res.body.error,'VERIFIED_CONVERSATION_STORE_REQUIRED');
  assert.equal(lookups,0);assert.equal(providerCalls,0);
 });
+
+test('persistent conversation-turn uses verified CRM customer and server tenant scope',async()=>{
+ const stored=[];
+ const conversationStore={enabled:true,async append(input){stored.push({role:input.role,tenantId:input.tenantId,customerId:input.customerId,conversationId:input.conversationId});return{status:'stored'};},async history(input){stored.push({role:'history',tenantId:input.tenantId,customerId:input.customerId,conversationId:input.conversationId});return[];}};
+ const context={readOnly:false,writerLeaseReady:true,tenantId:77,ledger:makeLedger(),conversationStore};
+ const h=createHandlers({getRuntimeContext:()=>context,loadCustomerContext:()=>({customerId:'crm-customer-1',businessName:'Miami Roofing Co'}),env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true'},fetchImpl:async(url)=>url.endsWith('/input_tokens')?({ok:true,status:200,json:async()=>({input_tokens:10})}):({ok:true,status:200,json:async()=>({id:'resp-conversation',output_text:'What roofing services do you focus on?',usage:{input_tokens:10,output_tokens:12}})})});
+ const req={user:{id:'owner-1',role:'owner'},tenantId:999,body:{approveModelExecution:true,customerId:'client-request-customer',conversationId:'conversation-1',message:'I need more roofing customers.'},requestId:'turn-1'};
+ const res=makeRes();await h.conversationTurn(req,res);
+ assert.equal(res.statusCode,200);assert.equal(res.body.deliveryAuthorized,false);
+ assert.equal(res.body.conversationMemory,'saved');
+ assert.equal(stored.length,3);
+ assert.ok(stored.every(item=>item.tenantId===77&&item.customerId==='crm-customer-1'&&item.conversationId==='conversation-1'));
+});
