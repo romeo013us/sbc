@@ -19,6 +19,23 @@ function createHandlers({getRuntimeContext,env=process.env,fetchImpl=global.fetc
    maxOutputTokens:Number(env.SBC_AI_MAX_OUTPUT_TOKENS||1200)
   });
  }
+ async function benchmark(req,res){
+  if(req.body?.approveModelExecution!==true)return res.status(403).json({ok:false,error:'EXPLICIT_OWNER_MODEL_APPROVAL_REQUIRED'});
+  const context=getRuntimeContext()||{};
+  if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
+  const service=createServiceForRequest(req);
+  if(!service.enabled)return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_NOT_READY',reason:service.status.reason});
+  try{
+   const runId=String(req.requestId||require('node:crypto').randomUUID()).slice(0,120);
+   const result=await require('./sbc-ai-account-manager-benchmark-v1.cjs').runShadowBenchmark({service,runId});
+   res.setHeader('Cache-Control','no-store');
+   return res.json({ok:true,...result});
+  }catch(error){
+   const code=String(error?.code||'AI_ACCOUNT_MANAGER_BENCHMARK_FAILED').slice(0,80);
+   console.error('[SBC_AI_ACCOUNT_MANAGER] shadow benchmark failed:',code);
+   return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_BENCHMARK_FAILED',code});
+  }
+ }
  function status(req,res){
   const context=getRuntimeContext()||{};
   if(context.readOnly===true||context.writerLeaseReady!==true){
@@ -55,14 +72,14 @@ function createHandlers({getRuntimeContext,env=process.env,fetchImpl=global.fetc
    return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_EXECUTION_FAILED',code});
   }
  }
- return Object.freeze({status,shadow});
+ return Object.freeze({status,shadow,benchmark});
 }
 function registerSbcAiAccountManagerRoutes(app,dependencies){
  if(!app||typeof app.get!=='function'||typeof app.post!=='function')throw new TypeError('Express-compatible app is required');
  if(typeof dependencies?.auth!=='function'||typeof dependencies?.ownerOnly!=='function')throw new TypeError('auth and ownerOnly middleware are required');
  const handlers=createHandlers(dependencies);
  app.get('/api/ai/account-manager/status',dependencies.auth,dependencies.ownerOnly,handlers.status);
- app.post('/api/ai/account-manager/shadow',dependencies.auth,dependencies.ownerOnly,handlers.shadow);
+ app.post('/api/ai/account-manager/shadow',dependencies.auth,dependencies.ownerOnly,handlers.shadow);\n app.post('/api/ai/account-manager/benchmark',dependencies.auth,dependencies.ownerOnly,handlers.benchmark);
  return handlers;
 }
 module.exports=Object.freeze({VERSION,createHandlers,registerSbcAiAccountManagerRoutes});
