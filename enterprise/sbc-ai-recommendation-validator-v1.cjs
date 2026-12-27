@@ -40,10 +40,6 @@ function validateRecommendation({ candidate, evidence, confirmedNeeds = [], know
   });
   const needs = Array.isArray(confirmedNeeds) ? confirmedNeeds : [];
   if (!Array.isArray(confirmedNeeds) || needs.some(code => typeof code !== 'string' || !code.trim())) throw Object.assign(new TypeError('confirmedNeeds must be an array of non-empty need codes'), { code: 'AI_CONFIRMED_NEEDS_INVALID' });
-  for (const needCode of needs) {
-    const supportedByEvidence = refs.some(id => evidenceById.get(id).confirmedNeedCodes.includes(needCode));
-    if (!supportedByEvidence) throw Object.assign(new Error('each confirmed need must be backed by referenced, verified customer-confirmation evidence'), { code: 'AI_CONFIRMED_NEED_EVIDENCE_REQUIRED' });
-  }
   const diagnosis = text(candidate.diagnosis, 'diagnosis');
   const situation = text(candidate.customerSituation, 'customerSituation');
   const missingInformation = list(candidate.missingInformation || [], 'missingInformation').map(v => text(v, 'missingInformation item', 300));
@@ -55,6 +51,10 @@ function validateRecommendation({ candidate, evidence, confirmedNeeds = [], know
   if (!STATUSES.has(candidate.status)) throw Object.assign(new TypeError('recommendation status is invalid'), { code: 'AI_RECOMMENDATION_INVALID' });
   if (candidate.status === 'ready_for_human_review' && (!refs.length || missingInformation.length)) {
     throw Object.assign(new Error('a review-ready recommendation needs verified evidence and no unresolved required information'), { code: 'AI_RECOMMENDATION_INCOMPLETE' });
+  }
+  for (const needCode of needs) {
+    const supportedByEvidence = refs.some(id => evidenceById.get(id).confirmedNeedCodes.includes(needCode));
+    if (!supportedByEvidence) throw Object.assign(new Error('each confirmed need must be backed by referenced, verified customer-confirmation evidence'), { code: 'AI_CONFIRMED_NEED_EVIDENCE_REQUIRED' });
   }
   const fit = solutionFit.recommendSbcSolutions({ confirmedNeeds });
   const allowedOffers = new Map((fit.recommendations || []).map(item => [item.offerId, item]));
