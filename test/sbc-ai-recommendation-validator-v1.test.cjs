@@ -15,7 +15,7 @@ const base = {
 };
 
 test('accepts an evidence-backed recommendation mapped to confirmed need and current offer facts', () => {
- const result = validateRecommendation({ candidate: base, evidence, confirmedNeeds: ['single_page_web_presence'], knowledgeBase: createSbcInitialKnowledgeBase(), now: '2026-12-27T12:00:00Z' });
+ const result = validateRecommendation({ candidate: base, evidence, confirmedNeeds: ['single_page_web_presence'], knowledgeBase: createSbcInitialKnowledgeBase({verifiedAt:'2026-12-27T11:00:00Z'}), now: '2026-12-27T12:00:00Z' });
  assert.equal(result.options[0].offerId, 'starter');
  assert.equal(result.options[0].checkoutAuthorized, false);
  assert.equal(result.executionEnabled, false);
