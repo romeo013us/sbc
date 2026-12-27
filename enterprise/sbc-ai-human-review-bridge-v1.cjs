@@ -43,4 +43,42 @@ async function queuePendingAutomationBatchForHumanReview({pool,tenantId,reviewSt
  }
  return Object.freeze(results);
 }
-module.exports=Object.freeze({VERSION,flattenMissing,queueAutomationEventForHumanReview,queuePendingAutomationBatchForHumanReview});
+
+const recommendationValidator=require('./sbc-ai-recommendation-validator-v1.cjs');
+async function queueValidatedRecommendationForHumanReview({
+ reviewStore,tenantId,customerId,actor,idempotencyKey,sourceRef,taskType='solution_consulting',
+ candidate,evidence,confirmedNeeds=[],knowledgeBase,now,specialistPlan
+}={}){
+ if(!reviewStore||typeof reviewStore.submit!=='function'||reviewStore.enabled!==true)throw fail('REVIEW_BRIDGE_DISABLED','An enabled Human Review Center store is required');
+ const verifiedCustomerId=typeof customerId==='string'?customerId.trim():'';
+ if(!verifiedCustomerId)throw fail('REVIEW_SCOPE_REQUIRED','A verified CRM customer ID is required');
+ const key=typeof idempotencyKey==='string'?idempotencyKey.trim().slice(0,190):'';
+ const ref=typeof sourceRef==='string'?sourceRef.trim().slice(0,190):'';
+ if(!key||!ref)throw fail('REVIEW_IDEMPOTENCY_REQUIRED','Stable idempotencyKey and sourceRef are required');
+ const allowedTasks=new Set(['prospect_research','first_conversation','solution_consulting','proposal_and_close','paid_customer_handoff','customer_growth']);
+ if(!allowedTasks.has(taskType))throw fail('REVIEW_TASK_TYPE_INVALID','Unsupported specialist task type');
+ const recommendation=recommendationValidator.validateRecommendation({candidate,evidence,confirmedNeeds,knowledgeBase,now});
+ const risk=recommendation.confidence==='low'?'high':recommendation.risks.length?'medium':'low';
+ const result=await reviewStore.submit({
+  tenantId,customerId:verifiedCustomerId,actor,idempotencyKey:key,taskType,sourceRef:ref,
+  title:'AI specialist recommendation: '+taskType.replace(/_/g,' '),
+  recommendation:recommendation.diagnosis,
+  rationale:recommendation.customerSituation+' Next step: '+recommendation.suggestedNextStep,
+  risk,missingInformation:recommendation.missingInformation,
+  evidence:recommendation.evidence.map(item=>({id:item.id,kind:item.kind,summary:item.summary,source:item.source,observedAt:item.observedAt,verified:item.verified})),
+  proposedPlan:{
+   specialistPlan:specialistPlan||null,
+   recommendation,
+   executionEnabled:false,externalActionsAuthorized:false,customerContactAuthorized:false,
+   checkoutAuthorized:false,paymentAuthorized:false,fulfillmentReleaseAuthorized:false
+  }
+ });
+ return Object.freeze({
+  status:'queued_for_human_review',reviewCreated:true,reviewId:result.reviewId,
+  reviewStatus:result.reviewStatus||'pending',recommendationStatus:recommendation.status,
+  confidence:recommendation.confidence,executionEnabled:false,externalActionsAuthorized:false,
+  customerContactAuthorized:false,checkoutAuthorized:false
+ });
+}
+
+module.exports=Object.freeze({VERSION,flattenMissing,queueAutomationEventForHumanReview,queuePendingAutomationBatchForHumanReview,queueValidatedRecommendationForHumanReview});
