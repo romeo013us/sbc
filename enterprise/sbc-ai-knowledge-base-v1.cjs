@@ -55,7 +55,7 @@ function createKnowledgeBase({ facts = [] } = {}) {
     ids.add(fact.id);
   }
 
-  function currentFacts(now) {
+  function currentFacts(now = new Date().toISOString()) {
     const nowMs = validDate(now, 'now');
     return validated.filter(fact => isCurrent(fact, nowMs));
   }
