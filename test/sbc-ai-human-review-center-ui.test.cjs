@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const root=path.resolve(__dirname,'..');
-test('owner dashboard loads the human review center exactly once in both HTML mirrors',()=>{
+test('owner dashboard lazy-loads the human review center exactly once in both HTML mirrors',()=>{
  // #sbc-owner-daily-home is generated dynamically by sbcOwnerDailyMarkup(state)
  // during dashboard rendering; it is not static markup in index.html. The HTML
  // shell only carries its CSS, and the review center mounts into the generated
@@ -15,7 +15,11 @@ test('owner dashboard loads the human review center exactly once in both HTML mi
   const app=fs.readFileSync(path.join(root,dir,'app.js'),'utf8');
   const review=fs.readFileSync(path.join(root,dir,'sbc-ai-human-review-center-v1.js'),'utf8');
   const tags=[...html.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*><\/script>/g)].map(m=>m[1]);
-  assert.equal(tags.filter(x=>x.split('?')[0]==='/sbc-ai-human-review-center-v1.js').length,1);
+  assert.equal(tags.filter(x=>x.split('?')[0]==='/sbc-ai-human-review-center-v1.js').length,0,'human review must not consume startup budget');
+  assert.match(html,/id="sbc-lazy-ai-owner-panels"/);
+  const loader=fs.readFileSync(path.join(root,dir,'sbc-workstation-loader-v1.js'),'utf8');
+  assert.equal(loader.split("'ai-human-review'").length-1,1);
+  assert.match(loader,/\/sbc-ai-human-review-center-v1\.js\?v=1\.0\.0/);
   assert.match(html,/#sbc-owner-daily-home\{/);
   assert.doesNotMatch(html,/<section id="sbc-owner-daily-home"/);
   assert.match(app,/<section id="sbc-owner-daily-home" class="section" aria-label="Owner daily workspace">/);

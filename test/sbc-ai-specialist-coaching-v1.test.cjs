@@ -14,7 +14,8 @@ test('creates evidence-backed draft coaching assignments for recurring specialis
   review('r3',{discovery:2.8,listening:3.4})
  ]});
  assert.equal(plan.reviewCount,3);
- assert.equal(plan.assignmentCount,2);
+ assert.equal(plan.assignmentCount,3);
+ assert.deepEqual(plan.assignments.map(a=>a.specialistId+':'+a.dimension),['ENGAGEMENT_MANAGER:listening','NEEDS_DISCOVERY:discovery','NEEDS_DISCOVERY:listening']);
  const discovery=plan.assignments.find(a=>a.specialistId==='NEEDS_DISCOVERY');
  assert.ok(discovery);
  assert.equal(discovery.dimension,'discovery');

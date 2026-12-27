@@ -28,7 +28,9 @@ test('both HTML mirrors load only the lightweight bootstrap at startup',()=>{
   const tags=[...html.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*><\/script>/g)].map(m=>m[1]);
   assert.equal(tags.filter(t=>t.startsWith('/sbc-workstation-loader-v1.js?')).length,1);
   assert.ok(!tags.some(t=>/\/sbc-(?:market-intelligence|v6567-marketing-hub)\.js/.test(t)));
-  assert.equal(tags.length,77);
+  assert.equal(tags.length,76);
+  assert.ok(!tags.some(t=>/\/sbc-ai-(?:human-review-center|account-manager-workstation)-v1\.js/.test(t)),'owner AI panels must lazy-load, not count against startup budget');
+  assert.match(html,/id="sbc-lazy-ai-owner-panels"/);
  }
 });
 
