@@ -38,3 +38,59 @@ test('batch bridge requires server-side CRM customer resolution and keeps held i
  assert.equal(store.submissions[0].customerId,'customer-1');
  await assert.rejects(()=>bridge.queuePendingAutomationBatchForHumanReview({pool,tenantId:7,reviewStore:store,actor:{id:'owner',role:'owner'},canRead:()=>true}),e=>e.code==='REVIEW_CUSTOMER_RESOLVER_REQUIRED');
 });
+
+const {createSbcInitialKnowledgeBase}=require('../enterprise/sbc-ai-knowledge-base-v1.cjs');
+const recommendationEvidence=[{id:'crm-need-1',kind:'customer_confirmed_need',summary:'Customer confirmed a single-page web presence is needed.',source:'verified CRM discovery note',confirmedNeedCodes:['single_page_web_presence'],verified:true}];
+const recommendationCandidate={
+ status:'ready_for_human_review',customerSituation:'Customer confirmed a need for a simple web presence.',
+ diagnosis:'A single-page web presence may fit the confirmed need.',
+ evidenceRefs:['crm-need-1'],
+ options:[{offerId:'starter',fitRationale:'Customer confirmed a single-page web presence; scope still requires confirmation.'}],
+ alternatives:['Continue with existing social profiles while evaluating the website need.'],
+ likelyObjections:['Customer may ask about ongoing costs.'],risks:['Confirm scope and content ownership.'],
+ missingInformation:[],confidence:'medium',suggestedNextStep:'Confirm page content, domain status, and launch timing.'
+};
+test('validated specialist recommendation is queued with evidence and hard no-action flags',async()=>{
+ const store=fakeStore();
+ const result=await bridge.queueValidatedRecommendationForHumanReview({
+  reviewStore:store,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},
+  idempotencyKey:'recommendation:crm-customer-9:discovery-1',sourceRef:'crm-customer-9',
+  taskType:'solution_consulting',candidate:recommendationCandidate,evidence:recommendationEvidence,
+  confirmedNeeds:['single_page_web_presence'],knowledgeBase:createSbcInitialKnowledgeBase()
+ });
+ assert.equal(result.status,'queued_for_human_review');
+ assert.equal(result.reviewId,'91');
+ assert.equal(result.executionEnabled,false);
+ assert.equal(result.externalActionsAuthorized,false);
+ assert.equal(result.customerContactAuthorized,false);
+ assert.equal(result.checkoutAuthorized,false);
+ assert.equal(store.submissions.length,1);
+ const submitted=store.submissions[0];
+ assert.equal(submitted.proposedPlan.recommendation.options[0].offerId,'starter');
+ assert.equal(submitted.proposedPlan.recommendation.options[0].price,199);
+ assert.equal(submitted.evidence[0].verified,true);
+ assert.deepEqual(submitted.evidence[0].confirmedNeedCodes,['single_page_web_presence']);
+ assert.equal(submitted.proposedPlan.paymentAuthorized,false);
+});
+test('rejects unsupported recommendations before writing to the review queue',async()=>{
+ const store=fakeStore();
+ await assert.rejects(()=>bridge.queueValidatedRecommendationForHumanReview({
+  reviewStore:store,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},
+  idempotencyKey:'recommendation:bad',sourceRef:'crm-customer-9',candidate:{
+   ...recommendationCandidate,options:[{offerId:'website-growth',fitRationale:'Assumed best fit.'}]
+  },evidence:recommendationEvidence,confirmedNeeds:['single_page_web_presence']
+ }),error=>error.code==='AI_OFFER_NOT_SUPPORTED');
+ assert.equal(store.submissions.length,0);
+});
+test('requires stable review identity and a verified CRM customer scope',async()=>{
+ const store=fakeStore();
+ await assert.rejects(()=>bridge.queueValidatedRecommendationForHumanReview({
+  reviewStore:store,tenantId:7,customerId:'',actor:{id:'owner',role:'owner'},
+  idempotencyKey:'x',sourceRef:'y',candidate:recommendationCandidate,evidence:recommendationEvidence
+ }),error=>error.code==='REVIEW_SCOPE_REQUIRED');
+ await assert.rejects(()=>bridge.queueValidatedRecommendationForHumanReview({
+  reviewStore:store,tenantId:7,customerId:'c1',actor:{id:'owner',role:'owner'},
+  sourceRef:'y',candidate:recommendationCandidate,evidence:recommendationEvidence
+ }),error=>error.code==='REVIEW_IDEMPOTENCY_REQUIRED');
+ assert.equal(store.submissions.length,0);
+});
