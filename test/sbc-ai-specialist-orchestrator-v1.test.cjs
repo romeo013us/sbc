@@ -24,7 +24,7 @@ test('customer opt-out and human handoff block the entire specialist plan',()=>{
 });
 test('rejects unknown specialists and invalid customer control values',()=>{
  assert.throws(()=>buildSpecialistPlan({specialistIds:['NOT_A_SPECIALIST']}),/Unknown specialist/);
- assert.throws(()=>buildSpecialistPlan({taskType:'first_conversation',customerControl:'maybe'}),/customerControl/);
+ assert.throws(()=>buildSpecialistPlan({taskType:'first_contact',customerControl:'maybe'}),/customerControl/);
 });
 test('deduplicates requested specialist IDs and orders them by lifecycle stage',()=>{
  const plan=buildSpecialistPlan({specialistIds:['OBJECTION_RESOLUTION','NEEDS_DISCOVERY','OBJECTION_RESOLUTION']});
