@@ -42,3 +42,12 @@ test('route registration requires auth and owner middleware on every endpoint',(
  registerSbcAiHumanReviewRoutes(app,{auth,ownerOnly,getRuntimeContext:()=>({})});
  assert.equal(routes.length,3);assert.ok(routes.every(r=>r.handlers[0]===auth&&r.handlers[1]===ownerOnly));
 });
+
+test('tenant queue listing works without client customer scope and uses request tenant',async()=>{
+ let args;
+ const store={enabled:true,async listTenant(value){args=value;return[];}};
+ const {handlers}=setup({store});
+ const res=response();await handlers.list({query:{status:'pending'},user:{id:'owner',role:'owner'}},res);
+ assert.equal(res.statusCode,200);assert.equal(args.tenantId,7);assert.equal(args.customerId,undefined);
+ assert.equal(res.body.scope,'tenant');
+});
