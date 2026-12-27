@@ -23,3 +23,11 @@ test('does not imply SBC is an authorized GoDaddy or VistaPrint partner',()=>{
  const facts=createVendorKnowledgeFacts({verifiedAt:'2026-12-27T12:00:00.000Z'});
  assert.ok(facts.every(f=>!/(authorized partner|official partner|reseller partnership)/i.test(f.content)));
 });
+
+test('includes domain DNS, Microsoft 365 and business-card reference facts',()=>{
+ const facts=createVendorKnowledgeFacts({verifiedAt:'2026-12-27T12:00:00.000Z'});
+ const claims=new Set(facts.map(f=>f.claimKey));
+ assert.ok(claims.has('godaddy-dns-management'));
+ assert.ok(claims.has('godaddy-microsoft365-dns'));
+ assert.ok(claims.has('vistaprint-business-card-options'));
+});
