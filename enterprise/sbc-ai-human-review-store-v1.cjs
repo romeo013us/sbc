@@ -9,9 +9,9 @@ function clean(value,max){return typeof value==='string'?value.trim().slice(0,ma
 function redactText(value){
  return clean(value,8000)
   .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,'[email redacted]')
-  .replace(/(?:\+?1[ .-]?)?(?:\(?\d{3}\)?[ .-]?)\d{3}[ .-]?\d{4}/g,'[phone redacted]')
+  .replace(/\b(?:\d[ -]*?){13,19}\b/g,'[number redacted]')
   .replace(/\b\d{3}-\d{2}-\d{4}\b/g,'[ssn redacted]')
-  .replace(/\b(?:\d[ -]*?){13,19}\b/g,'[number redacted]');
+  .replace(/(?:\+?1[ .-]?)?(?:\(?\d{3}\)?[ .-]?)\d{3}[ .-]?\d{4}/g,'[phone redacted]');
 }
 function redactDeep(value){
  if(typeof value==='string')return redactText(value);
