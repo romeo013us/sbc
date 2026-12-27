@@ -21,5 +21,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --check server.js
       - run: node --check routes/account-portfolios-v1.cjs
       - run: node --test scripts/account-portfolio-ownership-reconciliation.test.cjs test/sbc-account-portfolios-server-wiring.test.cjs test/sbc-account-portfolios.test.cjs
