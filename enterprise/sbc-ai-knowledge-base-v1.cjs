@@ -110,8 +110,8 @@ function createKnowledgeBase({ facts = [] } = {}) {
   });
 }
 
-function createSbcInitialKnowledgeBase({ verifiedAt = new Date().toISOString() } = {}) {
-  const facts = publishedPriceBook().map((offer, index) => ({
+function createSbcInitialKnowledgeFacts({ verifiedAt = new Date().toISOString() } = {}) {
+  return publishedPriceBook().map(offer => ({
     id: 'sbc-public-offer-' + offer.id + '-v1',
     domain: 'sbc-offers',
     claimKey: 'sbc-offer-' + offer.id,
@@ -135,7 +135,20 @@ function createSbcInitialKnowledgeBase({ verifiedAt = new Date().toISOString() }
     version: 1,
     sourceNote: 'Derived from the publishedPriceBook projection; quote-only offers are explicitly marked action=quote.'
   }));
-  return createKnowledgeBase({ facts });
 }
 
-module.exports = { createKnowledgeBase, createSbcInitialKnowledgeBase, validateFact };
+function createSbcInitialKnowledgeBase({ verifiedAt = new Date().toISOString() } = {}) {
+  return createKnowledgeBase({ facts: createSbcInitialKnowledgeFacts({ verifiedAt }) });
+}
+
+function createInitialKnowledgeBase({ verifiedAt = new Date().toISOString() } = {}) {
+  const { createVendorKnowledgeFacts } = require('./sbc-ai-vendor-source-catalog-v1.cjs');
+  return createKnowledgeBase({
+    facts: [
+      ...createSbcInitialKnowledgeFacts({ verifiedAt }),
+      ...createVendorKnowledgeFacts({ verifiedAt })
+    ]
+  });
+}
+
+module.exports = { createKnowledgeBase, createSbcInitialKnowledgeBase, createSbcInitialKnowledgeFacts, createInitialKnowledgeBase, validateFact };
