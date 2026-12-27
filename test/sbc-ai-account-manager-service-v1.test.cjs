@@ -100,7 +100,7 @@ test('does not repeat a persisted user turn when a retry is still awaiting its a
 test('replays a completed conversation turn without another paid provider call',async()=>{
  let providerCalls=0;
  const conversationStore={enabled:true,async append(){return{status:'already_stored'};},async history(){return[
-  {turnId:'completed-turn',role:'user',content:'I need more estimates.'},
+  {turnId:'completed-turn',role:'user',content:'I need more estimates. Call me at [phone redacted]'},
   {turnId:'completed-turn',role:'assistant',content:'What kind of estimates?'}
  ];}};
  const service=createSbcAiAccountManagerService({
@@ -108,7 +108,7 @@ test('replays a completed conversation turn without another paid provider call',
   ownerExecutionGate:async()=>({enabled:true,approved:true}),providerExecutionEnabled:true,spendLedgerSchemaVerified:true,
   fetchImpl:async()=>{providerCalls++;return{ok:true,status:200,json:async()=>({input_tokens:100})};}
  });
- const result=await service.respond({message:'I need more estimates.',channel:'inbound_chat',turnId:'completed-turn',idempotencyKey:'completed-turn',actor:{id:'owner-1',role:'owner'},conversationScope:{tenantId:7,customerId:'cust-7',conversationId:'conv-7'}});
+ const result=await service.respond({message:'I need more estimates. Call me at 305-555-0199',channel:'inbound_chat',turnId:'completed-turn',idempotencyKey:'completed-turn',actor:{id:'owner-1',role:'owner'},conversationScope:{tenantId:7,customerId:'cust-7',conversationId:'conv-7'}});
  assert.equal(result.replayed,true);
  assert.equal(result.response,'What kind of estimates?');
  assert.equal(result.conversationMemory,'saved');
