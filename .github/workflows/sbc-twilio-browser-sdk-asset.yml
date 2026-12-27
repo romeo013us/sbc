@@ -1,0 +1,23 @@
+name: SBC Twilio Browser SDK Asset
+on:
+  pull_request:
+    paths:
+      - 'public/app.js'
+      - 'public/vendor/sbc-twilio-voice-sdk-2.18.5.min.js'
+      - 'test/sbc-twilio-browser-sdk-asset.test.cjs'
+      - '.github/workflows/sbc-twilio-browser-sdk-asset.yml'
+  push:
+    branches: [a-sbc-master]
+    paths:
+      - 'public/app.js'
+      - 'public/vendor/sbc-twilio-voice-sdk-2.18.5.min.js'
+      - 'test/sbc-twilio-browser-sdk-asset.test.cjs'
+jobs:
+  browser-sdk-asset:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test test/sbc-twilio-browser-sdk-asset.test.cjs
