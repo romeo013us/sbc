@@ -51,7 +51,7 @@ The router validates the durable ledger before invoking the adapter preflight, o
 
 ## Runtime status and activation requirements
 
-No provider credentials are configured by this change. No paid inference calls have been made. The server now registers owner-only `GET /api/ai/account-manager/status` and `POST /api/ai/account-manager/shadow` routes. The shadow route generates a response for owner review and never sends it to a customer. It requires the exclusive writer runtime, persistent spend ledger, verified schema flag, server-side provider enablement flag, and explicit owner approval on each request. The default remains disabled. No database migration was applied and no production deployment was performed.
+No provider credentials are configured by this change. No paid inference calls have been made. The server now registers owner-only `GET /api/ai/account-manager/status`, `POST /api/ai/account-manager/shadow`, and `POST /api/ai/account-manager/benchmark` routes. The shadow route generates a response for owner review and never sends it to a customer. The benchmark route runs the 20 bilingual scenarios sequentially, stops on the first execution failure, records provider usage and leaves scoring for human review. It requires the exclusive writer runtime, persistent spend ledger, verified schema flag, server-side provider enablement flag, and explicit owner approval on each request. The default remains disabled. No database migration was applied and no production deployment was performed.
 
 Before a controlled shadow pilot:
 1. Confirm the owner-only execution approval callback and secure server environment injection.
