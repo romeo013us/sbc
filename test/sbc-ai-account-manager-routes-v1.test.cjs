@@ -79,3 +79,23 @@ test('end-to-end shadow route projects canonical CRM account data into the model
  assert.match(modelRequest,/\[email redacted\]/);assert.match(modelRequest,/\[phone redacted\]/);
  assert.doesNotMatch(modelRequest,/INJECTED CLIENT HISTORY/);
 });
+
+test('conversation memory scope comes from verified CRM context and server tenant, never client tenant',async()=>{
+ const stored=[];
+ const conversationStore={
+  enabled:true,
+  async append(input){stored.push({role:input.role,tenantId:input.tenantId,customerId:input.customerId,conversationId:input.conversationId,turnId:input.turnId});return{status:'stored'};},
+  async history(input){stored.push({role:'history',tenantId:input.tenantId,customerId:input.customerId,conversationId:input.conversationId});return[];}
+ };
+ const h=createHandlers({
+  getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,tenantId:77,ledger:makeLedger(),conversationStore}),
+  loadCustomerContext:()=>({customerId:'verified-customer-9',businessName:'Verified Roofing'}),
+  env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true'},
+  fetchImpl:async(url)=>url.endsWith('/input_tokens')?({ok:true,status:200,json:async()=>({input_tokens:10})}):({ok:true,status:200,json:async()=>({id:'resp-scope',output_text:'How can I help?',usage:{input_tokens:10,output_tokens:12}})})
+ });
+ const req={user:{id:'owner-1',role:'owner'},tenantId:999,body:{message:'Hello',customerId:'client-supplied-customer',conversationId:'conversation-9',approveModelExecution:true,tenantId:1234},requestId:'scoped-turn-9'};
+ const res=makeRes();await h.shadow(req,res);
+ assert.equal(res.statusCode,200);
+ assert.ok(stored.length===3);
+ assert.ok(stored.every(row=>row.tenantId===77&&row.customerId==='verified-customer-9'&&row.conversationId==='conversation-9'));
+});
