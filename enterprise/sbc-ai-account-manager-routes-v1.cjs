@@ -12,7 +12,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    approved:executionEnabled&&req.user?.role==='owner'&&req.body?.approveModelExecution===true
   });
   return createSbcAiAccountManagerService({
-   env,fetchImpl,ledger:context.ledger,
+   env,fetchImpl,ledger:context.ledger,conversationStore:context.conversationStore,
    knowledgeBase:createInitialKnowledgeBase(),
    ownerExecutionGate,providerExecutionEnabled:executionEnabled,
    spendLedgerSchemaVerified:env.SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED==='true',
@@ -70,8 +70,14 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
     businessName:crmContext?.businessName||(typeof req.body?.businessName==='string'?req.body.businessName.slice(0,160):undefined),
     crmContext,
     industryId:['construction','restaurant','barber-salon','cleaning','real-estate'].includes(req.body?.industryId)?req.body.industryId:undefined,
-    conversationId:typeof req.body?.conversationId==='string'?req.body.conversationId.slice(0,120):undefined,
+    conversationId:typeof req.body?.conversationId==='string'?req.body.conversationId.slice(0,120):requestId,
     conversationHistory:[],
+    actor:req.user,
+    conversationScope:context.conversationStore?.enabled===true&&crmContext?.customerId?{
+     tenantId:context.tenantId,
+     customerId:crmContext.customerId,
+     conversationId:typeof req.body?.conversationId==='string'?req.body.conversationId.slice(0,120):requestId
+    }:undefined,
     turnId:requestId,
     idempotencyKey:requestId
    });
