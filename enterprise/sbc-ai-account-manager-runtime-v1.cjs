@@ -3,6 +3,7 @@ const crypto=require('node:crypto');
 const VERSION='1.0.1';
 const SPECIALISTS=require('./sbc-ai-specialist-registry-v1.cjs');
 const responseGuard=require('./sbc-ai-conversation-guard-v1.cjs');
+const specialistOrchestrator=require('./sbc-ai-specialist-orchestrator-v1.cjs');
 const VALID_CONSENT=new Set(['unknown','verified','not_required','denied']);
 const SYSTEM_POLICY=[
  'You are SBC’s transparent AI Account Manager. Never claim to be human.',
@@ -132,7 +133,13 @@ async function createConversationResponse(input,dependencies={}){
  }});
  const evidenceText=knowledge.evidence.map(f=>'['+f.claimKey+'] '+f.content+' (Source: '+f.source+'; verified: '+f.verifiedAt+')').join('\n')||'No verified facts were retrieved. Do not state unsupported product claims or prices.';
  const conflictText=knowledge.conflicts.length?'Conflicting knowledge was detected. Do not make claims about the conflicting facts.':'No knowledge conflicts were returned.';
- const specialistText='Specialist routing: '+handoff.specialist.id+'. Handoff state: '+handoff.handoffState+'. Missing specialist inputs: '+handoff.missingInputs.join(', ');
+ const lowerMessage=input.message.toLowerCase();
+ const paidCustomer=Number(input.crmContext?.paidOrders||0)>0;
+ const explicitCloseIntent=/\\b(ready to buy|ready to purchase|let.s get started|i want to buy|send the invoice|send me the proposal|quiero comprar|listo para empezar|envíame la propuesta|mandame la propuesta)\\b/i.test(input.message);
+ const taskType=paidCustomer&&/\\b(renew|renewal|refer|referral|another location|add a service|expand|renovar|referir|otra sucursal|agregar un servicio)\\b/i.test(input.message)?'customer_growth':explicitCloseIntent?'proposal_and_close':handoff.specialist.id==='SOLUTION_ARCHITECT'?'solution_consulting':'first_conversation';
+ const availableInputs=['customer_goal','conversation_history',...(knowledge.evidence.length?['verified_business_facts','relevant_verified_catalog_entries']:[]),...(input.crmContext?['customer_record']:[])];
+ const specialistPlan=specialistOrchestrator.buildSpecialistPlan({taskType,availableInputs,customerControl:turn.control,correlationId:input.turnId||input.conversationId});
+ const specialistText='Coordinating specialist sequence (planning only; invoke on demand, do not start separate live agents): '+specialistPlan.steps.map(step=>step.specialistId+' [stage '+step.stage+']').join(' -> ')+'. Plan state: '+specialistPlan.state+'. Missing inputs by specialist: '+specialistPlan.steps.filter(step=>step.missingInputs.length).map(step=>step.specialistId+': '+step.missingInputs.join(', ')).join('; ');
  const industry=input.industryId?getIndustryContext({industryId:input.industryId}):null;
  let industryText=null;
  if(industry){
@@ -154,6 +161,6 @@ async function createConversationResponse(input,dependencies={}){
  const rawResponse=result&&result.output&&typeof result.output.text==='string'?result.output.text:'';
  const checked=responseGuard.validateAssistantResponse({text:rawResponse,language:turn.language,evidence:knowledge.evidence});
  const safe=checked.accepted?checked:responseGuard.safeFallback(turn.language,checked.reason);
- return Object.freeze({status:'shadow_only',control:'normal',language:turn.language,specialist:handoff.specialist,missingSpecialistInputs:handoff.missingInputs,response:safe.text,responseGuard:Object.freeze({accepted:checked.accepted,reason:checked.reason,evidenceIds:checked.evidenceIds||[]}),deliveryAuthorized:false,provider:result.route&&result.route.provider||null,model:result.route&&result.route.model||null,usage:result.usage||null,knowledgeEvidenceCount:knowledge.evidence.length,knowledgeConflicts:knowledge.conflicts.length});
+ return Object.freeze({status:'shadow_only',control:'normal',language:turn.language,specialist:handoff.specialist,specialistPlan,missingSpecialistInputs:handoff.missingInputs,response:safe.text,responseGuard:Object.freeze({accepted:checked.accepted,reason:checked.reason,evidenceIds:checked.evidenceIds||[]}),deliveryAuthorized:false,provider:result.route&&result.route.provider||null,model:result.route&&result.route.model||null,usage:result.usage||null,knowledgeEvidenceCount:knowledge.evidence.length,knowledgeConflicts:knowledge.conflicts.length});
 }
 module.exports=Object.freeze({VERSION,SYSTEM_POLICY,prepareTurn,requireVerifiedClaim,detectLanguage,retrieveKnowledgeForTurn,getIndustryContext,matchSolutions,buildSpecialistHandoff,prepareResearchHandoff,createConversationResponse});
