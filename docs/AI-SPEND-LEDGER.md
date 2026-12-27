@@ -36,7 +36,9 @@ Apply it only through SBC's normal reviewed database migration process against t
 ## Runtime integration
 
 - Construct `createMysqlSpendLedgerRepository(mysqlPool)` from `enterprise/sbc-ai-spend-ledger-mysql-v1.cjs`.
-- Construct `createSpendLedger({ repository })` from `enterprise/sbc-ai-spend-ledger-v1.cjs`.
+- The Published server initializes one shared ledger after it acquires the exclusive MySQL writer lease. Preview/read-only runtime does not initialize a writable ledger.
+- The runtime singleton is exposed internally as `global.__SBC_AI_SPEND_LEDGER`; do not create per-agent or per-request ledgers.
+- Construct `createSpendLedger({ repository })` from `enterprise/sbc-ai-spend-ledger-v1.cjs` only in isolated tests or controlled runtime setup.
 - Route model provider calls through `executeRoutedTask()` in `enterprise/sbc-ai-model-router-v1.cjs`.
 - Route paid research provider calls through `createResearchAdapter()` with that same ledger instance.
 - Do not create one budget object per specialist. All specialists and channels must share the same repository and ledger instance/database tables.
