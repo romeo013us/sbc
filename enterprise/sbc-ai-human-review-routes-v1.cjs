@@ -23,16 +23,26 @@ function createHandlers({getRuntimeContext,loadCustomerContext}={}){
   return res.json({ok:true,version:VERSION,enabled,decisionsRequireOwner:true,approvalExecutesActions:false,customerScopeRequired:true});
  }
  async function list(req,res){
-  const scope=await verifiedScope(req,res);if(scope.error)return scope.error;
+  const status=typeof req.query?.status==='string'?req.query.status:'pending';
+  const limit=Number.isInteger(Number(req.query?.limit))?Math.max(1,Math.min(Number(req.query.limit),100)):25;
   try{
-   const status=typeof req.query?.status==='string'?req.query.status:'pending';
-   const limit=Number.isInteger(Number(req.query?.limit))?Math.max(1,Math.min(Number(req.query.limit),100)):25;
+   const requested=typeof req.query?.customerId==='string'?req.query.customerId.trim():'';
+   if(!requested){
+    const context=getRuntimeContext(req)||{};
+    if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
+    if(!context.reviewStore||context.reviewStore.enabled!==true)return res.status(503).json({ok:false,error:'HUMAN_REVIEW_CENTER_DISABLED'});
+    const items=await context.reviewStore.listTenant({tenantId:context.tenantId,actor:req.user,status,limit});
+    res.setHeader('Cache-Control','no-store');
+    return res.json({ok:true,items,count:items.length,scope:'tenant'});
+   }
+   const scope=await verifiedScope(req,res);if(scope.error)return scope.error;
    const items=await scope.context.reviewStore.list({tenantId:scope.context.tenantId,customerId:scope.crm.customerId,actor:req.user,status,limit});
    res.setHeader('Cache-Control','no-store');
-   return res.json({ok:true,items,count:items.length});
+   return res.json({ok:true,items,count:items.length,scope:'customer'});
   }catch(error){
    const code=String(error?.code||'HUMAN_REVIEW_LIST_FAILED').slice(0,80);
-   return res.status(503).json({ok:false,error:'HUMAN_REVIEW_LIST_FAILED',code});
+   const statusCode=code==='REVIEW_STATUS_INVALID'?400:503;
+   return res.status(statusCode).json({ok:false,error:'HUMAN_REVIEW_LIST_FAILED',code});
   }
  }
  async function decide(req,res){
