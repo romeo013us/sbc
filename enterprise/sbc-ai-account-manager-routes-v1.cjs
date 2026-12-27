@@ -92,7 +92,8 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
   }catch(error){
    const code=String(error?.code||'CUSTOMER_NEED_CONFIRMATION_FAILED').slice(0,80);
    console.error('[SBC_AI_CUSTOMER_NEEDS] confirmation failed:',code);
-   return res.status(400).json({ok:false,error:'CUSTOMER_NEED_CONFIRMATION_FAILED',code});
+   const status=code==='CUSTOMER_NEED_ACCESS_DENIED'?403:code==='CUSTOMER_NEED_STORE_DISABLED'?503:400;
+   return res.status(status).json({ok:false,error:'CUSTOMER_NEED_CONFIRMATION_FAILED',code});
   }
  }
  function status(req,res){
