@@ -1,0 +1,99 @@
+'use strict';
+const crypto=require('node:crypto');
+const VERSION='1.0.0';
+const STATUSES=Object.freeze(['pending','approved','rejected','needs_information','expired']);
+const DECISIONS=Object.freeze(['approved','rejected','needs_information']);
+const RISKS=Object.freeze(['low','medium','high','critical']);
+function fail(code,message){return Object.assign(new Error(message||code),{code});}
+function clean(value,max){return typeof value==='string'?value.trim().slice(0,max):'';}
+function jsonObject(value,maxBytes){
+ if(!value||typeof value!=='object'||Array.isArray(value))throw new TypeError('structured review data must be an object');
+ const encoded=JSON.stringify(value);
+ if(Buffer.byteLength(encoded,'utf8')>maxBytes)throw new RangeError('review data exceeds the allowed size');
+ return JSON.parse(encoded);
+}
+function normalizeSubmission(input={}){
+ const idempotencyKey=clean(input.idempotencyKey,190);
+ const taskType=clean(input.taskType,80),sourceRef=clean(input.sourceRef,190);
+ const title=clean(input.title,180),recommendation=clean(input.recommendation,4000);
+ const rationale=clean(input.rationale,6000);
+ if(!idempotencyKey||!taskType||!sourceRef||!title||!recommendation||!rationale)throw fail('REVIEW_SUBMISSION_INVALID','Idempotency key, task type, source reference, title, recommendation and rationale are required');
+ const risk=input.risk||'medium';if(!RISKS.includes(risk))throw fail('REVIEW_RISK_INVALID','Unsupported review risk');
+ const missingInformation=Array.isArray(input.missingInformation)?input.missingInformation.map(x=>clean(x,300)).filter(Boolean).slice(0,20):[];
+ const evidence=Array.isArray(input.evidence)?input.evidence.slice(0,20).map(x=>jsonObject(x,1200)):[];
+ const proposedPlan=jsonObject(input.proposedPlan||{},12000);
+ const expiresAt=input.expiresAt?new Date(input.expiresAt):null;
+ if(expiresAt&&!Number.isFinite(expiresAt.getTime()))throw fail('REVIEW_EXPIRY_INVALID','Review expiry must be a valid timestamp');
+ return {idempotencyKey,taskType,sourceRef,title,recommendation,rationale,risk,missingInformation,evidence,proposedPlan,expiresAt:expiresAt?expiresAt.toISOString():null};
+}
+function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,authorize}={}){
+ const active=enabled===true&&schemaVerified===true&&pool&&typeof pool.getConnection==='function'&&typeof authorize==='function';
+ async function access(input,action){
+  if(!active)throw fail('REVIEW_STORE_DISABLED','Human Review Center storage is disabled');
+  if(!input.actor||input.actor.role!=='owner')throw fail('REVIEW_ACCESS_DENIED','Owner authorization is required');
+  const tenantId=Number(input.tenantId);
+  if(!Number.isSafeInteger(tenantId)||tenantId<=0)throw fail('REVIEW_SCOPE_REQUIRED','A server-derived tenant ID is required');
+  const customerId=clean(String(input.customerId??''),128);
+  if(!customerId)throw fail('REVIEW_SCOPE_REQUIRED','A verified customer ID is required');
+  const allowed=await authorize({tenantId,customerId,actor:input.actor,action});
+  if(allowed!==true)throw fail('REVIEW_ACCESS_DENIED','Human review access was not authorized');
+  return {tenantId,customerId};
+ }
+ async function transaction(fn){
+  const connection=await pool.getConnection();
+  try{await connection.beginTransaction();const result=await fn(connection);await connection.commit();return result;}
+  catch(error){try{await connection.rollback();}catch(_){}throw error;}
+  finally{connection.release();}
+ }
+ function mapRow(row){
+  const parse=value=>{if(typeof value!=='string')return value||[];try{return JSON.parse(value);}catch(_){return [];}};
+  return Object.freeze({id:String(row.id),tenantId:Number(row.tenantId),customerId:row.customerId,status:row.status,
+   taskType:row.taskType,sourceRef:row.sourceRef,title:row.title,recommendation:row.recommendation,rationale:row.rationale,
+   risk:row.risk,missingInformation:parse(row.missingInformation),evidence:parse(row.evidence),proposedPlan:parse(row.proposedPlan),
+   createdAt:row.createdAt,expiresAt:row.expiresAt,decidedAt:row.decidedAt||null,decisionNote:row.decisionNote||null});
+ }
+ async function submit(input={}){
+  const scope=await access(input,'submit');
+  const data=normalizeSubmission(input);
+  return transaction(async db=>{
+   try{
+    const [result]=await db.execute('INSERT INTO sbc_ai_human_reviews (tenant_id,customer_id,idempotency_key,status,task_type,source_ref,title,recommendation,rationale,risk,missing_information,evidence,proposed_plan,expires_at,created_at,updated_at) VALUES (?,?,?,\'pending\',?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP(3),CURRENT_TIMESTAMP(3))',
+     [scope.tenantId,scope.customerId,data.idempotencyKey,data.taskType,data.sourceRef,data.title,data.recommendation,data.rationale,data.risk,JSON.stringify(data.missingInformation),JSON.stringify(data.evidence),JSON.stringify(data.proposedPlan),data.expiresAt]);
+    return Object.freeze({status:'submitted',reviewId:String(result.insertId),reviewStatus:'pending'});
+   }catch(error){
+    if(error?.code!=='ER_DUP_ENTRY')throw error;
+    const [rows]=await db.execute('SELECT id,status,task_type AS taskType,source_ref AS sourceRef FROM sbc_ai_human_reviews WHERE tenant_id=? AND customer_id=? AND idempotency_key=? LIMIT 1',[scope.tenantId,scope.customerId,data.idempotencyKey]);
+    const prior=rows?.[0];if(!prior)throw error;
+    if(prior.taskType!==data.taskType||prior.sourceRef!==data.sourceRef)throw fail('REVIEW_IDEMPOTENCY_CONFLICT','Review idempotency key was reused for a different task');
+    return Object.freeze({status:'already_submitted',reviewId:String(prior.id),reviewStatus:prior.status});
+   }
+  });
+ }
+ async function list(input={}){
+  const scope=await access(input,'list');
+  const status=input.status||'pending';if(!STATUSES.includes(status))throw fail('REVIEW_STATUS_INVALID','Unsupported review status');
+  const requested=Number.isSafeInteger(input.limit)?input.limit:25,limit=Math.max(1,Math.min(requested,100));
+  const [rows]=await pool.execute('SELECT id,tenant_id AS tenantId,customer_id AS customerId,status,task_type AS taskType,source_ref AS sourceRef,title,recommendation,rationale,risk,missing_information AS missingInformation,evidence,proposed_plan AS proposedPlan,created_at AS createdAt,expires_at AS expiresAt,decided_at AS decidedAt,decision_note AS decisionNote FROM sbc_ai_human_reviews WHERE tenant_id=? AND customer_id=? AND status=? AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP(3)) ORDER BY created_at ASC,id ASC LIMIT ?',[scope.tenantId,scope.customerId,status,limit]);
+  return Object.freeze((Array.isArray(rows)?rows:[]).map(mapRow));
+ }
+ async function decide(input={}){
+  const decision=input.decision;
+  if(!DECISIONS.includes(decision))throw fail('REVIEW_DECISION_INVALID','Decision must be approved, rejected, or needs_information');
+  const scope=await access(input,'decide:'+decision);
+  const reviewId=clean(String(input.reviewId??''),32);
+  if(!/^\\d+$/.test(reviewId))throw fail('REVIEW_ID_INVALID','A valid review ID is required');
+  const note=clean(input.note,2000);
+  if(decision!=='approved'&&!note)throw fail('REVIEW_NOTE_REQUIRED','A reason is required for rejection or an information request');
+  return transaction(async db=>{
+   const [rows]=await db.execute('SELECT id,status,task_type AS taskType,source_ref AS sourceRef FROM sbc_ai_human_reviews WHERE id=? AND tenant_id=? AND customer_id=? FOR UPDATE',[reviewId,scope.tenantId,scope.customerId]);
+   const review=rows?.[0];if(!review)throw fail('REVIEW_NOT_FOUND','Review item was not found in this tenant and customer scope');
+   if(review.status!=='pending')throw fail('REVIEW_NOT_PENDING','Only pending review items can receive a decision');
+   const [updated]=await db.execute('UPDATE sbc_ai_human_reviews SET status=?,decision_note=?,decided_by=?,decided_at=CURRENT_TIMESTAMP(3),updated_at=CURRENT_TIMESTAMP(3) WHERE id=? AND tenant_id=? AND customer_id=? AND status=\'pending\'',[decision,note||null,clean(String(input.actor.id||''),128),reviewId,scope.tenantId,scope.customerId]);
+   if(Number(updated.affectedRows)!==1)throw fail('REVIEW_DECISION_CONFLICT','Review item changed before the decision was recorded');
+   await db.execute('INSERT INTO sbc_ai_human_review_audit (review_id,tenant_id,customer_id,actor_id,event_type,decision_note,created_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP(3))',[reviewId,scope.tenantId,scope.customerId,clean(String(input.actor.id||''),128),'human_decision:'+decision,note||null]);
+   return Object.freeze({reviewId,status:decision,decisionRecorded:true,actionExecuted:false,requiresSeparateAuthorization:true});
+  });
+ }
+ return Object.freeze({enabled:Boolean(active),submit,list,decide});
+}
+module.exports=Object.freeze({VERSION,STATUSES,DECISIONS,RISKS,normalizeSubmission,createSbcAiHumanReviewStore});
