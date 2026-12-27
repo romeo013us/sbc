@@ -1,5 +1,6 @@
 'use strict';
 const runtime=require('./sbc-ai-account-manager-runtime-v1.cjs');
+const conversationStoreHelpers=require('./sbc-ai-conversation-store-v1.cjs');
 const router=require('./sbc-ai-model-router-v1.cjs');
 const adapters=require('./sbc-ai-provider-adapters-v1.cjs');
 const specialistRecommendation=require('./sbc-ai-specialist-recommendation-service-v1.cjs');
@@ -65,7 +66,7 @@ function createSbcAiAccountManagerService(config={}){
     const storedHistory=Array.isArray(history)?history.slice():[];
     const currentTurn=storedHistory.filter(item=>item&&String(item.turnId||'')===turnId);
     const currentUser=[...currentTurn].reverse().find(item=>item.role==='user');
-    const sameUserMessage=Boolean(currentUser&&currentUser.content===input.message);
+    const sameUserMessage=Boolean(currentUser&&currentUser.content===conversationStoreHelpers.redact(input.message));
     const completedAssistant=[...currentTurn].reverse().find(item=>item.role==='assistant'&&typeof item.content==='string'&&item.content.trim());
     const turn=runtime.prepareTurn(input);
     const replayableChannel=['chat','inbound_chat','website_chat'].includes(input.channel||'chat');
