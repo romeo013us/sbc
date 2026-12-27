@@ -16,7 +16,11 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    knowledgeBase:createInitialKnowledgeBase(),
    ownerExecutionGate,providerExecutionEnabled:executionEnabled,
    spendLedgerSchemaVerified:env.SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED==='true',
-   maxOutputTokens:Number(env.SBC_AI_MAX_OUTPUT_TOKENS||1200)
+   maxOutputTokens:Number(env.SBC_AI_MAX_OUTPUT_TOKENS||1200),
+   specialistRecommendationsEnabled:env.SBC_AI_SPECIALIST_RECOMMENDATIONS_ENABLED==='true',
+   humanReviewStore:context.humanReviewStore,
+   crmScopeAuthorizer:context.crmScopeAuthorizer,
+   crmContextResolver:context.crmContextResolver
   });
  }
  async function benchmark(req,res){
@@ -34,6 +38,29 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    const code=String(error?.code||'AI_ACCOUNT_MANAGER_BENCHMARK_FAILED').slice(0,80);
    console.error('[SBC_AI_ACCOUNT_MANAGER] shadow benchmark failed:',code);
    return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_BENCHMARK_FAILED',code});
+  }
+ }
+ async function recommendSpecialists(req,res){
+  if(req.body?.approveModelExecution!==true)return res.status(403).json({ok:false,error:'EXPLICIT_OWNER_MODEL_APPROVAL_REQUIRED'});
+  const context=getRuntimeContext()||{};
+  if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
+  const customerId=typeof req.body?.customerId==='string'?req.body.customerId.trim():'';
+  const sourceRef=typeof req.body?.sourceRef==='string'?req.body.sourceRef.trim():'';
+  const idempotencyKey=typeof req.body?.idempotencyKey==='string'?req.body.idempotencyKey.trim():'';
+  const taskType=typeof req.body?.taskType==='string'?req.body.taskType:'solution_consulting';
+  if(!customerId||customerId.length>100||!sourceRef||sourceRef.length>190||!idempotencyKey||idempotencyKey.length>120)return res.status(400).json({ok:false,error:'CUSTOMER_SOURCE_AND_IDEMPOTENCY_REQUIRED'});
+  if(!Number.isSafeInteger(Number(context.tenantId))||Number(context.tenantId)<1)return res.status(403).json({ok:false,error:'VERIFIED_TENANT_CONTEXT_REQUIRED'});
+  const service=createServiceForRequest(req);
+  if(!service.enabled)return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_NOT_READY',reason:service.status.reason});
+  if(!service.status.specialistRecommendations?.enabled)return res.status(503).json({ok:false,error:'AI_SPECIALIST_RECOMMENDATIONS_NOT_READY',reason:service.status.specialistRecommendations?.reason||'not_configured'});
+  try{
+   const result=await service.recommendSpecialists({tenantId:Number(context.tenantId),customerId,actor:req.user,sourceRef,idempotencyKey,taskType,language:req.body?.preferredLanguage==='es'?'es':'en'});
+   res.setHeader('Cache-Control','no-store');
+   return res.json({ok:true,...result});
+  }catch(error){
+   const code=String(error?.code||'AI_SPECIALIST_RECOMMENDATION_FAILED').slice(0,80);
+   console.error('[SBC_AI_SPECIALIST_RECOMMENDATION] request failed:',code);
+   return res.status(503).json({ok:false,error:'AI_SPECIALIST_RECOMMENDATION_FAILED',code});
   }
  }
  function status(req,res){
@@ -89,7 +116,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_EXECUTION_FAILED',code});
   }
  }
- return Object.freeze({status,shadow,benchmark});
+ return Object.freeze({status,shadow,benchmark,recommendSpecialists});
 }
 function registerSbcAiAccountManagerRoutes(app,dependencies){
  if(!app||typeof app.get!=='function'||typeof app.post!=='function')throw new TypeError('Express-compatible app is required');
@@ -98,6 +125,7 @@ function registerSbcAiAccountManagerRoutes(app,dependencies){
  app.get('/api/ai/account-manager/status',dependencies.auth,dependencies.ownerOnly,handlers.status);
  app.post('/api/ai/account-manager/shadow',dependencies.auth,dependencies.ownerOnly,handlers.shadow);
  app.post('/api/ai/account-manager/benchmark',dependencies.auth,dependencies.ownerOnly,handlers.benchmark);
+ app.post('/api/ai/account-manager/specialist-recommendation',dependencies.auth,dependencies.ownerOnly,handlers.recommendSpecialists);
  return handlers;
 }
 module.exports=Object.freeze({VERSION,createHandlers,registerSbcAiAccountManagerRoutes});
