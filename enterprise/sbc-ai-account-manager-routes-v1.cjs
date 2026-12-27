@@ -1,0 +1,66 @@
+'use strict';
+const {createSbcAiAccountManagerService}=require('./sbc-ai-account-manager-service-v1.cjs');
+const {createSbcInitialKnowledgeBase}=require('./sbc-ai-knowledge-base-v1.cjs');
+const VERSION='1.0.0';
+function createHandlers({getRuntimeContext,env=process.env,fetchImpl=global.fetch}={}){
+ if(typeof getRuntimeContext!=='function')throw new TypeError('getRuntimeContext is required');
+ function createServiceForRequest(req){
+  const context=getRuntimeContext()||{};
+  const executionEnabled=env.SBC_AI_PROVIDER_EXECUTION_ENABLED==='true';
+  const ownerExecutionGate=async()=>({
+   enabled:executionEnabled,
+   approved:executionEnabled&&req.user?.role==='owner'&&req.body?.approveModelExecution===true
+  });
+  return createSbcAiAccountManagerService({
+   env,fetchImpl,ledger:context.ledger,
+   knowledgeBase:createSbcInitialKnowledgeBase(),
+   ownerExecutionGate,providerExecutionEnabled:executionEnabled,
+   maxOutputTokens:Number(env.SBC_AI_MAX_OUTPUT_TOKENS||1200)
+  });
+ }
+ function status(req,res){
+  const context=getRuntimeContext()||{};
+  if(context.readOnly===true||context.writerLeaseReady!==true){
+   return res.status(503).json({ok:false,version:VERSION,enabled:false,reason:context.readOnly?'read_only_runtime':'exclusive_writer_lease_unavailable',voice:false,outboundDelivery:false});
+  }
+  const service=createServiceForRequest(req);
+  res.setHeader('Cache-Control','no-store');
+  return res.json({ok:true,...service.status});
+ }
+ async function shadow(req,res){
+  if(req.body?.approveModelExecution!==true)return res.status(403).json({ok:false,error:'EXPLICIT_OWNER_MODEL_APPROVAL_REQUIRED'});
+  const context=getRuntimeContext()||{};
+  if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
+  const message=typeof req.body?.message==='string'?req.body.message.trim():'';
+  if(!message||message.length>4000)return res.status(400).json({ok:false,error:'MESSAGE_REQUIRED_OR_TOO_LONG'});
+  const service=createServiceForRequest(req);
+  if(!service.enabled)return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_NOT_READY',reason:service.status.reason});
+  try{
+   const result=await service.respond({
+    message,channel:'inbound_chat',
+    preferredLanguage:['en','es'].includes(req.body?.preferredLanguage)?req.body.preferredLanguage:undefined,
+    businessName:typeof req.body?.businessName==='string'?req.body.businessName.slice(0,160):undefined,
+    conversationId:typeof req.body?.conversationId==='string'?req.body.conversationId.slice(0,120):undefined,
+    conversationHistory:Array.isArray(req.body?.conversationHistory)?req.body.conversationHistory.slice(-20):[],
+    turnId:String(req.requestId||'').slice(0,120)||require('node:crypto').randomUUID(),
+    idempotencyKey:String(req.requestId||'').slice(0,120)||require('node:crypto').randomUUID()
+   });
+   res.setHeader('Cache-Control','no-store');
+   return res.json({ok:true,...result});
+  }catch(error){
+   const code=String(error?.code||'AI_ACCOUNT_MANAGER_EXECUTION_FAILED').slice(0,80);
+   console.error('[SBC_AI_ACCOUNT_MANAGER] guarded shadow request failed:',code);
+   return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_EXECUTION_FAILED',code});
+  }
+ }
+ return Object.freeze({status,shadow});
+}
+function registerSbcAiAccountManagerRoutes(app,dependencies){
+ if(!app||typeof app.get!=='function'||typeof app.post!=='function')throw new TypeError('Express-compatible app is required');
+ if(typeof dependencies?.auth!=='function'||typeof dependencies?.ownerOnly!=='function')throw new TypeError('auth and ownerOnly middleware are required');
+ const handlers=createHandlers(dependencies);
+ app.get('/api/ai/account-manager/status',dependencies.auth,dependencies.ownerOnly,handlers.status);
+ app.post('/api/ai/account-manager/shadow',dependencies.auth,dependencies.ownerOnly,handlers.shadow);
+ return handlers;
+}
+module.exports=Object.freeze({VERSION,createHandlers,registerSbcAiAccountManagerRoutes});
