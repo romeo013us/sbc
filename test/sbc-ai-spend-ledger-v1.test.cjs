@@ -8,6 +8,7 @@ function memoryRepository(){
  const key=(week,id)=>week+'|'+id;
  return {
   state,
+  async getWeek(week){const w={...state.weeks.get(week)||{weekStart:week,committedUsd:0,reservedUsd:0,frozen:false}};const categories={};for(const e of state.events.values())if(e.weekStart===week)categories[e.category]=(categories[e.category]||0)+e.actualCostUsd;return {...w,categories};},
   async transaction(fn){return fn({
    async lockWeek(week){const row=state.weeks.get(week)||{weekStart:week,committedUsd:0,reservedUsd:0,frozen:false};state.weeks.set(week,row);return {...row};},
    async getReservation(id){const x=state.reservations.get(id);return x?{...x}:null;},
