@@ -36,6 +36,7 @@ Rejection and information requests require a note. Decisions are recorded in a s
 ## Owner API routes
 The server registers owner-only routes:
 - `GET /api/ai/human-review/status`
+- `POST /api/ai/human-review/automation/plan` (owner-triggered, bounded planning of pending automation events into review items; no execution)
 - `GET /api/ai/human-review/items?status=pending` (tenant-wide owner queue)
 - `GET /api/ai/human-review/items?customerId=<verified CRM customer>&status=pending` (customer-scoped queue)
 - `POST /api/ai/human-review/decision`
