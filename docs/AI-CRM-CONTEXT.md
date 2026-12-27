@@ -45,3 +45,17 @@ These tests cover tenant scope, owner authorization, canonical detail shape, bou
 ## Remaining work
 
 A separate, durable conversation-history store and scoped access policy are still needed before multi-turn customer conversations can be resumed across sessions. The current shadow path uses CRM inquiry/activity summaries only and deliberately ignores request-supplied chat history.
+
+## Durable multi-turn history (prepared, not activated)
+
+The append-only conversation store is implemented in `enterprise/sbc-ai-conversation-store-v1.cjs`. Its table migration is `migrations/20261227_sbc_ai_conversations_v1.sql`. The store is disabled by default and requires an explicit authorization callback; it is not yet connected to the live Account Manager route.
+
+Before connecting it:
+1. Apply the migration only to a dedicated staging database.
+2. Run `npm run verify:ai-conversation-schema` using the staging database environment variables.
+3. Run `npm run test:ai-conversation-store` and `npm run test:ai-conversation-schema`.
+4. Wire a server-side authorization callback that confirms the customer belongs to the authenticated tenant and actor.
+5. Store only sanitized user and assistant text; never store credentials, payment data or direct contact fields.
+6. Keep conversation writes disabled in production until the owner explicitly approves a tested release.
+
+The table is tenant/customer/conversation scoped, append-only at the application interface, and idempotent per turn and speaker. The store does not create a second CRM and is not currently enabled.
