@@ -499,7 +499,7 @@ jobs:
           assert len(files)==len(set(files)),'Duplicated release member selected'
           assert not any(str(p).endswith('.md') and len(p.parts)==1 and p.name!='README.md' for p in files),\
               'Historical root docs must not ship in GoDaddy ZIP'
-checked=subprocess.run(['node','scripts/v66155-release-hygiene.cjs','--paths-stdin',str(root)],
+              checked=subprocess.run(['node','scripts/v66155-release-hygiene.cjs','--paths-stdin',str(root)],
              input=json.dumps({'files':[str(f) for f in files],'zipName':'SBC-V66-QUOTE-SAFETY-STAGING.zip'}),
              text=True,capture_output=True)
           assert checked.returncode==0,'SBC release hygiene gate failed: '+checked.stderr[-1500:]
