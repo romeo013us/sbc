@@ -2991,13 +2991,28 @@ if(e?.code==='SESSION_STORE_UNAVAILABLE'){
 function ownerOnly(req,res,next){if(req.user?.role!=='owner')return res.status(403).json({error:'Owner access required.'});next()}
 
 // SBC AI Account Manager: owner-only, spend-gated, shadow-only conversation runtime.
+const sbcAiHumanReviewStore=require('./enterprise/sbc-ai-human-review-store-v1.cjs').createSbcAiHumanReviewStore({
+  pool:mysqlPool,
+  enabled:process.env.SBC_AI_HUMAN_REVIEW_ENABLED==='true',
+  schemaVerified:process.env.SBC_AI_HUMAN_REVIEW_SCHEMA_VERIFIED==='true',
+  authorize:async({tenantId,actor})=>{
+    if(actor?.role!=='owner'||!actor?.id)return false;
+    try{return Number(tenantIdForUser(actor))===Number(tenantId);}catch{return false;}
+  }
+});
+const sbcAiLoadCustomerContext=(req,customerId)=>require('./enterprise/sbc-ai-crm-context-v1.cjs').buildAiCrmContext({
+  detail:(id,actor,tenantId)=>SBC_CUSTOMER_JOURNEY.detail(id,actor,tenantId),
+  customerId,actor:req.user,tenantId:requireRequestTenant(req)
+});
 require('./enterprise/sbc-ai-account-manager-routes-v1.cjs').registerSbcAiAccountManagerRoutes(app,{
   auth,ownerOnly,
   getRuntimeContext:()=>({ledger:sbcAiSpendLedger,readOnly:SBC_RUNTIME_READ_ONLY,writerLeaseReady:sbcWriterLeaseReady}),
-  loadCustomerContext:(req,customerId)=>require('./enterprise/sbc-ai-crm-context-v1.cjs').buildAiCrmContext({
-    detail:(id,actor,tenantId)=>SBC_CUSTOMER_JOURNEY.detail(id,actor,tenantId),
-    customerId,actor:req.user,tenantId:requireRequestTenant(req)
-  })
+  loadCustomerContext:sbcAiLoadCustomerContext
+});
+require('./enterprise/sbc-ai-human-review-routes-v1.cjs').registerSbcAiHumanReviewRoutes(app,{
+  auth,ownerOnly,
+  getRuntimeContext:req=>({reviewStore:sbcAiHumanReviewStore,tenantId:requireRequestTenant(req),readOnly:SBC_RUNTIME_READ_ONLY,writerLeaseReady:sbcWriterLeaseReady}),
+  loadCustomerContext:sbcAiLoadCustomerContext
 });
 
 function sbcMarketSiteTenant(tenantId){
