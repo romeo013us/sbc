@@ -98,7 +98,8 @@ jobs:
           node scripts/v6679-monthly-care-checkouts.test.cjs
           node scripts/v6684-business-briefing.test.cjs
           node scripts/v6504-unattended-notifications-test.js
-          node scripts/v6673-owner-smtp-transport.test.cjs          node scripts/v6687-notification-destination-durability.test.cjs
+          node scripts/v6673-owner-smtp-transport.test.cjs
+          node scripts/v6687-notification-destination-durability.test.cjs
           node scripts/v6688-revenue-proof-notification-layout.test.cjs
           node scripts/v6614-voice-call-log-integrity-test.cjs
           node scripts/v6615-call-log-durable-test.cjs
@@ -197,7 +198,8 @@ jobs:
           node scripts/v66157-hr-ledger-retention.test.cjs
           node scripts/v66149-hr-workstation-ui.test.cjs
           node scripts/v66151-hr-release-parity.test.cjs
-          node scripts/owner-crm-export.test.cjs          python3 scripts/v66131-published-f4-smoke.py --self-test
+          node scripts/owner-crm-export.test.cjs
+          python3 scripts/v66131-published-f4-smoke.py --self-test
           node scripts/v66101-caller-least-privilege.test.cjs
           node scripts/v66102-research-shift-notice.test.cjs
           node scripts/v66105-lorna-operations.test.cjs
@@ -296,7 +298,8 @@ jobs:
           SBC_V66128_ISOLATED_STAGE=YES node scripts/v66128-stage-while-away.cjs --apply
           SBC_V66129_ISOLATED_STAGE=YES node scripts/v66129-stage-owner-checkout-lab.cjs --apply
           SBC_V66115_ISOLATED_STAGE=YES node scripts/v66115-stage-dropzone-launch-truth.cjs --apply
-          SBC_V66117_ISOLATED_STAGE=YES node scripts/v66117-stage-print-desk.cjs --apply          SBC_V66117_ISOLATED_STAGE=YES node scripts/v66117-stage-print-desk-ui.cjs --apply
+          SBC_V66117_ISOLATED_STAGE=YES node scripts/v66117-stage-print-desk.cjs --apply
+          SBC_V66117_ISOLATED_STAGE=YES node scripts/v66117-stage-print-desk-ui.cjs --apply
           node scripts/v66117-stage-print-desk.cjs --verify-staged
           node scripts/v66117-stage-print-desk-ui.cjs --verify-staged
           node scripts/v66117-print-desk.test.cjs --staged
@@ -395,7 +398,8 @@ jobs:
           SBC_MARKET_INTELLIGENCE_EXPECT_STAGED=YES node --test test/sbc-market-intelligence.test.cjs
           SBC_ISOLATED_SNAPSHOT_TENANT_STAGE=YES node scripts/v66-stage-snapshot-tenants.cjs --apply
           SBC_SNAPSHOT_TENANT_EXPECT_STAGED=YES node --test test/sbc-snapshot-tenants.test.cjs test/sbc-market-intelligence.test.cjs
-          node --test test/sbc-preview-to-appointment.test.cjs          SBC_ISOLATED_PREVIEW_STAGE=YES node scripts/v66-stage-preview-to-appointment.cjs --apply
+          node --test test/sbc-preview-to-appointment.test.cjs
+          SBC_ISOLATED_PREVIEW_STAGE=YES node scripts/v66-stage-preview-to-appointment.cjs --apply
           SBC_PREVIEW_EXPECT_STAGED=YES node --test test/sbc-preview-to-appointment.test.cjs test/sbc-prospect-site-factory.test.cjs test/sbc-prospect-site-god-tier-media.test.cjs test/sbc-native-site-god-tier-v2.test.cjs test/sbc-website-production-shortcuts.test.cjs test/sbc-website-production-contrast-script.test.cjs test/v66-owner-ui-css-bundle.test.cjs test/v66-safe-js-bundles.test.cjs test/sbc-website-workorders.test.cjs test/sbc-website-production-routes.test.cjs test/sbc-website-appointments.test.cjs test/sbc-website-demo-creation.test.cjs
           node --test test/sbc-website-sales-board.test.cjs
           SBC_ISOLATED_SALES_BOARD_STAGE=YES node scripts/v66-stage-website-sales-board.cjs --apply
@@ -494,7 +498,8 @@ jobs:
           assert package_info['app_file_count']==len(files)
           assert len(files)==len(set(files)),'Duplicated release member selected'
           assert not any(str(p).endswith('.md') and len(p.parts)==1 and p.name!='README.md' for p in files),\
-              'Historical root docs must not ship in GoDaddy ZIP'          checked=subprocess.run(['node','scripts/v66155-release-hygiene.cjs','--paths-stdin',str(root)],
+              'Historical root docs must not ship in GoDaddy ZIP'
+checked=subprocess.run(['node','scripts/v66155-release-hygiene.cjs','--paths-stdin',str(root)],
              input=json.dumps({'files':[str(f) for f in files],'zipName':'SBC-V66-QUOTE-SAFETY-STAGING.zip'}),
              text=True,capture_output=True)
           assert checked.returncode==0,'SBC release hygiene gate failed: '+checked.stderr[-1500:]
@@ -992,7 +997,8 @@ jobs:
               exit 0
             fi
             test "$disposition" = IDENTICAL
-            echo '[SBC MASTER] PASS: identical signed-off release already published; rerun is idempotent, no push needed'          fi
+            echo '[SBC MASTER] PASS: identical signed-off release already published; rerun is idempotent, no push needed'
+          fi
           bash scripts/advance-verified-preview.sh "$GITHUB_SHA"
           echo "### GoDaddy GitHub Preview candidate" >> "$GITHUB_STEP_SUMMARY"
           echo "Source SHA: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
