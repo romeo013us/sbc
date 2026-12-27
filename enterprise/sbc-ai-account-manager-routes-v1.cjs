@@ -15,6 +15,7 @@ function createHandlers({getRuntimeContext,env=process.env,fetchImpl=global.fetc
    env,fetchImpl,ledger:context.ledger,
    knowledgeBase:createSbcInitialKnowledgeBase(),
    ownerExecutionGate,providerExecutionEnabled:executionEnabled,
+   spendLedgerSchemaVerified:env.SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED==='true',
    maxOutputTokens:Number(env.SBC_AI_MAX_OUTPUT_TOKENS||1200)
   });
  }
@@ -32,6 +33,7 @@ function createHandlers({getRuntimeContext,env=process.env,fetchImpl=global.fetc
   const context=getRuntimeContext()||{};
   if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
   const message=typeof req.body?.message==='string'?req.body.message.trim():'';
+  const requestId=String(req.requestId||require('node:crypto').randomUUID()).slice(0,120);
   if(!message||message.length>4000)return res.status(400).json({ok:false,error:'MESSAGE_REQUIRED_OR_TOO_LONG'});
   const service=createServiceForRequest(req);
   if(!service.enabled)return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_NOT_READY',reason:service.status.reason});
@@ -42,8 +44,8 @@ function createHandlers({getRuntimeContext,env=process.env,fetchImpl=global.fetc
     businessName:typeof req.body?.businessName==='string'?req.body.businessName.slice(0,160):undefined,
     conversationId:typeof req.body?.conversationId==='string'?req.body.conversationId.slice(0,120):undefined,
     conversationHistory:Array.isArray(req.body?.conversationHistory)?req.body.conversationHistory.slice(-20):[],
-    turnId:String(req.requestId||'').slice(0,120)||require('node:crypto').randomUUID(),
-    idempotencyKey:String(req.requestId||'').slice(0,120)||require('node:crypto').randomUUID()
+    turnId:requestId,
+    idempotencyKey:requestId
    });
    res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,...result});
