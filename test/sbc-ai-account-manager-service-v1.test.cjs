@@ -3,7 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {createSbcAiAccountManagerService}=require('../enterprise/sbc-ai-account-manager-service-v1.cjs');
 
-function ledger(){return {reserve(){},commitUsage(){},release(){},freezeReservation(){}};}
+function ledger(){return {async reserve(){return {id:'reservation-1'};},async commitUsage(){return {id:'usage-1'};},async release(){return {released:true};},async freezeReservation(){return {frozen:true};}};}
 function knowledgeBase(){return {retrieve:()=>({facts:[],conflicts:[]})};}
 
 test('service stays disabled without an injected persistent ledger and owner authorization gate',()=>{
