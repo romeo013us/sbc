@@ -76,3 +76,12 @@ test('surfaces knowledge conflicts and never marks conflicting evidence verified
  assert.equal(result.evidence.length,0);
  assert.equal(result.conflicts.length,1);
 });
+
+test('loads a bilingual industry discovery playbook only when the business vertical is supplied',()=>{
+ const result=runtime.getIndustryContext({industryId:'construction'});
+ assert.equal(result.id,'construction');
+ assert.ok(result.discoveryQuestions.en.length>=3);
+ assert.ok(result.discoveryQuestions.es.length>=3);
+ assert.ok(result.operatingRule.includes('Treat pain points as hypotheses'));
+ assert.equal(runtime.getIndustryContext({industryId:'unknown'}),null);
+});
