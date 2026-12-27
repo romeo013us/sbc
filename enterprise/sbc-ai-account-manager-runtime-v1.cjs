@@ -63,7 +63,8 @@ function getIndustryContext(input){
  const playbooks=require('./sbc-ai-industry-playbooks-v1.cjs');
  return playbooks.getIndustryPlaybook(input.industryId);
 }
-\nfunction retrieveKnowledgeForTurn(input){
+
+function retrieveKnowledgeForTurn(input){
  if(!input||!input.knowledgeBase||typeof input.knowledgeBase.retrieve!=='function')throw new TypeError('knowledgeBase.retrieve is required');
  const result=input.knowledgeBase.retrieve({query:input.query||'',domain:input.domain,now:input.now});
  const evidence=result.facts.map(fact=>Object.freeze({
@@ -74,7 +75,8 @@ function getIndustryContext(input){
  }));
  return Object.freeze({evidence:Object.freeze(evidence),conflicts:Object.freeze(result.conflicts),unsupported: evidence.length===0&&result.conflicts.length===0});
 }
-\nfunction buildSpecialistHandoff(input){
+
+function buildSpecialistHandoff(input){
  if(!input||!input.turn||typeof input.turn!=='object')throw new TypeError('turn is required');
  const turn=input.turn;
  if(turn.control!=='normal'||turn.allowSalesContinuation!==true||!turn.specialistId)throw new Error('turn does not permit specialist sales handoff');
