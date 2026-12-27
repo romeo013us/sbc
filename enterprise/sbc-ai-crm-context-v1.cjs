@@ -1,7 +1,7 @@
 'use strict';
 const VERSION='1.0.0';
 const text=(value,max=240)=>typeof value==='string'?value.trim().slice(0,max):'';
-function safeDate(value){const parsed=Date.parse(value);return Number.isFinite(parsed)?new Date(parsed).toISOString():null;}
+function safeDate(value){const parsed=Date.parse(value);return Number.isFinite(parsed)?new Date(parsed).toISOString():null;}\nfunction safeMessage(value){return text(value,1200).replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi,'[email redacted]').replace(/(?:\\+?1[ .-]?)?(?:\\(?\\d{3}\\)?[ .-]?)\\d{3}[ .-]?\\d{4}/g,'[phone redacted]');}
 function buildAiCrmContext({detail,customerId,actor,tenantId,now=()=>Date.now()}={}){
  if(typeof detail!=='function')throw new TypeError('authorized CRM detail reader is required');
  if(customerId===undefined||customerId===null||String(customerId).trim()==='')throw new TypeError('customerId is required');
@@ -12,7 +12,7 @@ function buildAiCrmContext({detail,customerId,actor,tenantId,now=()=>Date.now()}
  const row=source.row;
  const inquiries=(Array.isArray(source.inquiries)?source.inquiries:[]).slice(-5).map(item=>Object.freeze({
   serviceSlug:text(item.serviceSlug,80),packageId:text(item.packageId,80),intent:text(item.intent,40),
-  status:text(item.status,50),message:text(item.message,1200),at:safeDate(item.at),contactVerified:item.contactVerified===true
+  status:text(item.status,50),message:safeMessage(item.message),at:safeDate(item.at),contactVerified:item.contactVerified===true
  }));
  const events=(Array.isArray(source.events)?source.events:[]).slice(-10).map(item=>Object.freeze({
   type:text(item.type,80),at:safeDate(item.at),serviceSlug:text(item.serviceSlug,80),
