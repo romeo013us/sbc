@@ -1,0 +1,40 @@
+CREATE TABLE IF NOT EXISTS sbc_ai_human_reviews (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id BIGINT UNSIGNED NOT NULL,
+  customer_id VARCHAR(128) NOT NULL,
+  idempotency_key VARCHAR(190) NOT NULL,
+  status ENUM('pending','approved','rejected','needs_information','expired') NOT NULL DEFAULT 'pending',
+  task_type VARCHAR(80) NOT NULL,
+  source_ref VARCHAR(190) NOT NULL,
+  title VARCHAR(180) NOT NULL,
+  recommendation TEXT NOT NULL,
+  rationale TEXT NOT NULL,
+  risk ENUM('low','medium','high','critical') NOT NULL DEFAULT 'medium',
+  missing_information JSON NOT NULL,
+  evidence JSON NOT NULL,
+  proposed_plan JSON NOT NULL,
+  decision_note VARCHAR(2000) NULL,
+  decided_by VARCHAR(128) NULL,
+  decided_at DATETIME(3) NULL,
+  expires_at DATETIME(3) NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_sbc_ai_human_review_idempotency (tenant_id, customer_id, idempotency_key),
+  KEY idx_sbc_ai_human_review_queue (tenant_id, customer_id, status, created_at, id),
+  KEY idx_sbc_ai_human_review_expiry (status, expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS sbc_ai_human_review_audit (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  review_id BIGINT UNSIGNED NOT NULL,
+  tenant_id BIGINT UNSIGNED NOT NULL,
+  customer_id VARCHAR(128) NOT NULL,
+  actor_id VARCHAR(128) NOT NULL,
+  event_type VARCHAR(80) NOT NULL,
+  decision_note VARCHAR(2000) NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  KEY idx_sbc_ai_review_audit_scope (tenant_id, customer_id, review_id, created_at, id),
+  KEY idx_sbc_ai_review_audit_review (review_id, created_at, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
