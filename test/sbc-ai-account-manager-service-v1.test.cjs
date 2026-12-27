@@ -132,3 +132,14 @@ test('rejects a reused turn ID with different user content instead of replaying 
  await assert.rejects(()=>service.respond({message:'Different request',channel:'inbound_chat',turnId:'conflict-turn',idempotencyKey:'conflict-turn',actor:{id:'owner-1',role:'owner'},conversationScope:{tenantId:7,customerId:'cust-7',conversationId:'conv-7'}}),error=>error.code==='CONVERSATION_IDEMPOTENCY_CONFLICT');
  assert.equal(providerCalls,0);
 });
+test('fails closed when a saved assistant turn has no matching user turn',async()=>{
+ let providerCalls=0;
+ const conversationStore={enabled:true,async history(){return[{turnId:'orphan-turn',role:'assistant',content:'Orphaned response'}];},async append(){return{status:'stored'};}};
+ const service=createSbcAiAccountManagerService({
+  env:{OPENAI_API_KEY:'test-openai'},ledger:ledger(),knowledgeBase:knowledgeBase(),conversationStore,
+  ownerExecutionGate:async()=>({enabled:true,approved:true}),providerExecutionEnabled:true,spendLedgerSchemaVerified:true,
+  fetchImpl:async()=>{providerCalls++;return{ok:true,status:200,json:async()=>({input_tokens:100})};}
+ });
+ await assert.rejects(()=>service.respond({message:'Retry request',channel:'inbound_chat',turnId:'orphan-turn',idempotencyKey:'orphan-turn',actor:{id:'owner-1',role:'owner'},conversationScope:{tenantId:7,customerId:'cust-7',conversationId:'conv-7'}}),error=>error.code==='CONVERSATION_HISTORY_INTEGRITY_FAILED');
+ assert.equal(providerCalls,0);
+});
