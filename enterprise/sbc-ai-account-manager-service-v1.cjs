@@ -46,7 +46,7 @@ function createSbcAiAccountManagerService(config={}){
   enabled,reason:enabled?null:reason,version:VERSION,
   providers:Object.freeze({openai:providers.openai.enabled,anthropic:providers.anthropic.enabled}),
   selectedModel:enabled?selectedRoute.model:null,selectedProvider:enabled?selectedRoute.provider:null,
-  spendLedger:validLedger(ledger),knowledgeBase:Boolean(knowledgeBase&&typeof knowledgeBase.retrieve==='function'),
+  spendLedger:validLedger(ledger),knowledgeBase:Boolean(knowledgeBase&&typeof knowledgeBase.retrieve==='function'),conversationMemory:conversationStore?.enabled===true,
   ownerApprovalGate:typeof ownerExecutionGate==='function',
   specialistRecommendations:specialistRecommendations.status,
   voice:false,outboundDelivery:false
