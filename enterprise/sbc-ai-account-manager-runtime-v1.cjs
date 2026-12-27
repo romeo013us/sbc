@@ -57,7 +57,13 @@ function requireVerifiedClaim(input){
  return Object.freeze({claim:input.claim.trim(),verified:true,evidenceSources:Object.freeze(evidence.filter(e=>e&&e.verified===true).map(e=>e.source))});
 }
 
-function retrieveKnowledgeForTurn(input){
+
+function getIndustryContext(input){
+ if(!input||typeof input.industryId!=='string'||!input.industryId.trim())throw new TypeError('industryId is required');
+ const playbooks=require('./sbc-ai-industry-playbooks-v1.cjs');
+ return playbooks.getIndustryPlaybook(input.industryId);
+}
+\nfunction retrieveKnowledgeForTurn(input){
  if(!input||!input.knowledgeBase||typeof input.knowledgeBase.retrieve!=='function')throw new TypeError('knowledgeBase.retrieve is required');
  const result=input.knowledgeBase.retrieve({query:input.query||'',domain:input.domain,now:input.now});
  const evidence=result.facts.map(fact=>Object.freeze({
@@ -89,4 +95,4 @@ function retrieveKnowledgeForTurn(input){
   handoffState:missingInputs.length?'needs_context':'ready_for_orchestrator_review'
  });
 }
-module.exports=Object.freeze({VERSION,SYSTEM_POLICY,prepareTurn,requireVerifiedClaim,detectLanguage,retrieveKnowledgeForTurn,buildSpecialistHandoff});
+module.exports=Object.freeze({VERSION,SYSTEM_POLICY,prepareTurn,requireVerifiedClaim,detectLanguage,retrieveKnowledgeForTurn,getIndustryContext,buildSpecialistHandoff});
