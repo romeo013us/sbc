@@ -11,7 +11,7 @@ test('opens and commits a MySQL transaction for ledger operations',async()=>{
  const {pool,state}=poolFixture(),repo=createMysqlSpendLedgerRepository(pool);
  await repo.transaction(async tx=>{const w=await tx.lockWeek('2026-12-21');assert.equal(w.committedUsd,2.5);});
  assert.equal(state.begins,1);assert.equal(state.commits,1);assert.equal(state.rollbacks,0);assert.equal(state.releases,1);
- assert.ok(state.calls.some(x=>x.sql.includes('INSERT IGNORE INTO sbc_ai_spend_weeks')));
+ assert.ok(state.calls.some(x=>x.sql.includes("SET time_zone = '+00:00'")));\n assert.ok(state.calls.some(x=>x.sql.includes('INSERT IGNORE INTO sbc_ai_spend_weeks')));
  assert.ok(state.calls.some(x=>x.sql.includes('FOR UPDATE')));
 });
 test('rolls back and releases connection when a ledger transaction fails',async()=>{
