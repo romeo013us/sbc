@@ -105,7 +105,7 @@ test('prepares a sourced research brief and typed BUSINESS_RESEARCH specialist h
 test('does not mark a research handoff ready when no source observations are supplied',()=>{
  const result=runtime.prepareResearchHandoff({researchInput:{prospect:{businessName:'Miami Tile'},now:'2026-12-27T12:00:00Z'}});
  assert.equal(result.brief.verifiedFacts.length,0);
- assert.equal(result.handoff.handoffState,'ready_for_orchestrator_review');
+ assert.equal(result.handoff.handoffState,'needs_context');
  assert.equal(result.brief.websiteStatus,'not_assessed');
 });
 test('rejects research handoff when prospect identity is missing',()=>{
