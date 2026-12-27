@@ -47,3 +47,21 @@ test('customer opt-out control blocks the specialist workflow',()=>{
  assert.equal(result.status,'blocked');
  assert.equal(result.plan.state,'blocked');
 });
+
+test('reads a bounded tenant-scoped automation queue and creates plans only',async()=>{
+ const row=event(7,'lead.stale','customer-queue-1');
+ let queryArgs=null;
+ const pool={async query(sql,args){queryArgs={sql,args};return[[row]];}};
+ const plans=await bridge.planPendingAutomationBatch(pool,7,{canRead:()=>true,limit:50});
+ assert.equal(queryArgs.args[0],7);
+ assert.equal(queryArgs.args[1],20);
+ assert.equal(plans.length,1);
+ assert.equal(plans[0].status,'planned');
+ assert.equal(plans[0].executionEnabled,false);
+});
+test('automation queue planner fails closed without a read gate and never reads another tenant',async()=>{
+ let reads=0;
+ const pool={async query(){reads++;return[[]];}};
+ await assert.rejects(()=>bridge.planPendingAutomationBatch(pool,7,{canRead:()=>false}),/READ_GATE_CLOSED/);
+ assert.equal(reads,0);
+});
