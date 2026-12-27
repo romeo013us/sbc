@@ -1,6 +1,6 @@
 'use strict';
 const {createSbcAiAccountManagerService}=require('./sbc-ai-account-manager-service-v1.cjs');
-const {createSbcInitialKnowledgeBase}=require('./sbc-ai-knowledge-base-v1.cjs');
+const {createInitialKnowledgeBase}=require('./sbc-ai-knowledge-base-v1.cjs');
 const VERSION='1.0.0';
 function createHandlers({getRuntimeContext,env=process.env,fetchImpl=global.fetch}={}){
  if(typeof getRuntimeContext!=='function')throw new TypeError('getRuntimeContext is required');
@@ -13,7 +13,7 @@ function createHandlers({getRuntimeContext,env=process.env,fetchImpl=global.fetc
   });
   return createSbcAiAccountManagerService({
    env,fetchImpl,ledger:context.ledger,
-   knowledgeBase:createSbcInitialKnowledgeBase(),
+   knowledgeBase:createInitialKnowledgeBase(),
    ownerExecutionGate,providerExecutionEnabled:executionEnabled,
    spendLedgerSchemaVerified:env.SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED==='true',
    maxOutputTokens:Number(env.SBC_AI_MAX_OUTPUT_TOKENS||1200)
@@ -58,7 +58,7 @@ function createHandlers({getRuntimeContext,env=process.env,fetchImpl=global.fetc
    const result=await service.respond({
     message,channel:'inbound_chat',
     preferredLanguage:['en','es'].includes(req.body?.preferredLanguage)?req.body.preferredLanguage:undefined,
-    businessName:typeof req.body?.businessName==='string'?req.body.businessName.slice(0,160):undefined,
+    businessName:typeof req.body?.businessName==='string'?req.body.businessName.slice(0,160):undefined,\n    industryId:['construction','restaurant','barber-salon','cleaning','real-estate'].includes(req.body?.industryId)?req.body.industryId:undefined,
     conversationId:typeof req.body?.conversationId==='string'?req.body.conversationId.slice(0,120):undefined,
     conversationHistory:Array.isArray(req.body?.conversationHistory)?req.body.conversationHistory.slice(-20):[],
     turnId:requestId,
