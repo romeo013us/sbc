@@ -65,6 +65,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
   }
  }
  async function confirmCustomerNeeds(req,res){
+  if(req.user?.role!=='owner')return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
   const context=getRuntimeContext()||{};
   if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
   const store=context.customerNeedEvidenceStore;
