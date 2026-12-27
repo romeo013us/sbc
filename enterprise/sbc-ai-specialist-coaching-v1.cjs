@@ -110,7 +110,8 @@ function buildCoachingPlan(input={}){
    executionEnabled:false,customerFacingPromptChangeAuthorized:false
   }));
  }
- assignments.sort((a,b)=>({critical:0,high:1,elevated:2,focused:3}[a.severity]-({critical:0,high:1,elevated:2,focused:3}[b.severity])||a.stage-b.stage||a.dimension.localeCompare(b.dimension));
+ const severityOrder={critical:0,high:1,elevated:2,focused:3};
+ assignments.sort((a,b)=>severityOrder[a.severity]-severityOrder[b.severity]||a.stage-b.stage||a.dimension.localeCompare(b.dimension));
  return Object.freeze({
   version:VERSION,reviewCount:approved.length,receivedReviewCount:reviews.length,
   assignmentCount:assignments.length,insufficientSampleCount,
