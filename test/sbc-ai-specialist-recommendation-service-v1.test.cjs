@@ -1,0 +1,113 @@
+'use strict';
+
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const serviceFactory=require('../enterprise/sbc-ai-specialist-recommendation-service-v1.cjs');
+const {createSbcInitialKnowledgeBase}=require('../enterprise/sbc-ai-knowledge-base-v1.cjs');
+
+const candidate={
+ status:'ready_for_human_review',
+ customerSituation:'The business owner confirmed a need for a simple web presence.',
+ diagnosis:'A single-page web presence may fit the confirmed need.',
+ evidenceRefs:['crm-need-1'],
+ options:[{offerId:'starter',fitRationale:'The customer confirmed a single-page web presence; confirm scope before presenting the offer.'}],
+ alternatives:['Continue with existing social profiles while evaluating the website need.'],
+ likelyObjections:['The customer may ask about ongoing costs.'],
+ risks:[],
+ missingInformation:[],
+ confidence:'medium',
+ suggestedNextStep:'Confirm page content, domain status, and launch timing.'
+};
+function fakeLedger(){
+ const calls={reserve:0,commit:0,release:0,freeze:0};
+ return {calls,
+  async reserve(){calls.reserve++;return{id:'reservation-1'};},
+  async commitUsage(){calls.commit++;return{id:'usage-1'};},
+  async release(){calls.release++;},
+  async freezeReservation(){calls.freeze++;}
+ };
+}
+function fakeFetch(output){
+ const calls=[];
+ const fetchImpl=async(url,options)=>{
+  calls.push({url,body:JSON.parse(options.body)});
+  if(url.endsWith('/input_tokens'))return{ok:true,json:async()=>({input_tokens:120})};
+  return{ok:true,json:async()=>({id:'response-1',usage:{input_tokens:120,output_tokens:180},output:[{content:[{type:'output_text',text:output}]}]})};
+ };
+ fetchImpl.calls=calls;return fetchImpl;
+}
+function baseConfig(overrides={}){
+ const ledger=fakeLedger(),fetchImpl=fakeFetch(JSON.stringify(candidate)),submissions=[];
+ const reviewStore={enabled:true,async submit(value){submissions.push(value);return{reviewId:'501',reviewStatus:'pending'};}};
+ return {
+  config:{
+   enabled:true,providerExecutionEnabled:true,spendLedgerSchemaVerified:true,
+   env:{OPENAI_API_KEY:'test-key',SBC_AI_PREFERRED_MODEL:'gpt-6.1-terra'},
+   ledger,fetchImpl,knowledgeBase:createSbcInitialKnowledgeBase({verifiedAt:'2026-12-27T12:00:00Z'}),
+   reviewStore,ownerExecutionGate:async()=>({enabled:true,approved:true}),
+   authorizeScope:async()=>true,maxOutputTokens:700,...overrides
+  },ledger,fetchImpl,submissions
+ };
+}
+const input={
+ tenantId:7,customerId:'customer-7',actor:{id:'owner-1',role:'owner'},
+ idempotencyKey:'lead-7-discovery-1',sourceRef:'crm-lead-7',
+ taskType:'solution_consulting',language:'en',
+ confirmedNeeds:['single_page_web_presence'],
+ evidence:[{id:'crm-need-1',kind:'customer_confirmed_need',summary:'Customer confirmed a single-page web presence is needed. Contact jane@example.com at 305-555-0199.',source:'verified CRM discovery note',verified:true}]
+};
+
+test('service is disabled by default and performs no provider or review work',async()=>{
+ const {config,fetchImpl,submissions}=baseConfig({enabled:false});
+ const service=serviceFactory.createSbcAiSpecialistRecommendationService(config);
+ const result=await service.generateAndQueue(input);
+ assert.equal(service.enabled,false);
+ assert.equal(result.status,'blocked');
+ assert.equal(fetchImpl.calls.length,0);
+ assert.equal(submissions.length,0);
+});
+
+test('owner-approved model result is token-preflighted, charged to shared ledger, validated, and queued',async()=>{
+ const {config,ledger,fetchImpl,submissions}=baseConfig();
+ const service=serviceFactory.createSbcAiSpecialistRecommendationService(config);
+ const result=await service.generateAndQueue(input);
+ assert.equal(service.enabled,true);
+ assert.equal(result.status,'queued_for_human_review');
+ assert.equal(result.reviewId,'501');
+ assert.equal(result.model,'gpt-6.1-terra');
+ assert.equal(result.executionEnabled,false);
+ assert.equal(result.externalActionsAuthorized,false);
+ assert.equal(ledger.calls.reserve,1);
+ assert.equal(ledger.calls.commit,1);
+ assert.equal(ledger.calls.freeze,0);
+ assert.equal(fetchImpl.calls.length,2);
+ assert.match(fetchImpl.calls[0].url,/input_tokens$/);
+ assert.equal(submissions.length,1);
+ assert.equal(submissions[0].proposedPlan.recommendation.options[0].price,199);
+ assert.doesNotMatch(fetchImpl.calls[1].body.input[0].content,/jane@example\.com|305-555-0199/);
+});
+
+test('scope denial stops before model execution and review submission',async()=>{
+ const {config,fetchImpl,submissions}=baseConfig({authorizeScope:async()=>false});
+ const service=serviceFactory.createSbcAiSpecialistRecommendationService(config);
+ await assert.rejects(()=>service.generateAndQueue(input),error=>error.code==='AI_RECOMMENDATION_SCOPE_DENIED');
+ assert.equal(fetchImpl.calls.length,0);
+ assert.equal(submissions.length,0);
+});
+
+test('unsupported model recommendation is charged but never enters human review',async()=>{
+ const bad={...candidate,options:[{offerId:'website-growth',fitRationale:'Assumed better.'}]};
+ const {config,ledger,submissions}=baseConfig({fetchImpl:fakeFetch(JSON.stringify(bad))});
+ const service=serviceFactory.createSbcAiSpecialistRecommendationService(config);
+ await assert.rejects(()=>service.generateAndQueue(input),error=>error.code==='AI_OFFER_NOT_SUPPORTED');
+ assert.equal(ledger.calls.reserve,1);
+ assert.equal(ledger.calls.commit,1);
+ assert.equal(submissions.length,0);
+});
+
+test('invalid model JSON is rejected and not queued',async()=>{
+ const {config,submissions}=baseConfig({fetchImpl:fakeFetch('Here is the recommendation.')});
+ const service=serviceFactory.createSbcAiSpecialistRecommendationService(config);
+ await assert.rejects(()=>service.generateAndQueue(input),error=>error.code==='AI_RECOMMENDATION_OUTPUT_INVALID');
+ assert.equal(submissions.length,0);
+});
