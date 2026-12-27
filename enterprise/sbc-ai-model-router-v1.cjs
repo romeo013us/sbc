@@ -45,7 +45,7 @@ function checkBudget(input){
  if(typeof spent!=='number'||!Number.isFinite(spent)||spent<0||typeof estimate!=='number'||!Number.isFinite(estimate)||estimate<0)throw new TypeError('spend values must be finite non-negative numbers');
  const remaining=Number(Math.max(0,BUDGET.weeklyUsdCap-spent).toFixed(8));
  const projected=Number((spent+estimate).toFixed(8));
- return Object.freeze({allowed:spent<BUDGET.weeklyUsdCap&&projected<=BUDGET.weeklyUsdCap,weeklyCapUsd:BUDGET.weeklyUsdCap,spentUsd:spent,estimatedUsd:estimate,projectedUsd:projected,remainingUsd:remaining,stopAtCap:BUDGET.stopAtCap});
+ return Object.freeze({allowed:spent<BUDGET.weeklyUsdCap&&projected<=BUDGET.weeklyUsdCap,authoritative:false,weeklyCapUsd:BUDGET.weeklyUsdCap,spentUsd:spent,estimatedUsd:estimate,projectedUsd:projected,remainingUsd:remaining,stopAtCap:BUDGET.stopAtCap,note:'Estimate only. Provider execution must use executeRoutedTask with the persistent shared spend ledger.'});
 }
 async function executeRoutedTask(input){
  if(!input||typeof input!=='object')throw new TypeError('routed task input is required');
