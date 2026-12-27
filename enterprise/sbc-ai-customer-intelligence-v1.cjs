@@ -82,8 +82,13 @@ function buildResearchBrief(input){
  });
 }
 function createResearchAdapter(config={}){
- const enabled=config.enabled===true&&config.approved===true&&config.provider&&typeof config.provider==='object';
+ const provider=config.provider;
+ const enabled=config.enabled===true&&config.approved===true&&provider&&typeof provider.search==='function';
  if(!enabled)return Object.freeze({enabled:false,provider:null,execute:undefined});
- return Object.freeze({enabled:true,provider:config.provider,execute:undefined});
+ return Object.freeze({enabled:true,provider,execute:async input=>{
+  const result=await provider.search(input);
+  if(!result||typeof result!=='object')throw new TypeError('research provider returned an invalid result');
+  return buildResearchBrief({...input,observations:Array.isArray(result.observations)?result.observations:[],hypotheses:Array.isArray(result.hypotheses)?result.hypotheses:[],websiteCheck:result.websiteCheck||input.websiteCheck});
+ }});
 }
 module.exports=Object.freeze({VERSION,DEFAULT_FRESHNESS_DAYS,normalizeProspect,buildResearchBrief,createResearchAdapter,validatePublicUrl});
