@@ -18,7 +18,9 @@ test('rejects missing business identity',()=>{
  assert.throws(()=>research.normalizeProspect({location:'Miami'}),/businessName is required/);
 });
 test('accepts only valid public http(s) source URLs',()=>{
- assert.throws(()=>research.buildResearchBrief({prospect:{businessName:'Miami Tile'},observations:[{claim:'Has website',url:'javascript:alert(1)',observedAt:'2026-12-27T12:00:00Z',sourceType:'website',identityMatch:'high'}]}),/valid public http/);
+ const brief=research.buildResearchBrief({prospect:{businessName:'Miami Tile'},observations:[{claim:'Has website',url:'javascript:alert(1)',observedAt:'2026-12-27T12:00:00Z',sourceType:'website',identityMatch:'high'}]});
+ assert.equal(brief.verifiedFacts.length,0);
+ assert.equal(brief.excludedObservations[0].reason,'invalid_source_url');
 });
 test('does not turn an unverified or weak identity match into a business fact',()=>{
  const brief=research.buildResearchBrief({prospect:{businessName:'Miami Tile'},observations:[{claim:'Offers tile installation',url:'https://example.com/about',observedAt:'2026-12-27T12:00:00Z',sourceType:'website',identityMatch:'low'}]});
