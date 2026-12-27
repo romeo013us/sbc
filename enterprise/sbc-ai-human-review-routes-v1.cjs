@@ -3,7 +3,7 @@ const VERSION='1.0.0';
 function createHandlers({getRuntimeContext,loadCustomerContext}={}){
  if(typeof getRuntimeContext!=='function')throw new TypeError('getRuntimeContext is required');
  async function verifiedScope(req,res){
-  const context=getRuntimeContext()||{};
+  const context=getRuntimeContext(req)||{};
   if(context.readOnly===true||context.writerLeaseReady!==true)return{error:res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'})};
   if(!context.reviewStore||context.reviewStore.enabled!==true)return{error:res.status(503).json({ok:false,error:'HUMAN_REVIEW_CENTER_DISABLED'})};
   const raw=typeof req.query?.customerId==='string'?req.query.customerId:req.body?.customerId;
@@ -17,7 +17,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext}={}){
   return{context,crm};
  }
  async function status(req,res){
-  const context=getRuntimeContext()||{};
+  const context=getRuntimeContext(req)||{};
   const enabled=context.reviewStore?.enabled===true&&context.readOnly!==true&&context.writerLeaseReady===true;
   res.setHeader('Cache-Control','no-store');
   return res.json({ok:true,version:VERSION,enabled,decisionsRequireOwner:true,approvalExecutesActions:false,customerScopeRequired:true});
