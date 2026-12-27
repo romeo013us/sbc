@@ -71,7 +71,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
     crmContext,
     industryId:['construction','restaurant','barber-salon','cleaning','real-estate'].includes(req.body?.industryId)?req.body.industryId:undefined,
     conversationId:typeof req.body?.conversationId==='string'?req.body.conversationId.slice(0,120):undefined,
-    conversationHistory:Array.isArray(req.body?.conversationHistory)?req.body.conversationHistory.slice(-20):[],
+    conversationHistory:[],
     turnId:requestId,
     idempotencyKey:requestId
    });
