@@ -54,3 +54,11 @@ test('route registration attaches authentication and owner authorization to all 
  assert.equal(routes[1][1],'/api/ai/account-manager/shadow');assert.equal(routes[1][2],auth);assert.equal(routes[1][3],ownerOnly);
  assert.equal(routes[2][1],'/api/ai/account-manager/benchmark');assert.equal(routes[2][2],auth);assert.equal(routes[2][3],ownerOnly);
 });
+
+test('shadow route loads CRM context only through the injected server-side reader',async()=>{
+ let lookup=null;
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,ledger:makeLedger()}),loadCustomerContext:(req,id)=>{lookup={actor:req.user,tenantId:req.tenantId,id};return{businessName:'Miami Roofing Co',contactDetailsIncluded:false,writeAuthorized:false,outboundAuthorized:false};},env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true'},fetchImpl:async(url)=>url.endsWith('/input_tokens')?({ok:true,status:200,json:async()=>({input_tokens:10})}):({ok:true,status:200,json:async()=>({id:'resp-crm',output_text:'Welcome back.',usage:{input_tokens:10,output_tokens:12}})})});
+ const req={user:{id:'owner-1',role:'owner'},tenantId:7,body:{message:'What did we discuss?',customerId:'cust-1',approveModelExecution:true},requestId:'crm-1'};
+ const res=makeRes();await h.shadow(req,res);
+ assert.equal(res.statusCode,200);assert.deepEqual(lookup,{actor:req.user,tenantId:7,id:'cust-1'});
+});
