@@ -1,0 +1,41 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {createHandlers,registerSbcAiAccountManagerRoutes}=require('../enterprise/sbc-ai-account-manager-routes-v1.cjs');
+function makeRes(){return {statusCode:200,headers:{},body:null,status(code){this.statusCode=code;return this;},setHeader(k,v){this.headers[k]=v;},json(body){this.body=body;return this;}};}
+function makeLedger(){return {async reserve(){return{id:'r-1'};},async commitUsage(){return{id:'e-1'};},async release(){return{};},async freezeReservation(){return{};}};}
+
+test('status fails closed when runtime is preview or writer lease is unavailable',()=>{
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:true,writerLeaseReady:false}),env:{}});
+ const res=makeRes();h.status({user:{role:'owner'}},res);
+ assert.equal(res.statusCode,503);assert.equal(res.body.reason,'read_only_runtime');
+});
+
+test('status never reveals credentials and reports provider readiness only',()=>{
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,ledger:makeLedger()}),env:{OPENAI_API_KEY:'secret',SBC_AI_PROVIDER_EXECUTION_ENABLED:'false'}});
+ const res=makeRes();h.status({user:{role:'owner'},body:{}},res);
+ assert.equal(res.statusCode,200);assert.equal(res.body.enabled,false);assert.equal(res.body.reason,'provider_execution_not_explicitly_enabled');
+ assert.equal(JSON.stringify(res.body).includes('secret'),false);
+});
+
+test('shadow endpoint requires explicit owner approval before any provider request',async()=>{
+ let calls=0;
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,ledger:makeLedger()}),env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true'},fetchImpl:async()=>{calls++;return{ok:true,status:200,json:async()=>({input_tokens:10})};}});
+ const res=makeRes();await h.shadow({user:{role:'owner'},body:{message:'Hello',approveModelExecution:false},requestId:'req-1'},res);
+ assert.equal(res.statusCode,403);assert.equal(calls,0);
+});
+
+test('owner-approved shadow endpoint generates a response but never sends it to a customer',async()=>{
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,ledger:makeLedger()}),env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true'},fetchImpl:async(url)=>url.endsWith('/input_tokens')?({ok:true,status:200,json:async()=>({input_tokens:10})}):({ok:true,status:200,json:async()=>({id:'resp-1',output_text:'How can we help your business?',usage:{input_tokens:10,output_tokens:12}})})});
+ const res=makeRes();await h.shadow({user:{role:'owner'},body:{message:'Hello',approveModelExecution:true,preferredLanguage:'en'},requestId:'req-2'},res);
+ assert.equal(res.statusCode,200);assert.equal(res.body.status,'shadow_only');assert.equal(res.body.deliveryAuthorized,false);
+ assert.equal(res.body.response,'How can we help your business?');
+});
+
+test('route registration attaches authentication and owner authorization to both endpoints',()=>{
+ const routes=[];const app={get:(...args)=>routes.push(['GET',...args]),post:(...args)=>routes.push(['POST',...args])};
+ const auth=()=>{},ownerOnly=()=>{};
+ registerSbcAiAccountManagerRoutes(app,{auth,ownerOnly,getRuntimeContext:()=>({})});
+ assert.equal(routes.length,2);assert.equal(routes[0][1],'/api/ai/account-manager/status');assert.equal(routes[0][2],auth);assert.equal(routes[0][3],ownerOnly);
+ assert.equal(routes[1][1],'/api/ai/account-manager/shadow');assert.equal(routes[1][2],auth);assert.equal(routes[1][3],ownerOnly);
+});
