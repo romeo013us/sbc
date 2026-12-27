@@ -111,3 +111,9 @@ test('does not mark a research handoff ready when no source observations are sup
 test('rejects research handoff when prospect identity is missing',()=>{
  assert.throws(()=>runtime.prepareResearchHandoff({researchInput:{prospect:{location:'Miami'}}}),/businessName is required/);
 });
+
+test('stops on a wrong-party response before any model call',async()=>{
+ const turn=runtime.prepareTurn({message:"You have the wrong person. I don't own that business.",channel:'inbound_chat'});
+ assert.equal(turn.control,'wrong_party_stop');
+ assert.equal(turn.allowSalesContinuation,false);
+});
