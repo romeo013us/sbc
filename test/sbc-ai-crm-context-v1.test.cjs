@@ -3,7 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {buildAiCrmContext}=require('../enterprise/sbc-ai-crm-context-v1.cjs');
 const actor={id:'owner-1',role:'owner',tenantId:7};
-function detailFixture(){return {ok:true,row:{customerId:'cust-9',businessName:'Miami Roofing Co',serviceSlug:'website-design',packageId:'website-custom',intent:'quote',pendingInquiries:2,paidOrders:1,openOrders:1,nextAction:'Verify inquiry and respond',contactSuppressed:false,updatedAt:'2026-12-27T10:00:00Z'},inquiries:[{serviceSlug:'website-design',packageId:'website-custom',intent:'quote',status:'Needs review',message:'We need a better website and more roofing leads.',at:'2026-12-26T10:00:00Z',contactVerified:false}],events:[{type:'inquiry_received',at:'2026-12-26T10:00:00Z'}],orders:[{product:'Business Custom',price:499,paymentVerified:false,status:'Quote pending'}],appointments:[{title:'Discovery call',startAt:'2026-12-28T15:00:00Z',status:'Scheduled'}]};}
+function detailFixture(){return {ok:true,account:{customerId:'cust-9',businessName:'Miami Roofing Co',serviceSlug:'website-design',packageId:'website-custom',intent:'quote',pendingInquiries:2,paidOrders:1,openOrders:1,nextAction:'Verify inquiry and respond',contactSuppressed:false,updatedAt:'2026-12-27T10:00:00Z'},inquiries:[{serviceSlug:'website-design',packageId:'website-custom',intent:'quote',status:'Needs review',message:'We need a better website and more roofing leads.',at:'2026-12-26T10:00:00Z',contactVerified:false}],events:[{type:'inquiry_received',at:'2026-12-26T10:00:00Z'}],orders:[{product:'Business Custom',price:499,paymentVerified:false,status:'Quote pending'}],appointments:[{title:'Discovery call',startAt:'2026-12-28T15:00:00Z',status:'Scheduled'}]};}
 test('projects authorized CRM history into bounded AI context without contact PII',()=>{
  const context=buildAiCrmContext({detail:()=>detailFixture(),customerId:'cust-9',actor,tenantId:7,now:()=>Date.parse('2026-12-27T12:00:00Z')});
  assert.equal(context.businessName,'Miami Roofing Co');assert.equal(context.inquiries[0].message,'We need a better website and more roofing leads.');
@@ -22,4 +22,10 @@ test('bounds history and sanitizes malformed timestamps',()=>{
  const source=detailFixture();source.inquiries=Array.from({length:20},(_,i)=>({message:'m'+i,at:'not-a-date'}));
  const context=buildAiCrmContext({detail:()=>source,customerId:'cust-9',actor,tenantId:7});
  assert.equal(context.inquiries.length,5);assert.equal(context.inquiries[0].message,'m15');assert.equal(context.inquiries[0].at,null);
+});
+
+test('redacts email addresses and phone numbers from customer-entered inquiry text',()=>{
+ const source=detailFixture();source.inquiries[0].message='Call me at 305-555-0199 or owner@example.com';
+ const context=buildAiCrmContext({detail:()=>source,customerId:'cust-9',actor,tenantId:7});
+ assert.equal(context.inquiries[0].message,'Call me at [phone redacted] or [email redacted]');
 });
