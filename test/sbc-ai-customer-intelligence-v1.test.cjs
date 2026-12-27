@@ -100,17 +100,36 @@ test('fails closed when an approved provider search function is absent',()=>{
  assert.equal(adapter.execute,undefined);
 });
 
-test('blocks a paid research provider when the weekly cap would be exceeded',async()=>{
+
+function ledgerStub({rejectReserve=false}={}){
+ const calls=[];
+ return {calls,async reserve(input){calls.push({type:'reserve',input});if(rejectReserve)throw Object.assign(Error('Weekly AI spend cap would be exceeded'),{code:'SBC_AI_BUDGET_EXCEEDED'});return{id:'reservation-1'};},async commitUsage(input){calls.push({type:'commit',input});return{status:'committed'};},async release(input){calls.push({type:'release',input});return{status:'released'};}};
+}
+test('blocks a paid research provider when shared ledger refuses reservation',async()=>{
+ let called=false;const spendLedger=ledgerStub({rejectReserve:true});
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',estimatedMaxCostUsd:1,spendLedger,provider:{search:async()=>{called=true;return{observations:[]};}}});
+ await assert.rejects(()=>adapter.execute({prospect:{businessName:'Miami Tile'},idempotencyKey:'research-1',now:'2026-12-27T12:00:00Z'}),{code:'SBC_AI_BUDGET_EXCEEDED'});
+ assert.equal(called,false);
+});
+test('requires durable shared ledger and maximum charge before paid research',async()=>{
  const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',estimatedMaxCostUsd:1,provider:{search:async()=>({observations:[]})}});
- await assert.rejects(()=>adapter.execute({prospect:{businessName:'Miami Tile'},weekToDateUsd:99.50}),/weekly AI spend cap/);
+ await assert.rejects(()=>adapter.execute({prospect:{businessName:'Miami Tile'},idempotencyKey:'research-1'}),/persistent shared spend ledger/);
+ const withLedger=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',spendLedger:ledgerStub(),provider:{search:async()=>({observations:[]})}});
+ await assert.rejects(()=>withLedger.execute({prospect:{businessName:'Miami Tile'},idempotencyKey:'research-1'}),/estimatedMaxCostUsd/);
 });
-test('requires explicit spend estimate and week-to-date spend for paid research',async()=>{
- const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',provider:{search:async()=>({observations:[]})}});
- await assert.rejects(()=>adapter.execute({prospect:{businessName:'Miami Tile'},weekToDateUsd:0}),/paid provider requires estimatedMaxCostUsd/);
-});
-test('permits a paid research call only when its maximum estimate fits the weekly cap',async()=>{
- const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',estimatedMaxCostUsd:0.25,provider:{search:async()=>({observations:[],costUsd:0.20})}});
- const brief=await adapter.execute({prospect:{businessName:'Miami Tile'},weekToDateUsd:50,now:'2026-12-27T12:00:00Z'});
+test('reserves and reconciles paid research usage through shared ledger',async()=>{
+ const spendLedger=ledgerStub();
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',estimatedMaxCostUsd:0.25,spendLedger,provider:{search:async()=>({observations:[],costUsd:0.20,providerEventId:'event-1'})}});
+ const brief=await adapter.execute({prospect:{businessName:'Miami Tile'},idempotencyKey:'research-1',now:'2026-12-27T12:00:00Z'});
  assert.equal(brief.providerUsage.costUsd,0.20);
  assert.equal(brief.providerUsage.authorized,true);
+ assert.deepEqual(spendLedger.calls.map(x=>x.type),['reserve','commit']);
+ assert.equal(spendLedger.calls[0].input.maxChargeUsd,0.25);
+ assert.equal(spendLedger.calls[1].input.actualCostUsd,0.20);
+});
+test('releases paid research reservation when provider call fails',async()=>{
+ const spendLedger=ledgerStub();
+ const adapter=research.createResearchAdapter({enabled:true,approved:true,costType:'paid',estimatedMaxCostUsd:0.25,spendLedger,provider:{search:async()=>{throw Error('provider unavailable');}}});
+ await assert.rejects(()=>adapter.execute({prospect:{businessName:'Miami Tile'},idempotencyKey:'research-1'}),/provider unavailable/);
+ assert.deepEqual(spendLedger.calls.map(x=>x.type),['reserve','release']);
 });
