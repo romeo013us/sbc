@@ -49,12 +49,13 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
   const idempotencyKey=typeof req.body?.idempotencyKey==='string'?req.body.idempotencyKey.trim():'';
   const taskType=typeof req.body?.taskType==='string'?req.body.taskType:'solution_consulting';
   if(!customerId||customerId.length>100||!sourceRef||sourceRef.length>190||!idempotencyKey||idempotencyKey.length>120)return res.status(400).json({ok:false,error:'CUSTOMER_SOURCE_AND_IDEMPOTENCY_REQUIRED'});
-  if(!Number.isSafeInteger(Number(context.tenantId))||Number(context.tenantId)<1)return res.status(403).json({ok:false,error:'VERIFIED_TENANT_CONTEXT_REQUIRED'});
+  const tenantId=Number(req.tenantId);
+  if(!Number.isSafeInteger(tenantId)||tenantId<1)return res.status(403).json({ok:false,error:'VERIFIED_TENANT_CONTEXT_REQUIRED'});
   const service=createServiceForRequest(req);
   if(!service.enabled)return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_NOT_READY',reason:service.status.reason});
   if(!service.status.specialistRecommendations?.enabled)return res.status(503).json({ok:false,error:'AI_SPECIALIST_RECOMMENDATIONS_NOT_READY',reason:service.status.specialistRecommendations?.reason||'not_configured'});
   try{
-   const result=await service.recommendSpecialists({tenantId:Number(context.tenantId),customerId,actor:req.user,sourceRef,idempotencyKey,taskType,language:req.body?.preferredLanguage==='es'?'es':'en'});
+   const result=await service.recommendSpecialists({tenantId,customerId,actor:req.user,sourceRef,idempotencyKey,taskType,language:req.body?.preferredLanguage==='es'?'es':'en'});
    res.setHeader('Cache-Control','no-store');
    return res.json({ok:true,...result});
   }catch(error){
