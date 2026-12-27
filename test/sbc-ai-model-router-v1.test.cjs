@@ -13,9 +13,9 @@ test('reports provider independence and keeps paid execution disabled by default
 
 test('routes model calls through the shared spend ledger before provider execution',async()=>{
  const calls=[];const ledger={async reserve(x){calls.push('reserve');return{id:'r'};},async commitUsage(x){calls.push('commit');return{id:'evt'};},async release(x){calls.push('release');},async freezeReservation(x){calls.push('freeze');}};
- const providers={openai:{async execute(input){calls.push('provider');return{output:{text:'hello'},actualCostUsd:0.01,providerEventId:'evt-1'};}}};
+ const providers={openai:{async preflight(){calls.push('preflight');return{maxChargeUsd:0.10};},async execute(input){calls.push('provider');return{output:{text:'hello'},actualCostUsd:0.01,providerEventId:'evt-1'};}}};
  const result=await router.executeRoutedTask({taskType:'account_manager_conversation',providers,ledger,executionGate:async()=>({enabled:true,approved:true}),idempotencyKey:'conversation-1',maxChargeUsd:0.10,request:{messages:[]}});
- assert.equal(result.route.model,'gpt-6.1-terra');assert.equal(result.output.text,'hello');assert.deepEqual(calls,['reserve','provider','commit']);
+ assert.equal(result.route.model,'gpt-6.1-terra');assert.equal(result.output.text,'hello');assert.deepEqual(calls,['preflight','reserve','provider','commit']);
 });
 test('blocks model calls when the persistent shared ledger is unavailable',async()=>{
  let called=false;const providers={openai:{async execute(){called=true;return{output:'x',actualCostUsd:0,providerEventId:'e'};}}};
