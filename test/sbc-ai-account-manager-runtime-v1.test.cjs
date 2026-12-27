@@ -93,3 +93,21 @@ test('exposes evidence-gated consultative SBC solution matching through the Acco
  assert.equal(result.recommendations[0].checkoutAuthorized,false);
  assert.equal(runtime.matchSolutions({confirmedNeeds:[]}).status,'needs_discovery');
 });
+
+
+test('prepares a sourced research brief and typed BUSINESS_RESEARCH specialist handoff',()=>{
+ const result=runtime.prepareResearchHandoff({correlationId:'research-1',researchInput:{prospect:{businessName:'Miami Tile',industry:'construction'},now:'2026-12-27T12:00:00Z',observations:[{claim:'Lists tile installation services',url:'https://miamitile.example/services',observedAt:'2026-12-27T11:00:00Z',sourceType:'website',identityMatch:'high'}]}});
+ assert.equal(result.brief.verifiedFacts.length,1);
+ assert.equal(result.handoff.specialist.id,'BUSINESS_RESEARCH');
+ assert.equal(result.handoff.handoffState,'ready_for_orchestrator_review');
+ assert.equal(result.handoff.executionEnabled,false);
+});
+test('does not mark a research handoff ready when no source observations are supplied',()=>{
+ const result=runtime.prepareResearchHandoff({researchInput:{prospect:{businessName:'Miami Tile'},now:'2026-12-27T12:00:00Z'}});
+ assert.equal(result.brief.verifiedFacts.length,0);
+ assert.equal(result.handoff.handoffState,'ready_for_orchestrator_review');
+ assert.equal(result.brief.websiteStatus,'not_assessed');
+});
+test('rejects research handoff when prospect identity is missing',()=>{
+ assert.throws(()=>runtime.prepareResearchHandoff({researchInput:{prospect:{location:'Miami'}}}),/businessName is required/);
+});
