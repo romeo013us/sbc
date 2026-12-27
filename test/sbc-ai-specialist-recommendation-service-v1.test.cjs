@@ -111,3 +111,10 @@ test('invalid model JSON is rejected and not queued',async()=>{
  await assert.rejects(()=>service.generateAndQueue(input),error=>error.code==='AI_RECOMMENDATION_OUTPUT_INVALID');
  assert.equal(submissions.length,0);
 });
+
+test('sanitizes sensitive evidence fields and rejects identifiers that could contain personal data',()=>{
+ const safe=serviceFactory.sanitizeEvidence([{id:'crm:fact-1',kind:'profile',summary:'Contact jane@example.com at 305-555-0199.',source:'https://example.com/business?email=jane@example.com&token=secret',verified:true}]);
+ assert.doesNotMatch(safe[0].summary,/jane@example\.com|305-555-0199/);
+ assert.equal(safe[0].source,'https://example.com/business');
+ assert.throws(()=>serviceFactory.sanitizeEvidence([{id:'jane@example.com',kind:'profile',summary:'Fact',source:'CRM',verified:true}]),error=>error.code==='AI_EVIDENCE_INVALID');
+});
