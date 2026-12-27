@@ -84,6 +84,8 @@ test('owner-approved model result is token-preflighted, charged to shared ledger
  assert.match(fetchImpl.calls[0].url,/input_tokens$/);
  assert.equal(submissions.length,1);
  assert.equal(submissions[0].proposedPlan.recommendation.options[0].price,199);
+ assert.deepEqual(submissions[0].proposedPlan.specialistPlan.steps.map(step=>step.specialistId),['SOLUTION_ARCHITECT','VALUE_CONSULTANT','DEMONSTRATION','OBJECTION_RESOLUTION']);
+ assert.equal(submissions[0].proposedPlan.specialistPlan.executionEnabled,false);
  assert.doesNotMatch(fetchImpl.calls[1].body.input[0].content,/jane@example\.com|305-555-0199/);
 });
 
