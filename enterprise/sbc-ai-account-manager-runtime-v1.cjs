@@ -58,7 +58,12 @@ function requireVerifiedClaim(input){
 }
 
 
-function getIndustryContext(input){
+
+function matchSolutions(input){
+ const matcher=require('./sbc-ai-solution-fit-v1.cjs');
+ return matcher.recommendSbcSolutions(input);
+}
+\nfunction getIndustryContext(input){
  if(!input||typeof input.industryId!=='string'||!input.industryId.trim())throw new TypeError('industryId is required');
  const playbooks=require('./sbc-ai-industry-playbooks-v1.cjs');
  return playbooks.getIndustryPlaybook(input.industryId);
@@ -97,4 +102,4 @@ function buildSpecialistHandoff(input){
   handoffState:missingInputs.length?'needs_context':'ready_for_orchestrator_review'
  });
 }
-module.exports=Object.freeze({VERSION,SYSTEM_POLICY,prepareTurn,requireVerifiedClaim,detectLanguage,retrieveKnowledgeForTurn,getIndustryContext,buildSpecialistHandoff});
+module.exports=Object.freeze({VERSION,SYSTEM_POLICY,prepareTurn,requireVerifiedClaim,detectLanguage,retrieveKnowledgeForTurn,getIndustryContext,matchSolutions,buildSpecialistHandoff});
