@@ -30,6 +30,14 @@ test('retrieves approved, current facts with full provenance', () => {
   assert.equal(result.facts[0].version, 1);
 });
 
+test('uses the current time when retrieval omits an explicit timestamp', () => {
+  const fact = { ...base, verifiedAt: new Date().toISOString() };
+  const kb = createKnowledgeBase({ facts: [fact] });
+  const result = kb.retrieve({ query: 'starter' });
+  assert.equal(result.facts.length, 1);
+  assert.equal(result.facts[0].id, fact.id);
+});
+
 test('does not retrieve pending or rejected facts', () => {
   const kb = createKnowledgeBase({ facts: [
     { ...base, id: 'pending', status: 'pending' },
