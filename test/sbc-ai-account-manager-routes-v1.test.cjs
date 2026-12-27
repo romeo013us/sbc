@@ -50,12 +50,14 @@ test('route registration attaches authentication and owner authorization to all 
  const routes=[];const app={get:(...args)=>routes.push(['GET',...args]),post:(...args)=>routes.push(['POST',...args])};
  const auth=()=>{},ownerOnly=()=>{};
  registerSbcAiAccountManagerRoutes(app,{auth,ownerOnly,getRuntimeContext:()=>({})});
- assert.equal(routes.length,7);assert.equal(routes[0][1],'/api/ai/account-manager/status');assert.equal(routes[0][2],auth);assert.equal(routes[0][3],ownerOnly);
+ assert.equal(routes.length,8);assert.equal(routes[0][1],'/api/ai/account-manager/status');assert.equal(routes[0][2],auth);assert.equal(routes[0][3],ownerOnly);
  assert.equal(routes[1][1],'/api/ai/account-manager/shadow');assert.equal(routes[1][2],auth);assert.equal(routes[1][3],ownerOnly);
  assert.equal(routes[2][1],'/api/ai/account-manager/benchmark');assert.equal(routes[2][2],auth);assert.equal(routes[2][3],ownerOnly);
  assert.equal(routes[3][1],'/api/ai/account-manager/specialist-recommendation');assert.equal(routes[3][2],auth);assert.equal(routes[3][3],ownerOnly);
  assert.equal(routes[4][1],'/api/ai/account-manager/confirm-customer-needs');assert.equal(routes[4][2],auth);assert.equal(routes[4][3],ownerOnly);
  assert.equal(routes[5][0],'GET');assert.equal(routes[5][1],'/api/ai/account-manager/customer-needs');assert.equal(routes[5][2],auth);assert.equal(routes[5][3],ownerOnly);
+ assert.equal(routes[6][0],'GET');assert.equal(routes[6][1],'/api/ai/account-manager/customer-inquiries');assert.equal(routes[6][2],auth);assert.equal(routes[6][3],ownerOnly);
+ assert.equal(routes[7][1],'/api/ai/account-manager/revoke-customer-needs');assert.equal(routes[7][2],auth);assert.equal(routes[7][3],ownerOnly);
  assert.equal(routes[6][1],'/api/ai/account-manager/revoke-customer-needs');assert.equal(routes[6][2],auth);assert.equal(routes[6][3],ownerOnly);
 });
 
@@ -209,4 +211,20 @@ test('owner revocation resolves the CRM customer server-side and writes an audit
  const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true,customerNeedEvidenceStore:store}),loadCustomerContext:(_req,id)=>{lookups++;return{customerId:id};},env:{}});
  const res=makeRes();await h.revokeCustomerNeeds({user:{id:'owner-1',role:'owner'},tenantId:7,body:{customerId:'cust-7',sourceRef:'inquiry-9',reason:'Owner corrected the discovery record.',needCodes:['single_page_web_presence'],idempotencyKey:'revoke-9'}},res);
  assert.equal(res.statusCode,200);assert.equal(lookups,1);assert.equal(received.customerId,'cust-7');assert.equal(received.sourceRef,'inquiry-9');assert.equal(received.reason,'Owner corrected the discovery record.');assert.deepEqual(received.needCodes,['single_page_web_presence']);
+});
+
+test('owner inquiry discovery returns only server-resolved CRM inquiry evidence',async()=>{
+ let lookup;
+ const crm={customerId:'cust-7',businessName:'Miami Roofing',inquiries:[{id:'inq-1',serviceSlug:'website-design',intent:'quote',status:'new',message:'Need a site. [email redacted]',contactVerified:true,at:'2026-12-27T10:00:00Z'}]};
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true}),loadCustomerContext:(req,id)=>{lookup={tenantId:req.tenantId,id};return crm;},env:{}});
+ const res=makeRes();await h.listCustomerInquiries({user:{id:'owner-1',role:'owner'},tenantId:7,query:{customerId:'cust-7'}},res);
+ assert.equal(res.statusCode,200);assert.equal(lookup.id,'cust-7');assert.equal(lookup.tenantId,7);
+ assert.equal(res.body.inquiries[0].id,'inq-1');assert.equal(res.body.inquiries[0].contactVerified,true);assert.equal(res.body.inquiries[0].message,crm.inquiries[0].message);
+ assert.equal(res.headers['Cache-Control'],'no-store');
+});
+test('non-owner cannot retrieve customer inquiry discovery evidence',async()=>{
+ let lookups=0;
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true}),loadCustomerContext:()=>{lookups++;return null;},env:{}});
+ const res=makeRes();await h.listCustomerInquiries({user:{id:'staff-1',role:'account_manager'},tenantId:7,query:{customerId:'cust-7'}},res);
+ assert.equal(res.statusCode,403);assert.equal(lookups,0);
 });
