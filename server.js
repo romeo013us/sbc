@@ -3011,7 +3011,7 @@ require('./enterprise/sbc-ai-account-manager-routes-v1.cjs').registerSbcAiAccoun
 });
 require('./enterprise/sbc-ai-human-review-routes-v1.cjs').registerSbcAiHumanReviewRoutes(app,{
   auth,ownerOnly,
-  getRuntimeContext:req=>({reviewStore:sbcAiHumanReviewStore,tenantId:requireRequestTenant(req),readOnly:SBC_RUNTIME_READ_ONLY,writerLeaseReady:sbcWriterLeaseReady}),
+  getRuntimeContext:req=>({reviewStore:sbcAiHumanReviewStore,pool:mysqlPool,tenantId:requireRequestTenant(req),readOnly:SBC_RUNTIME_READ_ONLY,writerLeaseReady:sbcWriterLeaseReady}),
   loadCustomerContext:sbcAiLoadCustomerContext
 });
 
