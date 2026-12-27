@@ -1,0 +1,48 @@
+'use strict';
+const runtime=require('./sbc-ai-account-manager-runtime-v1.cjs');
+const router=require('./sbc-ai-model-router-v1.cjs');
+const adapters=require('./sbc-ai-provider-adapters-v1.cjs');
+const VERSION='1.0.0';
+const REQUIRED_LEDGER_METHODS=['reserve','commitUsage','release','freezeReservation'];
+function validLedger(ledger){return Boolean(ledger&&REQUIRED_LEDGER_METHODS.every(name=>typeof ledger[name]==='function'));}
+function createSbcAiAccountManagerService(config={}){
+ const env=config.env||process.env||{};
+ const ledger=config.ledger;
+ const knowledgeBase=config.knowledgeBase;
+ const ownerExecutionGate=config.ownerExecutionGate;
+ const openaiKey=typeof env.OPENAI_API_KEY==='string'?env.OPENAI_API_KEY:'';
+ const anthropicKey=typeof env.ANTHROPIC_API_KEY==='string'?env.ANTHROPIC_API_KEY:'';
+ let reason=null;
+ if(!validLedger(ledger))reason='persistent_spend_ledger_required';
+ else if(!knowledgeBase||typeof knowledgeBase.retrieve!=='function')reason='approved_knowledge_base_required';
+ else if(typeof ownerExecutionGate!=='function')reason='server_owner_execution_gate_required';
+ else if(config.providerExecutionEnabled!==true)reason='provider_execution_not_explicitly_enabled';
+ else if(!openaiKey&&!anthropicKey)reason='provider_credentials_missing';
+ const fetchImpl=config.fetchImpl;
+ const maxOutputTokens=config.maxOutputTokens;
+ const common={enabled:reason===null,approved:reason===null,fetchImpl,executionGate:ownerExecutionGate,maxOutputTokens};
+ const providers=Object.freeze({
+  openai:adapters.createOpenAIAdapter({...common,apiKey:openaiKey}),
+  anthropic:adapters.createAnthropicAdapter({...common,apiKey:anthropicKey})
+ });
+ const preferredModel=config.preferredModel||(openaiKey?'gpt-6.1-terra':'claude-sonnet-5-6');
+ let selectedRoute=null;
+ try{selectedRoute=router.routeTask({taskType:'account_manager_conversation',preferredModel});}
+ catch(_){reason=reason||'configured_model_not_approved';}
+ const enabled=reason===null&&Boolean(selectedRoute)&&Boolean(providers[selectedRoute.provider]?.enabled);
+ if(!enabled&&!reason)reason='selected_provider_not_configured';
+ const status=Object.freeze({
+  enabled,reason:enabled?null:reason,version:VERSION,
+  providers:Object.freeze({openai:providers.openai.enabled,anthropic:providers.anthropic.enabled}),
+  selectedModel:enabled?selectedRoute.model:null,selectedProvider:enabled?selectedRoute.provider:null,
+  spendLedger:validLedger(ledger),knowledgeBase:Boolean(knowledgeBase&&typeof knowledgeBase.retrieve==='function'),
+  ownerApprovalGate:typeof ownerExecutionGate==='function',voice:false,outboundDelivery:false
+ });
+ async function respond(input){
+  if(!enabled)return Object.freeze({status:'blocked',control:'ai_service_disabled',reason:status.reason,deliveryAuthorized:false,response:null});
+  const executeRoutedTask=task=>router.executeRoutedTask({...task,preferredModel:selectedRoute.model});
+  return runtime.createConversationResponse(input,{knowledgeBase,ledger,providers,executionGate:ownerExecutionGate,executeRoutedTask});
+ }
+ return Object.freeze({enabled,status,respond});
+}
+module.exports=Object.freeze({VERSION,createSbcAiAccountManagerService});
