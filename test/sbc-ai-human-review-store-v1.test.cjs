@@ -46,3 +46,11 @@ test('review IDs and status filters are strictly validated',async()=>{
  await assert.rejects(()=>store.decide({...base,reviewId:'1; DROP TABLE x',decision:'approved'}),e=>e.code==='REVIEW_ID_INVALID');
  await assert.rejects(()=>store.list({...base,status:'all'}),e=>e.code==='REVIEW_STATUS_INVALID');
 });
+
+test('tenant-wide owner queue is bounded and authorized without accepting customer scope from caller',async()=>{
+ let args;
+ const pool={getConnection(){},async execute(_sql,params){args=params;return[[{id:1,tenantId:7,customerId:'c-1',status:'pending',taskType:'first_conversation',sourceRef:'lead-1',title:'Review lead',recommendation:'Review',rationale:'Evidence',risk:'low',missingInformation:'[]',evidence:'[]',proposedPlan:'{}'}]];}};
+ const store=createSbcAiHumanReviewStore({pool,enabled:true,schemaVerified:true,authorize:async scope=>scope.tenantId===7&&scope.customerId===null});
+ const items=await store.listTenant({tenantId:7,actor,limit:500});
+ assert.equal(items.length,1);assert.equal(items[0].customerId,'c-1');assert.deepEqual(args,[7,'pending',100]);
+});
