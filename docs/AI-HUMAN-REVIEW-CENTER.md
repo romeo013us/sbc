@@ -1,0 +1,32 @@
+# SBC AI Human Review Center
+
+Version: 1.0.0
+
+## Purpose
+The Human Review Center is a durable, tenant/customer-scoped queue for AI recommendations that need human judgment. Each item records a task type, source reference, recommendation, rationale, risk level, missing information, evidence and a structured proposed plan.
+
+## Human decisions
+An authorized owner can set a pending item to:
+- `approved`
+- `rejected`
+- `needs_information`
+
+Rejection and information requests require a note. Decisions are recorded in a separate audit table. Only pending items can be decided; the row is locked during the decision transaction.
+
+**Approval is not execution authorization.** The response explicitly returns `actionExecuted: false` and `requiresSeparateAuthorization: true`. Customer outreach, payment, checkout, fulfillment, refunds and account changes continue to require their own action-specific controls.
+
+## Security and operating boundaries
+- Disabled unless both `enabled: true` and `schemaVerified: true` are supplied.
+- Requires an injected authorization callback and an owner actor.
+- Tenant and customer scope must come from trusted server context, never from client-provided scope.
+- Idempotent submissions are unique within tenant/customer scope.
+- Review data is size-bounded; evidence and proposed plans are structured JSON.
+- Listing is tenant/customer scoped, status-filtered and bounded to 100 records.
+- No model provider, network, telephony or external action is invoked by this module.
+- The migration is not applied automatically. Run the read-only schema verifier against staging after a separately approved migration.
+
+## Files
+- `enterprise/sbc-ai-human-review-store-v1.cjs`
+- `migrations/20261227_sbc_ai_human_reviews_v1.sql`
+- `scripts/sbc-ai-human-review-schema-verify.cjs`
+- `test/sbc-ai-human-review-store-v1.test.cjs`
