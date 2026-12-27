@@ -178,3 +178,12 @@ test('customer need confirmation rejects missing or unverified CRM inquiry refer
  const res=makeRes();await h.confirmCustomerNeeds({user:{id:'owner-1',role:'owner'},tenantId:7,body:{customerId:'cust-7',inquiryId:'inquiry-9',needCodes:['single_page_web_presence'],idempotencyKey:'x'}},res);
  assert.equal(res.statusCode,404);assert.equal(writes,0);
 });
+
+test('customer need confirmation handler rejects non-owner actors before CRM lookup',async()=>{
+ let lookups=0;
+ const h=createHandlers({getRuntimeContext:()=>({readOnly:false,writerLeaseReady:true}),loadCustomerContext:()=>{lookups++;return null;},env:{}});
+ const res=makeRes();
+ await h.confirmCustomerNeeds({user:{id:'staff-1',role:'account_manager'},tenantId:7,body:{customerId:'cust-7',inquiryId:'inquiry-1',needCodes:['single_page_web_presence'],idempotencyKey:'x'}},res);
+ assert.equal(res.statusCode,403);
+ assert.equal(lookups,0);
+});
