@@ -29,7 +29,7 @@ test('rejects fabricated or unverified evidence references', () => {
 });
 
 test('rejects offers not supported by confirmed customer needs', () => {
- assert.throws(() => validateRecommendation({ candidate: base, evidence, confirmedNeeds: ['single_page_web_presence'] }), { code: 'AI_OFFER_NOT_SUPPORTED' });
+ assert.throws(() => validateRecommendation({ candidate: { ...base, options: [{ offerId: 'website-growth', fitRationale: 'Unsupported offer.' }] }, evidence, confirmedNeeds: ['single_page_web_presence'] }), { code: 'AI_OFFER_NOT_SUPPORTED' });
 });
 
 test('requires evidence for review-ready recommendations and blocks malformed confidence', () => {
