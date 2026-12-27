@@ -122,3 +122,16 @@ test('routes an explicit purchase decision to proposal and closing specialists',
  assert.deepEqual(result.specialistPlan.steps.map(step=>step.specialistId),['PROPOSAL_BUILDER','FOLLOWUP_NEGOTIATION','CLOSING','PAYMENT_ORDER']);
  assert.equal(result.specialistPlan.externalActionsAuthorized,false);
 });
+
+test('conversation prompt enforces consultative discovery, listening, transparent pricing and natural bilingual service',async()=>{
+ const deps=dependencies();
+ await runtime.createConversationResponse({message:'I run a small construction business and need more customers.',channel:'inbound_chat',turnId:'consultative-policy-1'},deps);
+ const system=deps.calls[0].request.system;
+ assert.match(system,/Ask one focused question at a time/);
+ assert.match(system,/Reflect the customer's actual answer/);
+ assert.match(system,/Understand the business problem before proposing a solution/);
+ assert.match(system,/separate one-time and recurring charges/);
+ assert.match(system,/natural Latin American Spanish/);
+ assert.match(system,/Acknowledge objections without repeating the pitch/);
+ assert.match(system,/Do not recommend a service when the evidence does not establish fit/);
+});
