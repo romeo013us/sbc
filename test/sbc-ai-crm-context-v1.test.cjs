@@ -29,3 +29,14 @@ test('redacts email addresses and phone numbers from customer-entered inquiry te
  const context=buildAiCrmContext({detail:()=>source,customerId:'cust-9',actor,tenantId:7});
  assert.equal(context.inquiries[0].message,'Call me at [phone redacted] or [email redacted]');
 });
+
+test('passes server-derived tenant scope to canonical CRM detail reader',()=>{
+ let received=null;
+ buildAiCrmContext({detail:(id,who,tenant)=>{received={id,who,tenant};return detailFixture();},customerId:'cust-9',actor,tenantId:7});
+ assert.deepEqual(received,{id:'cust-9',who:actor,tenant:7});
+});
+test('redacts SSNs and long payment-like digit sequences from inquiry text',()=>{
+ const source=detailFixture();source.inquiries[0].message='SSN 123-45-6789 card 4111 1111 1111 1111';
+ const context=buildAiCrmContext({detail:()=>source,customerId:'cust-9',actor,tenantId:7});
+ assert.equal(context.inquiries[0].message,'SSN [ssn redacted] card [number redacted]');
+});
