@@ -45,6 +45,28 @@ function createHandlers({getRuntimeContext,loadCustomerContext}={}){
    return res.status(statusCode).json({ok:false,error:'HUMAN_REVIEW_LIST_FAILED',code});
   }
  }
+ async function planAutomation(req,res){
+  const context=getRuntimeContext(req)||{};
+  if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
+  if(!context.reviewStore||context.reviewStore.enabled!==true)return res.status(503).json({ok:false,error:'HUMAN_REVIEW_CENTER_DISABLED'});
+  if(!context.pool||typeof context.pool.query!=='function')return res.status(503).json({ok:false,error:'AUTOMATION_QUEUE_READER_UNAVAILABLE'});
+  if(typeof loadCustomerContext!=='function')return res.status(503).json({ok:false,error:'CRM_CONTEXT_READER_UNAVAILABLE'});
+  try{
+   const result=await require('./sbc-ai-human-review-bridge-v1.cjs').queuePendingAutomationBatchForHumanReview({
+    pool:context.pool,tenantId:context.tenantId,reviewStore:context.reviewStore,actor:req.user,
+    canRead:()=>req.user?.role==='owner'&&context.readOnly!==true&&context.writerLeaseReady===true,
+    limit:Number.isInteger(Number(req.body?.limit))?Math.max(1,Math.min(Number(req.body.limit),20)):10,
+    resolveCustomerId:async({eventRef})=>{
+     try{const crm=await loadCustomerContext(req,eventRef);return typeof crm?.customerId==='string'?crm.customerId:null;}catch{return null;}
+    }
+   });
+   res.setHeader('Cache-Control','no-store');
+   return res.json({ok:true,planned:result.length,queued:result.filter(x=>x.reviewCreated).length,held:result.filter(x=>!x.reviewCreated).length,results:result});
+  }catch(error){
+   const code=String(error?.code||'HUMAN_REVIEW_AUTOMATION_PLAN_FAILED').slice(0,80);
+   return res.status(503).json({ok:false,error:'HUMAN_REVIEW_AUTOMATION_PLAN_FAILED',code});
+  }
+ }
  async function decide(req,res){
   const scope=await verifiedScope(req,res);if(scope.error)return scope.error;
   try{
@@ -61,7 +83,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext}={}){
    return res.status(status).json({ok:false,error:'HUMAN_REVIEW_DECISION_FAILED',code});
   }
  }
- return Object.freeze({status,list,decide});
+ return Object.freeze({status,list,planAutomation,decide});
 }
 function registerSbcAiHumanReviewRoutes(app,dependencies){
  if(!app||typeof app.get!=='function'||typeof app.post!=='function')throw new TypeError('Express-compatible app is required');
@@ -69,6 +91,7 @@ function registerSbcAiHumanReviewRoutes(app,dependencies){
  const handlers=createHandlers(dependencies);
  app.get('/api/ai/human-review/status',dependencies.auth,dependencies.ownerOnly,handlers.status);
  app.get('/api/ai/human-review/items',dependencies.auth,dependencies.ownerOnly,handlers.list);
+ app.post('/api/ai/human-review/automation/plan',dependencies.auth,dependencies.ownerOnly,handlers.planAutomation);
  app.post('/api/ai/human-review/decision',dependencies.auth,dependencies.ownerOnly,handlers.decide);
  return handlers;
 }
