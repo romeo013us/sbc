@@ -79,7 +79,8 @@ function registerSbcAiAccountManagerRoutes(app,dependencies){
  if(typeof dependencies?.auth!=='function'||typeof dependencies?.ownerOnly!=='function')throw new TypeError('auth and ownerOnly middleware are required');
  const handlers=createHandlers(dependencies);
  app.get('/api/ai/account-manager/status',dependencies.auth,dependencies.ownerOnly,handlers.status);
- app.post('/api/ai/account-manager/shadow',dependencies.auth,dependencies.ownerOnly,handlers.shadow);\n app.post('/api/ai/account-manager/benchmark',dependencies.auth,dependencies.ownerOnly,handlers.benchmark);
+ app.post('/api/ai/account-manager/shadow',dependencies.auth,dependencies.ownerOnly,handlers.shadow);
+ app.post('/api/ai/account-manager/benchmark',dependencies.auth,dependencies.ownerOnly,handlers.benchmark);
  return handlers;
 }
 module.exports=Object.freeze({VERSION,createHandlers,registerSbcAiAccountManagerRoutes});
