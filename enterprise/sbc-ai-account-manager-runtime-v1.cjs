@@ -66,7 +66,7 @@ function prepareResearchHandoff(input){
  const turn={control:'normal',allowSalesContinuation:true,specialistId:'BUSINESS_RESEARCH'};
  const handoff=buildSpecialistHandoff({turn,correlationId:input.correlationId,taskPayload:{
   business_profile:brief.prospect,
-  research_queries:Array.isArray(input.researchInput.observations)?input.researchInput.observations:[],
+  ...(Array.isArray(input.researchInput.observations)&&input.researchInput.observations.length?{research_queries:input.researchInput.observations}:{}),
   research_brief:brief,
   source_ledger:brief.verifiedFacts.map(f=>({url:f.sourceUrl,observedAt:f.observedAt,claim:f.claim}))
  }});
