@@ -85,6 +85,7 @@
    try{
     const data=await request('/api/ai/account-manager/conversation-turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({approveModelExecution:true,customerId,conversationId,message:text,preferredLanguage:language.value})});
     message.value='';
+    busy=false;
     await loadHistory();
     const plan=data.specialistPlan?.steps?.map(step=>step.specialistId).join(' → ');
     result.textContent=(data.responseGuard?.accepted===false?'Safe fallback used. ':'Response generated. ')+(plan?'Specialists: '+plan+'. ':'')+'Conversation memory: '+(data.conversationMemory||'unknown')+'. No customer message is sent; delivery authorized: '+String(data.deliveryAuthorized===true)+'.';
