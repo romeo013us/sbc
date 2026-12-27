@@ -86,9 +86,17 @@ function createResearchAdapter(config={}){
  const enabled=config.enabled===true&&config.approved===true&&provider&&typeof provider.search==='function';
  if(!enabled)return Object.freeze({enabled:false,provider:null,execute:undefined});
  const maxObservations=Number.isInteger(config.maxObservations)&&config.maxObservations>0?Math.min(config.maxObservations,100):25;
+ const costType=config.costType==='paid'?'paid':'free';
  return Object.freeze({enabled:true,providerName:typeof config.providerName==='string'?config.providerName:'approved-provider',execute:async input=>{
   if(!input||typeof input!=='object')throw new TypeError('research input is required');
   const prospect=normalizeProspect(input.prospect);
+  let spendAuthorization=null;
+  if(costType==='paid'){
+   if(typeof config.estimatedMaxCostUsd!=='number'||!Number.isFinite(config.estimatedMaxCostUsd)||config.estimatedMaxCostUsd<0)throw new Error('paid provider requires estimatedMaxCostUsd');
+   const router=require('./sbc-ai-model-router-v1.cjs');
+   spendAuthorization=router.checkBudget({weekToDateUsd:input.weekToDateUsd,estimatedUsd:config.estimatedMaxCostUsd});
+   if(!spendAuthorization.allowed)throw new Error('weekly AI spend cap would be exceeded; research provider call blocked');
+  }
   const request=Object.freeze({
    prospect,
    now:normalizeDate(input.now||new Date().toISOString()),
@@ -96,9 +104,13 @@ function createResearchAdapter(config={}){
   });
   const result=await provider.search(request);
   if(!result||typeof result!=='object')throw new TypeError('research provider returned an invalid result');
+  const actualCost=costType==='paid'?result.costUsd:0;
+  if(typeof actualCost!=='number'||!Number.isFinite(actualCost)||actualCost<0)throw new TypeError('provider must return a finite non-negative actual cost');
   const observations=Array.isArray(result.observations)?result.observations.slice(0,maxObservations):[];
   const hypotheses=Array.isArray(result.hypotheses)?result.hypotheses.slice(0,25):[];
-  return buildResearchBrief({...request,observations,hypotheses,websiteCheck:result.websiteCheck});
+  const brief=buildResearchBrief({...request,observations,hypotheses,websiteCheck:result.websiteCheck});
+  const providerUsage=Object.freeze({providerName:typeof config.providerName==='string'?config.providerName:'approved-provider',costType,costUsd:actualCost,estimatedMaxCostUsd:costType==='paid'?config.estimatedMaxCostUsd:0,authorized:costType==='free'||spendAuthorization.allowed,estimateExceeded:costType==='paid'&&actualCost>config.estimatedMaxCostUsd,weekToDateBeforeCallUsd:costType==='paid'?input.weekToDateUsd:0});
+  return Object.freeze({...brief,providerUsage});
  }});
 }
 module.exports=Object.freeze({VERSION,DEFAULT_FRESHNESS_DAYS,normalizeProspect,buildResearchBrief,createResearchAdapter,validatePublicUrl});
