@@ -28,6 +28,10 @@ function createSbcAiAccountManagerService(config={}){
   openai:adapters.createOpenAIAdapter({...common,apiKey:openaiKey}),
   anthropic:adapters.createAnthropicAdapter({...common,apiKey:anthropicKey})
  });
+ const preferredModel=config.preferredModel||env.SBC_AI_PREFERRED_MODEL||(openaiKey?'gpt-6.1-terra':'claude-sonnet-5-6');
+ let selectedRoute=null;
+ try{selectedRoute=router.routeTask({taskType:'account_manager_conversation',preferredModel});}
+ catch(_){reason=reason||'configured_model_not_approved';}
  const specialistRecommendations=specialistRecommendation.createSbcAiSpecialistRecommendationService({
   enabled:config.specialistRecommendationsEnabled===true,
   providerExecutionEnabled:config.providerExecutionEnabled===true,
@@ -36,10 +40,6 @@ function createSbcAiAccountManagerService(config={}){
   authorizeScope:config.crmScopeAuthorizer,providers,preferredModel:selectedRoute?.model||preferredModel,
   env,fetchImpl,maxOutputTokens
  });
- const preferredModel=config.preferredModel||env.SBC_AI_PREFERRED_MODEL||(openaiKey?'gpt-6.1-terra':'claude-sonnet-5-6');
- let selectedRoute=null;
- try{selectedRoute=router.routeTask({taskType:'account_manager_conversation',preferredModel});}
- catch(_){reason=reason||'configured_model_not_approved';}
  const enabled=reason===null&&Boolean(selectedRoute)&&Boolean(providers[selectedRoute.provider]?.enabled);
  if(!enabled&&!reason)reason='selected_provider_not_configured';
  const status=Object.freeze({
