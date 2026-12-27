@@ -1,41 +1,25 @@
 'use strict';
-const VERSION='1.0.0';
-const text=(value,max=240)=>typeof value==='string'?value.trim().slice(0,max):'';
-function safeDate(value){const parsed=Date.parse(value);return Number.isFinite(parsed)?new Date(parsed).toISOString():null;}
-function buildAiCrmContext({detail,customerId,actor,tenantId,now=()=>Date.now()}={}){
- if(typeof detail!=='function')throw new TypeError('authorized CRM detail reader is required');
- if(customerId===undefined||customerId===null||String(customerId).trim()==='')throw new TypeError('customerId is required');
- if(!actor||actor.role!=='owner')throw Object.assign(new Error('OWNER_REQUIRED'),{code:'OWNER_REQUIRED',status:403});
- if(!Number.isSafeInteger(Number(tenantId))||Number(tenantId)<=0)throw Object.assign(new Error('TENANT_CONTEXT_REQUIRED'),{code:'TENANT_CONTEXT_REQUIRED',status:403});
- const source=detail(String(customerId),actor,Number(tenantId));
- if(!source||source.ok!==true||!source.row)throw Object.assign(new Error('CRM_ACCOUNT_NOT_FOUND'),{code:'CRM_ACCOUNT_NOT_FOUND',status:404});
- const row=source.row;
- const inquiries=(Array.isArray(source.inquiries)?source.inquiries:[]).slice(-5).map(item=>Object.freeze({
-  serviceSlug:text(item.serviceSlug,80),packageId:text(item.packageId,80),intent:text(item.intent,40),
-  status:text(item.status,50),message:text(item.message,1200),at:safeDate(item.at),contactVerified:item.contactVerified===true
- }));
- const events=(Array.isArray(source.events)?source.events:[]).slice(-10).map(item=>Object.freeze({
-  type:text(item.type,80),at:safeDate(item.at),serviceSlug:text(item.serviceSlug,80),
-  orderId:item.orderId===undefined?null:text(String(item.orderId),80),step:text(item.step,60)
- }));
- const orders=(Array.isArray(source.orders)?source.orders:[]).slice(-5).map(item=>Object.freeze({
-  product:text(item.product,120),price:Number.isFinite(Number(item.price))?Number(item.price):null,
-  paymentVerified:item.paymentVerified===true,status:text(item.status,100),
-  fulfillmentReviewStatus:text(item.fulfillmentReview?.status,80)
- }));
- const appointments=(Array.isArray(source.appointments)?source.appointments:[]).slice(-5).map(item=>Object.freeze({
-  title:text(item.title,120),startAt:safeDate(item.startAt),status:text(item.status,50)
- }));
- const capturedAt=new Date(now()).toISOString();
- return Object.freeze({
-  version:VERSION,capturedAt,customerId:text(String(row.customerId),100),
-  businessName:text(row.businessName,160),serviceSlug:text(row.serviceSlug,80),packageId:text(row.packageId,80),
-  intent:text(row.intent,40),pendingInquiries:Number.isSafeInteger(row.pendingInquiries)?row.pendingInquiries:0,
-  paidOrders:Number.isSafeInteger(row.paidOrders)?row.paidOrders:0,openOrders:Number.isSafeInteger(row.openOrders)?row.openOrders:0,
-  nextAction:text(row.nextAction,160),contactSuppressed:row.contactSuppressed===true,
-  updatedAt:safeDate(row.updatedAt),inquiries:Object.freeze(inquiries),events:Object.freeze(events),
-  orders:Object.freeze(orders),appointments:Object.freeze(appointments),
-  untrustedCustomerContent:true,contactDetailsIncluded:false,writeAuthorized:false,outboundAuthorized:false
- });
-}
-
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {buildAiCrmContext}=require('../enterprise/sbc-ai-crm-context-v1.cjs');
+const actor={id:'owner-1',role:'owner',tenantId:7};
+function detailFixture(){return {ok:true,row:{customerId:'cust-9',businessName:'Miami Roofing Co',serviceSlug:'website-design',packageId:'website-custom',intent:'quote',pendingInquiries:2,paidOrders:1,openOrders:1,nextAction:'Verify inquiry and respond',contactSuppressed:false,updatedAt:'2026-12-27T10:00:00Z'},inquiries:[{serviceSlug:'website-design',packageId:'website-custom',intent:'quote',status:'Needs review',message:'We need a better website and more roofing leads.',at:'2026-12-26T10:00:00Z',contactVerified:false}],events:[{type:'inquiry_received',at:'2026-12-26T10:00:00Z'}],orders:[{product:'Business Custom',price:499,paymentVerified:false,status:'Quote pending'}],appointments:[{title:'Discovery call',startAt:'2026-12-28T15:00:00Z',status:'Scheduled'}]};}
+test('projects authorized CRM history into bounded AI context without contact PII',()=>{
+ const context=buildAiCrmContext({detail:()=>detailFixture(),customerId:'cust-9',actor,tenantId:7,now:()=>Date.parse('2026-12-27T12:00:00Z')});
+ assert.equal(context.businessName,'Miami Roofing Co');assert.equal(context.inquiries[0].message,'We need a better website and more roofing leads.');
+ assert.equal(context.orders[0].paymentVerified,false);assert.equal(context.appointments[0].status,'Scheduled');
+ assert.equal(context.contactDetailsIncluded,false);assert.equal(context.writeAuthorized,false);assert.equal(context.outboundAuthorized,false);
+ assert.equal(JSON.stringify(context).includes('email'),false);assert.equal(JSON.stringify(context).includes('phone'),false);
+});
+test('requires owner role and server-derived tenant context',()=>{
+ assert.throws(()=>buildAiCrmContext({detail:()=>detailFixture(),customerId:'cust-9',actor:{role:'account_manager'},tenantId:7}),e=>e.code==='OWNER_REQUIRED');
+ assert.throws(()=>buildAiCrmContext({detail:()=>detailFixture(),customerId:'cust-9',actor,tenantId:0}),e=>e.code==='TENANT_CONTEXT_REQUIRED');
+});
+test('does not guess when authorized CRM lookup returns no account',()=>{
+ assert.throws(()=>buildAiCrmContext({detail:()=>null,customerId:'missing',actor,tenantId:7}),e=>e.code==='CRM_ACCOUNT_NOT_FOUND');
+});
+test('bounds history and sanitizes malformed timestamps',()=>{
+ const source=detailFixture();source.inquiries=Array.from({length:20},(_,i)=>({message:'m'+i,at:'not-a-date'}));
+ const context=buildAiCrmContext({detail:()=>source,customerId:'cust-9',actor,tenantId:7});
+ assert.equal(context.inquiries.length,5);assert.equal(context.inquiries[0].message,'m15');assert.equal(context.inquiries[0].at,null);
+});
