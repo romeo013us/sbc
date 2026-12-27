@@ -17,9 +17,9 @@
   const discovery=el('section');discovery.className='sbc-hr-item';discovery.append(el('strong','Verified customer discovery'));
   discovery.append(el('p','Load a customer’s existing CRM inquiries, review the recorded wording, and explicitly confirm which business needs the customer stated. Only verified inquiries can be used.'));
   const customerInput=el('input');customerInput.type='text';customerInput.maxLength=100;customerInput.placeholder='CRM customer ID';customerInput.setAttribute('aria-label','CRM customer ID');
-  const inquiryLoad=btn('Load CRM inquiries',loadInquiries);const inquiryStatus=el('p','No customer loaded.');inquiryStatus.setAttribute('aria-live','polite');
+  const preferredLanguageSelect=el('select');preferredLanguageSelect.setAttribute('aria-label','Recommendation language');[['en','English'],['es','Español']].forEach(([value,label])=>{const option=el('option',label);option.value=value;preferredLanguageSelect.append(option);});const inquiryLoad=btn('Load CRM inquiries',loadInquiries);const inquiryStatus=el('p','No customer loaded.');inquiryStatus.setAttribute('aria-live','polite');
   const inquiryList=el('div');const needsList=el('div');const previewOutput=el('div');const previewButton=btn('Generate no-cost 30-specialist preview',runSpecialistPreview);previewButton.disabled=true;const aiRecommendationButton=btn('Generate AI-enriched recommendation',runAiRecommendation);aiRecommendationButton.disabled=true;const previewActions=el('div');previewActions.className='sbc-hr-actions';previewActions.append(previewButton,aiRecommendationButton);
-  const discoveryActions=el('div');discoveryActions.className='sbc-hr-actions';discoveryActions.append(customerInput,inquiryLoad);
+  const discoveryActions=el('div');discoveryActions.className='sbc-hr-actions';discoveryActions.append(customerInput,preferredLanguageSelect,inquiryLoad);
   discovery.append(discoveryActions,inquiryStatus,inquiryList,el('strong','Currently confirmed needs'),needsList,previewActions,previewOutput);
   panel.append(heading,intro,status,actions,discovery,list);home.prepend(panel);
   let discoveryBusy=false;
@@ -78,7 +78,7 @@
    if(!approved)return;
    aiRecommendationButton.disabled=true;previewOutput.replaceChildren(el('p','Generating AI-enriched recommendation. Provider use is subject to the shared weekly spend ledger and owner execution gate…'));
    try{
-    const result=await request('/api/ai/account-manager/specialist-recommendation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({customerId,taskType:'solution_consulting',preferredLanguage:'en',approveModelExecution:true,idempotencyKey:newId()})});
+    const result=await request('/api/ai/account-manager/specialist-recommendation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({customerId,taskType:'solution_consulting',preferredLanguage:preferredLanguageSelect.value,approveModelExecution:true,idempotencyKey:newId()})});
     const details=el('article');details.className='sbc-hr-item';
     details.append(el('strong','AI recommendation submitted for human review'));
     details.append(el('p','Status: '+esc(result.status||'Submitted')+' · Review ID: '+esc(result.reviewId||'Pending confirmation')));
@@ -94,7 +94,7 @@
    const customerId=customerInput.value.trim();if(!customerId)return;
    previewButton.disabled=true;previewOutput.replaceChildren(el('p','Building evidence-backed preview. No paid model call or customer action will occur…'));
    try{
-    const result=await request('/api/ai/account-manager/specialist-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({customerId,taskType:'solution_consulting',preferredLanguage:'en'})});
+    const result=await request('/api/ai/account-manager/specialist-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({customerId,taskType:'solution_consulting',preferredLanguage:preferredLanguageSelect.value})});
     const preview=result.preview;const card=el('article');card.className='sbc-hr-item';
     card.append(el('strong','No-cost specialist diagnosis preview'));
     card.append(el('p','Confirmed needs: '+(preview.confirmedNeeds.join(', ')||'None')));
