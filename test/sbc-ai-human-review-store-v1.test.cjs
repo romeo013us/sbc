@@ -21,6 +21,12 @@ test('review access requires an owner and explicit authorization',async()=>{
  const denied=createSbcAiHumanReviewStore({pool,enabled:true,schemaVerified:true,authorize:async()=>true});
  await assert.rejects(()=>denied.submit({...base,actor:{id:'staff-1',role:'employee'}}),e=>e.code==='REVIEW_ACCESS_DENIED');
 });
+test('review submissions redact email, phone and payment-like identifiers in narrative and nested evidence',()=>{
+ const normalized=normalizeSubmission({...base,rationale:'Contact owner@example.com at 305-555-0199',evidence:[{note:'Card 4111 1111 1111 1111'}],proposedPlan:{customerEmail:'private@example.com'}});
+ assert.equal(normalized.rationale,'Contact [email redacted] at [phone redacted]');
+ assert.equal(normalized.evidence[0].note,'Card [number redacted]');
+ assert.equal(normalized.proposedPlan.customerEmail,'[email redacted]');
+});
 test('submission requires complete, bounded, structured rationale and evidence',()=>{
  const normalized=normalizeSubmission(base);
  assert.equal(normalized.taskType,'solution_consulting');
