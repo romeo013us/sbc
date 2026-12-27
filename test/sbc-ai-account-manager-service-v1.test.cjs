@@ -71,3 +71,15 @@ test('loads and persists tenant-scoped conversation memory around the model resp
  assert.ok(events.every(e=>e.tenantId===7&&e.customerId==='cust-7'&&e.conversationId==='conv-7'));
  assert.equal(events[0].role,'user');assert.equal(events[2].role,'assistant');
 });
+
+test('specialist recommendation orchestration remains disabled unless separately enabled',async()=>{
+ const service=createSbcAiAccountManagerService({
+  env:{OPENAI_API_KEY:'test-'+'openai'},ledger:ledger(),knowledgeBase:knowledgeBase(),
+  ownerExecutionGate:async()=>({enabled:true,approved:true}),providerExecutionEnabled:true,spendLedgerSchemaVerified:true,
+  fetchImpl:async()=>({ok:true,status:200,json:async()=>({input_tokens:1})})
+ });
+ assert.equal(service.status.specialistRecommendations.enabled,false);
+ const result=await service.recommendSpecialists({tenantId:7,customerId:'cust-7'});
+ assert.equal(result.status,'blocked');
+ assert.equal(result.executionEnabled,false);
+});
