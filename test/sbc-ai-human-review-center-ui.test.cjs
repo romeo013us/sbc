@@ -48,6 +48,10 @@ test('owner discovery UI confirms only selected needs from server-loaded verifie
   assert.match(source,/Generate no-cost 30-specialist preview/);
   assert.match(source,/specialist-preview/);
   assert.match(source,/Paid model used: No/);
+  assert.match(source,/Generate AI-enriched recommendation/);
+  assert.match(source,/approveModelExecution:true/);
+  assert.match(source,/100 weekly/);
+  assert.match(source,/window\.confirm/);
   assert.match(source,/previewButton\.disabled=true/);
  }
 });
