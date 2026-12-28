@@ -46,7 +46,9 @@ test('restricted actions require a scoped, attributable, timestamped human appro
     specialistId: agent.id, context, proposedOutput, requestedAction: 'payment',
     approval: { actorId: 'owner-test', approvalId: 'approval-123', scope: 'payment', approvedAt: '2026-12-27T20:00:00Z' }
   });
-  assert.equal(approved.humanApprovalVerified, true);
+  assert.equal(approved.state, 'approval_record_unverified');
+  assert.equal(approved.approvalRecordPresent, true);
+  assert.equal(approved.humanApprovalVerified, false);
   assert.equal(approved.executionEnabled, false);
   assert.equal(approved.externalActionsAuthorized, false);
 });
@@ -60,6 +62,7 @@ test('an approval for a different action scope is not accepted', () => {
     approval: { actorId: 'owner-test', approvalId: 'approval-124', scope: 'refund', approvedAt: '2026-12-27T20:00:00Z' }
   });
   assert.equal(result.state, 'requires_human_approval');
+  assert.equal(result.approvalRecordPresent, false);
   assert.equal(result.humanApprovalVerified, false);
 });
 
