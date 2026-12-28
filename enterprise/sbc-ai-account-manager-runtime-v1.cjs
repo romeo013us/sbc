@@ -153,7 +153,7 @@ async function createConversationResponse(input,dependencies={}){
  const catalogEvidence=knowledge.evidence.filter(f=>/(catalog|product|price|service|offer)/i.test(String(f.claimKey||'')));
  const handoff=buildSpecialistHandoff({turn,correlationId:input.turnId||input.conversationId,contextScope,taskPayload:{
   customer_goal:issueContext('customer_statement',input.message),
-  conversation_history:issueContext('conversation_history',safeHistory(input.conversationHistory)),
+  conversation_history:issueContext('conversation_history',{messages:safeHistory(input.conversationHistory),loadedFromConversationStore:Boolean(input.conversationScope)}),
   verified_business_facts:knowledge.evidence.length?issueContext('approved_knowledge_base',knowledge.evidence):null,
   relevant_verified_catalog_entries:catalogEvidence.length?issueContext('approved_catalog_knowledge',catalogEvidence):null
  }});
