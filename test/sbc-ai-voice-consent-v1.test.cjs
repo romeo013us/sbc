@@ -6,7 +6,7 @@ const phone='+13055550147',tenantId=7;
 function poolFixture(){
  const events=[];
  const conn={async query(sql,args){
-  if(sql.includes('GET_LOCK')){events.push('lock');return [[{acquired:1}]];}
+  if(sql.includes('GET_LOCK')){events.push('lock');assert.equal(args[1],events.includes('revocation')?5:(events.includes('grant')?0:5));return [[{acquired:1}]];}
   if(sql.includes('RELEASE_LOCK')){events.push('unlock');return [[{released:1}]];}
   if(sql.startsWith('INSERT INTO sbc_ai_voice_consent_ledger')){
    assert.match(sql,/UTC_TIMESTAMP\(\),UTC_TIMESTAMP\(\)/,'occurred_at and created_at must be database-generated timestamps');
@@ -24,7 +24,7 @@ test('AI voice grant requires explicit text, version, source and valid tenant/ph
  assert.deepEqual(f.events,[]);
 });
 test('AI voice grant appends a scoped, evidenced ledger event under the dial lock',async()=>{
- const f=poolFixture();
+ const f=poolFixture();f.events.push('grant');
  const out=await consent.record({pool:f.pool,tenantId,contactId:'a1',phone,granted:true,
   source:'web_form',consentText:'I agree to receive AI-generated sales calls from Successful By Choice.',
   consentVersion:'v1',evidenceReference:'form-submission-123',actorId:'owner-1'});
@@ -32,7 +32,7 @@ test('AI voice grant appends a scoped, evidenced ledger event under the dial loc
  assert.deepEqual(f.events,['lock','begin','insert','commit','unlock','release']);
 });
 test('AI voice revocation appends a durable revocation event under the same lock',async()=>{
- const f=poolFixture();
+ const f=poolFixture();f.events.push('revocation');
  const out=await consent.record({pool:f.pool,tenantId,contactId:'a1',phone,granted:false,
   source:'customer_request',consentText:'Customer withdrew permission.',actorId:'owner-1'});
  assert.equal(out.eventType,'REVOKED');
