@@ -5,7 +5,7 @@ const {createSquareOrderEvidenceAuthority}=require('../enterprise/sbc-am-square-
 
 const secret='test-only-secret-with-sufficient-entropy';
 const scope={tenantId:7,orderId:'sbc-100',providerOrderId:'sq-order-100',expectedCents:19900,currency:'USD',locationId:'loc-1'};
-const order={id:'sq-order-100',reference_id:'sbc-100',location_id:'loc-1',total_money:{amount:19900,currency:'USD'},tenders:[{payment_id:'pay-1'}]};
+const order={id:'sq-order-100',reference_id:'sbc-100',location_id:'loc-1',total_money:{amount:19900,currency:'USD'},tenders:[{type:'CARD',payment_id:'pay-1'}]};
 const payment=(id,amount=19900,extra={})=>({id,order_id:'sq-order-100',location_id:'loc-1',status:'COMPLETED',source_type:'CARD',amount_money:{amount,currency:'USD'},total_money:{amount,currency:'USD'},...extra});
 function provider({order:providerOrder=order,payments={},refunds={},disputes=[],pages=[]}={}){
  const calls=[];let currentOrder=providerOrder;
@@ -24,9 +24,15 @@ test('complete provider-backed order coverage issues a verifiable capture proof,
  assert.equal(result.settled,false);assert.equal(authority.verify(result.evidence,scope).valid,true);
 });
 test('split tenders are reconciled across every payment before issuing proof',async()=>{
- const splitOrder={...order,total_money:{amount:19900,currency:'USD'},tenders:[{payment_id:'pay-1'},{payment_id:'pay-2'}]};
+ const splitOrder={...order,total_money:{amount:19900,currency:'USD'},tenders:[{type:'CARD',payment_id:'pay-1'},{type:'CARD',payment_id:'pay-2'}]};
  const {p,authority}=setup({payments:{'pay-1':payment('pay-1',10000),'pay-2':payment('pay-2',9900)}});
  const r=await run(authority,p,{order:splitOrder});assert.equal(r.status,'VERIFIED');assert.equal(r.grossCapturedCents,19900);
+});
+test('card tender uses its documented associated payment ID when payment_id is absent',async()=>{
+ const cardOrder={...order,tenders:[{type:'CARD',id:'pay-1'}]};
+ const {p,authority}=setup();
+ const r=await run(authority,p,{order:cardOrder});
+ assert.equal(r.status,'VERIFIED');assert.ok(p.calls.includes('payment:pay-1'));
 });
 test('missing or non-payment tender prevents complete order coverage',async()=>{
  const {p,authority}=setup();const r=await run(authority,p,{order:{...order,tenders:[{type:'CASH'}]}});assert.equal(r.status,'HOLD');assert.equal(r.orderCoverageComplete,false);
@@ -70,7 +76,7 @@ test('dispute against any order payment blocks proof',async()=>{
  assert.equal((await run(authority,p)).status,'HOLD');
 });
 test('duplicate payment or refund identifiers fail closed',async()=>{
- const {p,authority}=setup();assert.equal((await run(authority,p,{order:{...order,tenders:[{payment_id:'pay-1'},{payment_id:'pay-1'}]}})).status,'HOLD');
+ const {p,authority}=setup();assert.equal((await run(authority,p,{order:{...order,tenders:[{type:'CARD',payment_id:'pay-1'},{type:'CARD',payment_id:'pay-1'}]}})).status,'HOLD');
  const pmt=payment('pay-1',19900,{refund_ids:['r1','r1'],refunded_money:{amount:0,currency:'USD'}});
  const q=setup({payments:{'pay-1':pmt}});assert.equal((await run(q.authority,q.p)).status,'HOLD');
 });
