@@ -31,7 +31,11 @@ function createSquareOrderEvidenceAuthority({secret,provider,now=()=>Date.now(),
     usd(order.total_money)!==expectedCents)return hold('SQUARE_ORDER_IDENTITY_OR_TOTAL_MISMATCH');
   const tenders=order.tenders;
   if(!Array.isArray(tenders)||tenders.length<1||tenders.length>20)return hold('ORDER_TENDER_COVERAGE_UNAVAILABLE');
-  const paymentIds=tenders.map(t=>t?.payment_id);
+  // Square documents Tender.id as the associated payment ID; payment_id is
+  // only populated for tenders created through the v2 Payments API. Restrict
+  // this proof to card tenders and fail closed on cash/other tender types.
+  if(tenders.some(t=>t?.type!=='CARD'))return hold('NON_CARD_TENDER_NOT_ELIGIBLE_FOR_CARD_CAPTURE_PROOF');
+  const paymentIds=tenders.map(t=>t?.payment_id||t?.id);
   if(paymentIds.some(id=>!validId(id))||new Set(paymentIds).size!==paymentIds.length)return hold('ORDER_TENDER_PAYMENT_IDS_INCOMPLETE_OR_DUPLICATE');
   let grossCapturedCents=0,refundCents=0;
   const refundIds=new Set();
