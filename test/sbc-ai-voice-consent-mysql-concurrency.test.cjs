@@ -40,7 +40,9 @@ test('MySQL revocation commits while dial lock is held; blocked grants leave ord
 
   const revoke=consent.record({pool,tenantId,phone,granted:false,source:'customer_request',
    consentText:'Customer withdrew permission.'});
-  await Promise.race([revoke,new Promise((_,reject)=>setTimeout(()=>reject(Error('revocation blocked behind dial lock')),5000))]);
+  let revocationTimer;
+  await Promise.race([revoke,new Promise((_,reject)=>{revocationTimer=setTimeout(()=>reject(Error('revocation blocked behind dial lock')),5000);})])
+   .finally(()=>clearTimeout(revocationTimer));
   const [afterRevoke]=await pool.query('SELECT event_order,event_type FROM sbc_ai_voice_consent_ledger WHERE tenant_id=? AND phone=?',[tenantId,phone]);
   assert.deepEqual(afterRevoke.map(x=>[Number(x.event_order),x.event_type]),[[1,'REVOKED']]);
 
