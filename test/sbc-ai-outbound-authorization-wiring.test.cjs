@@ -1,0 +1,48 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+test('Twilio AI dispatch runs the database authorization gate before creating a call',()=>{
+ const source=read('routes/v5611-closer.js');
+ const start=source.indexOf('const dispatchCall=async');
+ const end=source.indexOf('global.__SBC_ELITE_CLOSER_DISPATCH_CALL=dispatchCall',start);
+ const dispatch=source.slice(start,end);
+ assert.ok(start>=0&&end>start,'dispatchCall must exist');
+ assert.ok(dispatch.includes('dialPolicy.check(conn,tenant,normalizedPhone'));
+ assert.ok(dispatch.includes('requireAiVoiceConsent:true'));
+ assert.ok(dispatch.indexOf('dialPolicy.check(')<dispatch.indexOf("fetch(`https://api.twilio.com/"));
+ assert.ok(dispatch.includes('dialPolicy.withLock('),'authorization and Twilio origination must share the dial lock');
+});
+test('Realtime bridge revalidates tenant, suppression, kill switches and AI voice consent before socket creation',()=>{
+ const source=read('enterprise/sbc-ai-sales-voice-v5611.js');
+ const start=source.indexOf('async handle(');
+ const end=source.indexOf('const ai=new WebSocket',start);
+ const handle=source.slice(start,end);
+ assert.ok(handle.includes('ticketRecord.tenantId'));
+ assert.ok(handle.includes('dialPolicy.check('));
+ assert.ok(handle.includes('requireAiVoiceConsent:true'));
+ assert.ok(handle.indexOf('dialPolicy.check(')<end-start);
+});
+test('in-memory CRM consent flags and owner_review cannot authorize AI voice',()=>{
+ const source=read('enterprise/sbc-revenue-closer-v5611.js');
+ assert.ok(!source.includes('customer.aiCallConsent'));
+ assert.ok(!source.includes('customer.callConsent'));
+ assert.ok(!source.includes('customer.consentToCall'));
+ assert.ok(source.includes('options.voiceConsentVerified===true'));
+ assert.ok(source.includes('AI_CALL_CONSENT_REQUIRES_DATABASE_AUTHORIZATION'));
+});
+test('the consent endpoint records AI-voice consent separately from general marketing consent',()=>{
+ const source=read('server.js');
+ const route=source.slice(source.indexOf("app.post('/api/money-machine-2/consent'"),source.indexOf("const SBC_PRIVATE_PREVIEW_EDGE"));
+ assert.ok(route.includes("sbc-ai-voice-consent-v1.cjs"));
+ assert.ok(route.includes('aiVoiceConsent'));
+ assert.ok(route.includes('consentVersion'));
+});
+test('automatic dispatch uses the same guarded dispatchCall entry point',()=>{
+ const source=read('server.js');
+ assert.ok(source.includes('global.__SBC_ELITE_CLOSER_DISPATCH_CALL(q.leadId,1)'));
+ const route=read('routes/v5611-closer.js');
+ assert.ok(route.includes('global.__SBC_ELITE_CLOSER_DISPATCH_CALL=dispatchCall'));
+});
