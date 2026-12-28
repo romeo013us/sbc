@@ -13,8 +13,8 @@ CREATE TABLE IF NOT EXISTS sbc_ai_voice_consent_ledger (
   consent_source VARCHAR(120) NOT NULL,
   evidence_reference VARCHAR(255) NULL,
   actor_id VARCHAR(120) NULL,
-  occurred_at DATETIME NOT NULL,
-  created_at DATETIME NOT NULL,
+  occurred_at DATETIME(6) NOT NULL,
+  created_at DATETIME(6) NOT NULL,
   KEY idx_ai_voice_consent_latest (tenant_id, phone, channel, purpose, occurred_at, id),
   KEY idx_ai_voice_consent_contact (tenant_id, contact_id, occurred_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
