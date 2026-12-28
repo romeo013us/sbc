@@ -19,13 +19,19 @@ async function record(input={}){
  const contactId=input.contactId==null?null:String(input.contactId).trim().slice(0,120)||null;
  const evidenceReference=input.evidenceReference==null?null:String(input.evidenceReference).trim().slice(0,255)||null;
  const actorId=input.actorId==null?null:String(input.actorId).trim().slice(0,120)||null;
- await policy.withLock(input.pool,async conn=>{
+ await policy.withLock(input.pool,async(conn,key,eventContext)=>{
   const [saved]=await conn.query(`INSERT INTO sbc_ai_voice_consent_ledger
    (tenant_id,contact_id,phone,channel,purpose,event_type,consent_text,consent_version,consent_source,evidence_reference,actor_id,occurred_at,created_at)
-   VALUES(?,?,?,'voice','ai_sales_call',?,?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())`,
-   [tenant,contactId,phone,eventType,text||null,version||null,source,evidenceReference,actorId]);
+   VALUES(?,?,?,'voice','ai_sales_call',?,?,?,?,?,?,?,UTC_TIMESTAMP(6))`,
+   [tenant,contactId,phone,eventType,text||null,version||null,source,evidenceReference,actorId,eventContext.occurredAt]);
   if(saved?.affectedRows!==1)throw Error('AI_VOICE_CONSENT_WRITE_UNCONFIRMED');
- },input.granted?policy.lockName(tenant,phone):null);
+ },input.granted?policy.lockName(tenant,phone):null,0,async conn=>{
+  const [rows]=await conn.query("SELECT DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m-%d %H:%i:%s.%f') AS occurred_at");
+  const occurredAt=rows?.[0]?.occurred_at;
+  if(typeof occurredAt!=='string'||!/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{6}$/.test(occurredAt))
+   throw Error('AI_VOICE_CONSENT_TIMESTAMP_UNAVAILABLE');
+  return {occurredAt};
+ });
  return Object.freeze({tenantId:tenant,contactId,phone,channel:'voice',purpose:'ai_sales_call',eventType});
 }
 module.exports=Object.freeze({record});
