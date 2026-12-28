@@ -6,15 +6,15 @@ const registry = require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
 const {createContextEvidenceAuthority}=require('../enterprise/sbc-ai-context-evidence-v1.cjs');
 const contextAuthority=createContextEvidenceAuthority({secret:process.env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET,now:()=>Date.parse('2026-12-28T03:00:00Z')});
 const contextScope={tenantId:77,subjectId:'synthetic-customer'};
-const {prepareSpecialistInvocation,createSpecialistHandoff}=require('../enterprise/sbc-ai-specialist-execution-contract-v1.cjs');
+const {prepareSpecialistInvocation:prepareSpecialistInvocationRaw,createSpecialistHandoff}=require('../enterprise/sbc-ai-specialist-execution-contract-v1.cjs');
 function invoke(input){
  const context=Object.fromEntries(Object.entries(input.context||{}).map(([key,value])=>[key,contextAuthority.issue({...contextScope,sourceRef:'fixture:'+input.specialistId+':'+key,sourceType:'test_fixture',value:value&&Object.hasOwn(value,'value')?value.value:value})]));
- return prepareSpecialistInvocation({...input,context,contextScope});
+ return prepareSpecialistInvocationRaw({...input,context,contextScope});
 }
 
 for (const agent of registry.AGENTS) {
   test(agent.id + ' independently blocks missing context and accepts a complete evidence packet for review', () => {
-    const missing = prepareSpecialistInvocation({
+    const missing = invoke({
       specialistId: agent.id,
       context: {},
       proposedOutput: Object.fromEntries(agent.outputs.map(key => [key, { evidence: key }])),
@@ -24,7 +24,7 @@ for (const agent of registry.AGENTS) {
     assert.ok(missing.missingInputs.length > 0);
     assert.equal(missing.executionEnabled, false);
 
-    const complete = prepareSpecialistInvocation({
+    const complete = invoke({
       specialistId: agent.id,
       context: Object.fromEntries(agent.inputs.map(key => [key, { sourceRef: 'fixture:' + key, verified: true, value: key }])),
       proposedOutput: Object.fromEntries(agent.outputs.map(key => [key, { evidence: key }])),
@@ -42,7 +42,7 @@ for (const agent of registry.AGENTS) {
 
 test('unverified or provenance-free context is treated as missing rather than factual', () => {
   const agent = registry.getAgent('NEEDS_DISCOVERY');
-  const result = prepareSpecialistInvocation({
+  const result = prepareSpecialistInvocationRaw({
     specialistId: agent.id,
     context: Object.fromEntries(agent.inputs.map(key => [key, { sourceRef: 'fixture:' + key, verified: false, value: 'unverified' }])),
     proposedOutput: Object.fromEntries(agent.outputs.map(key => [key, { evidence: key }]))
@@ -55,11 +55,11 @@ test('restricted actions require a scoped, attributable, timestamped human appro
   const agent = registry.getAgent('PAYMENT_ORDER');
   const context = Object.fromEntries(agent.inputs.map(key => [key, { sourceRef: 'fixture:' + key, verified: true, value: key }]));
   const proposedOutput = Object.fromEntries(agent.outputs.map(key => [key, { source: 'fixture' }]));
-  const blocked = prepareSpecialistInvocation({ specialistId: agent.id, context, proposedOutput, requestedAction: 'payment' });
+  const blocked = invoke({ specialistId: agent.id, context, proposedOutput, requestedAction: 'payment' });
   assert.equal(blocked.state, 'requires_human_approval');
   assert.equal(blocked.humanApprovalVerified, false);
 
-  const approved = prepareSpecialistInvocation({
+  const approved = invoke({
     specialistId: agent.id, context, proposedOutput, requestedAction: 'payment',
     approval: { actorId: 'owner-test', approvalId: 'approval-123', scope: 'payment', approvedAt: '2026-12-27T20:00:00Z' }
   });
@@ -74,7 +74,7 @@ test('an approval for a different action scope is not accepted', () => {
   const agent = registry.getAgent('PAYMENT_ORDER');
   const context = Object.fromEntries(agent.inputs.map(key => [key, { sourceRef: 'fixture:' + key, verified: true, value: key }]));
   const proposedOutput = Object.fromEntries(agent.outputs.map(key => [key, { source: 'fixture' }]));
-  const result = prepareSpecialistInvocation({
+  const result = invoke({
     specialistId: agent.id, context, proposedOutput, requestedAction: 'payment',
     approval: { actorId: 'owner-test', approvalId: 'approval-124', scope: 'refund', approvedAt: '2026-12-27T20:00:00Z' }
   });
@@ -101,7 +101,7 @@ test('an approval record cannot grant a capability prohibited by the specialist 
   const agent = registry.getAgent('PAYMENT_ORDER');
   const context = Object.fromEntries(agent.inputs.map(key => [key, { sourceRef: 'fixture:' + key, verified: true, value: key }]));
   const proposedOutput = Object.fromEntries(agent.outputs.map(key => [key, { evidence: key }]));
-  const result = prepareSpecialistInvocation({
+  const result = invoke({
     specialistId: agent.id, context, proposedOutput, requestedAction: 'refund',
     approval: { actorId: 'owner-test', approvalId: 'approval-refund', scope: 'refund', approvedAt: '2026-12-27T20:00:00Z' }
   });
@@ -113,7 +113,7 @@ test('an approval record cannot grant a capability prohibited by the specialist 
 test('incomplete specialist output is not marked ready for review', () => {
   const agent = registry.getAgent('NEEDS_DISCOVERY');
   const context = Object.fromEntries(agent.inputs.map(key => [key, { sourceRef: 'fixture:' + key, verified: true, value: key }]));
-  const result = prepareSpecialistInvocation({
+  const result = invoke({
     specialistId: agent.id, context,
     proposedOutput: { discovery_record: { evidence: 'fixture' } }
   });
@@ -122,7 +122,7 @@ test('incomplete specialist output is not marked ready for review', () => {
 });
 
 test('unknown specialists cannot be invoked or receive handoffs', () => {
-  assert.throws(() => prepareSpecialistInvocation({ specialistId: 'UNKNOWN' }), /Unknown specialist/);
+  assert.throws(() => invoke({ specialistId: 'UNKNOWN' }), /Unknown specialist/);
   assert.throws(() => createSpecialistHandoff({ fromSpecialistId: 'UNKNOWN', toSpecialistId: 'NEEDS_DISCOVERY' }), /registered specialists/);
 });
 
@@ -135,7 +135,7 @@ for (const agent of registry.AGENTS) {
     const proposedOutput = Object.fromEntries(agent.outputs.map(key => [key, {
       sourceRef: 'scenario:' + agent.id + ':' + key, evidence: { fixture: key }
     }]));
-    const allowed = prepareSpecialistInvocation({
+    const allowed = invoke({
       specialistId: agent.id, context, proposedOutput,
       requestedAction: agent.allowedActions[0],
       correlationId: 'capability:' + agent.id
@@ -144,7 +144,7 @@ for (const agent of registry.AGENTS) {
     assert.equal(allowed.requestedAction, agent.allowedActions[0]);
     assert.equal(allowed.executionEnabled, false);
 
-    const prohibited = prepareSpecialistInvocation({
+    const prohibited = invoke({
       specialistId: agent.id, context, proposedOutput,
       requestedAction: agent.prohibitedActions[0],
       correlationId: 'prohibited:' + agent.id
@@ -162,7 +162,7 @@ test('placeholder output envelopes do not satisfy required specialist outputs', 
     sourceRef: 'fixture:' + key, verified: true, value: key
   }]));
   for (const placeholder of [{ evidence: null }, { evidence: '' }, { evidence: [] }]) {
-    const result = prepareSpecialistInvocation({
+    const result = invoke({
       specialistId: agent.id,
       context,
       proposedOutput: { discovery_record: placeholder }
@@ -175,7 +175,7 @@ test('placeholder output envelopes do not satisfy required specialist outputs', 
 test('caller-forged verified envelopes do not satisfy specialist provenance without a trusted verifier',()=>{
  const agent=registry.getAgent('NEEDS_DISCOVERY');
  const forged=Object.fromEntries(agent.inputs.map(key=>[key,{verified:true,sourceRef:'caller-invented:'+key,value:'untrusted caller text'}]));
- const result=prepareSpecialistInvocation({specialistId:agent.id,context:forged,proposedOutput:Object.fromEntries(agent.outputs.map(key=>[key,{evidence:'synthetic'}]))});
+ const result=invoke({specialistId:agent.id,context:forged,proposedOutput:Object.fromEntries(agent.outputs.map(key=>[key,{evidence:'synthetic'}]))});
  assert.equal(result.state,'needs_context');
  assert.deepEqual(result.missingInputs,agent.inputs);
 });
