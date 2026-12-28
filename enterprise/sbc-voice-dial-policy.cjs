@@ -153,7 +153,7 @@ function lockName(tenant,phone){
 // The lock is taken before BEGIN, so the next worker sees the committed attempt.
 // Never return an uncertain advisory lock to the pool.
 async function withLock(pool,fn,lock=null,lockWaitSeconds=0){
- if(!Number.isInteger(lockWaitSeconds)||lockWaitSeconds<0||lockWaitSeconds>10)throw Error('INVALID_CALL_SESSION_LOCK_WAIT');
+ if(!Number.isInteger(lockWaitSeconds)||lockWaitSeconds<0||lockWaitSeconds>30)throw Error('INVALID_CALL_SESSION_LOCK_WAIT');
  const conn=await pool.getConnection();
  let active=false,held=false,discard=false,key;
  try{
