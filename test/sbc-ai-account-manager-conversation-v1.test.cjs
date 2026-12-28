@@ -182,3 +182,17 @@ test('caller-supplied plain text cannot self-assert verified specialist provenan
  assert.ok(handoff.missingInputs.includes('problem_statement'));
  assert.equal(handoff.executionContract.executionEnabled,false);
 });
+
+
+test('handoff is not marked ready when specialist output fields are still absent',()=>{
+ const specialist= 'SOLUTION_ARCHITECT';
+ const registry=require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
+ const agent=registry.getAgent(specialist);
+ const taskPayload=Object.fromEntries(agent.inputs.map(key=>[key,{sourceRef:'fixture:'+key,verified:true,value:{fixture:key}}]));
+ const handoff=runtime.buildSpecialistHandoff({
+  turn:{control:'normal',allowSalesContinuation:true,specialistId:specialist},
+  correlationId:'incomplete-output-89',taskPayload
+ });
+ assert.equal(handoff.executionContract.state,'incomplete_output');
+ assert.equal(handoff.handoffState,'incomplete_output');
+});
