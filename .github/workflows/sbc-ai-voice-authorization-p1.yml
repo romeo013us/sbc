@@ -30,6 +30,26 @@ jobs:
   focused-authorization-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: sbc_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      SBC_AI_VOICE_MYSQL_TEST: '1'
+      SBC_MYSQL_HOST: 127.0.0.1
+      SBC_MYSQL_PORT: 3306
+      SBC_MYSQL_USER: root
+      SBC_MYSQL_PASSWORD: root
+      SBC_MYSQL_DATABASE: sbc_test
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
