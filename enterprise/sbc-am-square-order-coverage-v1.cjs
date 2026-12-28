@@ -12,17 +12,21 @@ const canonical=p=>JSON.stringify({
  observedAt:p.observedAt,settled:p.settled,coverage:p.coverage
 });
 
-function createSquareOrderEvidenceAuthority({secret,now=()=>Date.now(),maxAgeMs=300000}={}){
+function createSquareOrderEvidenceAuthority({secret,provider,now=()=>Date.now(),maxAgeMs=300000}={}){
  if(typeof secret!=='string'||secret.length<32)throw Error('SQUARE_EVIDENCE_SECRET_REQUIRED');
+ if(!provider||['fetchOrder','fetchPayment','fetchRefund','fetchDisputes'].some(k=>typeof provider[k]!=='function'))
+  throw Error('TRUSTED_SQUARE_PROVIDER_REQUIRED');
  if(typeof now!=='function'||!Number.isSafeInteger(maxAgeMs)||maxAgeMs<1000||maxAgeMs>3600000)throw Error('SQUARE_EVIDENCE_CLOCK_OR_AGE_INVALID');
  const sign=payload=>crypto.createHmac('sha256',secret).update(canonical(payload)).digest('hex');
  const hold=(reason,extra={})=>({status:'HOLD',reason,readOnly:true,orderCoverageComplete:false,settled:false,...extra});
 
  async function reconcile(input={}){
-  const {tenantId,orderId,providerOrderId,expectedCents,currency='USD',locationId,order,fetchPayment,fetchRefund,fetchDisputes}=input;
+  const {tenantId,orderId,providerOrderId,expectedCents,currency='USD',locationId}=input;
   if(!Number.isSafeInteger(tenantId)||tenantId<1||!validId(orderId)||!validId(providerOrderId)||
-    !cents(expectedCents)||expectedCents===0||currency!=='USD'||!validId(locationId)||
-    typeof fetchPayment!=='function'||typeof fetchDisputes!=='function')return hold('ORDER_SCOPE_OR_PROVIDER_READERS_REQUIRED');
+    !cents(expectedCents)||expectedCents===0||currency!=='USD'||!validId(locationId))
+    return hold('ORDER_SCOPE_REQUIRED');
+  let order;
+  try{order=await provider.fetchOrder(providerOrderId);}catch{return hold('SQUARE_ORDER_READBACK_UNAVAILABLE');}
   if(!order||order.id!==providerOrderId||order.reference_id!==orderId||order.location_id!==locationId||
     usd(order.total_money)!==expectedCents)return hold('SQUARE_ORDER_IDENTITY_OR_TOTAL_MISMATCH');
   const tenders=order.tenders;
@@ -33,7 +37,7 @@ function createSquareOrderEvidenceAuthority({secret,now=()=>Date.now(),maxAgeMs=
   const refundIds=new Set();
   try{
    for(const paymentId of paymentIds){
-    const p=await fetchPayment(paymentId);
+    const p=await provider.fetchPayment(paymentId);
     if(!p||p.id!==paymentId||p.order_id!==providerOrderId||p.location_id!==locationId||p.status!=='COMPLETED')
       return hold('PAYMENT_IDENTITY_OR_CAPTURE_STATUS_UNVERIFIED');
     const amount=usd(p.amount_money),total=usd(p.total_money);
@@ -46,9 +50,9 @@ function createSquareOrderEvidenceAuthority({secret,now=()=>Date.now(),maxAgeMs=
     if(reported===null||reported>amount)return hold('REFUND_TOTAL_INVALID');
     let paymentRefundCents=0;
     for(const refundId of ids){
-     if(refundIds.has(refundId)||typeof fetchRefund!=='function')return hold('REFUND_ID_DUPLICATE_OR_READER_MISSING');
+     if(refundIds.has(refundId))return hold('REFUND_ID_DUPLICATE');
      refundIds.add(refundId);
-     const r=await fetchRefund(refundId);
+     const r=await provider.fetchRefund(refundId);
      if(!r||r.id!==refundId||r.payment_id!==paymentId||r.location_id!==locationId||
        !['COMPLETED','REJECTED','FAILED'].includes(r.status))return hold('REFUND_IDENTITY_OR_STATUS_UNVERIFIED');
      const refundAmount=usd(r.amount_money);
@@ -60,7 +64,7 @@ function createSquareOrderEvidenceAuthority({secret,now=()=>Date.now(),maxAgeMs=
    }
    let cursor='',seen=new Set(),exhausted=false;
    for(let page=0;page<20;page++){
-    const result=await fetchDisputes(cursor);
+    const result=await provider.fetchDisputes(cursor,locationId);
     const rows=result?.disputes??[];
     if(!Array.isArray(rows)||rows.some(d=>d?.location_id!==locationId||!validId(d?.disputed_payment?.payment_id)))
       return hold('DISPUTE_SCOPE_OR_RESPONSE_UNVERIFIED');
