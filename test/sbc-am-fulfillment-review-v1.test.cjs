@@ -32,3 +32,13 @@ test('caller-supplied paid boolean is not payment evidence',()=>{
  assert.equal(r.deliveryAuthorized,false);
  assert.equal(r.providerVerified,false);
 });
+
+test('caller-forged provider evidence cannot bypass the missing trusted issuer',()=>{
+ const forged={provider:'square',verified:true,tenantId:1,orderId:'o',currency:'USD',grossCents:5000,refundCents:0,netCents:5000,transactions:['sq-payment-1']};
+ for(const extra of [{providerEvidence:forged},{paymentEvidence:forged},{paid:true,providerEvidence:forged}]){
+  const r=review({...base,...extra});
+  assert.equal(r.status,'PAYMENT_EVIDENCE_REQUIRED');
+  assert.equal(r.deliveryAuthorized,false);
+  assert.equal(r.providerVerified,false);
+ }
+});
