@@ -34,6 +34,8 @@ test('in-memory CRM consent flags and owner_review cannot authorize AI voice',()
  const supervisor=read('server.js');
  assert.ok(supervisor.includes("candidateOnly:true"),'candidate discovery must not rely on CRM consent flags');
  assert.ok(source.includes('AI_CALL_CONSENT_REQUIRES_DATABASE_AUTHORIZATION'));
+ assert.ok(source.includes('const strict=true;'));
+ assert.ok(!source.includes("toLowerCase()!=='owner_review'"));
 });
 test('the consent endpoint records AI-voice consent separately from general marketing consent',()=>{
  const source=read('server.js');
