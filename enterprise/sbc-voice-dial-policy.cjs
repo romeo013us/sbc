@@ -152,11 +152,15 @@ function lockName(tenant,phone){
 }
 // The lock is taken before BEGIN, so the next worker sees the committed attempt.
 // Never return an uncertain advisory lock to the pool.
-async function withLock(pool,fn,lock=null,lockWaitSeconds=0){
+async function withLock(pool,fn,lock=null,lockWaitSeconds=0,beforeLock=null){
  if(!Number.isInteger(lockWaitSeconds)||lockWaitSeconds<0||lockWaitSeconds>30)throw Error('INVALID_CALL_SESSION_LOCK_WAIT');
+ if(beforeLock!==null&&typeof beforeLock!=='function')throw Error('INVALID_CALL_SESSION_CONTEXT');
  const conn=await pool.getConnection();
  let active=false,held=false,discard=false,key;
  try{
+  // Capture event context before waiting for a named lock. This lets callers
+  // preserve request ordering even when a later event commits first.
+  const context=beforeLock?await beforeLock(conn):undefined;
   if(lock){
    key=typeof lock==='function'?await lock(conn):lock;
    if(!key)throw Error('CALL_SESSION_LOCK_UNAVAILABLE');
@@ -168,7 +172,7 @@ async function withLock(pool,fn,lock=null,lockWaitSeconds=0){
    }catch(err){if(err.message!=='ANOTHER_CALL_SESSION_ACTIVE')discard=true;throw err;}
   }
   await conn.beginTransaction();active=true;
-  const value=await fn(conn,key);
+  const value=await fn(conn,key,context);
   await conn.commit();active=false;
   return value;
  }catch(err){
