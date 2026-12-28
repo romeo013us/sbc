@@ -203,3 +203,18 @@ test('AI voice authorization rejects a latest revocation event',async()=>{
 test('AI voice authorization fails closed when its evidence ledger is missing',async()=>{
  await assert.rejects(policy.check(aiVoiceFixture({missingVoiceLedger:true}),tenant,target,{customerId:'a1',requireAiVoiceConsent:true}),/missing AI voice consent ledger/);
 });
+
+
+test('manual owner and assigned account-manager calls do not require an AI voice grant',async()=>{
+ // This fixture has no AI voice consent ledger. Any attempt to query it fails
+ // as an unexpected query; human-call authorization remains on its own policy.
+ await policy.check(fixture(),tenant,target,{customerId:'a1'});
+ await policy.check(fixture(),tenant,target,{customerId:'a1',callerId:'m1'});
+ await assert.rejects(policy.check(fixture({blocked:true}),tenant,target,
+  {customerId:'a1',callerId:'m1'}),/DNC_PHONE_SUPPRESSED/);
+ const malformed={async query(sql,args){
+  if(sql.includes('FROM sbc_revenue_control'))return [[]];
+  return fixture().query(sql,args);
+ }};
+ await assert.rejects(policy.check(malformed,tenant,target,{customerId:'a1',callerId:'m1'}),/OUTBOUND_PAUSED/);
+});
