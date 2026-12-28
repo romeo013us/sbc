@@ -6,10 +6,12 @@ const phone='+13055550147',tenantId=7;
 function poolFixture(){
  const events=[];let lockWait=null;
  const conn={async query(sql,args){
+  if(sql.startsWith('SELECT DATE_FORMAT(UTC_TIMESTAMP(6)')){events.push('timestamp');return [[{occurred_at:'2026-12-28 12:00:00.123456'}]];}
   if(sql.includes('GET_LOCK')){events.push('lock');lockWait=args[1];return [[{acquired:1}]];}
   if(sql.includes('RELEASE_LOCK')){events.push('unlock');return [[{released:1}]];}
   if(sql.startsWith('INSERT INTO sbc_ai_voice_consent_ledger')){
-   assert.match(sql,/UTC_TIMESTAMP\(\),UTC_TIMESTAMP\(\)/,'occurred_at and created_at must be database-generated timestamps');
+   assert.match(sql,/UTC_TIMESTAMP\(6\)/,'created_at must use database microsecond precision');
+   assert.equal(args[9],'2026-12-28 12:00:00.123456','occurred_at must be captured before lock acquisition');
    events.push('insert');assert.equal(args[0],tenantId);assert.equal(args[2],phone);
    return [{affectedRows:1}];
   }
@@ -115,8 +117,10 @@ test('a revocation committed after candidate discovery blocks both Twilio and Re
 test('revocation commits immediately while a dial holds the shared authorization lock',async()=>{
  const events=[];
  const conn={async query(sql,args){
+  if(sql.startsWith('SELECT DATE_FORMAT(UTC_TIMESTAMP(6)'))return [[{occurred_at:'2026-12-28 12:00:00.123456'}]];
   if(sql.includes('GET_LOCK'))throw Error('revocation must not wait for the dial lock');
   if(sql.startsWith('INSERT INTO sbc_ai_voice_consent_ledger')){
+   assert.equal(args[9],'2026-12-28 12:00:00.123456');
    events.push('revocation-inserted');return [{affectedRows:1}];
   }
   throw Error('unexpected SQL '+sql);
