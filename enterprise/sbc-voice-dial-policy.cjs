@@ -241,11 +241,16 @@ async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null
  const digits=phone.slice(1),local=/^1\d{10}$/.test(digits)?digits.slice(1):digits;
  const suffix=lock?' FOR UPDATE':'';
  const readModule=optionalReader(conn,tenant,interactive);
+ const legacyControlAbsent=Object.freeze({legacyControlAbsent:true});
  const controls=await readModule('OUTBOUND_CONTROL',async()=>{
   const [rows]=await queryStage(conn,'OUTBOUND_CONTROL','SELECT global_kill,outbound_kill,sales_kill FROM sbc_revenue_control WHERE tenant_id=? LIMIT 1'+suffix,[tenant]);
   return rows;
- });
- if(!Array.isArray(controls)||controls.length!==1||controls.some(c=>[c.global_kill,c.outbound_kill,c.sales_kill].some(v=>!(v===0||v==='0'))))throw Error('OUTBOUND_PAUSED');
+ },()=>legacyControlAbsent);
+ if(controls===legacyControlAbsent){
+  // Only the policy's verified legacy interactive-owner fallback may omit
+  // this table. AI voice and non-interactive dispatch always require a row.
+  if(interactive!==true||requireAiVoiceConsent===true)throw Error('OUTBOUND_PAUSED');
+ }else if(!Array.isArray(controls)||controls.length!==1||controls.some(c=>[c.global_kill,c.outbound_kill,c.sales_kill].some(v=>!(v===0||v==='0'))))throw Error('OUTBOUND_PAUSED');
  const accounts=await matchingAccounts(conn,tenant,phone,{lock,getCached});
  if(independent&&accounts.length)throw Error('USE_EXISTING_CONTACT');
  if(customerId&&!accounts.some(a=>String(a.id)===String(customerId)&&voice.phone(a.phone)===phone))
