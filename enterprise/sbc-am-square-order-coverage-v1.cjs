@@ -23,7 +23,7 @@ function createSquareOrderEvidenceAuthority({secret,now=()=>Date.now(),maxAgeMs=
   if(!Number.isSafeInteger(tenantId)||tenantId<1||!validId(orderId)||!validId(providerOrderId)||
     !cents(expectedCents)||expectedCents===0||currency!=='USD'||!validId(locationId)||
     typeof fetchPayment!=='function'||typeof fetchDisputes!=='function')return hold('ORDER_SCOPE_OR_PROVIDER_READERS_REQUIRED');
-  if(!order||order.id!==providerOrderId||order.location_id!==locationId||
+  if(!order||order.id!==providerOrderId||order.reference_id!==orderId||order.location_id!==locationId||
     usd(order.total_money)!==expectedCents)return hold('SQUARE_ORDER_IDENTITY_OR_TOTAL_MISMATCH');
   const tenders=order.tenders;
   if(!Array.isArray(tenders)||tenders.length<1||tenders.length>20)return hold('ORDER_TENDER_COVERAGE_UNAVAILABLE');
