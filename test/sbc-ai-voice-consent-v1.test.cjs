@@ -5,13 +5,17 @@ const consent=require('../enterprise/sbc-ai-voice-consent-v1.cjs');
 const phone='+13055550147',tenantId=7;
 function poolFixture(){
  const events=[];let lockWait=null;
+ let eventOrder=0;
  const conn={async query(sql,args){
+  if(sql.startsWith('INSERT INTO sbc_ai_voice_consent_event_order')){eventOrder++;events.push('sequence-allocate');return [{affectedRows:1}];}
+  if(sql==='SELECT LAST_INSERT_ID() AS event_order'){events.push('sequence-read');return [[{event_order:eventOrder}]];}
   if(sql.startsWith('SELECT DATE_FORMAT(UTC_TIMESTAMP(6)')){events.push('timestamp');return [[{occurred_at:'2026-12-28 12:00:00.123456'}]];}
   if(sql.includes('GET_LOCK')){events.push('lock');lockWait=args[1];return [[{acquired:1}]];}
   if(sql.includes('RELEASE_LOCK')){events.push('unlock');return [[{released:1}]];}
   if(sql.startsWith('INSERT INTO sbc_ai_voice_consent_ledger')){
    assert.match(sql,/UTC_TIMESTAMP\(6\)/,'created_at must use database microsecond precision');
-   assert.equal(args[9],'2026-12-28 12:00:00.123456','occurred_at must be captured before lock acquisition');
+   assert.equal(args[9],1,'event sequence must be allocated before lock acquisition');
+   assert.equal(args[10],'2026-12-28 12:00:00.123456','occurred_at must be captured before lock acquisition');
    events.push('insert');assert.equal(args[0],tenantId);assert.equal(args[2],phone);
    return [{affectedRows:1}];
   }
@@ -32,7 +36,7 @@ test('AI voice grant appends a scoped, evidenced ledger event under the dial loc
   consentVersion:'v1',evidenceReference:'form-submission-123',actorId:'owner-1'});
  assert.equal(out.eventType,'GRANTED');
  assert.equal(f.lockWait,0,'grants must not wait behind another dial');
- assert.deepEqual(f.events,['timestamp','lock','begin','insert','commit','unlock','release']);
+ assert.deepEqual(f.events,['begin','sequence-allocate','sequence-read','timestamp','commit','lock','begin','insert','commit','unlock','release']);
 });
 test('AI voice revocation appends a durable revocation event under the same lock',async()=>{
  const f=poolFixture();
@@ -40,7 +44,7 @@ test('AI voice revocation appends a durable revocation event under the same lock
   source:'customer_request',consentText:'Customer withdrew permission.',actorId:'owner-1'});
  assert.equal(out.eventType,'REVOKED');
  assert.equal(f.lockWait,null,'revocations must not wait behind an active dial lock');
- assert.deepEqual(f.events,['timestamp','begin','insert','commit','release']);
+ assert.deepEqual(f.events,['begin','sequence-allocate','sequence-read','timestamp','commit','begin','insert','commit','release']);
 });
 test('AI voice consent refuses missing database connections',async()=>{
  await assert.rejects(consent.record({tenantId,phone,granted:true,source:'web_form',
@@ -82,21 +86,24 @@ test('a revocation committed after candidate discovery blocks both Twilio and Re
  const policy=require('../enterprise/sbc-voice-dial-policy.cjs');
  const target=phone,lockKeys=[],ledger=[];
  const account={id:'a1',tenant_id:tenantId,phone:target,status:'active',assigned_to:'owner'};
+ let eventOrder=0;
  const conn={async query(sql,args){
+  if(sql.startsWith('INSERT INTO sbc_ai_voice_consent_event_order')){eventOrder++;return [{affectedRows:1}];}
+  if(sql==='SELECT LAST_INSERT_ID() AS event_order')return [[{event_order:eventOrder}]];
   if(sql.startsWith('SELECT DATE_FORMAT(UTC_TIMESTAMP(6)'))return [[{occurred_at:'2026-12-28 12:00:00.123456'}]];
   if(sql.includes('GET_LOCK')){lockKeys.push(args[0]);return [[{acquired:1}]];}
   if(sql.includes('RELEASE_LOCK'))return [[{released:1}]];
   if(sql.startsWith('INSERT INTO sbc_ai_voice_consent_ledger')){
    ledger.push({tenant_id:args[0],phone:args[2],channel:'voice',purpose:'ai_sales_call',
     event_type:args[3],consent_text:args[4],consent_version:args[5],consent_source:args[6],
-    occurred_at:'2026-12-28 12:00:00',id:ledger.length+1});
+    event_order:args[9],occurred_at:args[10],id:ledger.length+1});
    return [{affectedRows:1}];
   }
   if(sql.includes('FROM sbc_revenue_control'))return [[{global_kill:0,outbound_kill:0,sales_kill:0}]];
   if(sql.includes('FROM sbc_customers'))return [[account]];
   if(sql.includes('FROM sbc_lead_consent_registry'))return [[]];
   if(sql.includes('FROM sbc_revenue_touch_suppression'))return [[]];
-  if(sql.includes('FROM sbc_ai_voice_consent_ledger'))return [ledger.slice().sort((a,b)=>b.id-a.id).slice(0,1)];
+  if(sql.includes('FROM sbc_ai_voice_consent_ledger'))return [ledger.slice().sort((a,b)=>b.event_order-a.event_order).slice(0,1)];
   throw Error('unexpected SQL '+sql);
  },async beginTransaction(){},async commit(){},async rollback(){},release(){}};
  const pool={getConnection:async()=>conn};
@@ -142,17 +149,19 @@ test('revocation commits immediately while a dial holds the shared authorization
 
 
 test('a grant delayed behind the dial lock cannot supersede a newer revocation',async()=>{
- const ledger=[];let releaseGrantLock,signalLock;
+ const ledger=[];let releaseGrantLock,signalLock,globalSequence=0;
  const lockStarted=new Promise(resolve=>{signalLock=resolve;});
  const grantLockWait=new Promise(resolve=>{releaseGrantLock=resolve;});
  function connection(kind){
-  const stamp=kind==='grant'?'2026-12-28 12:00:00.100000':'2026-12-28 12:00:00.200000';
+  const stamp=kind==='grant'?'2026-12-28 12:00:00.100000':'2026-12-28 12:00:00.200000';let lastInsertId=0;
   return {async query(sql,args){
+   if(sql.startsWith('INSERT INTO sbc_ai_voice_consent_event_order')){lastInsertId=++globalSequence;return [{affectedRows:1}];}
+   if(sql==='SELECT LAST_INSERT_ID() AS event_order')return [[{event_order:lastInsertId}]];
    if(sql.startsWith('SELECT DATE_FORMAT(UTC_TIMESTAMP(6)'))return [[{occurred_at:stamp}]];
    if(sql.includes('GET_LOCK')){signalLock();await grantLockWait;return [[{acquired:1}]];}
    if(sql.includes('RELEASE_LOCK'))return [[{released:1}]];
    if(sql.startsWith('INSERT INTO sbc_ai_voice_consent_ledger')){
-    ledger.push({event_type:args[3],occurred_at:args[9],id:ledger.length+1});
+    ledger.push({event_type:args[3],event_order:args[9],occurred_at:args[10],id:ledger.length+1});
     return [{affectedRows:1}];
    }
    throw Error('unexpected SQL '+sql);
@@ -166,7 +175,7 @@ test('a grant delayed behind the dial lock cannot supersede a newer revocation',
  await consent.record({pool,tenantId,phone,granted:false,source:'customer_request',consentText:'Customer withdrew permission.'});
  releaseGrantLock();
  await grant;
- const latest=ledger.slice().sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)||b.id-a.id)[0];
+ const latest=ledger.slice().sort((a,b)=>b.event_order-a.event_order)[0];
  assert.equal(latest.event_type,'REVOKED');
- assert.equal(latest.occurred_at,'2026-12-28 12:00:00.200000');
+ assert.equal(latest.event_order,2);
 });
