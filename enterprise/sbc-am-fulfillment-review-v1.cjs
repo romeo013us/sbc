@@ -8,10 +8,6 @@ function review({order,tenantId,paid,qa,plan,tasks,now=Date.now(),intakeNotice}=
  const result=(status,extra={})=>({...base,status,...extra});
  if(!Number.isSafeInteger(tenantId)||tenantId<1||!scoped(order,tenantId)||!order.id||!order.customerId||!Number.isFinite(now))return result('SCOPE_HOLD');
  if(qa!==false)return result('QA_EXCLUDED');
- // A caller-provided boolean is not provider evidence. This reviewer has no trusted
- // Square evidence issuer/validator wired into it, so payment-dependent progression
- // must remain blocked until that server-side integration exists.
- return result('PAYMENT_EVIDENCE_REQUIRED');
  if(!plan)return result('CHECKLIST_MISSING');
  if(plan.version!==1||!Number.isSafeInteger(plan.revision)||plan.revision<1||!['website','print','service'].includes(plan.playbook)||!['Needs information','In progress','Awaiting customer approval','Awaiting owner release','Changes requested','Delivered'].includes(plan.status)||!Array.isArray(plan.steps)||plan.steps.length!==keys.length)return result('CHECKLIST_REVIEW');
  let incomplete=false,last=0;
@@ -31,6 +27,12 @@ function review({order,tenantId,paid,qa,plan,tasks,now=Date.now(),intakeNotice}=
   const followupStatus=follow.length===0?'MISSING':follow.length!==1||!valid(follow[0])?'REVIEW':String(follow[0].status).toLowerCase()==='completed'?'RECORDED_COMPLETE':closed(follow[0])?'REVIEW':!Number.isFinite(Date.parse(follow[0].dueAt))?'REVIEW':Date.parse(follow[0].dueAt)<=now?'OVERDUE':'OPEN';return result('DELIVERY_EVIDENCE_REVIEW',{nextStep,followupStatus,workTaskStatus:work.length===1&&valid(work[0])&&String(work[0].status).toLowerCase()==='completed'?'RECORDED_COMPLETE':'REVIEW'});
  }
  if(work.length!==1||!valid(work[0])||closed(work[0]))return result('HANDOFF_REVIEW',{nextStep});
+ // A caller-provided boolean is not provider evidence. This reviewer has no trusted
+ // Square evidence issuer/validator wired into it, so payment-dependent progression
+ // must remain blocked until that server-side integration exists.
+ return result('PAYMENT_EVIDENCE_REQUIRED',{nextStep});
+ /*
  return result(({intake:'ONBOARDING',build:'PRODUCTION',qa:'QUALITY_REVIEW',approval:'CUSTOMER_APPROVAL',release:'OWNER_RELEASE',delivery:'DELIVERY_PENDING'})[nextStep],{nextStep,workTaskStatus:'RECORDED_OPEN'});
+ */
 }
 module.exports={review};
