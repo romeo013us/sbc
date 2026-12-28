@@ -14,7 +14,9 @@ on:
       - 'feat/specialist-execution-contracts-v1'
     paths:
       - 'enterprise/sbc-ai-specialist-*-v1.cjs'
+      - 'enterprise/sbc-ai-account-manager-runtime-v1.cjs'
       - 'test/sbc-ai-specialist-*-v1.test.cjs'
+      - 'test/sbc-ai-account-manager-conversation-v1.test.cjs'
       - '.github/workflows/sbc-specialist-contracts.yml'
 
 permissions:
