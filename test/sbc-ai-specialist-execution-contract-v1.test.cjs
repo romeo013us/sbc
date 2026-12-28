@@ -1,0 +1,82 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const registry = require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
+const {
+  prepareSpecialistInvocation,
+  createSpecialistHandoff
+} = require('../enterprise/sbc-ai-specialist-execution-contract-v1.cjs');
+
+for (const agent of registry.AGENTS) {
+  test(agent.id + ' independently blocks missing context and accepts a complete evidence packet for review', () => {
+    const missing = prepareSpecialistInvocation({
+      specialistId: agent.id,
+      context: {},
+      proposedOutput: Object.fromEntries(agent.outputs.map(key => [key, { evidence: key }])),
+      correlationId: 'scenario-' + agent.id
+    });
+    assert.equal(missing.state, 'needs_context');
+    assert.ok(missing.missingInputs.length > 0);
+    assert.equal(missing.executionEnabled, false);
+
+    const complete = prepareSpecialistInvocation({
+      specialistId: agent.id,
+      context: Object.fromEntries(agent.inputs.map(key => [key, { source: 'synthetic-fixture', value: key }])),
+      proposedOutput: Object.fromEntries(agent.outputs.map(key => [key, { evidence: key }])),
+      correlationId: 'scenario-' + agent.id
+    });
+    assert.equal(complete.state, 'ready_for_human_review');
+    assert.deepEqual(complete.missingInputs, []);
+    assert.deepEqual(complete.missingOutputs, []);
+    assert.equal(complete.correlationId, 'scenario-' + agent.id);
+    assert.equal(complete.executionEnabled, false);
+    assert.equal(complete.externalActionsAuthorized, false);
+  });
+}
+
+test('restricted actions require a scoped, attributable, timestamped human approval', () => {
+  const agent = registry.getAgent('PAYMENT_ORDER');
+  const context = Object.fromEntries(agent.inputs.map(key => [key, { source: 'fixture' }]));
+  const proposedOutput = Object.fromEntries(agent.outputs.map(key => [key, { source: 'fixture' }]));
+  const blocked = prepareSpecialistInvocation({ specialistId: agent.id, context, proposedOutput, requestedAction: 'payment' });
+  assert.equal(blocked.state, 'requires_human_approval');
+  assert.equal(blocked.humanApprovalVerified, false);
+
+  const approved = prepareSpecialistInvocation({
+    specialistId: agent.id, context, proposedOutput, requestedAction: 'payment',
+    approval: { actorId: 'owner-test', approvalId: 'approval-123', scope: 'payment', approvedAt: '2026-12-27T20:00:00Z' }
+  });
+  assert.equal(approved.humanApprovalVerified, true);
+  assert.equal(approved.executionEnabled, false);
+  assert.equal(approved.externalActionsAuthorized, false);
+});
+
+test('an approval for a different action scope is not accepted', () => {
+  const agent = registry.getAgent('PAYMENT_ORDER');
+  const context = Object.fromEntries(agent.inputs.map(key => [key, { source: 'fixture' }]));
+  const proposedOutput = Object.fromEntries(agent.outputs.map(key => [key, { source: 'fixture' }]));
+  const result = prepareSpecialistInvocation({
+    specialistId: agent.id, context, proposedOutput, requestedAction: 'payment',
+    approval: { actorId: 'owner-test', approvalId: 'approval-124', scope: 'refund', approvedAt: '2026-12-27T20:00:00Z' }
+  });
+  assert.equal(result.state, 'requires_human_approval');
+  assert.equal(result.humanApprovalVerified, false);
+});
+
+test('handoffs preserve correlation IDs and expose missing destination context', () => {
+  const handoff = createSpecialistHandoff({
+    fromSpecialistId: 'NEEDS_DISCOVERY',
+    toSpecialistId: 'SOLUTION_ARCHITECT',
+    correlationId: 'journey-42',
+    payload: { discovery_record: { source: 'synthetic' } }
+  });
+  assert.equal(handoff.correlationId, 'journey-42');
+  assert.equal(handoff.state, 'handoff_needs_context');
+  assert.ok(handoff.missingInputs.includes('problem_statement'));
+  assert.equal(handoff.executionEnabled, false);
+});
+
+test('unknown specialists cannot be invoked or receive handoffs', () => {
+  assert.throws(() => prepareSpecialistInvocation({ specialistId: 'UNKNOWN' }), /Unknown specialist/);
+  assert.throws(() => createSpecialistHandoff({ fromSpecialistId: 'UNKNOWN', toSpecialistId: 'NEEDS_DISCOVERY' }), /registered specialists/);
+});
