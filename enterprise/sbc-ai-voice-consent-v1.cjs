@@ -38,7 +38,7 @@ async function record(input={}){
    const [timeRows]=await conn.query("SELECT DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m-%d %H:%i:%s.%f') AS occurred_at");
    const occurredAt=timeRows?.[0]?.occurred_at;
    if(!Number.isSafeInteger(eventOrder)||eventOrder<1)throw Error('AI_VOICE_CONSENT_SEQUENCE_UNAVAILABLE');
-   if(typeof occurredAt!=='string'||!/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{6}$/.test(occurredAt))
+   if(typeof occurredAt!=='string'||!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{6}$/.test(occurredAt))
     throw Error('AI_VOICE_CONSENT_TIMESTAMP_UNAVAILABLE');
    await conn.commit();
    return {eventOrder,occurredAt};
