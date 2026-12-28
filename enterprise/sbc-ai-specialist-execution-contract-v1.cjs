@@ -32,7 +32,8 @@ function hasEvidence(value) {
 
 function hasVerifiedContext(value, contextScope = {}) {
   if (!CONTEXT_AUTHORITY || !contextScope || typeof contextScope !== 'object') return false;
-  return CONTEXT_AUTHORITY.verify(value, contextScope).valid === true;
+  const verified = CONTEXT_AUTHORITY.verify(value, contextScope);
+  return verified.valid === true && hasEvidence(verified.value);
 }
 
 function normalizeCorrelationId(value) {
