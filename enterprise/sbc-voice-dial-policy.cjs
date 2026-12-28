@@ -152,7 +152,8 @@ function lockName(tenant,phone){
 }
 // The lock is taken before BEGIN, so the next worker sees the committed attempt.
 // Never return an uncertain advisory lock to the pool.
-async function withLock(pool,fn,lock=null){
+async function withLock(pool,fn,lock=null,lockWaitSeconds=0){
+ if(!Number.isInteger(lockWaitSeconds)||lockWaitSeconds<0||lockWaitSeconds>10)throw Error('INVALID_CALL_SESSION_LOCK_WAIT');
  const conn=await pool.getConnection();
  let active=false,held=false,discard=false,key;
  try{
@@ -160,7 +161,7 @@ async function withLock(pool,fn,lock=null){
    key=typeof lock==='function'?await lock(conn):lock;
    if(!key)throw Error('CALL_SESSION_LOCK_UNAVAILABLE');
    try{
-    const [rows]=await conn.query('SELECT GET_LOCK(?,0) AS acquired',[key]);
+    const [rows]=await conn.query('SELECT GET_LOCK(?,?) AS acquired',[key,lockWaitSeconds]);
     if(rows?.[0]?.acquired===0)throw Error('ANOTHER_CALL_SESSION_ACTIVE');
     if(rows?.[0]?.acquired!==1)throw Error('CALL_SESSION_LOCK_UNAVAILABLE');
     held=true;
