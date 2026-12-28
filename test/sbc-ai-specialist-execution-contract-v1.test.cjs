@@ -120,3 +120,32 @@ test('unknown specialists cannot be invoked or receive handoffs', () => {
   assert.throws(() => prepareSpecialistInvocation({ specialistId: 'UNKNOWN' }), /Unknown specialist/);
   assert.throws(() => createSpecialistHandoff({ fromSpecialistId: 'UNKNOWN', toSpecialistId: 'NEEDS_DISCOVERY' }), /registered specialists/);
 });
+
+
+for (const agent of registry.AGENTS) {
+  test(agent.id + ' permits its own declared capability and rejects its own prohibited capability', () => {
+    const context = Object.fromEntries(agent.inputs.map(key => [key, {
+      sourceRef: 'scenario:' + agent.id + ':' + key, verified: true, value: { fixture: key }
+    }]));
+    const proposedOutput = Object.fromEntries(agent.outputs.map(key => [key, {
+      sourceRef: 'scenario:' + agent.id + ':' + key, evidence: { fixture: key }
+    }]));
+    const allowed = prepareSpecialistInvocation({
+      specialistId: agent.id, context, proposedOutput,
+      requestedAction: agent.allowedActions[0],
+      correlationId: 'capability:' + agent.id
+    });
+    assert.equal(allowed.state, 'ready_for_human_review');
+    assert.equal(allowed.requestedAction, agent.allowedActions[0]);
+    assert.equal(allowed.executionEnabled, false);
+
+    const prohibited = prepareSpecialistInvocation({
+      specialistId: agent.id, context, proposedOutput,
+      requestedAction: agent.prohibitedActions[0],
+      correlationId: 'prohibited:' + agent.id
+    });
+    assert.equal(prohibited.state, 'action_not_permitted');
+    assert.equal(prohibited.executionEnabled, false);
+    assert.equal(prohibited.externalActionsAuthorized, false);
+  });
+}
