@@ -91,6 +91,31 @@ test('handoffs preserve correlation IDs and expose missing destination context',
   assert.equal(handoff.executionEnabled, false);
 });
 
+
+test('an approval record cannot grant a capability prohibited by the specialist contract', () => {
+  const agent = registry.getAgent('PAYMENT_ORDER');
+  const context = Object.fromEntries(agent.inputs.map(key => [key, { sourceRef: 'fixture:' + key, verified: true, value: key }]));
+  const proposedOutput = Object.fromEntries(agent.outputs.map(key => [key, { evidence: key }]));
+  const result = prepareSpecialistInvocation({
+    specialistId: agent.id, context, proposedOutput, requestedAction: 'refund',
+    approval: { actorId: 'owner-test', approvalId: 'approval-refund', scope: 'refund', approvedAt: '2026-12-27T20:00:00Z' }
+  });
+  assert.equal(result.state, 'action_not_permitted');
+  assert.equal(result.humanApprovalVerified, false);
+  assert.equal(result.executionEnabled, false);
+});
+
+test('incomplete specialist output is not marked ready for review', () => {
+  const agent = registry.getAgent('NEEDS_DISCOVERY');
+  const context = Object.fromEntries(agent.inputs.map(key => [key, { sourceRef: 'fixture:' + key, verified: true, value: key }]));
+  const result = prepareSpecialistInvocation({
+    specialistId: agent.id, context,
+    proposedOutput: { discovery_record: { evidence: 'fixture' } }
+  });
+  assert.equal(result.state, 'incomplete_output');
+  assert.ok(result.missingOutputs.length > 0);
+});
+
 test('unknown specialists cannot be invoked or receive handoffs', () => {
   assert.throws(() => prepareSpecialistInvocation({ specialistId: 'UNKNOWN' }), /Unknown specialist/);
   assert.throws(() => createSpecialistHandoff({ fromSpecialistId: 'UNKNOWN', toSpecialistId: 'NEEDS_DISCOVERY' }), /registered specialists/);
