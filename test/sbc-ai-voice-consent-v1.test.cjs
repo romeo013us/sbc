@@ -37,7 +37,7 @@ test('AI voice revocation appends a durable revocation event under the same lock
  const out=await consent.record({pool:f.pool,tenantId,contactId:'a1',phone,granted:false,
   source:'customer_request',consentText:'Customer withdrew permission.',actorId:'owner-1'});
  assert.equal(out.eventType,'REVOKED');
- assert.equal(f.lockWait,5,'revocations must wait up to five seconds for an active dial lock');
+ assert.equal(f.lockWait,25,'revocations must wait up to 25 seconds for an active dial lock');
  assert.deepEqual(f.events,['lock','begin','insert','commit','unlock','release']);
 });
 test('AI voice consent refuses missing database connections',async()=>{
@@ -119,7 +119,7 @@ test('revocation waits for an active dial lock and persists only after that lock
  const events=[];
  const conn={async query(sql,args){
   if(sql.includes('GET_LOCK')){
-   assert.equal(args[1],5,'revocation must request a bounded wait, not fail immediately');
+   assert.equal(args[1],25,'revocation must wait long enough to cover the outbound provider request timeout');
    events.push('revocation-waiting');signalWaiting();
    await dialReleased;
    events.push('revocation-lock-acquired');return [[{acquired:1}]];
