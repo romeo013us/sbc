@@ -57,7 +57,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
      state.events.push({id:p[0],activity_type:p[1],message:p[2],meta_json:p[3],
       created_at:p[4],tenant_id:p[5]});return [{affectedRows:1},[]];
     }
-    if(sql==='SELECT GET_LOCK(?,0) AS acquired'){lockRequests++;if(denyLock||activeLock)return [[{acquired:0}],[]];activeLock=p[0];return [[{acquired:1}],[]];}
+    if(sql.startsWith('SELECT GET_LOCK(?,')&&sql.endsWith(') AS acquired')){assert.equal(p[1],0,'legacy human-call policy retains immediate lock acquisition');lockRequests++;if(denyLock||activeLock)return [[{acquired:0}],[]];activeLock=p[0];return [[{acquired:1}],[]];}
     if(sql==='SELECT RELEASE_LOCK(?) AS released'){assert.equal(activeLock,p[0]);activeLock=null;lockReleases++;return [[{released:1}],[]];}
     if(sql.startsWith('SELECT id,meta_json FROM sbc_activities')){
      let rows=state.events.filter(x=>x.tenant_id===p[0]&&x.activity_type===p[1]);
