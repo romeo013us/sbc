@@ -66,7 +66,7 @@ test('unverified or provenance-free context is treated as missing rather than fa
 
 test('an approval for a different action scope is not accepted', () => {
   const agent = registry.getAgent('PAYMENT_ORDER');
-  const context = Object.fromEntries(agent.inputs.map(key => [key, { source: 'fixture' }]));
+  const context = Object.fromEntries(agent.inputs.map(key => [key, { sourceRef: 'fixture:' + key, verified: true, value: key }]));
   const proposedOutput = Object.fromEntries(agent.outputs.map(key => [key, { source: 'fixture' }]));
   const result = prepareSpecialistInvocation({
     specialistId: agent.id, context, proposedOutput, requestedAction: 'payment',
