@@ -83,6 +83,7 @@ test('a revocation committed after candidate discovery blocks both Twilio and Re
  const target=phone,lockKeys=[],ledger=[];
  const account={id:'a1',tenant_id:tenantId,phone:target,status:'active',assigned_to:'owner'};
  const conn={async query(sql,args){
+  if(sql.startsWith('SELECT DATE_FORMAT(UTC_TIMESTAMP(6)'))return [[{occurred_at:'2026-12-28 12:00:00.123456'}]];
   if(sql.includes('GET_LOCK')){lockKeys.push(args[0]);return [[{acquired:1}]];}
   if(sql.includes('RELEASE_LOCK'))return [[{released:1}]];
   if(sql.startsWith('INSERT INTO sbc_ai_voice_consent_ledger')){
