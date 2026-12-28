@@ -217,7 +217,7 @@ async function recentDials(conn,tenant,phone){
  }
 }
 async function assertAiVoiceConsent(conn,tenant,phone,suffix=''){
- const digits=phone.slice(1),local=/^1\\d{10}$/.test(digits)?digits.slice(1):digits;
+ const digits=phone.slice(1),local=/^1\d{10}$/.test(digits)?digits.slice(1):digits;
  const [rows]=await queryStage(conn,'AI_VOICE_CONSENT',
   `SELECT tenant_id,phone,channel,purpose,event_type,consent_text,consent_version,consent_source,occurred_at
    FROM sbc_ai_voice_consent_ledger
