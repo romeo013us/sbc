@@ -157,3 +157,15 @@ test('does not assume an open order is paid when choosing the onboarding workflo
  const result=await runtime.createConversationResponse({message:'How do I get started?',channel:'inbound_chat',turnId:'unpaid-onboarding-guard',crmContext:{paidOrders:0,openOrders:1}},deps);
  assert.equal(result.specialistPlan.taskType,'first_contact');
 });
+
+
+test('runtime exposes a fail-closed specialist execution decision with traceable handoff context',async()=>{
+ const deps=dependencies();
+ const result=await runtime.createConversationResponse({message:'I need help with my website hosting.',channel:'inbound_chat',turnId:'runtime-contract-77'},deps);
+ assert.equal(result.specialistHandoff.correlationId,'runtime-contract-77');
+ assert.equal(result.specialistHandoff.executionContract.correlationId,'runtime-contract-77');
+ assert.equal(result.specialistHandoff.executionContract.executionEnabled,false);
+ assert.equal(result.specialistHandoff.executionContract.externalActionsAuthorized,false);
+ assert.ok(['needs_context','incomplete_output'].includes(result.specialistHandoff.executionContract.state));
+ assert.ok(result.specialistHandoff.executionContract.missingInputs.length>0);
+});
