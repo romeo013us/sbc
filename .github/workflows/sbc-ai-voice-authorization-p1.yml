@@ -12,6 +12,7 @@ on:
       - 'migrations/20261228_001_sbc_ai_voice_consent_ledger.sql'
       - 'routes/v5611-closer.js'
       - 'server.js'
+      - 'test/sbc-call-command-live-v3-routes.test.cjs'
       - 'test/sbc-ai-outbound-authorization-wiring.test.cjs'
       - 'test/sbc-ai-voice-consent-v1.test.cjs'
       - 'test/sbc-voice-dial-policy-compat.test.cjs'
@@ -41,6 +42,8 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run focused AI voice authorization suite
         run: npm run test:ai-voice-authorization
+      - name: Run existing human-call route regression
+        run: node --test test/sbc-call-command-live-v3-routes.test.cjs
       - name: Syntax-check changed server modules
         run: |
           node --check enterprise/sbc-ai-voice-consent-v1.cjs
