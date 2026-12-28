@@ -21,7 +21,7 @@ for (const agent of registry.AGENTS) {
 
     const complete = prepareSpecialistInvocation({
       specialistId: agent.id,
-      context: Object.fromEntries(agent.inputs.map(key => [key, { source: 'synthetic-fixture', value: key }])),
+      context: Object.fromEntries(agent.inputs.map(key => [key, { sourceRef: 'fixture:' + key, verified: true, value: key }])),
       proposedOutput: Object.fromEntries(agent.outputs.map(key => [key, { evidence: key }])),
       correlationId: 'scenario-' + agent.id
     });
@@ -34,9 +34,20 @@ for (const agent of registry.AGENTS) {
   });
 }
 
-test('restricted actions require a scoped, attributable, timestamped human approval', () => {
+
+test('unverified or provenance-free context is treated as missing rather than factual', () => {
+  const agent = registry.getAgent('NEEDS_DISCOVERY');
+  const result = prepareSpecialistInvocation({
+    specialistId: agent.id,
+    context: Object.fromEntries(agent.inputs.map(key => [key, { sourceRef: 'fixture:' + key, verified: false, value: 'unverified' }])),
+    proposedOutput: Object.fromEntries(agent.outputs.map(key => [key, { evidence: key }]))
+  });
+  assert.equal(result.state, 'needs_context');
+  assert.deepEqual(result.missingInputs, agent.inputs);
+});
+\ntest('restricted actions require a scoped, attributable, timestamped human approval', () => {
   const agent = registry.getAgent('PAYMENT_ORDER');
-  const context = Object.fromEntries(agent.inputs.map(key => [key, { source: 'fixture' }]));
+  const context = Object.fromEntries(agent.inputs.map(key => [key, { sourceRef: 'fixture:' + key, verified: true, value: key }]));
   const proposedOutput = Object.fromEntries(agent.outputs.map(key => [key, { source: 'fixture' }]));
   const blocked = prepareSpecialistInvocation({ specialistId: agent.id, context, proposedOutput, requestedAction: 'payment' });
   assert.equal(blocked.state, 'requires_human_approval');
@@ -71,7 +82,7 @@ test('handoffs preserve correlation IDs and expose missing destination context',
     fromSpecialistId: 'NEEDS_DISCOVERY',
     toSpecialistId: 'SOLUTION_ARCHITECT',
     correlationId: 'journey-42',
-    payload: { discovery_record: { source: 'synthetic' } }
+    payload: { discovery_record: { sourceRef: 'fixture:discovery', verified: true, value: { summary: 'synthetic' } } }
   });
   assert.equal(handoff.correlationId, 'journey-42');
   assert.equal(handoff.state, 'handoff_needs_context');
