@@ -45,7 +45,8 @@ test('unverified or provenance-free context is treated as missing rather than fa
   assert.equal(result.state, 'needs_context');
   assert.deepEqual(result.missingInputs, agent.inputs);
 });
-\ntest('restricted actions require a scoped, attributable, timestamped human approval', () => {
+
+test('restricted actions require a scoped, attributable, timestamped human approval', () => {
   const agent = registry.getAgent('PAYMENT_ORDER');
   const context = Object.fromEntries(agent.inputs.map(key => [key, { sourceRef: 'fixture:' + key, verified: true, value: key }]));
   const proposedOutput = Object.fromEntries(agent.outputs.map(key => [key, { source: 'fixture' }]));
