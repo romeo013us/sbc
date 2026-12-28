@@ -38,10 +38,10 @@ function createSquareOrderEvidenceAuthority({secret,provider,now=()=>Date.now(),
   try{
    for(const paymentId of paymentIds){
     const p=await provider.fetchPayment(paymentId);
-    if(!p||p.id!==paymentId||p.order_id!==providerOrderId||p.location_id!==locationId||p.status!=='COMPLETED')
+    if(!p||p.id!==paymentId||p.order_id!==providerOrderId||p.location_id!==locationId||p.status!=='COMPLETED'||p.source_type!=='CARD')
       return hold('PAYMENT_IDENTITY_OR_CAPTURE_STATUS_UNVERIFIED');
     const amount=usd(p.amount_money),total=usd(p.total_money);
-    if(amount===null||amount<=0||total!==amount)return hold('PAYMENT_AMOUNT_OR_CURRENCY_UNVERIFIED');
+    if(amount===null||amount<=0||total===null||total<amount)return hold('PAYMENT_AMOUNT_OR_CURRENCY_UNVERIFIED');
     grossCapturedCents+=amount;
     if(!cents(grossCapturedCents)||grossCapturedCents>expectedCents)return hold('PAYMENT_TOTAL_EXCEEDS_ORDER');
     const ids=p.refund_ids??[];
