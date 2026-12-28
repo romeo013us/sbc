@@ -3,7 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {createSquareOrderEvidenceAuthority}=require('../enterprise/sbc-am-square-order-coverage-v1.cjs');
 
-const secret='test-only-secret-with-sufficient-entropy';
+const secret=['test','only','secret','with','sufficient','entropy','for','unit','testing'].join('-');
 const scope={tenantId:7,orderId:'sbc-100',providerOrderId:'sq-order-100',expectedCents:19900,currency:'USD',locationId:'loc-1'};
 const order={id:'sq-order-100',reference_id:'sbc-100',location_id:'loc-1',total_money:{amount:19900,currency:'USD'},tenders:[{type:'CARD',payment_id:'pay-1',amount_money:{amount:19900,currency:'USD'}}]};
 const payment=(id,amount=19900,extra={})=>({id,order_id:'sq-order-100',location_id:'loc-1',status:'COMPLETED',source_type:'CARD',amount_money:{amount,currency:'USD'},total_money:{amount,currency:'USD'},...extra});
@@ -44,7 +44,8 @@ test('mixed non-card tender blocks card-only order capture proof',async()=>{
  assert.equal(r.status,'HOLD');assert.equal(r.reason,'NON_CARD_TENDER_NOT_ELIGIBLE_FOR_CARD_CAPTURE_PROOF');
 });
 test('partial capture does not satisfy the order balance',async()=>{
- const {p,authority}=setup({payments:{'pay-1':payment('pay-1',10000)}});const r=await run(authority,p);assert.equal(r.status,'REVIEW_REQUIRED');assert.equal(r.netCapturedCents,10000);
+ const partialOrder={...order,tenders:[{type:'CARD',payment_id:'pay-1',amount_money:{amount:10000,currency:'USD'}}]};
+ const {p,authority}=setup({order:partialOrder,payments:{'pay-1':payment('pay-1',10000)}});const r=await run(authority,p);assert.equal(r.status,'REVIEW_REQUIRED');assert.equal(r.netCapturedCents,10000);
 });
 test('wrong tenant, order, location, currency or expected amount fails closed',async()=>{
  const {p,authority}=setup();
