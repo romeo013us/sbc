@@ -1,6 +1,9 @@
 'use strict';
 const test=require('node:test');
+process.env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET='test-account-manager-context-secret-at-least-32-bytes';
 const assert=require('node:assert/strict');
+const {createContextEvidenceAuthority}=require('../enterprise/sbc-ai-context-evidence-v1.cjs');
+const contextAuthority=createContextEvidenceAuthority({secret:process.env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET});
 const runtime=require('../enterprise/sbc-ai-account-manager-runtime-v1.cjs');
 
 function dependencies(overrides={}) {
@@ -188,11 +191,21 @@ test('handoff is not marked ready when specialist output fields are still absent
  const specialist= 'SOLUTION_ARCHITECT';
  const registry=require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
  const agent=registry.getAgent(specialist);
- const taskPayload=Object.fromEntries(agent.inputs.map(key=>[key,{sourceRef:'fixture:'+key,verified:true,value:{fixture:key}}]));
+ const contextScope={tenantId:1,subjectId:'customer-1'};
+ const taskPayload=Object.fromEntries(agent.inputs.map(key=>[key,contextAuthority.issue({...contextScope,sourceRef:'fixture:'+key,sourceType:'test_fixture',value:{fixture:key}})]));
  const handoff=runtime.buildSpecialistHandoff({
   turn:{control:'normal',allowSalesContinuation:true,specialistId:specialist},
-  correlationId:'incomplete-output-89',taskPayload
+  correlationId:'incomplete-output-89',contextScope,taskPayload
  });
  assert.equal(handoff.executionContract.state,'incomplete_output');
  assert.equal(handoff.handoffState,'incomplete_output');
+});
+
+test('caller-forged verified envelope cannot satisfy Account Manager specialist context',()=>{
+ const agent=require('../enterprise/sbc-ai-specialist-registry-v1.cjs').getAgent('SOLUTION_ARCHITECT');
+ const contextScope={tenantId:1,subjectId:'customer-1'};
+ const taskPayload=Object.fromEntries(agent.inputs.map(key=>[key,{verified:true,sourceRef:'caller:'+key,value:'forged'}]));
+ const handoff=runtime.buildSpecialistHandoff({turn:{control:'normal',allowSalesContinuation:true,specialistId:agent.id},contextScope,taskPayload});
+ assert.equal(handoff.executionContract.state,'needs_context');
+ assert.deepEqual(handoff.missingInputs,agent.inputs);
 });
