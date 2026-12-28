@@ -169,7 +169,7 @@ function aiVoiceFixture({controls=[{global_kill:0,outbound_kill:0,sales_kill:0}]
  return {async query(sql,args){
   if(sql.includes('FROM sbc_revenue_control'))return [controls];
   if(sql.includes('FROM sbc_customers'))return [[account]];
-  if(sql.includes('FROM sbc_lead_consent_registry'))return [[]];
+  if(sql.includes('FROM sbc_lead_consent_registry')){if(marketingConsent)assert.ok(!sql.includes('has_marketing_consent'));return [[]];}
   if(sql.includes('FROM sbc_ai_voice_consent_ledger')){
    assert.equal(Number(args[0]),tenant,'voice consent query must be tenant scoped');
    assert.ok(args.includes(target),'voice consent query must be scoped to the dialed phone');
