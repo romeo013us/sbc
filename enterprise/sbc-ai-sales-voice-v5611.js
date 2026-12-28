@@ -7,6 +7,8 @@ const crypto = require('crypto');
 const {EliteCloser} = require('./sbc-elite-closer-v5612');
 const {EliteHardening,discoveryTree,isolateObjection,STATE} = require('./sbc-elite-hardening-v56121');
 const {evaluateLiveFriction,promptMatrix}=require('./sbc-consultative-sales-v56130');
+const dialPolicy=require('./sbc-voice-dial-policy.cjs');
+const voicePolicy=require('./sbc-call-command-live-v3.cjs');
 
 function clean(v,n=12000){return String(v??'').slice(0,n);}
 function now(){return new Date().toISOString();}
@@ -20,7 +22,18 @@ class AISalesVoiceBridge {
     const ticketRecord=ticketConsumer?.(ticket);
     if(!ticketRecord){socket.close(1008,'invalid or expired sales ticket');return;}
     const c=this.customer(ticketRecord.leadId);if(!c){socket.close(1008,'lead unavailable');return;}
-    const profile=await this.closer.profile(c,Number(__sbcRequireTenantId(c.tenantId)));const memory=await this.hard.memory(c.id,Number(__sbcRequireTenantId(c.tenantId)));const discovery=discoveryTree(c,profile,memory?[{transcript:memory.summary,discoveryIds:[]}]:[]);const liveSession=this.hard.sessionStart({leadId:c.id,tenantId:Number(__sbcRequireTenantId(c.tenantId)),channel:'PHONE',stage:profile.stage,intentScore:profile.intentScore});let twilioStreamSid='',twilioCallSid='',transcript='',startedAt=Date.now(),handoff=false,lastObjectionKey='';this.hard.sessionUpdate(liveSession.sessionId,{state:STATE.CONNECTING,meta:{discoveryNode:discovery.nextNode?.id||'',memory:Boolean(memory)}});
+    let tenantId,normalizedPhone,pool=this.closer?.pool;
+    try{
+      tenantId=Number(__sbcRequireTenantId(c.tenantId));
+      if(Number(ticketRecord.tenantId)!==tenantId)throw Error('VOICE_TICKET_TENANT_MISMATCH');
+      normalizedPhone=voicePolicy.phone(c.phone);
+      if(!pool||typeof pool.getConnection!=='function')throw Error('AI_VOICE_AUTHORIZATION_DATABASE_UNAVAILABLE');
+      await dialPolicy.withLock(pool,conn=>dialPolicy.check(conn,tenantId,normalizedPhone,{lock:true,customerId:c.id,requireAiVoiceConsent:true}),dialPolicy.lockName(tenantId,normalizedPhone));
+    }catch(error){
+      this.audit('AI_VOICE_AUTHORIZATION_DENIED',{leadId:String(c.id),tenantId:Number(c.tenantId)||null,reason:String(error?.message||'authorization_failed')});
+      socket.close(1008,'outbound authorization denied');return;
+    }
+    const profile=await this.closer.profile(c,tenantId);const memory=await this.hard.memory(c.id,tenantId);const discovery=discoveryTree(c,profile,memory?[{transcript:memory.summary,discoveryIds:[]}]:[]);const liveSession=this.hard.sessionStart({leadId:c.id,tenantId:Number(__sbcRequireTenantId(c.tenantId)),channel:'PHONE',stage:profile.stage,intentScore:profile.intentScore});let twilioStreamSid='',twilioCallSid='',transcript='',startedAt=Date.now(),handoff=false,lastObjectionKey='';this.hard.sessionUpdate(liveSession.sessionId,{state:STATE.CONNECTING,meta:{discoveryNode:discovery.nextNode?.id||'',memory:Boolean(memory)}});
     const model=String(process.env.SBC_AI_VOICE_MODEL||'gpt-realtime-2.1');const apiKey=String(process.env.OPENAI_API_KEY||'');if(!apiKey){socket.close(1011,'AI provider unavailable');return;}
     const ai=new WebSocket(`wss://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`,{headers:{Authorization:`Bearer ${apiKey}`,'OpenAI-Beta':'realtime=v1'}});
     const sendTwilio=(obj)=>{if(socket.readyState===WebSocket.OPEN)socket.send(JSON.stringify(obj));};
