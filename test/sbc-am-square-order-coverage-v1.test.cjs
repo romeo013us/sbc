@@ -37,6 +37,12 @@ test('card tender uses its documented associated payment ID when payment_id is a
 test('missing or non-payment tender prevents complete order coverage',async()=>{
  const {p,authority}=setup();const r=await run(authority,p,{order:{...order,tenders:[{type:'CASH'}]}});assert.equal(r.status,'HOLD');assert.equal(r.orderCoverageComplete,false);
 });
+test('mixed non-card tender blocks card-only order capture proof',async()=>{
+ const mixedOrder={...order,tenders:[{type:'CARD',payment_id:'pay-1'},{type:'CASH',id:'cash-tender-1',payment_id:'pay-2'}]};
+ const {p,authority}=setup({payments:{'pay-1':payment('pay-1',10000),'pay-2':payment('pay-2',9900)}});
+ const r=await run(authority,p,{order:mixedOrder});
+ assert.equal(r.status,'HOLD');assert.equal(r.reason,'NON_CARD_TENDER_NOT_ELIGIBLE_FOR_CARD_CAPTURE_PROOF');
+});
 test('partial capture does not satisfy the order balance',async()=>{
  const {p,authority}=setup({payments:{'pay-1':payment('pay-1',10000)}});const r=await run(authority,p);assert.equal(r.status,'REVIEW_REQUIRED');assert.equal(r.netCapturedCents,10000);
 });
