@@ -7,15 +7,15 @@ const secret='test-only-secret-with-sufficient-entropy';
 const scope={tenantId:7,orderId:'sbc-100',providerOrderId:'sq-order-100',expectedCents:19900,currency:'USD',locationId:'loc-1'};
 const order={id:'sq-order-100',reference_id:'sbc-100',location_id:'loc-1',total_money:{amount:19900,currency:'USD'},tenders:[{payment_id:'pay-1'}]};
 const payment=(id,amount=19900,extra={})=>({id,order_id:'sq-order-100',location_id:'loc-1',status:'COMPLETED',source_type:'CARD',amount_money:{amount,currency:'USD'},total_money:{amount,currency:'USD'},...extra});
-function provider({payments={},refunds={},disputes=[],pages=[]}={}){
+function provider({order:providerOrder=order,payments={},refunds={},disputes=[],pages=[]}={}){
  const calls=[];
- return {calls,fetchPayment:async id=>{calls.push('payment:'+id);if(!(id in payments))throw Error('missing payment');return payments[id];},
+ return {calls,order:providerOrder,fetchOrder:async id=>{calls.push('order:'+id);return providerOrder.id===id?providerOrder:null;},fetchPayment:async id=>{calls.push('payment:'+id);if(!(id in payments))throw Error('missing payment');return payments[id];},
   fetchRefund:async id=>{calls.push('refund:'+id);if(!(id in refunds))throw Error('missing refund');return refunds[id];},
   fetchDisputes:async cursor=>{calls.push('disputes:'+(cursor||''));return pages.length?pages.shift():{disputes,cursor:null};}};
 }
 const refund=(id,paymentId,status='COMPLETED',amount=0)=>({id,payment_id:paymentId,location_id:'loc-1',status,amount_money:{amount,currency:'USD'}});
-function setup(opts={}){const p=provider({payments:{'pay-1':payment('pay-1')},...opts});return {p,authority:createSquareOrderEvidenceAuthority({secret,now:()=>Date.parse('2026-12-28T03:00:00Z')} )};}
-async function run(authority,p,overrides={}){return authority.reconcile({...scope,order,fetchPayment:p.fetchPayment,fetchRefund:p.fetchRefund,fetchDisputes:p.fetchDisputes,...overrides});}
+function setup(opts={}){const p=provider({payments:{'pay-1':payment('pay-1')},...opts});return {p,authority:createSquareOrderEvidenceAuthority({secret,provider:p,now:()=>Date.parse('2026-12-28T03:00:00Z')} )};}
+async function run(authority,p,overrides={}){const {order:overrideOrder,...scopeOverrides}=overrides;if(overrideOrder)p.order=overrideOrder;return authority.reconcile({...scope,...scopeOverrides});}
 
 test('complete provider-backed order coverage issues a verifiable capture proof, not settlement proof',async()=>{
  const {p,authority}=setup();const result=await run(authority,p);
@@ -38,6 +38,7 @@ test('wrong tenant, order, location, currency or expected amount fails closed',a
  const {p,authority}=setup();
  for(const x of [{tenantId:0},{orderId:'other'},{providerOrderId:'other'},{locationId:'other'},{currency:'CAD'},{expectedCents:10000}])assert.notEqual((await run(authority,p,x)).status,'VERIFIED');
 });
+test('Square order must reference the exact SBC order ID',async()=>{const {p,authority}=setup({order:{...order,reference_id:'different-sbc-order'}});assert.equal((await run(authority,p)).status,'HOLD');});
 test('payment identity and amount mismatch never issues proof',async()=>{
  for(const bad of [payment('other'),{...payment('pay-1'),order_id:'other'},{...payment('pay-1'),location_id:'other'},{...payment('pay-1'),status:'PENDING'},{...payment('pay-1'),amount_money:{amount:19900,currency:'CAD'}}]){
   const {p,authority}=setup({payments:{'pay-1':bad}});assert.notEqual((await run(authority,p)).status,'VERIFIED');
@@ -69,8 +70,9 @@ test('duplicate payment or refund identifiers fail closed',async()=>{
  const q=setup({payments:{'pay-1':pmt}});assert.equal((await run(q.authority,q.p)).status,'HOLD');
 });
 test('provider failures and malformed pagination never issue proof',async()=>{
- const {authority}=setup();const broken={fetchPayment:async()=>{throw Error('down')},fetchRefund:async()=>{},fetchDisputes:async()=>({disputes:[],cursor:null})};
- assert.equal((await run(authority,broken)).status,'HOLD');
+ const broken={fetchOrder:async()=>order,fetchPayment:async()=>{throw Error('down')},fetchRefund:async()=>{},fetchDisputes:async()=>({disputes:[],cursor:null})};
+ const brokenAuthority=createSquareOrderEvidenceAuthority({secret,provider:broken,now:()=>Date.parse('2026-12-28T03:00:00Z')});
+ assert.equal((await brokenAuthority.reconcile(scope)).status,'HOLD');
  const q=setup({pages:[{disputes:[],cursor:'same'},{disputes:[],cursor:'same'}]});assert.equal((await run(q.authority,q.p)).status,'HOLD');
 });
 test('proof tampering, scope substitution and expiry are rejected',async()=>{
@@ -78,9 +80,10 @@ test('proof tampering, scope substitution and expiry are rejected',async()=>{
  assert.equal(authority.verify({...proof,payload:{...proof.payload,netCapturedCents:1}},scope).valid,false);
  assert.equal(authority.verify(proof,{...scope,tenantId:8}).valid,false);
  assert.equal(authority.verify(proof,{}).valid,false);
- const expired=createSquareOrderEvidenceAuthority({secret,now:()=>Date.parse('2026-12-28T04:00:00Z'),maxAgeMs:60000});
+ const expired=createSquareOrderEvidenceAuthority({secret,provider:p,now:()=>Date.parse('2026-12-28T04:00:00Z'),maxAgeMs:60000});
  assert.equal(expired.verify(proof,scope).valid,false);
 });
 test('issuer requires a server-side signing secret',()=>{
  assert.throws(()=>createSquareOrderEvidenceAuthority({secret:''}),/SECRET_REQUIRED/);
+ assert.throws(()=>createSquareOrderEvidenceAuthority({secret}),/TRUSTED_SQUARE_PROVIDER_REQUIRED/);
 });
