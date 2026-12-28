@@ -30,7 +30,7 @@ test('AI voice grant appends a scoped, evidenced ledger event under the dial loc
   consentVersion:'v1',evidenceReference:'form-submission-123',actorId:'owner-1'});
  assert.equal(out.eventType,'GRANTED');
  assert.equal(f.lockWait,0,'grants must not wait behind another dial');
- assert.deepEqual(f.events,['lock','begin','insert','commit','unlock','release']);
+ assert.deepEqual(f.events,['timestamp','lock','begin','insert','commit','unlock','release']);
 });
 test('AI voice revocation appends a durable revocation event under the same lock',async()=>{
  const f=poolFixture();
@@ -38,7 +38,7 @@ test('AI voice revocation appends a durable revocation event under the same lock
   source:'customer_request',consentText:'Customer withdrew permission.',actorId:'owner-1'});
  assert.equal(out.eventType,'REVOKED');
  assert.equal(f.lockWait,null,'revocations must not wait behind an active dial lock');
- assert.deepEqual(f.events,['begin','insert','commit','release']);
+ assert.deepEqual(f.events,['timestamp','begin','insert','commit','release']);
 });
 test('AI voice consent refuses missing database connections',async()=>{
  await assert.rejects(consent.record({tenantId,phone,granted:true,source:'web_form',
