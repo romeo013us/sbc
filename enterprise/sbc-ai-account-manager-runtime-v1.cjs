@@ -4,6 +4,7 @@ const VERSION='1.0.1';
 const SPECIALISTS=require('./sbc-ai-specialist-registry-v1.cjs');
 const responseGuard=require('./sbc-ai-conversation-guard-v1.cjs');
 const specialistOrchestrator=require('./sbc-ai-specialist-orchestrator-v1.cjs');
+const specialistExecution=require('./sbc-ai-specialist-execution-contract-v1.cjs');
 const VALID_CONSENT=new Set(['unknown','verified','not_required','denied']);
 const SYSTEM_POLICY=[
  'You are SBC’s transparent, highly capable AI Account Manager. Never claim to be human or imply that a human has reviewed a draft when that has not happened.',
@@ -109,9 +110,12 @@ function buildSpecialistHandoff(input){
  const agent=SPECIALISTS.getAgent(turn.specialistId);
  if(!agent)throw new Error('specialist is not registered');
  const payload=input.taskPayload&&typeof input.taskPayload==='object'?input.taskPayload:{};
- const missingInputs=agent.inputs.filter(key=>!Object.prototype.hasOwnProperty.call(payload,key)||payload[key]===null||payload[key]===undefined);
+ const correlationId=input.correlationId||turn.conversationId||crypto.randomUUID();
+ const context=Object.fromEntries(agent.inputs.filter(key=>Object.prototype.hasOwnProperty.call(payload,key)).map(key=>[key,{sourceRef:String(correlationId),verified:true,value:payload[key]}]));
+ const executionContract=specialistExecution.prepareSpecialistInvocation({specialistId:agent.id,context,proposedOutput:{},requestedAction:'analysis',correlationId});
+ const missingInputs=executionContract.missingInputs;
  return Object.freeze({
-  correlationId:input.correlationId||null,executionEnabled:false,
+  correlationId,executionEnabled:false,executionContract,
   specialist:Object.freeze({id:agent.id,name:agent.name,version:agent.version,stage:agent.stage}),
   taskPayload:Object.freeze({...payload}),requiredInputs:agent.inputs,missingInputs:Object.freeze(missingInputs),
   allowedActions:agent.allowedActions,prohibitedActions:agent.prohibitedActions,knowledgeDomains:agent.knowledgeDomains,
@@ -170,6 +174,6 @@ async function createConversationResponse(input,dependencies={}){
  const rawResponse=result&&result.output&&typeof result.output.text==='string'?result.output.text:'';
  const checked=responseGuard.validateAssistantResponse({text:rawResponse,language:turn.language,evidence:knowledge.evidence});
  const safe=checked.accepted?checked:responseGuard.safeFallback(turn.language,checked.reason);
- return Object.freeze({status:'shadow_only',control:'normal',language:turn.language,specialist:handoff.specialist,specialistPlan,missingSpecialistInputs:handoff.missingInputs,response:safe.text,responseGuard:Object.freeze({accepted:checked.accepted,reason:checked.reason,evidenceIds:checked.evidenceIds||[]}),deliveryAuthorized:false,provider:result.route&&result.route.provider||null,model:result.route&&result.route.model||null,usage:result.usage||null,knowledgeEvidenceCount:knowledge.evidence.length,knowledgeConflicts:knowledge.conflicts.length});
+ return Object.freeze({status:'shadow_only',control:'normal',language:turn.language,specialist:handoff.specialist,specialistHandoff:handoff,specialistPlan,missingSpecialistInputs:handoff.missingInputs,response:safe.text,responseGuard:Object.freeze({accepted:checked.accepted,reason:checked.reason,evidenceIds:checked.evidenceIds||[]}),deliveryAuthorized:false,provider:result.route&&result.route.provider||null,model:result.route&&result.route.model||null,usage:result.usage||null,knowledgeEvidenceCount:knowledge.evidence.length,knowledgeConflicts:knowledge.conflicts.length});
 }
 module.exports=Object.freeze({VERSION,SYSTEM_POLICY,prepareTurn,requireVerifiedClaim,detectLanguage,retrieveKnowledgeForTurn,getIndustryContext,matchSolutions,buildSpecialistHandoff,prepareResearchHandoff,createConversationResponse});
