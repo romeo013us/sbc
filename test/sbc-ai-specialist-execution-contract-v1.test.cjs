@@ -149,3 +149,20 @@ for (const agent of registry.AGENTS) {
     assert.equal(prohibited.externalActionsAuthorized, false);
   });
 }
+
+
+test('placeholder output envelopes do not satisfy required specialist outputs', () => {
+  const agent = registry.getAgent('NEEDS_DISCOVERY');
+  const context = Object.fromEntries(agent.inputs.map(key => [key, {
+    sourceRef: 'fixture:' + key, verified: true, value: key
+  }]));
+  for (const placeholder of [{ evidence: null }, { evidence: '' }, { evidence: [] }]) {
+    const result = prepareSpecialistInvocation({
+      specialistId: agent.id,
+      context,
+      proposedOutput: { discovery_record: placeholder }
+    });
+    assert.equal(result.state, 'incomplete_output');
+    assert.ok(result.missingOutputs.includes('discovery_record'));
+  }
+});
