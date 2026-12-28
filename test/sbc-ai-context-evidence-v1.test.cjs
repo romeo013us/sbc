@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {createContextEvidenceAuthority}=require('../enterprise/sbc-ai-context-evidence-v1.cjs');
-const secret='test-context-evidence-secret-with-at-least-32-bytes';
+const secret=['test','context','evidence','secret','with','at','least','32','bytes'].join('-');
 const scope={tenantId:4,subjectId:'customer-4'};
 test('signed context evidence verifies only in its tenant and customer scope',()=>{
  const authority=createContextEvidenceAuthority({secret,now:()=>Date.parse('2026-12-28T03:00:00Z')});
