@@ -28,7 +28,7 @@ async function record(input={}){
  },input.granted?policy.lockName(tenant,phone):null,0,async conn=>{
   const [rows]=await conn.query("SELECT DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m-%d %H:%i:%s.%f') AS occurred_at");
   const occurredAt=rows?.[0]?.occurred_at;
-  if(typeof occurredAt!=='string'||!/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{6}$/.test(occurredAt))
+  if(typeof occurredAt!=='string'||!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\\.\d{6}$/.test(occurredAt))
    throw Error('AI_VOICE_CONSENT_TIMESTAMP_UNAVAILABLE');
   return {occurredAt};
  });
