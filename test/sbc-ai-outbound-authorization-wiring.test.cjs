@@ -51,3 +51,14 @@ test('automatic dispatch uses the same guarded dispatchCall entry point',()=>{
  const route=read('routes/v5611-closer.js');
  assert.ok(route.includes('global.__SBC_ELITE_CLOSER_DISPATCH_CALL=dispatchCall'));
 });
+
+test('AI voice-only consent changes do not overwrite general marketing consent or suppression',()=>{
+ const source=read('server.js');
+ const start=source.indexOf("app.post('/api/money-machine-2/consent'");
+ const end=source.indexOf("const SBC_PRIVATE_PREVIEW_EDGE",start);
+ const route=source.slice(start,end);
+ assert.ok(start>=0&&end>start,'consent endpoint must exist');
+ assert.ok(route.includes('hasMarketingConsent')&&route.includes('suppressed'));
+ assert.match(route,/if\s*\([^)]*(?:hasMarketingConsent|marketingConsent|suppressed)[^)]*\)\s*\{[\s\S]*?INSERT INTO sbc_lead_consent_registry/,
+  'general marketing registry upsert must be conditional on an explicit marketing/suppression update');
+});
