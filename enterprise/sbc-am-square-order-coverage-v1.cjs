@@ -37,6 +37,7 @@ function createSquareOrderEvidenceAuthority({secret,provider,now=()=>Date.now(),
   if(tenders.some(t=>t?.type!=='CARD'))return hold('NON_CARD_TENDER_NOT_ELIGIBLE_FOR_CARD_CAPTURE_PROOF');
   const paymentIds=tenders.map(t=>t?.payment_id||t?.id);
   if(paymentIds.some(id=>!validId(id))||new Set(paymentIds).size!==paymentIds.length)return hold('ORDER_TENDER_PAYMENT_IDS_INCOMPLETE_OR_DUPLICATE');
+  const tenderByPaymentId=new Map(tenders.map(t=>[String(t?.payment_id||t?.id),t]));
   let grossCapturedCents=0,refundCents=0;
   const refundIds=new Set();
   try{
@@ -45,7 +46,11 @@ function createSquareOrderEvidenceAuthority({secret,provider,now=()=>Date.now(),
     if(!p||p.id!==paymentId||p.order_id!==providerOrderId||p.location_id!==locationId||p.status!=='COMPLETED'||p.source_type!=='CARD')
       return hold('PAYMENT_IDENTITY_OR_CAPTURE_STATUS_UNVERIFIED');
     const amount=usd(p.amount_money),total=usd(p.total_money);
-    if(amount===null||amount<=0||total===null||total<amount)return hold('PAYMENT_AMOUNT_OR_CURRENCY_UNVERIFIED');
+    const tenderAmount=usd(tenderByPaymentId.get(paymentId)?.amount_money);
+    // Square Tender.amount_money includes tip; Payment.total_money includes
+    // amount_money plus tip_money. They must reconcile exactly per tender.
+    if(amount===null||amount<=0||total===null||total<amount||tenderAmount===null||tenderAmount!==total)
+      return hold('TENDER_PAYMENT_AMOUNT_MISMATCH');
     grossCapturedCents+=amount;
     if(!cents(grossCapturedCents)||grossCapturedCents>expectedCents)return hold('PAYMENT_TOTAL_EXCEEDS_ORDER');
     const ids=p.refund_ids??[];
