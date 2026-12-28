@@ -26,6 +26,12 @@ function hasEvidence(value) {
   return true;
 }
 
+function hasVerifiedContext(value) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value) &&
+    value.verified === true && typeof value.sourceRef === 'string' && value.sourceRef.trim() &&
+    hasEvidence(value.value));
+}
+
 function normalizeCorrelationId(value) {
   if (typeof value === 'string' && value.trim()) return value.trim().slice(0, 120);
   return crypto.randomUUID();
@@ -43,7 +49,7 @@ function prepareSpecialistInvocation({
   if (!agent) throw new Error('Unknown specialist: ' + String(specialistId || ''));
 
   const traceId = normalizeCorrelationId(correlationId);
-  const missingInputs = agent.inputs.filter(key => !hasEvidence(context[key]));
+  const missingInputs = agent.inputs.filter(key => !hasVerifiedContext(context[key]));
   const missingOutputs = agent.outputs.filter(key => !hasEvidence(proposedOutput[key]));
   const action = String(requestedAction || 'analysis').trim().toLowerCase();
   const restricted = RESTRICTED_ACTIONS.has(action);
@@ -104,7 +110,7 @@ function createSpecialistHandoff({ fromSpecialistId, toSpecialistId, correlation
   const to = registry.getAgent(toSpecialistId);
   if (!from || !to) throw new Error('Handoff requires two registered specialists');
   const traceId = normalizeCorrelationId(correlationId);
-  const missingPayload = to.inputs.filter(key => !hasEvidence(payload[key]));
+  const missingPayload = to.inputs.filter(key => !hasVerifiedContext(payload[key]));
   return Object.freeze({
     version: VERSION, correlationId: traceId,
     fromSpecialistId: from.id, toSpecialistId: to.id,
@@ -115,6 +121,6 @@ function createSpecialistHandoff({ fromSpecialistId, toSpecialistId, correlation
 }
 
 module.exports = Object.freeze({
-  VERSION, RESTRICTED_ACTIONS, ACTION_CAPABILITIES,
+  VERSION, RESTRICTED_ACTIONS, ACTION_CAPABILITIES, hasVerifiedContext,
   prepareSpecialistInvocation, createSpecialistHandoff
 });
