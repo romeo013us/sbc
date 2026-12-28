@@ -139,3 +139,34 @@ test('revocation commits immediately while a dial holds the shared authorization
  assert.ok(events.includes('connection-release'));
  assert.ok(!events.includes('revocation-rollback'));
 });
+
+
+test('a grant delayed behind the dial lock cannot supersede a newer revocation',async()=>{
+ const ledger=[];let releaseGrantLock,signalLock;
+ const lockStarted=new Promise(resolve=>{signalLock=resolve;});
+ const grantLockWait=new Promise(resolve=>{releaseGrantLock=resolve;});
+ function connection(kind){
+  const stamp=kind==='grant'?'2026-12-28 12:00:00.100000':'2026-12-28 12:00:00.200000';
+  return {async query(sql,args){
+   if(sql.startsWith('SELECT DATE_FORMAT(UTC_TIMESTAMP(6)'))return [[{occurred_at:stamp}]];
+   if(sql.includes('GET_LOCK')){signalLock();await grantLockWait;return [[{acquired:1}]];}
+   if(sql.includes('RELEASE_LOCK'))return [[{released:1}]];
+   if(sql.startsWith('INSERT INTO sbc_ai_voice_consent_ledger')){
+    ledger.push({event_type:args[3],occurred_at:args[9],id:ledger.length+1});
+    return [{affectedRows:1}];
+   }
+   throw Error('unexpected SQL '+sql);
+  },async beginTransaction(){},async commit(){},async rollback(){},release(){}};
+ }
+ const grantConn=connection('grant'),revokeConn=connection('revoke');let connections=0;
+ const pool={getConnection:async()=>connections++===0?grantConn:revokeConn};
+ const grant=consent.record({pool,tenantId,phone,granted:true,source:'web_form',
+  consentText:'I agree to receive AI-generated sales calls from Successful By Choice.',consentVersion:'v1'});
+ await lockStarted;
+ await consent.record({pool,tenantId,phone,granted:false,source:'customer_request',consentText:'Customer withdrew permission.'});
+ releaseGrantLock();
+ await grant;
+ const latest=ledger.slice().sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)||b.id-a.id)[0];
+ assert.equal(latest.event_type,'REVOKED');
+ assert.equal(latest.occurred_at,'2026-12-28 12:00:00.200000');
+});
