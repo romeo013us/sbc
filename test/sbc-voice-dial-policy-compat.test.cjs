@@ -7,7 +7,7 @@ const account={id:'a1',tenant_id:tenant,phone:'3055550147',status:'Lead',assigne
 function fixture({legacy=false,blocked=false,overflow=false,missing=false}={}){
  return {async query(sql,p){
   if(sql.includes('REGEXP_REPLACE')&&legacy)throw Object.assign(Error('unsupported function'),{code:'ER_SP_DOES_NOT_EXIST',errno:1305});
-  if(sql.includes('FROM sbc_revenue_control'))return [[]];
+  if(sql.includes('FROM sbc_revenue_control'))return [[{global_kill:0,outbound_kill:0,sales_kill:0}]];
   if(sql.includes('FROM sbc_customers'))return [overflow&& !sql.includes('REGEXP_REPLACE')?Array.from({length:10001},()=>account):[account]];
   if(sql.includes('FROM sbc_lead_consent_registry')){
    if(missing)throw Object.assign(Error('unavailable'),{code:'ER_NO_SUCH_TABLE',errno:1146});
@@ -54,6 +54,7 @@ function layout({history=[{version:foundation}],missingLedger=false,peer=false,d
    return [history];
   }
   if(sql.startsWith('SELECT 1 FROM ')){
+   if(sql.includes('sbc_revenue_control'))return [[]];
    if(returned&&sql.includes('sbc_lead_consent_registry'))return [[]];
    if(peer&&sql.includes('sbc_call_state_history'))return [[]];
    return missing();
@@ -168,7 +169,7 @@ function aiVoiceFixture({controls=[{global_kill:0,outbound_kill:0,sales_kill:0}]
  return {async query(sql,args){
   if(sql.includes('FROM sbc_revenue_control'))return [controls];
   if(sql.includes('FROM sbc_customers'))return [[account]];
-  if(sql.includes('FROM sbc_lead_consent_registry'))return [marketingConsent?[{suppressed:0,has_marketing_consent:1}]:[]];
+  if(sql.includes('FROM sbc_lead_consent_registry'))return [[]];
   if(sql.includes('FROM sbc_ai_voice_consent_ledger')){
    assert.equal(Number(args[0]),tenant,'voice consent query must be tenant scoped');
    assert.ok(args.includes(target),'voice consent query must be scoped to the dialed phone');
