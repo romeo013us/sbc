@@ -25,7 +25,7 @@ async function record(input={}){
    VALUES(?,?,?,'voice','ai_sales_call',?,?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())`,
    [tenant,contactId,phone,eventType,text||null,version||null,source,evidenceReference,actorId]);
   if(saved?.affectedRows!==1)throw Error('AI_VOICE_CONSENT_WRITE_UNCONFIRMED');
- },policy.lockName(tenant,phone),input.granted?0:25);
+ },input.granted?policy.lockName(tenant,phone):null);
  return Object.freeze({tenantId:tenant,contactId,phone,channel:'voice',purpose:'ai_sales_call',eventType});
 }
 module.exports=Object.freeze({record});
