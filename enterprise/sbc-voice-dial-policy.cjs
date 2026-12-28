@@ -216,7 +216,27 @@ async function recentDials(conn,tenant,phone){
   });
  }
 }
-async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null,getCached,interactive=false,independent=false}={}){
+async function requireAiVoiceConsent(conn,tenant,phone,suffix=''){
+ const digits=phone.slice(1),local=/^1\\d{10}$/.test(digits)?digits.slice(1):digits;
+ const [rows]=await queryStage(conn,'AI_VOICE_CONSENT',
+  `SELECT tenant_id,phone,channel,purpose,event_type,consent_text,consent_version,consent_source,occurred_at
+   FROM sbc_ai_voice_consent_ledger
+   WHERE tenant_id=? AND phone IN (?,?,?) AND LOWER(channel)='voice'
+    AND LOWER(purpose)='ai_sales_call' AND occurred_at<=UTC_TIMESTAMP()
+   ORDER BY occurred_at DESC,id DESC LIMIT 1`+suffix,[tenant,phone,digits,local]);
+ if(!Array.isArray(rows)||rows.length!==1)throw Error('AI_VOICE_CONSENT_REQUIRED');
+ const grant=rows[0];
+ const event=String(grant.event_type||'').trim().toUpperCase();
+ const samePhone=[phone,digits,local].includes(onlyDigits(grant.phone))||String(grant.phone||'')===phone;
+ const complete=Number(grant.tenant_id)===tenant&&samePhone&&
+  String(grant.channel||'').toLowerCase()==='voice'&&
+  String(grant.purpose||'').toLowerCase()==='ai_sales_call'&&
+  event==='GRANTED'&&String(grant.consent_text||'').trim().length>=20&&
+  String(grant.consent_version||'').trim()&&String(grant.consent_source||'').trim()&&
+  grant.occurred_at;
+ if(!complete)throw Error('AI_VOICE_CONSENT_REQUIRED');
+}
+async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null,getCached,interactive=false,independent=false,requireAiVoiceConsent=false}={}){
  lockName(tenant,phone);
  const digits=phone.slice(1),local=/^1\d{10}$/.test(digits)?digits.slice(1):digits;
  const suffix=lock?' FOR UPDATE':'';
@@ -225,7 +245,7 @@ async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null
   const [rows]=await queryStage(conn,'OUTBOUND_CONTROL','SELECT global_kill,outbound_kill,sales_kill FROM sbc_revenue_control WHERE tenant_id=? LIMIT 1'+suffix,[tenant]);
   return rows;
  });
- if(!Array.isArray(controls)||controls.length>1||controls.some(c=>[c.global_kill,c.outbound_kill,c.sales_kill].some(v=>v!==0)))throw Error('OUTBOUND_PAUSED');
+ if(!Array.isArray(controls)||controls.length!==1||controls.some(c=>[c.global_kill,c.outbound_kill,c.sales_kill].some(v=>Number(v)!==0)))throw Error('OUTBOUND_PAUSED');
  const accounts=await matchingAccounts(conn,tenant,phone,{lock,getCached});
  if(independent&&accounts.length)throw Error('USE_EXISTING_CONTACT');
  if(customerId&&!accounts.some(a=>String(a.id)===String(customerId)&&voice.phone(a.phone)===phone))
@@ -244,6 +264,7 @@ async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null
  });
  if(!Array.isArray(blocked))throw Error('DNC_PHONE_CHECK_INCOMPLETE');
  if(blocked.length)throw Error('DNC_PHONE_SUPPRESSED');
+ if(requireAiVoiceConsent===true)await requireAiVoiceConsent(conn,tenant,phone,suffix);
  // Do not impose an arbitrary per-number rolling call cap here.
  // Consent, DNC, tenant scope, assignment, owner pause, and active-session
  // protections above remain mandatory for every dial.
