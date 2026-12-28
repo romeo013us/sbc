@@ -179,7 +179,7 @@ function aiVoiceFixture({controls=[{global_kill:0,outbound_kill:0,sales_kill:0}]
   throw Error('unexpected AI voice authorization query: '+sql);
  }};
 }
-const validAiVoiceGrant={id:1,tenant_id:tenant,phone:target,channel:'voice',purpose:'ai_sales_call',event_type:'GRANTED',
+const validAiVoiceGrant={id:1,tenant_id:tenant,phone:target,channel:'voice',purpose:'ai_sales_call',event_type:'GRANTED',event_order:1,
  consent_text:'I agree to receive AI-generated sales calls from Successful By Choice.',consent_version:'v1',
  consent_source:'web_form',occurred_at:'2026-12-28 10:00:00'};
 test('AI voice authorization denies when the tenant outbound-control row is missing',async()=>{
