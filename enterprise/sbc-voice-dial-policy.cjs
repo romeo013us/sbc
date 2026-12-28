@@ -245,7 +245,7 @@ async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null
   const [rows]=await queryStage(conn,'OUTBOUND_CONTROL','SELECT global_kill,outbound_kill,sales_kill FROM sbc_revenue_control WHERE tenant_id=? LIMIT 1'+suffix,[tenant]);
   return rows;
  });
- if(!Array.isArray(controls)||controls.length!==1||controls.some(c=>[c.global_kill,c.outbound_kill,c.sales_kill].some(v=>Number(v)!==0)))throw Error('OUTBOUND_PAUSED');
+ if(!Array.isArray(controls)||controls.length!==1||controls.some(c=>[c.global_kill,c.outbound_kill,c.sales_kill].some(v=>!(v===0||v==='0'))))throw Error('OUTBOUND_PAUSED');
  const accounts=await matchingAccounts(conn,tenant,phone,{lock,getCached});
  if(independent&&accounts.length)throw Error('USE_EXISTING_CONTACT');
  if(customerId&&!accounts.some(a=>String(a.id)===String(customerId)&&voice.phone(a.phone)===phone))
