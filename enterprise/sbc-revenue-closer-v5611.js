@@ -99,16 +99,17 @@ class RevenueCloser {
     const phone=String(customer.phone||'').replace(/\D/g,'');
     const suppressed=bool(customer.doNotContact)||bool(customer.doNotCall)||String(customer.status||'').toLowerCase()==='do not call';
     const salesReady=String(customer.verificationStatus||'')==='Sales Ready';
-    const consent=bool(customer.aiCallConsent)||bool(customer.callConsent)||bool(customer.consentToCall);
+    // Only the server-side database policy gate may attest to AI voice consent.
+    const consent=options.voiceConsentVerified===true;
     const strict=String(options.policy||process.env.SBC_AI_OUTBOUND_POLICY||'strict').toLowerCase()!=='owner_review';
     const hour=options.currentHour!==undefined?Number(options.currentHour):Number(new Intl.DateTimeFormat('en-US',{hour:'numeric',hour12:false,timeZone:options.timeZone||'America/New_York'}).format(new Date()));
     const inWindow=hour>=8 && hour<21;
-    const checks={phone:Boolean(phone&&phone.length>=10),suppressed:!suppressed,salesReady,consent:strict?consent:true,inWindow};
+    const checks={phone:Boolean(phone&&phone.length>=10),suppressed:!suppressed,salesReady,consent,inWindow};
     const reasons=[];
     if(!checks.phone)reasons.push('MISSING_OR_INVALID_PHONE');
     if(!checks.suppressed)reasons.push('SUPPRESSED_OR_DNC');
     if(!checks.salesReady)reasons.push('LEAD_NOT_SALES_READY');
-    if(!checks.consent)reasons.push('AI_CALL_CONSENT_REQUIRED');
+    if(!checks.consent)reasons.push('AI_CALL_CONSENT_REQUIRES_DATABASE_AUTHORIZATION');
     if(!checks.inWindow)reasons.push('OUTSIDE_LOCAL_CALLING_WINDOW');
     return {allowed:reasons.length===0,policy:strict?'strict':'owner_review',checks,reasons,phone:phone.length===10?`+1${phone}`:(phone?`+${phone}`:'')};
   }
