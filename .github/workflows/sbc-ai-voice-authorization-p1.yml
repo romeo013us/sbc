@@ -6,6 +6,8 @@ on:
       - a-sbc-master
     paths:
       - 'enterprise/sbc-ai-voice-consent-v1.cjs'
+      - 'enterprise/sbc-ai-voice-session-registry-v1.cjs'
+      - 'migrations/20261228_002_sbc_ai_voice_call_sessions.sql'
       - 'enterprise/sbc-ai-sales-voice-v5611.js'
       - 'enterprise/sbc-revenue-closer-v5611.js'
       - 'enterprise/sbc-voice-dial-policy.cjs'
@@ -15,6 +17,7 @@ on:
       - 'test/sbc-call-command-live-v3-routes.test.cjs'
       - 'test/sbc-ai-outbound-authorization-wiring.test.cjs'
       - 'test/sbc-ai-voice-consent-v1.test.cjs'
+      - 'test/sbc-ai-voice-session-registry-v1.test.cjs'
       - 'test/sbc-voice-dial-policy-compat.test.cjs'
       - 'package.json'
       - 'package-lock.json'
@@ -62,11 +65,14 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run focused AI voice authorization suite
         run: npm run test:ai-voice-authorization
+      - name: Run durable session registry tests
+        run: npm run test:ai-voice-session-registry
       - name: Run existing human-call route regression
         run: node --test test/sbc-call-command-live-v3-routes.test.cjs
       - name: Syntax-check changed server modules
         run: |
           node --check enterprise/sbc-ai-voice-consent-v1.cjs
+          node --check enterprise/sbc-ai-voice-session-registry-v1.cjs
           node --check enterprise/sbc-ai-sales-voice-v5611.js
           node --check enterprise/sbc-revenue-closer-v5611.js
           node --check enterprise/sbc-voice-dial-policy.cjs
