@@ -2,6 +2,10 @@
 
 const crypto = require('node:crypto');
 const registry = require('./sbc-ai-specialist-registry-v1.cjs');
+const contextEvidence = require('./sbc-ai-context-evidence-v1.cjs');
+const CONTEXT_AUTHORITY = process.env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET
+  ? contextEvidence.createContextEvidenceAuthority({ secret: process.env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET })
+  : null;
 
 const VERSION = '1.0.0';
 const RESTRICTED_ACTIONS = new Set([
@@ -26,10 +30,9 @@ function hasEvidence(value) {
   return true;
 }
 
-function hasVerifiedContext(value) {
-  return Boolean(value && typeof value === 'object' && !Array.isArray(value) &&
-    value.verified === true && typeof value.sourceRef === 'string' && value.sourceRef.trim() &&
-    hasEvidence(value.value));
+function hasVerifiedContext(value, contextScope = {}) {
+  if (!CONTEXT_AUTHORITY || !contextScope || typeof contextScope !== 'object') return false;
+  return CONTEXT_AUTHORITY.verify(value, contextScope).valid === true;
 }
 
 function normalizeCorrelationId(value) {
@@ -43,13 +46,13 @@ function normalizeCorrelationId(value) {
  */
 function prepareSpecialistInvocation({
   specialistId, context = {}, proposedOutput = {},
-  requestedAction = 'analysis', approval = null, correlationId
+  requestedAction = 'analysis', approval = null, correlationId, contextScope = {}
 } = {}) {
   const agent = registry.getAgent(specialistId);
   if (!agent) throw new Error('Unknown specialist: ' + String(specialistId || ''));
 
   const traceId = normalizeCorrelationId(correlationId);
-  const missingInputs = agent.inputs.filter(key => !hasVerifiedContext(context[key]));
+  const missingInputs = agent.inputs.filter(key => !hasVerifiedContext(context[key], contextScope));
   const missingOutputs = agent.outputs.filter(key => !hasEvidence(proposedOutput[key]));
   const action = String(requestedAction || 'analysis').trim().toLowerCase();
   const restricted = RESTRICTED_ACTIONS.has(action);
@@ -105,12 +108,12 @@ function prepareSpecialistInvocation({
 }
 
 /** Build a traceable handoff without inventing missing data or executing work. */
-function createSpecialistHandoff({ fromSpecialistId, toSpecialistId, correlationId, payload = {} } = {}) {
+function createSpecialistHandoff({ fromSpecialistId, toSpecialistId, correlationId, payload = {}, contextScope = {} } = {}) {
   const from = registry.getAgent(fromSpecialistId);
   const to = registry.getAgent(toSpecialistId);
   if (!from || !to) throw new Error('Handoff requires two registered specialists');
   const traceId = normalizeCorrelationId(correlationId);
-  const missingPayload = to.inputs.filter(key => !hasVerifiedContext(payload[key]));
+  const missingPayload = to.inputs.filter(key => !hasVerifiedContext(payload[key], contextScope));
   return Object.freeze({
     version: VERSION, correlationId: traceId,
     fromSpecialistId: from.id, toSpecialistId: to.id,
