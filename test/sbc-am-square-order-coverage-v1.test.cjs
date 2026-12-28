@@ -39,6 +39,11 @@ test('wrong tenant, order, location, currency or expected amount fails closed',a
  for(const x of [{tenantId:0},{orderId:'other'},{providerOrderId:'other'},{locationId:'other'},{currency:'CAD'},{expectedCents:10000}])assert.notEqual((await run(authority,p,x)).status,'VERIFIED');
 });
 test('Square order must reference the exact SBC order ID',async()=>{const {p,authority}=setup({order:{...order,reference_id:'different-sbc-order'}});assert.equal((await run(authority,p)).status,'HOLD');});
+test('tip amounts are excluded from order revenue and non-card tender is not capture proof',async()=>{
+ const tipped=payment('pay-1',19900,{total_money:{amount:21900,currency:'USD'},tip_money:{amount:2000,currency:'USD'}});
+ const q=setup({payments:{'pay-1':tipped}});const r=await run(q.authority,q.p);assert.equal(r.status,'VERIFIED');assert.equal(r.grossCapturedCents,19900);
+ const cash=setup({payments:{'pay-1':payment('pay-1',19900,{source_type:'CASH'})}});assert.equal((await run(cash.authority,cash.p)).status,'HOLD');
+});
 test('payment identity and amount mismatch never issues proof',async()=>{
  for(const bad of [payment('other'),{...payment('pay-1'),order_id:'other'},{...payment('pay-1'),location_id:'other'},{...payment('pay-1'),status:'PENDING'},{...payment('pay-1'),amount_money:{amount:19900,currency:'CAD'}}]){
   const {p,authority}=setup({payments:{'pay-1':bad}});assert.notEqual((await run(authority,p)).status,'VERIFIED');
