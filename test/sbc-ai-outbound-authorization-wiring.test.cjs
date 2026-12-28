@@ -58,7 +58,12 @@ test('AI voice-only consent changes do not overwrite general marketing consent o
  const end=source.indexOf("const SBC_PRIVATE_PREVIEW_EDGE",start);
  const route=source.slice(start,end);
  assert.ok(start>=0&&end>start,'consent endpoint must exist');
- assert.ok(route.includes('hasMarketingConsent')&&route.includes('suppressed'));
- assert.match(route,/if\s*\([^)]*(?:hasMarketingConsent|marketingConsent|suppressed)[^)]*\)\s*\{[\s\S]*?INSERT INTO sbc_lead_consent_registry/,
-  'general marketing registry upsert must be conditional on an explicit marketing/suppression update');
+ assert.ok(route.includes('const hasMarketing=Object.prototype.hasOwnProperty.call(b,\'hasMarketingConsent\')'));
+ assert.ok(route.includes('const hasSuppression=Object.prototype.hasOwnProperty.call(b,\'suppressed\')'));
+ assert.ok(route.includes('if(mysqlPool&&(hasMarketing||hasSuppression))'),
+  'legacy marketing registry must not be touched for an AI-voice-only update');
+ assert.ok(route.includes('suppressed=IF(?,VALUES(suppressed),suppressed)'),
+  'omitting the suppression field must preserve the existing suppression state');
+ assert.ok(route.includes('has_marketing_consent=IF(?,VALUES(has_marketing_consent),has_marketing_consent)'),
+  'omitting the marketing field must preserve the existing marketing-consent state');
 });
