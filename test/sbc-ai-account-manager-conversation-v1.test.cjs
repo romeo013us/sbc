@@ -169,3 +169,16 @@ test('runtime exposes a fail-closed specialist execution decision with traceable
  assert.ok(['needs_context','incomplete_output'].includes(result.specialistHandoff.executionContract.state));
  assert.ok(result.specialistHandoff.executionContract.missingInputs.length>0);
 });
+
+
+test('caller-supplied plain text cannot self-assert verified specialist provenance',()=>{
+ const handoff=runtime.buildSpecialistHandoff({
+  turn:{control:'normal',allowSalesContinuation:true,specialistId:'SOLUTION_ARCHITECT'},
+  correlationId:'untrusted-context-88',
+  taskPayload:{discovery_record:'customer says wants a website',problem_statement:'needs more leads'}
+ });
+ assert.equal(handoff.executionContract.state,'needs_context');
+ assert.ok(handoff.missingInputs.includes('discovery_record'));
+ assert.ok(handoff.missingInputs.includes('problem_statement'));
+ assert.equal(handoff.executionContract.executionEnabled,false);
+});
