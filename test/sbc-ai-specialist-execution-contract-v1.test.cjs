@@ -1,11 +1,16 @@
 'use strict';
 const test = require('node:test');
+process.env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET='test-specialist-context-secret-at-least-32-bytes';
 const assert = require('node:assert/strict');
 const registry = require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
-const {
-  prepareSpecialistInvocation,
-  createSpecialistHandoff
-} = require('../enterprise/sbc-ai-specialist-execution-contract-v1.cjs');
+const {createContextEvidenceAuthority}=require('../enterprise/sbc-ai-context-evidence-v1.cjs');
+const contextAuthority=createContextEvidenceAuthority({secret:process.env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET,now:()=>Date.parse('2026-12-28T03:00:00Z')});
+const contextScope={tenantId:77,subjectId:'synthetic-customer'};
+const {prepareSpecialistInvocation,createSpecialistHandoff}=require('../enterprise/sbc-ai-specialist-execution-contract-v1.cjs');
+function invoke(input){
+ const context=Object.fromEntries(Object.entries(input.context||{}).map(([key,value])=>[key,contextAuthority.issue({...contextScope,sourceRef:'fixture:'+input.specialistId+':'+key,sourceType:'test_fixture',value:value&&Object.hasOwn(value,'value')?value.value:value})]));
+ return prepareSpecialistInvocation({...input,context,contextScope});
+}
 
 for (const agent of registry.AGENTS) {
   test(agent.id + ' independently blocks missing context and accepts a complete evidence packet for review', () => {
@@ -83,7 +88,7 @@ test('handoffs preserve correlation IDs and expose missing destination context',
     fromSpecialistId: 'NEEDS_DISCOVERY',
     toSpecialistId: 'SOLUTION_ARCHITECT',
     correlationId: 'journey-42',
-    payload: { discovery_record: { sourceRef: 'fixture:discovery', verified: true, value: { summary: 'synthetic' } } }
+    payload: { discovery_record: contextAuthority.issue({...contextScope,sourceRef:'fixture:discovery',sourceType:'test_fixture',value:{summary:'synthetic'}}) }, contextScope
   });
   assert.equal(handoff.correlationId, 'journey-42');
   assert.equal(handoff.state, 'handoff_needs_context');
