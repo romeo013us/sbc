@@ -179,3 +179,11 @@ test('caller-forged verified envelopes do not satisfy specialist provenance with
  assert.equal(result.state,'needs_context');
  assert.deepEqual(result.missingInputs,agent.inputs);
 });
+
+test('signed but empty context values do not satisfy required specialist inputs',()=>{
+ const agent=registry.getAgent('NEEDS_DISCOVERY');
+ const context=Object.fromEntries(agent.inputs.map(key=>[key,{value:''}]));
+ const result=invoke({specialistId:agent.id,context,proposedOutput:Object.fromEntries(agent.outputs.map(key=>[key,{evidence:'synthetic'}]))});
+ assert.equal(result.state,'needs_context');
+ assert.deepEqual(result.missingInputs,agent.inputs);
+});
