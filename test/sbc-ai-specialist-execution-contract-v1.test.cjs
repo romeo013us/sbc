@@ -43,7 +43,7 @@ for (const agent of registry.AGENTS) {
 test('unverified or provenance-free context is treated as missing rather than factual', () => {
   const agent = registry.getAgent('NEEDS_DISCOVERY');
   const result = prepareSpecialistInvocationRaw({
-    specialistId: agent.id,
+    specialistId: agent.id, contextScope,
     context: Object.fromEntries(agent.inputs.map(key => [key, { sourceRef: 'fixture:' + key, verified: false, value: 'unverified' }])),
     proposedOutput: Object.fromEntries(agent.outputs.map(key => [key, { evidence: key }]))
   });
@@ -175,7 +175,7 @@ test('placeholder output envelopes do not satisfy required specialist outputs', 
 test('caller-forged verified envelopes do not satisfy specialist provenance without a trusted verifier',()=>{
  const agent=registry.getAgent('NEEDS_DISCOVERY');
  const forged=Object.fromEntries(agent.inputs.map(key=>[key,{verified:true,sourceRef:'caller-invented:'+key,value:'untrusted caller text'}]));
- const result=invoke({specialistId:agent.id,context:forged,proposedOutput:Object.fromEntries(agent.outputs.map(key=>[key,{evidence:'synthetic'}]))});
+ const result=prepareSpecialistInvocationRaw({specialistId:agent.id,context:forged,contextScope,proposedOutput:Object.fromEntries(agent.outputs.map(key=>[key,{evidence:'synthetic'}]))});
  assert.equal(result.state,'needs_context');
  assert.deepEqual(result.missingInputs,agent.inputs);
 });
