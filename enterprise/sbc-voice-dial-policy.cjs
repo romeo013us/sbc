@@ -227,7 +227,7 @@ async function assertAiVoiceConsent(conn,tenant,phone,suffix=''){
   `SELECT tenant_id,phone,channel,purpose,event_type,consent_text,consent_version,consent_source,occurred_at
    FROM sbc_ai_voice_consent_ledger
    WHERE tenant_id=? AND phone IN (?,?,?) AND LOWER(channel)='voice'
-    AND LOWER(purpose)='ai_sales_call' AND occurred_at<=UTC_TIMESTAMP()
+    AND LOWER(purpose)='ai_sales_call' AND occurred_at<=UTC_TIMESTAMP(6)
    ORDER BY occurred_at DESC,id DESC LIMIT 1`+suffix,[tenant,phone,digits,local]);
  if(!Array.isArray(rows)||rows.length!==1)throw Error('AI_VOICE_CONSENT_REQUIRED');
  const grant=rows[0];
