@@ -8,6 +8,15 @@ const RESTRICTED_ACTIONS = new Set([
   'outreach', 'pricing_exception', 'checkout', 'payment',
   'fulfillment_release', 'refund', 'account_changes'
 ]);
+const ACTION_CAPABILITIES = Object.freeze({
+  outreach: ['initiate_approved_contact', 'schedule_permitted_callback'],
+  checkout: ['create_approved_checkout'],
+  payment: ['reconcile_provider_status'],
+  fulfillment_release: ['route_work', 'perform_scoped_work', 'deliver_artifact'],
+  pricing_exception: [],
+  refund: [],
+  account_changes: []
+});
 
 function hasEvidence(value) {
   if (value === null || value === undefined) return false;
@@ -23,16 +32,12 @@ function normalizeCorrelationId(value) {
 }
 
 /**
- * Creates a safe, auditable invocation decision. This module does not call an
- * LLM, provider, customer, payment API, or fulfillment system.
+ * Creates a safe, auditable invocation decision. It never invokes an LLM,
+ * provider, customer, payment API, or fulfillment system.
  */
 function prepareSpecialistInvocation({
-  specialistId,
-  context = {},
-  proposedOutput = {},
-  requestedAction = 'analysis',
-  approval = null,
-  correlationId
+  specialistId, context = {}, proposedOutput = {},
+  requestedAction = 'analysis', approval = null, correlationId
 } = {}) {
   const agent = registry.getAgent(specialistId);
   if (!agent) throw new Error('Unknown specialist: ' + String(specialistId || ''));
@@ -41,9 +46,11 @@ function prepareSpecialistInvocation({
   const missingInputs = agent.inputs.filter(key => !hasEvidence(context[key]));
   const missingOutputs = agent.outputs.filter(key => !hasEvidence(proposedOutput[key]));
   const action = String(requestedAction || 'analysis').trim().toLowerCase();
-  const actionAllowed = action === 'analysis' || action === 'read_only' ||
-    agent.allowedActions.includes(action);
   const restricted = RESTRICTED_ACTIONS.has(action);
+  const capabilities = restricted ? (ACTION_CAPABILITIES[action] || []) : [];
+  const actionAllowed = action === 'analysis' || action === 'read_only' ||
+    (restricted ? capabilities.some(capability => agent.allowedActions.includes(capability))
+      : agent.allowedActions.includes(action));
   const approvalValid = Boolean(
     approval && typeof approval === 'object' &&
     typeof approval.actorId === 'string' && approval.actorId.trim() &&
@@ -52,39 +59,35 @@ function prepareSpecialistInvocation({
     typeof approval.approvedAt === 'string' && !Number.isNaN(Date.parse(approval.approvedAt))
   );
 
-  let state = 'ready_for_human_review';
   const blockers = [];
+  let state = 'ready_for_human_review';
   if (missingInputs.length) {
     state = 'needs_context';
     blockers.push('required_context_missing');
-  }
-  if (!actionAllowed) {
+  } else if (!actionAllowed) {
     state = 'action_not_permitted';
     blockers.push('action_not_in_specialist_contract');
-  }
-  if (restricted && !approvalValid) {
+  } else if (restricted && !approvalValid) {
     state = 'requires_human_approval';
     blockers.push('scoped_human_approval_missing');
-  }
-  if (missingOutputs.length && state === 'ready_for_human_review') {
+  } else if (missingOutputs.length) {
     state = 'incomplete_output';
     blockers.push('required_output_missing');
   }
 
+  if (missingOutputs.length && !blockers.includes('required_output_missing')) {
+    blockers.push('required_output_missing');
+  }
+
   return Object.freeze({
-    version: VERSION,
-    correlationId: traceId,
-    specialistId: agent.id,
-    specialistVersion: agent.version,
-    state,
+    version: VERSION, correlationId: traceId, specialistId: agent.id,
+    specialistVersion: agent.version, state,
     missingInputs: Object.freeze(missingInputs),
     missingOutputs: Object.freeze(missingOutputs),
     blockers: Object.freeze(blockers),
-    requestedAction: action,
-    restrictedAction: restricted,
-    humanApprovalVerified: restricted && approvalValid,
-    executionEnabled: false,
-    externalActionsAuthorized: false,
+    requestedAction: action, restrictedAction: restricted,
+    humanApprovalVerified: restricted && actionAllowed && approvalValid && missingInputs.length === 0,
+    executionEnabled: false, externalActionsAuthorized: false,
     output: Object.freeze({ ...proposedOutput }),
     policy: 'Decision and handoff preparation only. No external action is executed by this module.'
   });
@@ -98,20 +101,15 @@ function createSpecialistHandoff({ fromSpecialistId, toSpecialistId, correlation
   const traceId = normalizeCorrelationId(correlationId);
   const missingPayload = to.inputs.filter(key => !hasEvidence(payload[key]));
   return Object.freeze({
-    version: VERSION,
-    correlationId: traceId,
-    fromSpecialistId: from.id,
-    toSpecialistId: to.id,
+    version: VERSION, correlationId: traceId,
+    fromSpecialistId: from.id, toSpecialistId: to.id,
     state: missingPayload.length ? 'handoff_needs_context' : 'handoff_ready_for_review',
     missingInputs: Object.freeze(missingPayload),
-    payload: Object.freeze({ ...payload }),
-    executionEnabled: false
+    payload: Object.freeze({ ...payload }), executionEnabled: false
   });
 }
 
 module.exports = Object.freeze({
-  VERSION,
-  RESTRICTED_ACTIONS,
-  prepareSpecialistInvocation,
-  createSpecialistHandoff
+  VERSION, RESTRICTED_ACTIONS, ACTION_CAPABILITIES,
+  prepareSpecialistInvocation, createSpecialistHandoff
 });
