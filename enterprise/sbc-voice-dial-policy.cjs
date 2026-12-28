@@ -216,7 +216,7 @@ async function recentDials(conn,tenant,phone){
   });
  }
 }
-async function requireAiVoiceConsent(conn,tenant,phone,suffix=''){
+async function assertAiVoiceConsent(conn,tenant,phone,suffix=''){
  const digits=phone.slice(1),local=/^1\\d{10}$/.test(digits)?digits.slice(1):digits;
  const [rows]=await queryStage(conn,'AI_VOICE_CONSENT',
   `SELECT tenant_id,phone,channel,purpose,event_type,consent_text,consent_version,consent_source,occurred_at
@@ -264,7 +264,7 @@ async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null
  });
  if(!Array.isArray(blocked))throw Error('DNC_PHONE_CHECK_INCOMPLETE');
  if(blocked.length)throw Error('DNC_PHONE_SUPPRESSED');
- if(requireAiVoiceConsent===true)await requireAiVoiceConsent(conn,tenant,phone,suffix);
+ if(requireAiVoiceConsent===true)await assertAiVoiceConsent(conn,tenant,phone,suffix);
  // Do not impose an arbitrary per-number rolling call cap here.
  // Consent, DNC, tenant scope, assignment, owner pause, and active-session
  // protections above remain mandatory for every dial.
