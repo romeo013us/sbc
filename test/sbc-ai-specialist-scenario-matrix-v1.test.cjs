@@ -36,7 +36,7 @@ const scenarios=[
 ['PRODUCTION','Complete a scoped website production task','Use authorized assets and record progress against the approved work order','production artifact and execution evidence','en'],
 ['QUALITY_ASSURANCE','Review a website deliverable against its approved checklist','Test each required criterion and block release when a critical defect remains','QA result and defect list','en'],
 ['DELIVERY_ACCEPTANCE','Prepare delivery evidence for an approved website release','Record what was delivered and distinguish customer acceptance from delivery attempt','delivery record and acceptance or remediation','en'],
-['CUSTOMER_SUCCESS','Triage an Office Box customer's email-delivery support issue','Assess adoption and impact, preserve customer context and escalate service risk','success plan and risk flags','es'],
+["CUSTOMER_SUCCESS","Triage an Office Box customer's email-delivery support issue",'Assess adoption and impact, preserve customer context and escalate service risk','success plan and risk flags','es'],
 ['RETENTION_RENEWAL','Prepare a renewal conversation for an Office Box account','Use verified renewal terms and feedback; never conceal cancellation or assume auto-renewal','renewal plan and churn reason','es'],
 ['EXPANSION_REFERRAL','Identify a relevant additional service for a satisfied customer','Check service usage and explicit permission before proposing an add-on or referral','expansion opportunity and referral request','en']
 ];
