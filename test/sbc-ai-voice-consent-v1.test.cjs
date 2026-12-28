@@ -37,8 +37,8 @@ test('AI voice revocation appends a durable revocation event under the same lock
  const out=await consent.record({pool:f.pool,tenantId,contactId:'a1',phone,granted:false,
   source:'customer_request',consentText:'Customer withdrew permission.',actorId:'owner-1'});
  assert.equal(out.eventType,'REVOKED');
- assert.equal(f.lockWait,25,'revocations must wait up to 25 seconds for an active dial lock');
- assert.deepEqual(f.events,['lock','begin','insert','commit','unlock','release']);
+ assert.equal(f.lockWait,null,'revocations must not wait behind an active dial lock');
+ assert.deepEqual(f.events,['begin','insert','commit','release']);
 });
 test('AI voice consent refuses missing database connections',async()=>{
  await assert.rejects(consent.record({tenantId,phone,granted:true,source:'web_form',
@@ -106,41 +106,31 @@ test('a revocation committed after candidate discovery blocks both Twilio and Re
   {lock:true,customerId:'a1',requireAiVoiceConsent:true}),policy.lockName(tenantId,target));
  await assert.rejects(authorize(),/AI_VOICE_CONSENT_REQUIRED/); // pre-Twilio gate
  await assert.rejects(authorize(),/AI_VOICE_CONSENT_REQUIRED/); // pre-Realtime gate
- assert.equal(lockKeys.length,3);
+ assert.equal(lockKeys.length,2);
  assert.ok(lockKeys.every(key=>key===policy.lockName(tenantId,target)),
-  'revocation, Twilio authorization, and Realtime authorization must share the same tenant/phone lock');
+  'Twilio authorization and Realtime authorization must share the same tenant/phone lock; revocation commits independently');
 });
 
 
-test('revocation waits for an active dial lock and persists only after that lock is released',async()=>{
- let signalWaiting,releaseDial;
- const waiting=new Promise(resolve=>{signalWaiting=resolve;});
- const dialReleased=new Promise(resolve=>{releaseDial=resolve;});
+test('revocation commits immediately while a dial holds the shared authorization lock',async()=>{
  const events=[];
  const conn={async query(sql,args){
-  if(sql.includes('GET_LOCK')){
-   assert.equal(args[1],25,'revocation must wait long enough to cover the outbound provider request timeout');
-   events.push('revocation-waiting');signalWaiting();
-   await dialReleased;
-   events.push('revocation-lock-acquired');return [[{acquired:1}]];
-  }
+  if(sql.includes('GET_LOCK'))throw Error('revocation must not wait for the dial lock');
   if(sql.startsWith('INSERT INTO sbc_ai_voice_consent_ledger')){
    events.push('revocation-inserted');return [{affectedRows:1}];
   }
-  if(sql.includes('RELEASE_LOCK')){events.push('revocation-unlocked');return [[{released:1}]];}
   throw Error('unexpected SQL '+sql);
  },async beginTransaction(){events.push('revocation-begin');},async commit(){events.push('revocation-commit');},
  async rollback(){events.push('revocation-rollback');},release(){events.push('connection-release');}};
  const pool={getConnection:async()=>conn};
- // Model a dial holding the shared tenant/phone lock while the customer revokes.
+ // A dial owns the per-tenant/per-phone authorization lock. The revocation
+ // ledger write must still commit so the bridge's later locked check can see it.
  events.push('dial-lock-held');
- const pending=consent.record({pool,tenantId,phone,granted:false,source:'customer_request',
+ const out=await consent.record({pool,tenantId,phone,granted:false,source:'customer_request',
   consentText:'Customer withdrew permission.',actorId:'owner-1'});
- await waiting;
- assert.equal(events.includes('revocation-inserted'),false,'revocation must not be reported persisted while the dial lock is held');
- events.push('dial-lock-released');releaseDial();
- const out=await pending;
  assert.equal(out.eventType,'REVOKED');
- assert.ok(events.indexOf('dial-lock-released')<events.indexOf('revocation-inserted'));
- assert.ok(events.indexOf('revocation-inserted')<events.indexOf('revocation-commit'));
+ assert.ok(events.indexOf('revocation-inserted')>=0);
+ assert.ok(events.indexOf('revocation-commit')>events.indexOf('revocation-inserted'));
+ assert.ok(events.includes('connection-release'));
+ assert.ok(!events.includes('revocation-rollback'));
 });
