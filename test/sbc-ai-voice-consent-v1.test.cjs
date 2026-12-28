@@ -145,7 +145,7 @@ test('revocation commits immediately while a dial holds the shared authorization
   consentText:'Customer withdrew permission.',actorId:'owner-1'});
  assert.equal(out.eventType,'REVOKED');
  assert.ok(events.indexOf('revocation-inserted')>=0);
- assert.ok(events.indexOf('revocation-commit')>events.indexOf('revocation-inserted'));
+ assert.ok(events.lastIndexOf('revocation-commit')>events.indexOf('revocation-inserted'), 'ledger transaction must commit after the revocation insert; the earlier sequence-allocation transaction commits first');
  assert.ok(events.includes('connection-release'));
  assert.ok(!events.includes('revocation-rollback'));
 });
