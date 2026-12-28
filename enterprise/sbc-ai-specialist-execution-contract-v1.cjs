@@ -70,6 +70,9 @@ function prepareSpecialistInvocation({
   } else if (restricted && !approvalValid) {
     state = 'requires_human_approval';
     blockers.push('scoped_human_approval_missing');
+  } else if (restricted && approvalValid) {
+    state = 'approval_record_unverified';
+    blockers.push('authoritative_approval_verification_unavailable');
   } else if (missingOutputs.length) {
     state = 'incomplete_output';
     blockers.push('required_output_missing');
@@ -86,7 +89,9 @@ function prepareSpecialistInvocation({
     missingOutputs: Object.freeze(missingOutputs),
     blockers: Object.freeze(blockers),
     requestedAction: action, restrictedAction: restricted,
-    humanApprovalVerified: restricted && actionAllowed && approvalValid && missingInputs.length === 0,
+    approvalRecordPresent: restricted && actionAllowed && approvalValid && missingInputs.length === 0,
+    humanApprovalVerified: false,
+    approvalVerification: restricted ? 'not_performed_authoritative_owner_auth_required' : 'not_applicable',
     executionEnabled: false, externalActionsAuthorized: false,
     output: Object.freeze({ ...proposedOutput }),
     policy: 'Decision and handoff preparation only. No external action is executed by this module.'
