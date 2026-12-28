@@ -123,12 +123,15 @@ test('a revocation committed after candidate discovery blocks both Twilio and Re
 
 
 test('revocation commits immediately while a dial holds the shared authorization lock',async()=>{
- const events=[];
+ const events=[];let eventOrder=0;
  const conn={async query(sql,args){
+  if(sql.startsWith('INSERT INTO sbc_ai_voice_consent_event_order')){eventOrder++;return [{affectedRows:1}];}
+  if(sql==='SELECT LAST_INSERT_ID() AS event_order')return [[{event_order:eventOrder}]];
   if(sql.startsWith('SELECT DATE_FORMAT(UTC_TIMESTAMP(6)'))return [[{occurred_at:'2026-12-28 12:00:00.123456'}]];
   if(sql.includes('GET_LOCK'))throw Error('revocation must not wait for the dial lock');
   if(sql.startsWith('INSERT INTO sbc_ai_voice_consent_ledger')){
-   assert.equal(args[9],'2026-12-28 12:00:00.123456');
+   assert.equal(args[9],1);
+   assert.equal(args[10],'2026-12-28 12:00:00.123456');
    events.push('revocation-inserted');return [{affectedRows:1}];
   }
   throw Error('unexpected SQL '+sql);
