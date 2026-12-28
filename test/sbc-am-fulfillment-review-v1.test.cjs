@@ -24,3 +24,11 @@ test('production follow-ups and journey handoffs share one tenant-scoped review'
  assert.equal(status({...follow,journeyTaskKey:'handoff:o'}),'OPEN');
  assert.equal(status(follow,{...task,id:'other',journeyTaskKey:'handoff:o'}),'REVIEW');
 });
+
+
+test('caller-supplied paid boolean is not payment evidence',()=>{
+ const r=review({...base,paid:true});
+ assert.equal(r.status,'PAYMENT_EVIDENCE_REQUIRED');
+ assert.equal(r.deliveryAuthorized,false);
+ assert.equal(r.providerVerified,false);
+});
