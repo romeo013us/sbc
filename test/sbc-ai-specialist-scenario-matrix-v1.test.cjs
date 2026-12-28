@@ -42,7 +42,8 @@ const scenarios=[
 ];
 assert.equal(scenarios.length,30);
 assert.deepEqual(new Set(scenarios.map(s=>s[0])).size,30);
-for(const [specialistId,title,business,evidence,focus,language] of scenarios){
+for(const [specialistId,title,business,evidence,language] of scenarios){
+ const focus=evidence;
  test(specialistId+' scenario: '+title,()=>{
   const agent=registry.getAgent(specialistId);
   assert.ok(agent,'registered specialist exists');
