@@ -47,9 +47,10 @@ test('cancellation worker claims work with a bounded lease and retry counter',as
  const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
  const rows=await r.claimCancellationBatch({workerId:'worker-1',limit:5,leaseSeconds:30});
  assert.equal(rows.length,1);
- assert.match(f.calls[0].sql,/FOR UPDATE SKIP LOCKED/);
+ assert.equal(f.calls[0].kind,'begin');
+ assert.match(f.calls[1].sql,/FOR UPDATE SKIP LOCKED/);
  assert.match(f.calls[1].sql,/attempt_count=attempt_count\+1/);
- assert.match(f.calls[1].sql,/lease_token/);
+ assert.match(f.calls[2].sql,/lease_token/);
 });
 
 test('session registry refuses missing pool and invalid tenant scope',async()=>{
