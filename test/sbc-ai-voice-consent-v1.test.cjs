@@ -9,6 +9,7 @@ function poolFixture(){
   if(sql.includes('GET_LOCK')){events.push('lock');return [[{acquired:1}]];}
   if(sql.includes('RELEASE_LOCK')){events.push('unlock');return [[{released:1}]];}
   if(sql.startsWith('INSERT INTO sbc_ai_voice_consent_ledger')){
+   assert.match(sql,/UTC_TIMESTAMP\\(\\),UTC_TIMESTAMP\\(\\)/,'occurred_at and created_at must be database-generated timestamps');
    events.push('insert');assert.equal(args[0],tenantId);assert.equal(args[2],phone);
    return [{affectedRows:1}];
   }
