@@ -55,5 +55,5 @@ test('cancellation worker claims work with a bounded lease and retry counter',as
 test('session registry refuses missing pool and invalid tenant scope',async()=>{
  const r=registry.createSessionRegistry({pool:null});
  await assert.rejects(r.requestCancellation({tenantId:0,phone:'+13055550123'}),/TENANT_CONTEXT_REQUIRED/);
- await assert.rejects(r.createPending({id:'s',tenantId:9,phone:'+13055550123'}),/DATABASE_UNAVAILABLE/);
+ await assert.rejects(r.createPending({id:'s',tenantId:9,phone:'+13055550123',idempotencyKey:'idem-s'}),/DATABASE_UNAVAILABLE/);
 });
