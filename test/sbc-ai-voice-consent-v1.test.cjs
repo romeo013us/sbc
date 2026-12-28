@@ -110,3 +110,37 @@ test('a revocation committed after candidate discovery blocks both Twilio and Re
  assert.ok(lockKeys.every(key=>key===policy.lockName(tenantId,target)),
   'revocation, Twilio authorization, and Realtime authorization must share the same tenant/phone lock');
 });
+
+
+test('revocation waits for an active dial lock and persists only after that lock is released',async()=>{
+ let signalWaiting,releaseDial;
+ const waiting=new Promise(resolve=>{signalWaiting=resolve;});
+ const dialReleased=new Promise(resolve=>{releaseDial=resolve;});
+ const events=[];
+ const conn={async query(sql,args){
+  if(sql.includes('GET_LOCK')){
+   assert.equal(args[1],5,'revocation must request a bounded wait, not fail immediately');
+   events.push('revocation-waiting');signalWaiting();
+   await dialReleased;
+   events.push('revocation-lock-acquired');return [[{acquired:1}]];
+  }
+  if(sql.startsWith('INSERT INTO sbc_ai_voice_consent_ledger')){
+   events.push('revocation-inserted');return [{affectedRows:1}];
+  }
+  if(sql.includes('RELEASE_LOCK')){events.push('revocation-unlocked');return [[{released:1}]];}
+  throw Error('unexpected SQL '+sql);
+ },async beginTransaction(){events.push('revocation-begin');},async commit(){events.push('revocation-commit');},
+ async rollback(){events.push('revocation-rollback');},release(){events.push('connection-release');}};
+ const pool={getConnection:async()=>conn};
+ // Model a dial holding the shared tenant/phone lock while the customer revokes.
+ events.push('dial-lock-held');
+ const pending=consent.record({pool,tenantId,phone,granted:false,source:'customer_request',
+  consentText:'Customer withdrew permission.',actorId:'owner-1'});
+ await waiting;
+ assert.equal(events.includes('revocation-inserted'),false,'revocation must not be reported persisted while the dial lock is held');
+ events.push('dial-lock-released');releaseDial();
+ const out=await pending;
+ assert.equal(out.eventType,'REVOKED');
+ assert.ok(events.indexOf('dial-lock-released')<events.indexOf('revocation-inserted'));
+ assert.ok(events.indexOf('revocation-inserted')<events.indexOf('revocation-commit'));
+});
