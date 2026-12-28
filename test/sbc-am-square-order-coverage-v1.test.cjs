@@ -87,3 +87,10 @@ test('issuer requires a server-side signing secret',()=>{
  assert.throws(()=>createSquareOrderEvidenceAuthority({secret:''}),/SECRET_REQUIRED/);
  assert.throws(()=>createSquareOrderEvidenceAuthority({secret}),/TRUSTED_SQUARE_PROVIDER_REQUIRED/);
 });
+
+test('reconcile ignores caller-supplied provider reader overrides',async()=>{
+ const {p,authority}=setup();
+ const r=await authority.reconcile({...scope,fetchOrder:async()=>null,fetchPayment:async()=>null,fetchRefund:async()=>null,fetchDisputes:async()=>({disputes:[{id:'forged'}]})});
+ assert.equal(r.status,'VERIFIED');
+ assert.ok(p.calls.includes('order:sq-order-100'));
+});
