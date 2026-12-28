@@ -5,6 +5,7 @@ on:
     paths:
       - 'enterprise/sbc-ai-specialist-*-v1.cjs'
       - 'enterprise/sbc-ai-account-manager-runtime-v1.cjs'
+      - 'test/sbc-ai-account-manager-conversation-v1.test.cjs'
       - 'enterprise/sbc-ai-context-evidence-v1.cjs'
       - 'test/sbc-ai-context-evidence-v1.test.cjs'
       - 'enterprise/sbc-am-square-readback-v1.cjs'
