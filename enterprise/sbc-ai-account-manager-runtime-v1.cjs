@@ -119,7 +119,7 @@ function buildSpecialistHandoff(input){
   specialist:Object.freeze({id:agent.id,name:agent.name,version:agent.version,stage:agent.stage}),
   taskPayload:Object.freeze({...payload}),requiredInputs:agent.inputs,missingInputs:Object.freeze(missingInputs),
   allowedActions:agent.allowedActions,prohibitedActions:agent.prohibitedActions,knowledgeDomains:agent.knowledgeDomains,
-  handoffState:missingInputs.length?'needs_context':'ready_for_orchestrator_review'
+  handoffState:executionContract.state==='ready_for_human_review'?'ready_for_orchestrator_review':executionContract.state
  });
 }
 const CRM_MODEL_FIELDS=Object.freeze(['version','capturedAt','customerId','businessName','serviceSlug','packageId','intent','pendingInquiries','paidOrders','openOrders','nextAction','contactSuppressed','updatedAt','inquiries','events','orders','appointments']);
