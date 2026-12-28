@@ -1,0 +1,51 @@
+name: SBC AI Voice Authorization P1
+
+on:
+  pull_request:
+    branches:
+      - a-sbc-master
+    paths:
+      - 'enterprise/sbc-ai-voice-consent-v1.cjs'
+      - 'enterprise/sbc-ai-sales-voice-v5611.js'
+      - 'enterprise/sbc-revenue-closer-v5611.js'
+      - 'enterprise/sbc-voice-dial-policy.cjs'
+      - 'migrations/20261228_001_sbc_ai_voice_consent_ledger.sql'
+      - 'routes/v5611-closer.js'
+      - 'server.js'
+      - 'test/sbc-ai-outbound-authorization-wiring.test.cjs'
+      - 'test/sbc-ai-voice-consent-v1.test.cjs'
+      - 'test/sbc-voice-dial-policy-compat.test.cjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/sbc-ai-voice-authorization-p1.yml'
+  push:
+    branches:
+      - fix/ai-voice-authorization-p1
+
+permissions:
+  contents: read
+
+jobs:
+  focused-authorization-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run focused AI voice authorization suite
+        run: npm run test:ai-voice-authorization
+      - name: Syntax-check changed server modules
+        run: |
+          node --check enterprise/sbc-ai-voice-consent-v1.cjs
+          node --check enterprise/sbc-ai-sales-voice-v5611.js
+          node --check enterprise/sbc-revenue-closer-v5611.js
+          node --check enterprise/sbc-voice-dial-policy.cjs
+          node --check routes/v5611-closer.js
+          node --check server.js
