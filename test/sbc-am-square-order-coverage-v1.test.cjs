@@ -5,7 +5,7 @@ const {createSquareOrderEvidenceAuthority}=require('../enterprise/sbc-am-square-
 
 const secret='test-only-secret-with-sufficient-entropy';
 const scope={tenantId:7,orderId:'sbc-100',providerOrderId:'sq-order-100',expectedCents:19900,currency:'USD',locationId:'loc-1'};
-const order={id:'sq-order-100',location_id:'loc-1',total_money:{amount:19900,currency:'USD'},tenders:[{payment_id:'pay-1'}]};
+const order={id:'sq-order-100',reference_id:'sbc-100',location_id:'loc-1',total_money:{amount:19900,currency:'USD'},tenders:[{payment_id:'pay-1'}]};
 const payment=(id,amount=19900,extra={})=>({id,order_id:'sq-order-100',location_id:'loc-1',status:'COMPLETED',source_type:'CARD',amount_money:{amount,currency:'USD'},total_money:{amount,currency:'USD'},...extra});
 function provider({payments={},refunds={},disputes=[],pages=[]}={}){
  const calls=[];
