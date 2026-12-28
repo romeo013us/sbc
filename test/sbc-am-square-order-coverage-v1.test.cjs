@@ -8,8 +8,8 @@ const scope={tenantId:7,orderId:'sbc-100',providerOrderId:'sq-order-100',expecte
 const order={id:'sq-order-100',reference_id:'sbc-100',location_id:'loc-1',total_money:{amount:19900,currency:'USD'},tenders:[{payment_id:'pay-1'}]};
 const payment=(id,amount=19900,extra={})=>({id,order_id:'sq-order-100',location_id:'loc-1',status:'COMPLETED',source_type:'CARD',amount_money:{amount,currency:'USD'},total_money:{amount,currency:'USD'},...extra});
 function provider({order:providerOrder=order,payments={},refunds={},disputes=[],pages=[]}={}){
- const calls=[];
- return {calls,order:providerOrder,fetchOrder:async id=>{calls.push('order:'+id);return providerOrder.id===id?providerOrder:null;},fetchPayment:async id=>{calls.push('payment:'+id);if(!(id in payments))throw Error('missing payment');return payments[id];},
+ const calls=[];let currentOrder=providerOrder;
+ return {calls,get order(){return currentOrder;},set order(value){currentOrder=value;},fetchOrder:async id=>{calls.push('order:'+id);return currentOrder.id===id?currentOrder:null;},fetchPayment:async id=>{calls.push('payment:'+id);if(!(id in payments))throw Error('missing payment');return payments[id];},
   fetchRefund:async id=>{calls.push('refund:'+id);if(!(id in refunds))throw Error('missing refund');return refunds[id];},
   fetchDisputes:async cursor=>{calls.push('disputes:'+(cursor||''));return pages.length?pages.shift():{disputes,cursor:null};}};
 }
