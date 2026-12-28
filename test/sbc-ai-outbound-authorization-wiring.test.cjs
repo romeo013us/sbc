@@ -41,6 +41,7 @@ test('the consent endpoint records AI-voice consent separately from general mark
  assert.ok(route.includes("sbc-ai-voice-consent-v1.cjs"));
  assert.ok(route.includes('aiVoiceConsent'));
  assert.ok(route.includes('consentVersion'));
+ assert.ok(route.includes('source:b.aiVoiceConsentSource'));
 });
 test('automatic dispatch uses the same guarded dispatchCall entry point',()=>{
  const source=read('server.js');
