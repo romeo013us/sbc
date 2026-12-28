@@ -166,3 +166,11 @@ test('placeholder output envelopes do not satisfy required specialist outputs', 
     assert.ok(result.missingOutputs.includes('discovery_record'));
   }
 });
+
+test('caller-forged verified envelopes do not satisfy specialist provenance without a trusted verifier',()=>{
+ const agent=registry.getAgent('NEEDS_DISCOVERY');
+ const forged=Object.fromEntries(agent.inputs.map(key=>[key,{verified:true,sourceRef:'caller-invented:'+key,value:'untrusted caller text'}]));
+ const result=prepareSpecialistInvocation({specialistId:agent.id,context:forged,proposedOutput:Object.fromEntries(agent.outputs.map(key=>[key,{evidence:'synthetic'}]))});
+ assert.equal(result.state,'needs_context');
+ assert.deepEqual(result.missingInputs,agent.inputs);
+});
