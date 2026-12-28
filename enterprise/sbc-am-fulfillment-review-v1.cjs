@@ -9,6 +9,9 @@ function review({order,tenantId,paid,qa,plan,tasks,now=Date.now(),intakeNotice}=
  if(!Number.isSafeInteger(tenantId)||tenantId<1||!scoped(order,tenantId)||!order.id||!order.customerId||!Number.isFinite(now))return result('SCOPE_HOLD');
  if(qa!==false)return result('QA_EXCLUDED');
  if(paid!==true)return result('PAYMENT_HOLD');
+ // The legacy boolean is not evidence. Keep fulfillment blocked until a trusted,
+ // tenant/order/amount-bound provider-evidence verifier is wired into this review.
+ return result('PAYMENT_EVIDENCE_REQUIRED');
  if(!plan)return result('CHECKLIST_MISSING');
  if(plan.version!==1||!Number.isSafeInteger(plan.revision)||plan.revision<1||!['website','print','service'].includes(plan.playbook)||!['Needs information','In progress','Awaiting customer approval','Awaiting owner release','Changes requested','Delivered'].includes(plan.status)||!Array.isArray(plan.steps)||plan.steps.length!==keys.length)return result('CHECKLIST_REVIEW');
  let incomplete=false,last=0;
