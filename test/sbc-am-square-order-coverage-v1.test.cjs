@@ -76,7 +76,7 @@ test('provider failures and malformed pagination never issue proof',async()=>{
 test('proof tampering, scope substitution and expiry are rejected',async()=>{
  const {p,authority}=setup();const r=await run(authority,p);const proof=r.evidence;
  assert.equal(authority.verify({...proof,payload:{...proof.payload,netCapturedCents:1}},scope).valid,false);
- assert.equal(authority.verify(proof,{...scope,tenantId:8}).valid,false);
+ assert.equal(authority.verify(proof,{...scope,tenantId:8}).valid,false);\n assert.equal(authority.verify(proof,{}).valid,false);
  const expired=createSquareOrderEvidenceAuthority({secret,now:()=>Date.parse('2026-12-28T04:00:00Z'),maxAgeMs:60000});
  assert.equal(expired.verify(proof,scope).valid,false);
 });
