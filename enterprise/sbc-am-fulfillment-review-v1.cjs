@@ -31,8 +31,5 @@ function review({order,tenantId,paid,qa,plan,tasks,now=Date.now(),intakeNotice}=
  // Square evidence issuer/validator wired into it, so payment-dependent progression
  // must remain blocked until that server-side integration exists.
  return result('PAYMENT_EVIDENCE_REQUIRED',{nextStep});
- /*
- return result(({intake:'ONBOARDING',build:'PRODUCTION',qa:'QUALITY_REVIEW',approval:'CUSTOMER_APPROVAL',release:'OWNER_RELEASE',delivery:'DELIVERY_PENDING'})[nextStep],{nextStep,workTaskStatus:'RECORDED_OPEN'});
- */
 }
 module.exports={review};
