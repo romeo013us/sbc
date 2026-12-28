@@ -111,7 +111,7 @@ function buildSpecialistHandoff(input){
  if(!agent)throw new Error('specialist is not registered');
  const payload=input.taskPayload&&typeof input.taskPayload==='object'?input.taskPayload:{};
  const correlationId=input.correlationId||turn.conversationId||crypto.randomUUID();
- const context=Object.fromEntries(agent.inputs.filter(key=>Object.prototype.hasOwnProperty.call(payload,key)).map(key=>[key,{sourceRef:String(correlationId),verified:true,value:payload[key]}]));
+ const context=Object.fromEntries(agent.inputs.filter(key=>specialistExecution.hasVerifiedContext(payload[key])).map(key=>[key,payload[key]]));
  const executionContract=specialistExecution.prepareSpecialistInvocation({specialistId:agent.id,context,proposedOutput:{},requestedAction:'analysis',correlationId});
  const missingInputs=executionContract.missingInputs;
  return Object.freeze({
