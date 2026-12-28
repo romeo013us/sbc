@@ -162,3 +162,44 @@ test('owner legacy reservation allows a number after two recent calls when other
 test('legacy non-owner reservation stays fail-closed without optional modules',async()=>{
  for(const role of ['manager','caller']){const f=legacyReservation({},role);await assert.rejects(f.reserve(),/unavailable/);assert.deepEqual(f.events,['lock','begin','rollback','unlock','release']);}
 });
+
+
+function aiVoiceFixture({controls=[{global_kill:0,outbound_kill:0,sales_kill:0}],voiceEvents=[],marketingConsent=false,missingVoiceLedger=false}={}) {
+ return {async query(sql,args){
+  if(sql.includes('FROM sbc_revenue_control'))return [controls];
+  if(sql.includes('FROM sbc_customers'))return [[account]];
+  if(sql.includes('FROM sbc_lead_consent_registry'))return [marketingConsent?[{suppressed:0,has_marketing_consent:1}]:[]];
+  if(sql.includes('FROM sbc_ai_voice_consent_ledger')){
+   assert.equal(Number(args[0]),tenant,'voice consent query must be tenant scoped');
+   assert.ok(args.includes(target),'voice consent query must be scoped to the dialed phone');
+   if(missingVoiceLedger)throw Object.assign(Error('missing AI voice consent ledger'),{code:'ER_NO_SUCH_TABLE',errno:1146});
+   return [voiceEvents];
+  }
+  if(sql.includes('FROM sbc_revenue_touch_suppression'))return [[]];
+  throw Error('unexpected AI voice authorization query: '+sql);
+ }};
+}
+const validAiVoiceGrant={id:1,tenant_id:tenant,phone:target,channel:'voice',purpose:'ai_sales_call',event_type:'GRANTED',
+ consent_text:'I agree to receive AI-generated sales calls from Successful By Choice.',consent_version:'v1',
+ consent_source:'web_form',occurred_at:'2026-12-28 10:00:00'};
+test('AI voice authorization denies when the tenant outbound-control row is missing',async()=>{
+ await assert.rejects(policy.check(aiVoiceFixture({controls:[]}),tenant,target,{customerId:'a1',requireAiVoiceConsent:true}),/OUTBOUND_PAUSED/);
+});
+test('AI voice authorization denies when no affirmative AI-voice grant exists',async()=>{
+ await assert.rejects(policy.check(aiVoiceFixture(),tenant,target,{customerId:'a1',requireAiVoiceConsent:true}),/AI_VOICE_CONSENT_REQUIRED/);
+});
+test('general marketing consent does not authorize an AI-generated sales call',async()=>{
+ await assert.rejects(policy.check(aiVoiceFixture({marketingConsent:true}),tenant,target,{customerId:'a1',requireAiVoiceConsent:true}),/AI_VOICE_CONSENT_REQUIRED/);
+});
+test('AI voice authorization accepts a complete, tenant-matched, current affirmative grant',async()=>{
+ await policy.check(aiVoiceFixture({voiceEvents:[validAiVoiceGrant]}),tenant,target,{customerId:'a1',requireAiVoiceConsent:true});
+});
+test('AI voice authorization rejects a grant belonging to another tenant',async()=>{
+ await assert.rejects(policy.check(aiVoiceFixture({voiceEvents:[{...validAiVoiceGrant,tenant_id:tenant+1}]}),tenant,target,{customerId:'a1',requireAiVoiceConsent:true}),/AI_VOICE_CONSENT_REQUIRED/);
+});
+test('AI voice authorization rejects a latest revocation event',async()=>{
+ await assert.rejects(policy.check(aiVoiceFixture({voiceEvents:[{...validAiVoiceGrant,event_type:'REVOKED'}]}),tenant,target,{customerId:'a1',requireAiVoiceConsent:true}),/AI_VOICE_CONSENT_REQUIRED/);
+});
+test('AI voice authorization fails closed when its evidence ledger is missing',async()=>{
+ await assert.rejects(policy.check(aiVoiceFixture({missingVoiceLedger:true}),tenant,target,{customerId:'a1',requireAiVoiceConsent:true}),/missing AI voice consent ledger/);
+});
