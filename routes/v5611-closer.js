@@ -6,6 +6,8 @@ const express = require('express');
 const crypto = require('crypto');
 const { RevenueCloser, objectionStrategy, chooseOffer } = require('../enterprise/sbc-revenue-closer-v5611');
 const {callWindowGate,isolateObjection} = require('../enterprise/sbc-elite-hardening-v56121');
+const dialPolicy = require('../enterprise/sbc-voice-dial-policy.cjs');
+const voicePolicy = require('../enterprise/sbc-call-command-live-v3.cjs');
 
 function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
   const ctx=()=>getContext?getContext():{};
@@ -16,7 +18,7 @@ function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
   const twilioCreds=()=>({sid:String(process.env.SBC_TWILIO_ACCOUNT_SID||process.env.TWILIO_ACCOUNT_SID||''),token:String(process.env.SBC_TWILIO_AUTH_TOKEN||process.env.TWILIO_AUTH_TOKEN||''),from:String(process.env.SBC_TWILIO_FROM||process.env.TWILIO_PHONE_NUMBER||'')});
   const verifyTwilio=(req)=>{const token=twilioCreds().token,signature=String(req.get('X-Twilio-Signature')||'');if(!token||!signature)return false;const base=publicOrigin();if(!base)return false;const url=base+req.originalUrl;const params=req.body||{};const data=url+Object.keys(params).sort().map(k=>`${k}${params[k]}`).join('');const expected=crypto.createHmac('sha1',token).update(data).digest('base64');return crypto.timingSafeEqual(Buffer.from(expected),Buffer.from(signature));};
   const tickets=new Map();
-  const ticket=(leadId)=>{const raw=`${leadId}:${Date.now()}:${crypto.randomBytes(16).toString('hex')}`;const sig=crypto.createHmac('sha256',String(process.env.SBC_WEBHOOK_SECRET||process.env.SBC_ADMIN_PASSWORD||'sbc-v5611-runtime')).update(raw).digest('hex');const t=Buffer.from(`${raw}.${sig}`).toString('base64url');tickets.set(t,{leadId:String(leadId),expiresAt:Date.now()+15*60*1000});return t;};
+  const ticket=(leadId,tenantId)=>{const raw=`${leadId}:${Date.now()}:${crypto.randomBytes(16).toString('hex')}`;const sig=crypto.createHmac('sha256',String(process.env.SBC_WEBHOOK_SECRET||process.env.SBC_ADMIN_PASSWORD||'sbc-v5611-runtime')).update(raw).digest('hex');const t=Buffer.from(`${raw}.${sig}`).toString('base64url');tickets.set(t,{leadId:String(leadId),tenantId:Number(__sbcRequireTenantId(tenantId)),expiresAt:Date.now()+15*60*1000});return t;};
   const consume=(t)=>{const x=tickets.get(String(t||''));if(!x||x.expiresAt<Date.now()){tickets.delete(String(t||''));return null;}tickets.delete(String(t));return x;};
   global.__SBC_REVENUE_CLOSER_TICKET_CONSUMER=consume;
 
@@ -34,18 +36,33 @@ function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
 
   const dispatchCall=async(leadId,tenantId=1)=>{
     const c=customerFor(leadId);if(!c)throw Object.assign(new Error('Lead not found.'),{statusCode:404});
-    await ensure();const eligibility=closer.eligibility(c,{policy:'strict'});
-    const regionalWindow=callWindowGate(c);
-    if(!regionalWindow.allowed) eligibility.allowed=false, eligibility.reasons=[...(eligibility.reasons||[]),'OUTSIDE_REGIONAL_CALL_WINDOW'], eligibility.regionalWindow=regionalWindow;
-    if(!eligibility.allowed)throw Object.assign(new Error('Outbound AI call blocked by the SBC contact-eligibility gate.'),{statusCode:409,eligibility});
-    const creds=twilioCreds();const base=publicOrigin();if(!creds.sid||!creds.token||!creds.from||!base||!process.env.OPENAI_API_KEY)throw Object.assign(new Error('AI caller infrastructure is not fully configured.'),{statusCode:503,missing:{twilio:!(creds.sid&&creds.token&&creds.from),publicUrl:!base,openai:!process.env.OPENAI_API_KEY}});
-    const profile=await closer.profile(c,tenantId);const callId=crypto.randomUUID();const t=ticket(c.id);const wsUrl=base.replace(/^http:/,'ws:').replace(/^https:/,'wss:')+`/ws/ai-sales-media?ticket=${encodeURIComponent(t)}`;
-    const twiml=`<?xml version="1.0" encoding="UTF-8"?><Response><Connect><Stream url="${wsUrl}"><Parameter name="callSessionId" value="${callId}"/><Parameter name="leadId" value="${String(c.id).replace(/[^A-Za-z0-9_-]/g,'').slice(0,80)}"/></Stream></Connect><Hangup/></Response>`;
-    const authHeader=Buffer.from(`${creds.sid}:${creds.token}`).toString('base64');const statusCallback=base+'/api/v5611/closer/twilio/status';const params=new URLSearchParams({To:eligibility.phone,From:creds.from,Twiml:twiml,StatusCallback:statusCallback,StatusCallbackEvent:'initiated ringing answered completed'});
-    const r=await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(creds.sid)}/Calls.json`,{method:'POST',headers:{Authorization:`Basic ${authHeader}`,'Content-Type':'application/x-www-form-urlencoded'},body:params,signal:AbortSignal.timeout(20000)});const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j?.message||'Twilio could not create the outbound call.'),{statusCode:502});
-    const session={id:callId,leadId:String(c.id),tenantId:Number(__sbcRequireTenantId(tenantId)),twilioCallSid:String(j.sid||''),status:'QUEUED',eligibility,offerSku:profile.recommendedOffer?.sku||'',createdAt:new Date().toISOString()};
+    const tenant=Number(__sbcRequireTenantId(tenantId));
+    if(Number(__sbcRequireTenantId(c.tenantId))!==tenant)throw Object.assign(new Error('Lead tenant mismatch.'),{statusCode:403});
+    await ensure();
+    const normalizedPhone=voicePolicy.phone(c.phone);
+    const pool=closer.pool;
+    if(!pool||typeof pool.getConnection!=='function')throw Object.assign(new Error('AI voice authorization database is unavailable.'),{statusCode:503});
+    const creds=twilioCreds();const base=publicOrigin();
+    if(!creds.sid||!creds.token||!creds.from||!base||!process.env.OPENAI_API_KEY)throw Object.assign(new Error('AI caller infrastructure is not fully configured.'),{statusCode:503,missing:{twilio:!(creds.sid&&creds.token&&creds.from),publicUrl:!base,openai:!process.env.OPENAI_API_KEY}});
+    const profile=await closer.profile(c,tenant);const callId=crypto.randomUUID();
+    const result=await dialPolicy.withLock(pool,async conn=>{
+      await dialPolicy.check(conn,tenant,normalizedPhone,{lock:true,customerId:c.id,requireAiVoiceConsent:true});
+      const eligibility=closer.eligibility(c,{policy:'strict',voiceConsentVerified:true});
+      const regionalWindow=callWindowGate(c);
+      if(!regionalWindow.allowed)eligibility.allowed=false,eligibility.reasons=[...(eligibility.reasons||[]),'OUTSIDE_REGIONAL_CALL_WINDOW'],eligibility.regionalWindow=regionalWindow;
+      if(!eligibility.allowed)throw Object.assign(new Error('Outbound AI call blocked by the SBC contact-eligibility gate.'),{statusCode:409,eligibility});
+      const t=ticket(c.id,tenant);
+      const wsUrl=base.replace(/^http:/,'ws:').replace(/^https:/,'wss:')+`/ws/ai-sales-media?ticket=${encodeURIComponent(t)}`;
+      const twiml=`<?xml version="1.0" encoding="UTF-8"?><Response><Connect><Stream url="${wsUrl}"><Parameter name="callSessionId" value="${callId}"/><Parameter name="leadId" value="${String(c.id).replace(/[^A-Za-z0-9_-]/g,'').slice(0,80)}"/></Stream></Connect><Hangup/></Response>`;
+      const authHeader=Buffer.from(`${creds.sid}:${creds.token}`).toString('base64');const statusCallback=base+'/api/v5611/closer/twilio/status';const params=new URLSearchParams({To:eligibility.phone,From:creds.from,Twiml:twiml,StatusCallback:statusCallback,StatusCallbackEvent:'initiated ringing answered completed'});
+      const response=await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(creds.sid)}/Calls.json`,{method:'POST',headers:{Authorization:`Basic ${authHeader}`,'Content-Type':'application/x-www-form-urlencoded'},body:params,signal:AbortSignal.timeout(20000)});
+      const j=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(new Error(j?.message||'Twilio could not create the outbound call.'),{statusCode:502});
+      return {eligibility,j,t};
+    },dialPolicy.lockName(tenant,normalizedPhone));
+    const {eligibility,j}=result;
+    const session={id:callId,leadId:String(c.id),tenantId:tenant,twilioCallSid:String(j.sid||''),status:'QUEUED',eligibility,offerSku:profile.recommendedOffer?.sku||'',createdAt:new Date().toISOString()};
     ctx().db.aiCallSessions=Array.isArray(ctx().db.aiCallSessions)?ctx().db.aiCallSessions:[];ctx().db.aiCallSessions.unshift(session);ctx().db.aiCallSessions=ctx().db.aiCallSessions.slice(0,2000);if(ctx().saveData)await ctx().saveData();
-    await closer.recordEvent({leadId:c.id,tenantId,eventType:'CALL_ATTEMPT',channel:'PHONE',outcome:'QUEUED',metadata:{callSessionId:callId,twilioCallSid:j.sid||'',offerSku:profile.recommendedOffer?.sku||'',eliteCloser:true}});
+    await closer.recordEvent({leadId:c.id,tenantId:tenant,eventType:'CALL_ATTEMPT',channel:'PHONE',outcome:'QUEUED',metadata:{callSessionId:callId,twilioCallSid:j.sid||'',offerSku:profile.recommendedOffer?.sku||'',eliteCloser:true}});
     return {callSessionId:callId,twilioCallSid:j.sid,eligibility,profile,aiDisclosure:true};
   };
   global.__SBC_ELITE_CLOSER_DISPATCH_CALL=dispatchCall;
