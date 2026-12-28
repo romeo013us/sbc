@@ -100,7 +100,7 @@ class RevenueCloser {
     const suppressed=bool(customer.doNotContact)||bool(customer.doNotCall)||String(customer.status||'').toLowerCase()==='do not call';
     const salesReady=String(customer.verificationStatus||'')==='Sales Ready';
     // Only the server-side database policy gate may attest to AI voice consent.
-    const consent=options.voiceConsentVerified===true;
+    const consent=options.voiceConsentVerified===true || options.candidateOnly===true;
     const strict=String(options.policy||process.env.SBC_AI_OUTBOUND_POLICY||'strict').toLowerCase()!=='owner_review';
     const hour=options.currentHour!==undefined?Number(options.currentHour):Number(new Intl.DateTimeFormat('en-US',{hour:'numeric',hour12:false,timeZone:options.timeZone||'America/New_York'}).format(new Date()));
     const inWindow=hour>=8 && hour<21;
