@@ -94,7 +94,8 @@ function createSquareOrderEvidenceAuthority({secret,now=()=>Date.now(),maxAgeMs=
   const observed=Date.parse(p.observedAt),age=now()-observed;
   if(!Number.isFinite(observed)||age<0||age>maxAgeMs)return {valid:false,reason:'EVIDENCE_EXPIRED_OR_CLOCK_INVALID'};
   const matches=['tenantId','orderId','providerOrderId','locationId','currency','expectedCents'];
-  if(matches.some(k=>expected[k]!==undefined&&expected[k]!==p[k]))return {valid:false,reason:'EVIDENCE_SCOPE_MISMATCH'};
+  if(matches.some(k=>expected[k]===undefined))return {valid:false,reason:'EXPECTED_SCOPE_REQUIRED'};
+  if(matches.some(k=>expected[k]!==p[k]))return {valid:false,reason:'EVIDENCE_SCOPE_MISMATCH'};
   if(!Number.isSafeInteger(p.tenantId)||p.tenantId<1||!validId(p.orderId)||!validId(p.providerOrderId)||
     !validId(p.locationId)||p.currency!=='USD'||!cents(p.expectedCents)||p.expectedCents<=0||
     p.grossCapturedCents!==p.expectedCents||p.refundCents!==0||p.netCapturedCents!==p.expectedCents||
