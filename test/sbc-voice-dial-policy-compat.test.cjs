@@ -54,7 +54,6 @@ function layout({history=[{version:foundation}],missingLedger=false,peer=false,d
    return [history];
   }
   if(sql.startsWith('SELECT 1 FROM ')){
-   if(sql.includes('sbc_revenue_control'))return [[]];
    if(returned&&sql.includes('sbc_lead_consent_registry'))return [[]];
    if(peer&&sql.includes('sbc_call_state_history'))return [[]];
    return missing();
