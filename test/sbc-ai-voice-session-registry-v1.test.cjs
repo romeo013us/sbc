@@ -127,3 +127,18 @@ test('Twilio status reconciliation rejects unsupported provider states',async()=
  await assert.rejects(r.reconcileProviderStatus({id:'session-1',tenantId:9,twilioCallSid:'CA123',status:'mystery'}),/UNSUPPORTED_TWILIO_CALL_STATUS/);
  assert.equal(f.calls.length,0);
 });
+
+test('duplicate terminal provider callback is acknowledged without reopening the session',async()=>{
+ const calls=[];
+ const conn={
+  async execute(sql,args=[]){calls.push({sql,args});return [{affectedRows:0}];},
+  async query(sql,args=[]){calls.push({sql,args});return [[{status:'CANCELLED'}]];},
+  release(){}
+ };
+ const r=registry.createSessionRegistry({pool:{getConnection:async()=>conn}});
+ const out=await r.reconcileProviderStatus({id:'session-1',tenantId:9,twilioCallSid:'CA123',status:'completed'});
+ assert.equal(out.updated,false);
+ assert.equal(out.alreadyFinal,true);
+ assert.match(calls[1].sql,/WHERE id=\? AND tenant_id=\? AND twilio_call_sid=\?/);
+ assert.deepEqual(calls[1].args,['session-1',9,'CA123']);
+});
