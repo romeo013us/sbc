@@ -58,7 +58,7 @@ async function queuePendingAutomationBatchForHumanReview({pool,tenantId,reviewSt
 const recommendationValidator=require('./sbc-ai-recommendation-validator-v1.cjs');
 async function queueValidatedRecommendationForHumanReview({
  reviewStore,tenantId,customerId,actor,idempotencyKey,sourceRef,taskType='solution_consulting',
- candidate,evidence,confirmedNeeds=[],knowledgeBase,now,specialistPlan
+ candidate,evidence,confirmedNeeds=[],knowledgeBase,now,specialistPlan,journeyStore,journeyActor
 }={}){
  if(!reviewStore||typeof reviewStore.submit!=='function'||reviewStore.enabled!==true)throw fail('REVIEW_BRIDGE_DISABLED','An enabled Human Review Center store is required');
  const verifiedCustomerId=typeof customerId==='string'?customerId.trim():'';
@@ -86,6 +86,15 @@ async function queueValidatedRecommendationForHumanReview({
    checkoutAuthorized:false,paymentAuthorized:false,fulfillmentReleaseAuthorized:false
   }
  });
+ if(journeyStore){
+  const firstStep=Array.isArray(specialistPlan?.steps)?specialistPlan.steps.find(step=>step&&typeof step.specialistId==='string'):null;
+  const sourceRefs=recommendation.evidence.map(item=>item.id);
+  await recordSpecialistJourney({journeyStore,journeyActor:journeyActor||actor,tenantId,customerId:verifiedCustomerId,
+   correlationId:typeof specialistPlan?.correlationId==='string'?specialistPlan.correlationId:sourceRef,
+   idempotencyKey:'review-submitted:'+String(result.reviewId)+':'+taskType,
+   eventType:'review_submitted',specialistId:firstStep?.specialistId,
+   reviewId:result.reviewId,trustLevel:'unverified_model_draft',sourceRefs,missingInputs:planMissing});
+ }
  return Object.freeze({
   status:'queued_for_human_review',reviewCreated:true,reviewId:result.reviewId,
   reviewStatus:result.reviewStatus||'pending',recommendationStatus:recommendation.status,
