@@ -4754,6 +4754,7 @@ async function cleanupExpiredDemoArtifacts(){
 
 // Graceful shutdown for GoDaddy/Node restarts; no PM2/Docker dependency is required.
 let sbcHttpServer=null;let sbcShutdownStarted=false;let sbcBackgroundTimers=[];
+let sbcAiVoiceCancellationWorker=null;
 const SBC_REVENUE_AUTOPILOT_RUNTIME={configured:false,workerLeader:false,scheduled:false,intervalMs:null,batchSize:null,lastAttemptAt:null,lastCycleAt:null,lastBlockedReason:'',lastErrorAt:null,lastErrorCode:'',lastResult:null};
 const SBC_GOD_TIER_REVENUE_RUNTIME={configured:false,workerLeader:false,scheduled:false,intervalMs:null,lastAttemptAt:null,lastCycleAt:null,lastBlockedReason:'',lastErrorAt:null,lastErrorCode:'',lastResult:null};
 async function gracefulShutdown(signal='SIGTERM'){
@@ -4761,6 +4762,7 @@ async function gracefulShutdown(signal='SIGTERM'){
   try{RUNTIME_HARDENING.beginShutdown();}catch{}
   console.log(`[SBC SHUTDOWN] ${signal} received; draining active work.`);
   for(const t of sbcBackgroundTimers)try{clearInterval(t)}catch{}
+  try{await sbcAiVoiceCancellationWorker?.stop();}catch(e){console.warn('[AI VOICE CANCELLATION] shutdown drain:',e.message);}
   try{SBC_NATIVE_AUTONOMY.stop()}catch{}
   try{if(mysqlKeepaliveTimer)clearInterval(mysqlKeepaliveTimer)}catch{}
   mysqlKeepaliveTimer=null;
@@ -11398,6 +11400,26 @@ const startOperationalRuntime=async()=>{if(SBC_RUNTIME_READ_ONLY){console.log('[
     const kimMissionEnabled=String(process.env.SBC_KIM_AUTONOMOUS_ROUTINE||'false').toLowerCase()==='true' && String(process.env.SBC_AUTOMATION_TENANT_ID||'').trim()!==''; /* SBC_V6624_EXISTING_SCHEMA_TENANT_AUTONOMY: explicit tenant and opt-in required */
     const kimMissionIntervalMs=Math.max(120000,Number(process.env.SBC_KIM_MISSION_INTERVAL_MS||300000));
   V464_FORTRESS.startStateSync({scope:'operational',intervalMs:Number(process.env.SBC_V464_STATE_SYNC_MS||10000),getState:async()=>({buildVersion:BUILD_VERSION,architectureVersion:ARCHITECTURE_VERSION,savedAt:new Date().toISOString(),process:{pid:process.pid,uptimeSeconds:Math.floor(process.uptime())},resource:V464_FORTRESS.adaptivePolicy(),database:{customers:Array.isArray(db.customers)?db.customers.length:0,quotes:Array.isArray(db.quotes)?db.quotes.length:0,orders:Array.isArray(db.orders)?db.orders.length:0,renewals:Array.isArray(db.renewals)?db.renewals.length:0,activities:Array.isArray(db.activities)?db.activities.length:0},sessionStore:await SESSION_STORE.redisHealth().catch(()=>({configured:false,ready:false}))})}).catch(e=>console.warn('[SBC V46.4] state sync startup:',e.message)); const v452MemoryWatch=async()=>{const m=V452.memoryWatchdog();if(m.pressure){V452.telemetry('memory_pressure',m);try{await saveData();}catch(e){console.warn('[SBC V452] pre-limit state flush:',e.message)}}}; v452MemoryWatch(); sbcBackgroundTimers.push(setInterval(v452MemoryWatch,15000)); syncAllSalesQueues().catch(e=>console.warn('Sales queue startup sync:',e.message)); const workerLeader=await acquireWorkerLeader();SBC_REVENUE_AUTOPILOT_RUNTIME.workerLeader=Boolean(workerLeader);SBC_REVENUE_AUTOPILOT_RUNTIME.scheduled=Boolean(workerLeader&&revenueAutopilotEnabled);if(workerLeader){
+      // Consent-revocation cleanup is a safety worker, not an outbound dialing feature.
+      // It only claims durable cancellation rows and is started by the elected worker leader.
+      try {
+        const twilioSid=String(process.env.SBC_TWILIO_ACCOUNT_SID||process.env.TWILIO_ACCOUNT_SID||'');
+        const twilioToken=String(process.env.SBC_TWILIO_AUTH_TOKEN||process.env.TWILIO_AUTH_TOKEN||'');
+        if(mysqlPool&&twilioSid&&twilioToken){
+          const {createAiVoiceCancellationWorker}=require('./enterprise/sbc-ai-voice-cancellation-worker-v1.cjs');
+          sbcAiVoiceCancellationWorker=createAiVoiceCancellationWorker({
+            pool:mysqlPool,accountSid:twilioSid,authToken:twilioToken,
+            intervalMs:Math.max(2000,Number(process.env.SBC_AI_VOICE_CANCEL_INTERVAL_MS||5000)),
+            batchSize:Math.max(1,Math.min(20,Number(process.env.SBC_AI_VOICE_CANCEL_BATCH||10))),
+            onError:(error,meta)=>jsonLog('error','ai_voice_cancellation_worker_error',{error:String(error?.message||error),...meta})
+          }).start();
+          console.log('[SBC AI VOICE] durable cancellation worker started under worker-leader lease.');
+        } else {
+          console.warn('[SBC AI VOICE] cancellation worker deferred: database or Twilio credentials unavailable.');
+        }
+      } catch(workerError) {
+        console.warn('[SBC AI VOICE] cancellation worker startup deferred:',workerError.message);
+      }
       REVENUE_AUTOPILOT_V56150.configure({db,mysqlPool,asyncIngest:ASYNC_INGEST,createWebsiteDemo,saveData,audit,sqlDateTime,eventBroker:REVENUE_EVENT_BROKER_V56160,config:{dropzoneEnabled:String(process.env.SBC_AUTOPILOT_DROPZONE_ENABLED||'true').toLowerCase()!=='false',autoDemo:false,autoOutbound:false}});
       REVENUE_AUTOPILOT_V56150.start();
       REVENUE_EVENT_BROKER_V56160.configure({db,mysqlPool,saveData,audit,sqlDateTime});
