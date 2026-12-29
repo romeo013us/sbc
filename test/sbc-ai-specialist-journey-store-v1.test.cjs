@@ -16,9 +16,13 @@ function fakePool(){
     const row={id:String(rows.length+1),tenantId,customerId,correlationId,idempotencyKey,requestHash,eventType,specialistId,sourceSpecialistId,targetSpecialistId,reviewId,trustLevel,sourceRefs,missingInputs,actorId,createdAt:'2026-12-29 18:00:00.000'};
     rows.push(row);return[{insertId:Number(row.id),affectedRows:1}];
    }
+   if(sql.startsWith('SELECT id,tenant_id AS tenantId')&&sql.includes('ORDER BY id ASC')){
+    const [tenantId,customerId,correlationId,limit]=params;
+    return[[...rows.filter(row=>row.tenantId===tenantId&&row.customerId===customerId&&row.correlationId===correlationId).slice(0,limit)]];
+   }
    if(sql.startsWith('SELECT id,tenant_id AS tenantId')){
     const [tenantId,customerId,correlationId,idempotencyKey]=params;
-    return[[...rows.filter(row=>row.tenantId===tenantId&&row.customerId===customerId&&row.correlationId===correlationId&&(!idempotencyKey||row.idempotencyKey===idempotencyKey))]];
+    return[[...rows.filter(row=>row.tenantId===tenantId&&row.customerId===customerId&&row.correlationId===correlationId&&row.idempotencyKey===idempotencyKey)]];
    }
    if(sql.startsWith('SELECT id,tenant_id AS tenantId')&&sql.includes('ORDER BY'))return[[...rows]];
    throw new Error('Unexpected SQL: '+sql);
