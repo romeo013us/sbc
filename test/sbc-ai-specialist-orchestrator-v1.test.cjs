@@ -141,3 +141,26 @@ test('analysis runner keeps planner pure and returns only review-only analysis r
  assert.equal(result.executionEnabled,false);
  assert.ok(result.results.every(item=>item.executionEnabled===false&&item.externalActionsAuthorized===false));
 });
+
+
+test('per-specialist input availability does not leak between agents in the planning contract',()=>{
+ const plan=buildSpecialistPlan({specialistIds:['BUSINESS_DISCOVERY','CONTACT_VERIFIER'],
+  availableInputsBySpecialist:{BUSINESS_DISCOVERY:['lead_record'],CONTACT_VERIFIER:['lead_record','verification_sources']}});
+ const byId=Object.fromEntries(plan.steps.map(step=>[step.specialistId,step]));
+ assert.deepEqual(byId.BUSINESS_DISCOVERY.missingInputs,['public_evidence']);
+ assert.deepEqual(byId.CONTACT_VERIFIER.missingInputs,['eligibility_flags']);
+});
+
+test('analysis runner refuses a runtime result that claims external execution authority',async()=>{
+ const {createSpecialistPlanAnalysisRunner}=require('../enterprise/sbc-ai-specialist-orchestrator-v1.cjs');
+ const runner=createSpecialistPlanAnalysisRunner({
+  analysisRuntime:{async execute(){return {state:'draft_for_human_review',executionEnabled:true,externalActionsAuthorized:true};}},
+  resolveSignedContext:async()=>({context:{lead_record:{signed:true},public_evidence:{signed:true}},contextScope:{tenantId:12,subjectId:'customer-12'}})
+ });
+ const result=await runner.analyze({taskType:'prospect_research',specialistIds:['BUSINESS_DISCOVERY'],
+  tenantId:12,subjectId:'customer-12',idempotencyKey:'journey-12-runtime-claim'});
+ assert.equal(result.results[0].state,'analysis_failed');
+ assert.equal(result.results[0].errorCode,'SPECIALIST_RUNTIME_RESULT_INVALID');
+ assert.equal(result.executionEnabled,false);
+ assert.equal(result.externalActionsAuthorized,false);
+});
