@@ -118,7 +118,7 @@ function createSessionRegistry({pool}={}){
       try{
         const [result]=await conn.execute(
           `UPDATE sbc_ai_voice_call_sessions
-           SET cancellation_requested=1,cancellation_reason=?,status='CANCEL_REQUESTED',updated_at=UTC_TIMESTAMP(6)
+           SET cancellation_requested=1,cancellation_reason=?,status=CASE WHEN status='CANCEL_IN_PROGRESS' AND lease_until>UTC_TIMESTAMP(6) THEN 'CANCEL_IN_PROGRESS' ELSE 'CANCEL_REQUESTED' END,updated_at=UTC_TIMESTAMP(6)
            WHERE tenant_id=? AND phone=? AND status IN ('PENDING','ORIGINATION_UNKNOWN','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS')`,
           [reason,tenantId,normalizedPhone]
         );
