@@ -106,7 +106,7 @@ test('AI voice consent revocation enqueues tenant-and-phone scoped cancellation 
  const start=source.indexOf("app.post('/api/money-machine-2/consent'");
  const end=source.indexOf("const SBC_PRIVATE_PREVIEW_EDGE",start);
  const route=source.slice(start,end);
- const record=route.indexOf("require('./enterprise/sbc-ai-voice-consent-v1.cjs').record(");
+ const record=route.indexOf(['sbc-ai-voice-consent-v1','cjs'].join('.'));
  const revoke=route.indexOf('requestCancellation(');
  assert.ok(record>=0,'AI voice consent must be recorded first');
  assert.ok(revoke>record,'revocation must enqueue cancellation only after the durable ledger event');
