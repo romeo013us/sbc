@@ -67,3 +67,18 @@ test('AI voice-only consent changes do not overwrite general marketing consent o
  assert.ok(route.includes('has_marketing_consent=IF(?,VALUES(has_marketing_consent),has_marketing_consent)'),
   'omitting the marketing field must preserve the existing marketing-consent state');
 });
+
+test('AI call origination persists a pending session before Twilio and handles revoke race after SID attach',()=>{
+ const source=read('routes/v5611-closer.js');
+ const start=source.indexOf('const dispatchCall=async');
+ const end=source.indexOf('global.__SBC_ELITE_CLOSER_DISPATCH_CALL=dispatchCall',start);
+ const dispatch=source.slice(start,end);
+ const pending=dispatch.indexOf('sessionRegistry.createPending(');
+ const provider=dispatch.indexOf('Calls.json');
+ const attach=dispatch.indexOf('sessionRegistry.attachTwilioSid(');
+ assert.ok(pending>=0&&provider>pending,'durable PENDING row must precede provider origination');
+ assert.ok(attach>provider,'Twilio SID must be attached after provider creation');
+ assert.ok(dispatch.includes('sessionRegistry.markFailed('),'failed provider origination must finalize its pending row');
+ assert.ok(dispatch.includes('attached.cancellationRequested'),'revocation during provider origination must be detected');
+ assert.ok(dispatch.includes('sessionRegistry.markProviderTerminated('),'provider-confirmed termination must be persisted');
+});
