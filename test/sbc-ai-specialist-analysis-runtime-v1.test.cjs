@@ -384,5 +384,5 @@ test('does not infer an industry playbook from unsupported industry labels',asyn
   contextScope:scope,idempotencyKey:'industry-playbook-unknown'});
  assert.equal(result.industryPlaybookId,null);
  assert.equal(result.industryPlaybookUsed,false);
- assert.match(calls[0].request.messages[0].content,/PLAYBOOK_GUIDANCE_JSON:\\nnull/);
+ assert.match(calls[0].request.messages[0].content,/PLAYBOOK_GUIDANCE_JSON:\nnull/);
 });
