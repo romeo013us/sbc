@@ -121,16 +121,18 @@ The following work exists on the separate draft branch `feat/specialist-analysis
 
 - A shared callable analysis runtime can address each of the 30 registered specialist IDs through one guarded executor contract. It requires signed tenant/customer-scoped context, uses the existing model router and spend/provider controls, validates each specialist's declared output schema, and returns review-only drafts. This is not 30 independently implemented executors.
 - A planner-to-runtime orchestration runner resolves signed context separately for each specialist, computes per-specialist input availability, preserves lifecycle routing and stable correlation/idempotency, and skips specialists whose declared inputs are missing.
-- Journey recording now requires a trusted server-side subject-to-CRM customer resolver. It does not assume an internal subject ID is the CRM customer ID.
+- Journey recording requires a trusted server-side subject-to-CRM customer resolver. It does not assume an internal subject ID is the CRM customer ID.
 - An append-only application event interface and MySQL migration record journey planning, context resolution, successful context verification, analysis outcomes, specialist review submission, verified owner approval, and downstream handoff availability. Tenant, CRM customer, and correlation scope are retained; idempotency conflicts fail closed.
-- Trust remains separated: context resolution is metadata; context verification is recorded only after the guarded runtime accepts the signed evidence; model output remains `unverified_model_draft`; verified owner approval is a separate human-decision event and does not promote the draft into signed evidence.
+- Trust remains separated: context resolution is metadata; context verification is recorded only after the guarded runtime accepts signed evidence; model output remains `unverified_model_draft`; verified owner approval is a separate human-decision event and does not promote the draft into signed evidence.
 - The journey schema verifier is read-only and checks required columns, InnoDB, the primary key, and the full composite idempotency index. The existing Human Review schema verifier was also strengthened to check its primary keys and tenant/customer idempotency uniqueness.
 - The typed handoff contract preserves source specialist, target specialist, tenant/customer scope, correlation ID, source references, model provenance, and the unverified-draft trust level. It maps only output keys declared as target inputs and reports missing target inputs; it does not convert drafts into signed context evidence.
 - The Human Review bridge links specialist drafts to journey events after submission and records verified approval and handoff availability. It requires a server-side subject-to-CRM customer mapping before writing or exposing the next-specialist draft.
+- A verified default knowledge map now covers the existing six real SBC/vendor knowledge domains, including multi-domain GoDaddy retrieval. It maps only catalog/vendor logical domains with matching source facts; it does not invent mappings for industry research, customer history, consent, wholesale costs, SBC terms, fulfillment, or support.
+- **Knowledge coverage remains a material gap:** 7 of 30 specialists have at least one declared logical domain mapped to an existing knowledge domain, and only 1 of 30 has every declared knowledge domain mapped. Missing domains remain explicitly unavailable; the map does not claim complete knowledge readiness.
 - The shared analysis and journey components remain isolated from production routes. No CRM writes, outreach, payment, fulfillment, live provider calls, schema application, or deployment wiring is included.
 
-**Latest verified CI snapshot:** PR #868 head `7293f28bea85dcaddd4d1482ef0d5c75980f9808` passed:
-- `SBC Specialist Execution Contracts`: **251 tests passed, 0 failed**.
+**Latest verified CI snapshot:** PR #868 head `54bcb4b89fbadfb91ee081e8c56fd3a8108b4e3d` passed:
+- `SBC Specialist Execution Contracts`: **256 tests passed, 0 failed**.
 - `SBC AI Specialist Recommendation and Human Review`: passed.
 - `SBC Production Gate 360`: passed.
 
