@@ -6,8 +6,6 @@ on:
       - 'enterprise/sbc-ai-specialist-*-v1.cjs'
       - 'enterprise/sbc-ai-knowledge-base-v1.cjs'
       - 'test/sbc-ai-knowledge-base-v1.test.cjs'
-      - 'enterprise/sbc-ai-knowledge-base-v1.cjs'
-      - 'test/sbc-ai-knowledge-base-v1.test.cjs'
       - 'enterprise/sbc-ai-human-review-bridge-v1.cjs'
       - 'enterprise/sbc-ai-account-manager-runtime-v1.cjs'
       - 'test/sbc-ai-account-manager-conversation-v1.test.cjs'
@@ -33,6 +31,8 @@ on:
       - 'feat/specialist-execution-contracts-v1'
     paths:
       - 'enterprise/sbc-ai-specialist-*-v1.cjs'
+      - 'enterprise/sbc-ai-knowledge-base-v1.cjs'
+      - 'test/sbc-ai-knowledge-base-v1.test.cjs'
       - 'enterprise/sbc-ai-account-manager-runtime-v1.cjs'
       - 'enterprise/sbc-ai-context-evidence-v1.cjs'
       - 'enterprise/sbc-am-square-readback-v1.cjs'
