@@ -23,6 +23,29 @@ test('accepts an evidence-backed recommendation mapped to confirmed need and cur
  assert.ok(result.knowledgeSources.length > 0);
 });
 
+test('Starter card-inclusion conflict downgrades only the affected offer to manual review',()=>{
+ const knowledgeBase={retrieve:()=>({facts:[{id:'offer-starter',claimKey:'sbc-offer-starter',source:'enterprise/sbc-website-checkout-offers.cjs'}],
+  conflicts:[{domain:'sbc-offers',claimKey:'sbc-starter-card-inclusion',factIds:['owner-policy','renewals-code']}]})};
+ const result=validateRecommendation({candidate:base,evidence,confirmedNeeds:['single_page_web_presence'],knowledgeBase});
+ assert.equal(result.status,'manual_review');
+ assert.equal(result.options[0].offerId,'starter');
+ assert.ok(result.missingInformation.some(value=>value.includes('card inclusion is unresolved')));
+ assert.ok(result.risks.some(value=>value.includes('Do not promise printed business cards')));
+ assert.equal(result.knowledgeConflicts[0].claimKey,'sbc-starter-card-inclusion');
+});
+
+test('Starter-specific knowledge conflicts do not block an unrelated verified offer',()=>{
+ const knowledgeBase={retrieve:()=>({facts:[{id:'offer-custom',claimKey:'sbc-offer-website-custom',source:'enterprise/sbc-website-checkout-offers.cjs'}],
+  conflicts:[{domain:'sbc-offers',claimKey:'sbc-starter-card-inclusion',factIds:['owner-policy','renewals-code']}]})};
+ const customEvidence=[{...evidence[0],confirmedNeedCodes:['multi_page_web_presence']}];
+ const candidate={...base,options:[{offerId:'website-custom',fitRationale:'The customer confirmed a multi-page website.'}]};
+ const result=validateRecommendation({candidate,evidence:customEvidence,confirmedNeeds:['multi_page_web_presence'],knowledgeBase});
+ assert.equal(result.status,'ready_for_human_review');
+ assert.equal(result.options[0].offerId,'website-custom');
+ assert.equal(result.missingInformation.length,0);
+ assert.equal(result.knowledgeConflicts[0].claimKey,'sbc-starter-card-inclusion');
+});
+
 test('rejects fabricated or unverified evidence references', () => {
  assert.throws(() => validateRecommendation({ candidate: { ...base, evidenceRefs: ['made-up'] }, evidence, confirmedNeeds: ['single_page_web_presence'] }), { code: 'AI_EVIDENCE_REFERENCE_INVALID' });
  assert.throws(() => validateRecommendation({ candidate: base, evidence: [{ ...evidence[0], verified: false }], confirmedNeeds: ['single_page_web_presence'] }), { code: 'AI_EVIDENCE_REFERENCE_INVALID' });
