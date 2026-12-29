@@ -178,4 +178,29 @@ async function getApprovedSpecialistDraftForNextSpecialist({
   customerContactAuthorized:false,checkoutAuthorized:false,paymentAuthorized:false,fulfillmentReleaseAuthorized:false});
 }
 
-module.exports=Object.freeze({VERSION,flattenMissing,queueAutomationEventForHumanReview,queuePendingAutomationBatchForHumanReview,queueValidatedRecommendationForHumanReview,queueSpecialistDraftForHumanReview,getApprovedSpecialistDraftForNextSpecialist});
+
+function createApprovedSpecialistDraftResolver({reviewStore,actor,resolveCustomerId}={}){
+ if(!reviewStore||reviewStore.enabled!==true||typeof reviewStore.getApprovedSpecialistDraft!=='function')
+  throw fail('REVIEW_BRIDGE_DISABLED','An enabled Human Review Center readback store is required');
+ if(!actor||actor.role!=='owner'||!String(actor.id||'').trim())
+  throw fail('REVIEW_ACCESS_DENIED','A server-authenticated owner actor is required');
+ if(typeof resolveCustomerId!=='function')
+  throw fail('REVIEW_CUSTOMER_RESOLVER_REQUIRED','A server-side subject-to-CRM customer resolver is required');
+ return async function resolveApprovedDraft({reviewId,tenantId,subjectId,targetSpecialistId,correlationId}={}){
+  if(!Number.isSafeInteger(tenantId)||tenantId<1||typeof subjectId!=='string'||!subjectId.trim()||
+     typeof targetSpecialistId!=='string'||!targetSpecialistId.trim()||
+     typeof correlationId!=='string'||!correlationId.trim())
+   throw fail('REVIEW_SCOPE_REQUIRED','Server-derived tenant, subject, target specialist, and journey correlation are required');
+  let customerId;
+  try{customerId=await resolveCustomerId({tenantId,subjectId});}
+  catch{throw fail('REVIEW_CUSTOMER_SCOPE_UNVERIFIED','The server-side CRM customer mapping could not be verified.');}
+  if(typeof customerId!=='string'||!customerId.trim())
+   throw fail('REVIEW_CUSTOMER_SCOPE_UNVERIFIED','The specialist subject has no verified CRM customer mapping.');
+  return getApprovedSpecialistDraftForNextSpecialist({
+   reviewStore,tenantId,customerId:customerId.trim(),actor,reviewId,targetSpecialistId,correlationId,
+   resolveCustomerId
+  });
+ };
+}
+
+module.exports=Object.freeze({VERSION,flattenMissing,queueAutomationEventForHumanReview,queuePendingAutomationBatchForHumanReview,queueValidatedRecommendationForHumanReview,queueSpecialistDraftForHumanReview,getApprovedSpecialistDraftForNextSpecialist,createApprovedSpecialistDraftResolver});
