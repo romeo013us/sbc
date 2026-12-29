@@ -103,6 +103,7 @@ async function queueSpecialistDraftForHumanReview({
   sourceResult,targetSpecialistId,contextScope,correlationId
  });
  if(handoff.tenantId!==tenantId)throw fail('SBC_SPECIALIST_HANDOFF_SCOPE_MISMATCH','The review tenant must match the specialist draft tenant.');
+ if(Buffer.byteLength(JSON.stringify({specialistHandoff:handoff}))>10000)throw fail('SBC_SPECIALIST_HANDOFF_TOO_LARGE','Specialist draft exceeds the Human Review Center payload limit; no review item was written.');
  const result=await reviewStore.submit({
   tenantId,customerId:verifiedCustomerId,actor,idempotencyKey:key,taskType,sourceRef:ref,
   title:'AI specialist draft: '+handoff.sourceSpecialistId.replace(/_/g,' '),
