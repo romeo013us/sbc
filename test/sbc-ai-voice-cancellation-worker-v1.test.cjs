@@ -13,7 +13,7 @@ test('cancellation worker claims a lease, requests provider termination, then co
   async markCancellationRetry(args){calls.push(['retry',args]);return {updated:true};}
  };
  let request;
- const worker=createAiVoiceCancellationWorker({pool:{getConnection(){}},accountSid:'AC'+ 'b'.repeat(32),authToken:'secret',registry,fetchImpl:async(url,opts)=>{request={url,opts};return {ok:true,status:200};}});
+ const worker=createAiVoiceCancellationWorker({pool:{getConnection(){}},accountSid:'AC'+ 'b'.repeat(32),authToken:'secret',registry,fetchImpl:async(url,opts)=>{request={url,opts};return {ok:true,status:200,json:async()=>({status:'completed'})};}});
  const out=await worker.pulse();
  assert.deepEqual(out,{processed:1,cancelled:1,retried:0,exhausted:0});
  assert.match(request.url,new RegExp(sid));
@@ -50,7 +50,7 @@ test('retry limit stops further provider requests and leaves a delayed reconcili
   async markCancelled(){throw new Error('must_not_cancel');},
   async markCancellationRetry(args){retry=args;return {updated:true};}
  };
- const worker=createAiVoiceCancellationWorker({pool:{getConnection(){}},accountSid:'AC'+'d'.repeat(32),authToken:'secret',registry,fetchImpl:async()=>{providerCalls++;return {ok:true,status:200};}});
+ const worker=createAiVoiceCancellationWorker({pool:{getConnection(){}},accountSid:'AC'+'d'.repeat(32),authToken:'secret',registry,fetchImpl:async()=>{providerCalls++;return {ok:true,status:200,json:async()=>({status:'completed'})};}});
  const out=await worker.pulse();
  assert.equal(providerCalls,0);
  assert.equal(out.exhausted,1);
