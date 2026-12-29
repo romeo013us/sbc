@@ -185,3 +185,22 @@ test('specialist draft review requires a server-side subject-to-CRM customer map
  await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview({...base,resolveCustomerId:async()=>{throw new Error('CRM unavailable');}}),e=>e.code==='REVIEW_CUSTOMER_SCOPE_UNVERIFIED');
  assert.equal(store.submissions.length,0);
 });
+
+
+test('reports idempotent specialist review submissions as existing rather than newly created',async()=>{
+ const store={enabled:true,async submit(){return{status:'already_submitted',reviewId:'91',reviewStatus:'pending'};}};
+ const sourceResult={specialistId:'NEEDS_DISCOVERY',state:'draft_for_human_review',tenantId:7,subjectId:'crm-subject-9',
+  correlationId:'journey-9',sourceRefs:['crm:discovery:9'],
+  output:{discovery_record:{summary:'draft'},customer_priorities:{summary:'draft priorities'}},
+  executionEnabled:false,externalActionsAuthorized:false};
+ const result=await bridge.queueSpecialistDraftForHumanReview({
+  reviewStore:store,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},
+  idempotencyKey:'specialist:journey-9:duplicate',sourceRef:'crm:discovery:9',taskType:'first_conversation',
+  sourceResult,contextScope:{tenantId:7,subjectId:'crm-subject-9'},targetSpecialistId:'QUALIFICATION',correlationId:'journey-9',
+  resolveCustomerId:async ({tenantId,subjectId})=>tenantId===7&&subjectId==='crm-subject-9'?'crm-customer-9':null
+ });
+ assert.equal(result.status,'already_queued_for_human_review');
+ assert.equal(result.reviewCreated,false);
+ assert.equal(result.reviewAlreadyExists,true);
+ assert.equal(result.reviewId,'91');
+});
