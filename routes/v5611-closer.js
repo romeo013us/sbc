@@ -88,7 +88,7 @@ function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
       if(attached.cancellationRequested){
         const terminate=new URLSearchParams({Status:'completed'});
         const ended=await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(creds.sid)}/Calls/${encodeURIComponent(String(j.sid||''))}.json`,{method:'POST',headers:{Authorization:`Basic ${authHeader}`,'Content-Type':'application/x-www-form-urlencoded'},body:terminate,signal:AbortSignal.timeout(10000)}).catch(()=>null);
-        if(ended?.ok)await sessionRegistry.markProviderTerminated({tenantId:tenant,twilioCallSid:String(j.sid||''),providerStatus:'COMPLETED'});
+        if(ended?.ok){const providerResult=await ended.json().catch(()=>null);const terminalStatus=String(providerResult?.status||'').toUpperCase();if(['COMPLETED','CANCELED','CANCELLED','FAILED','BUSY','NO-ANSWER'].includes(terminalStatus))await sessionRegistry.markProviderTerminated({tenantId:tenant,twilioCallSid:String(j.sid||''),providerStatus:terminalStatus});}
       }
       return {eligibility,j,t,sessionCancellationRequested:attached.cancellationRequested,sessionStatus:attached.status};
     },dialPolicy.lockName(tenant,normalizedPhone));
@@ -134,7 +134,7 @@ function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
         if(status==='answered'||status==='in-progress')session.startedAt=session.startedAt||new Date().toISOString();
         const c=customerFor(session.leadId),hard=global.__SBC_ELITE_HARDENING;
         if(hard) {
-          hard.publish({leadId:session.leadId,tenantId:session.tenantId,state:(status==='answered'||status==='in-progress')?'CONNECTED':'RINGING',stage:'ATTENTION',channel:'PHONE',meta:{callSid:sid,callStatus:status}});
+          hard.publish({leadId:session.leadId,tenantId:session.tenantId,state:(status==='answered'||status==='in-progress')?'CONNECTED':(terminal?'ENDED':'RINGING'),stage:'ATTENTION',channel:'PHONE',meta:{callSid:sid,callStatus:status}});
           if((status==='no-answer'||status==='busy')&&c) {
             try {const hs=await hard.queueHandshake(c,status.toUpperCase(),{callSid:sid});if(hs?.queued){session.handshakeId=hs.id;session.handshakeChannel=hs.channel;}}catch(e){}
           }
