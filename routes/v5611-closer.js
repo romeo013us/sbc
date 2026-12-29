@@ -72,9 +72,12 @@ function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
             throw Object.assign(new Error('TWILIO_ORIGINATION_FAILED_AND_SESSION_FINALIZATION_FAILED'),{statusCode:503,cause:registryError});
           });
         }else{
-          // A timeout or provider/server failure can be ambiguous: Twilio may have
-          // accepted the request before the connection failed. Preserve PENDING
-          // for reconciliation rather than falsely declaring the call absent.
+          // Twilio may have accepted the request before the connection failed.
+          // Persist an explicit review state; never retry automatically or mark absent.
+          const marked=await sessionRegistry.markOriginationUnknown({id:sessionId,tenantId:tenant,error:error.message}).catch(registryError=>{
+            throw Object.assign(new Error('TWILIO_ORIGINATION_UNKNOWN_AND_RECONCILIATION_STATE_FAILED'),{statusCode:503,cause:registryError});
+          });
+          if(!marked.updated)throw Object.assign(new Error('TWILIO_ORIGINATION_UNKNOWN_SESSION_STATE_CONFLICT'),{statusCode:503,cause:error});
           throw Object.assign(new Error('TWILIO_ORIGINATION_OUTCOME_UNKNOWN_SESSION_REQUIRES_RECONCILIATION'),{statusCode:503,cause:error});
         }
         throw error;
