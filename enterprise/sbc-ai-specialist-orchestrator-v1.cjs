@@ -34,18 +34,19 @@ function buildSpecialistPlan({taskType,specialistIds,availableInputs=[],availabl
  });
 }
 
-function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContext,journeyStore,journeyActor}={}){
+function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContext,journeyStore,journeyActor,resolveJourneyCustomerId}={}){
  if(!analysisRuntime||typeof analysisRuntime.execute!=='function')throw new TypeError('A guarded specialist analysis runtime is required');
  if(typeof resolveSignedContext!=='function')throw new TypeError('A trusted server-side signed-context resolver is required');
+ if(journeyStore&&typeof resolveJourneyCustomerId!=='function')throw new TypeError('A trusted subject-to-CRM customer resolver is required for journey recording');
  if(journeyStore&&(!journeyStore.enabled||typeof journeyStore.append!=='function'||!journeyActor||journeyActor.role!=='owner'||!String(journeyActor.id||'').trim())){
   throw new TypeError('Journey recording requires an enabled store and identified owner actor');
  }
- async function recordJourney({tenantId,subjectId,correlationId,baseKey,eventType,specialistId,sourceRefs=[],missingInputs=[]}){
+ async function recordJourney({tenantId,customerId,correlationId,baseKey,eventType,specialistId,sourceRefs=[],missingInputs=[]}){
   if(!journeyStore)return;
   const keyHash=crypto.createHash('sha256').update(baseKey).digest('hex').slice(0,48);
   const suffix=specialistId?':'+specialistId:'';
   await journeyStore.append({
-   tenantId,customerId:subjectId,correlationId,
+   tenantId,customerId,correlationId,
    idempotencyKey:'journey:'+keyHash+':'+eventType+suffix,
    actor:journeyActor,eventType,specialistId:specialistId||undefined,
    trustLevel:({
@@ -62,13 +63,22 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
   if(!Number.isSafeInteger(tenantId)||tenantId<1||!subjectId)throw new TypeError('A valid tenantId and subjectId are required');
   const baseKey=typeof input.idempotencyKey==='string'?input.idempotencyKey.trim():'';
   if(!baseKey||baseKey.length>150)throw new TypeError('A stable idempotencyKey of 1-150 characters is required');
+  let journeyCustomerId=null;
+  if(journeyStore){
+   try{journeyCustomerId=await resolveJourneyCustomerId({tenantId,subjectId});}
+   catch{const error=new Error('The server-side CRM customer mapping could not be verified for journey recording');error.code='SPECIALIST_JOURNEY_CUSTOMER_SCOPE_UNVERIFIED';throw error;}
+   if(typeof journeyCustomerId!=='string'||!journeyCustomerId.trim()||journeyCustomerId.trim().length>128){
+    const error=new Error('The subject does not map to a verified CRM customer for journey recording');error.code='SPECIALIST_JOURNEY_CUSTOMER_SCOPE_UNVERIFIED';throw error;
+   }
+   journeyCustomerId=journeyCustomerId.trim();
+  }
   const requestedCorrelation=typeof input.correlationId==='string'&&input.correlationId.trim()?input.correlationId.trim().slice(0,120):
    'sbc-journey:'+crypto.createHash('sha256').update([tenantId,subjectId,baseKey].join('|')).digest('hex').slice(0,48);
   const initialPlan=buildSpecialistPlan({
    taskType:input.taskType,specialistIds:input.specialistIds,customerControl:input.customerControl===undefined?'normal':input.customerControl,
    correlationId:requestedCorrelation
   });
-  await recordJourney({tenantId,subjectId,correlationId:initialPlan.correlationId,baseKey,eventType:'plan_created'});
+  await recordJourney({tenantId,customerId:journeyCustomerId,correlationId:initialPlan.correlationId,baseKey,eventType:'plan_created'});
   if(initialPlan.state==='blocked'){
    return Object.freeze({version:VERSION,plan:initialPlan,state:'blocked',
     results:Object.freeze(initialPlan.steps.map(step=>Object.freeze({specialistId:step.specialistId,state:'blocked_by_customer_control',executionEnabled:false,externalActionsAuthorized:false}))),
@@ -82,7 +92,7 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
    }catch{
     resolvedById[step.specialistId]={state:'context_unavailable',reason:'context_resolution_failed'};
     availableInputsBySpecialist[step.specialistId]=[];
-    await recordJourney({tenantId,subjectId,correlationId:initialPlan.correlationId,baseKey,eventType:'context_missing',specialistId:step.specialistId});
+    await recordJourney({tenantId,customerId:journeyCustomerId,correlationId:initialPlan.correlationId,baseKey,eventType:'context_missing',specialistId:step.specialistId});
     continue;
    }
    const context=resolved?.context,scope=resolved?.contextScope;
@@ -90,14 +100,14 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
       !scope||scope.tenantId!==tenantId||scope.subjectId!==subjectId){
     resolvedById[step.specialistId]={state:'context_unavailable',reason:'context_scope_mismatch'};
     availableInputsBySpecialist[step.specialistId]=[];
-    await recordJourney({tenantId,subjectId,correlationId:initialPlan.correlationId,baseKey,eventType:'context_missing',specialistId:step.specialistId});
+    await recordJourney({tenantId,customerId:journeyCustomerId,correlationId:initialPlan.correlationId,baseKey,eventType:'context_missing',specialistId:step.specialistId});
     continue;
    }
    resolvedById[step.specialistId]={state:'resolved',context,contextScope:scope,
     approvedDraftReviewId:typeof resolved.approvedDraftReviewId==='string'?resolved.approvedDraftReviewId:null,
     sourceRefs:Array.isArray(resolved.sourceRefs)?resolved.sourceRefs:[]};
    availableInputsBySpecialist[step.specialistId]=Object.keys(context);
-   await recordJourney({tenantId,subjectId,correlationId:initialPlan.correlationId,baseKey,eventType:'context_resolved',
+   await recordJourney({tenantId,customerId:journeyCustomerId,correlationId:initialPlan.correlationId,baseKey,eventType:'context_resolved',
     specialistId:step.specialistId,sourceRefs:resolvedById[step.specialistId].sourceRefs});
   }
   const plan=buildSpecialistPlan({
@@ -112,7 +122,7 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
     continue;
    }
    if(step.state!=='ready_for_review'){
-    await recordJourney({tenantId,subjectId,correlationId:plan.correlationId,baseKey,eventType:'context_missing',
+    await recordJourney({tenantId,customerId:journeyCustomerId,correlationId:plan.correlationId,baseKey,eventType:'context_missing',
      specialistId:step.specialistId,sourceRefs:resolved.sourceRefs,missingInputs:step.missingInputs});
     results.push(Object.freeze({specialistId:step.specialistId,state:'needs_context',missingInputs:step.missingInputs}));
     continue;
@@ -126,7 +136,7 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
      ...(resolved.approvedDraftReviewId?{approvedDraftReviewId:resolved.approvedDraftReviewId}:{})
     });
    }catch(error){
-    await recordJourney({tenantId,subjectId,correlationId:plan.correlationId,baseKey,eventType:'analysis_failed',
+    await recordJourney({tenantId,customerId:journeyCustomerId,correlationId:plan.correlationId,baseKey,eventType:'analysis_failed',
      specialistId:step.specialistId,sourceRefs:resolved.sourceRefs});
     results.push(Object.freeze({specialistId:step.specialistId,state:'analysis_failed',
      errorCode:typeof error?.code==='string'?error.code:'SPECIALIST_ANALYSIS_FAILED',
@@ -135,7 +145,7 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
    }
    if(!analysis||!['draft_for_human_review','needs_context'].includes(analysis.state)||
       analysis.executionEnabled!==false||analysis.externalActionsAuthorized!==false){
-    await recordJourney({tenantId,subjectId,correlationId:plan.correlationId,baseKey,eventType:'analysis_failed',
+    await recordJourney({tenantId,customerId:journeyCustomerId,correlationId:plan.correlationId,baseKey,eventType:'analysis_failed',
      specialistId:step.specialistId,sourceRefs:resolved.sourceRefs});
     results.push(Object.freeze({specialistId:step.specialistId,state:'analysis_failed',
      errorCode:'SPECIALIST_RUNTIME_RESULT_INVALID',executionEnabled:false,externalActionsAuthorized:false}));
@@ -143,12 +153,12 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
    }
    if(analysis.state==='draft_for_human_review'){
     const sourceRefs=Array.isArray(analysis.sourceRefs)?analysis.sourceRefs:resolved.sourceRefs;
-    await recordJourney({tenantId,subjectId,correlationId:plan.correlationId,baseKey,eventType:'context_verified',
+    await recordJourney({tenantId,customerId:journeyCustomerId,correlationId:plan.correlationId,baseKey,eventType:'context_verified',
      specialistId:step.specialistId,sourceRefs});
-    await recordJourney({tenantId,subjectId,correlationId:plan.correlationId,baseKey,eventType:'analysis_completed',
+    await recordJourney({tenantId,customerId:journeyCustomerId,correlationId:plan.correlationId,baseKey,eventType:'analysis_completed',
      specialistId:step.specialistId,sourceRefs});
    }else{
-    await recordJourney({tenantId,subjectId,correlationId:plan.correlationId,baseKey,eventType:'context_missing',
+    await recordJourney({tenantId,customerId:journeyCustomerId,correlationId:plan.correlationId,baseKey,eventType:'context_missing',
      specialistId:step.specialistId,sourceRefs:resolved.sourceRefs,missingInputs:analysis.missingInputs||[]});
    }
    results.push(Object.freeze({specialistId:step.specialistId,state:analysis.state,
