@@ -72,14 +72,14 @@ class AISalesVoiceBridge {
       if(e.type==='error'){this.addActivity('ai_sales_voice_error',`AI voice session error: ${clean(e.error?.message||'Unknown',300)}`,{customerId:c.id});}
     });
     ai.on('close',()=>{finish(handoff?'HANDOFF':'COMPLETED').catch(()=>{});});
-    ai.on('error',()=>{});
+    ai.on('error',error=>{this.addActivity('ai_sales_voice_error',`OpenAI Realtime socket failed: ${clean(error?.message||error||'unknown',240)}`,{customerId:c.id});finish('AI_SOCKET_ERROR').catch(()=>{});});
     socket.on('message',data=>{let m;try{m=JSON.parse(data.toString())}catch{return;}
       if(m.event==='start'){twilioStreamSid=String(m.start?.streamSid||'');twilioCallSid=String(m.start?.callSid||'');callSessionId=String(m.start?.customParameters?.callSessionId||'');persistRealtimeCorrelation().catch(()=>{});this.sessions.set(ticket.leadId,{callSessionId,twilioStreamSid,twilioCallSid,leadId:c.id,startedAt});global.__SBC_V56131_REVENUE_TELEMETRY?.record({eventType:'CALL_CONNECTED',leadId:c.id,callSid:twilioCallSid,state:STATE.CONNECTED,intentScore:Number(profile.intentScore||0),payload:{streamSid:twilioStreamSid}});sendAI({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',text:'The customer has just answered the outbound call. Begin the approved opening now.'}]}});sendAI({type:'response.create'});}
       if(m.event==='media'&&m.media?.payload)sendAI({type:'input_audio_buffer.append',audio:m.media.payload});
       if(m.event==='stop'){try{ai.close()}catch{}finish('CALL_ENDED').catch(()=>{});}
     });
     socket.on('close',()=>{try{ai.close()}catch{}finish(handoff?'HANDOFF':'CALL_ENDED').catch(()=>{});});
-    socket.on('error',()=>{try{ai.close()}catch{}});
+    socket.on('error',error=>{this.addActivity('ai_sales_voice_error',`Twilio media socket failed: ${clean(error?.message||error||'unknown',240)}`,{customerId:c.id});finish('TWILIO_SOCKET_ERROR').catch(()=>{});});
   }
 }
 module.exports={AISalesVoiceBridge};
