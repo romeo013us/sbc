@@ -5,6 +5,7 @@ const assert=require('node:assert/strict');
 const {createContextEvidenceAuthority}=require('../enterprise/sbc-ai-context-evidence-v1.cjs');
 const registry=require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
 const {createSpecialistAnalysisRuntime}=require('../enterprise/sbc-ai-specialist-analysis-runtime-v1.cjs');
+const {createInitialKnowledgeBase}=require('../enterprise/sbc-ai-knowledge-base-v1.cjs');
 
 const now=()=>Date.parse('2026-12-29T12:00:00.000Z');
 const authority=createContextEvidenceAuthority({secret:'specialist-runtime-test-secret-at-least-32-bytes',now});
@@ -121,4 +122,43 @@ test('rejects unknown specialists and missing idempotency keys',async()=>{
  const {runtime}=setup();
  await assert.rejects(()=>runtime.execute({specialistId:'NOT_REGISTERED',context:{},contextScope:scope,idempotencyKey:'unknown'}),/Unknown specialist/);
  await assert.rejects(()=>runtime.execute({specialistId:'NEEDS_DISCOVERY',context:signedContext('NEEDS_DISCOVERY'),contextScope:scope}),/idempotencyKey/);
+});
+
+test('includes only current approved knowledge from explicitly mapped specialist domains',async()=>{
+ const specialistId='SOLUTION_ARCHITECT';
+ const knowledgeBase=createInitialKnowledgeBase({verifiedAt:'2026-12-29T11:00:00.000Z'});
+ const calls=[];
+ const runtime=createSpecialistAnalysisRuntime({
+  contextAuthority:authority,model:'gpt-6.1-terra',knowledgeBase,
+  knowledgeDomainMap:{
+   sbc_catalog:'sbc-offers',
+   godaddy_docs:'vendor-godaddy-hosting',
+   vistaprint_docs:'vendor-vistaprint-print'
+  },
+  executeRoutedTask:async input=>{
+   calls.push(input);
+   return {output:{text:responseFor(specialistId)},usage:{actualCostUsd:0.001}};
+  }
+ });
+ const result=await runtime.execute({
+  specialistId,context:signedContext(specialistId),contextScope:scope,
+  idempotencyKey:'knowledge-solution-1',now:'2026-12-29T12:00:00.000Z'
+ });
+ assert.equal(result.state,'draft_for_human_review');
+ assert.ok(result.knowledgeEvidence.some(fact=>fact.domain==='sbc-offers'));
+ assert.ok(result.knowledgeEvidence.some(fact=>fact.domain==='vendor-godaddy-hosting'));
+ assert.ok(result.knowledgeEvidence.some(fact=>fact.domain==='vendor-vistaprint-print'));
+ assert.deepEqual(result.unavailableKnowledgeDomains,[]);
+ assert.match(calls[0].request.messages[0].content,/VERIFIED_KNOWLEDGE_JSON:/);
+});
+
+test('does not invent mappings or treat unavailable specialist knowledge domains as retrieved',async()=>{
+ const specialistId='SOLUTION_ARCHITECT';
+ const {runtime}=setup();
+ const result=await runtime.execute({
+  specialistId,context:signedContext(specialistId),contextScope:scope,
+  idempotencyKey:'knowledge-unmapped-1'
+ });
+ assert.deepEqual(result.knowledgeEvidence,[]);
+ assert.deepEqual(result.unavailableKnowledgeDomains,registry.getAgent(specialistId).knowledgeDomains);
 });
