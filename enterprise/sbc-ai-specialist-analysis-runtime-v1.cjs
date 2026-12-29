@@ -3,6 +3,7 @@
 const crypto=require('node:crypto');
 const registry=require('./sbc-ai-specialist-registry-v1.cjs');
 const router=require('./sbc-ai-model-router-v1.cjs');
+const {SPECIALIST_KNOWLEDGE_DOMAIN_MAP}=require('./sbc-ai-specialist-knowledge-domain-map-v1.cjs');
 
 const VERSION='1.0.0';
 const RESTRICTED_ACTIONS=new Set(['outreach','pricing_exception','checkout','payment','fulfillment_release','refund','account_changes']);
@@ -114,31 +115,45 @@ function createSpecialistAnalysisRuntime(config={}){
   if(Buffer.byteLength(contextJson)>MAX_CONTEXT_BYTES)throw fail('SBC_SPECIALIST_CONTEXT_TOO_LARGE','Verified specialist context exceeds the bounded analysis input size.');
   const knowledgeEvidence=[],knowledgeConflicts=[],unavailableKnowledgeDomains=[];
   const knowledgeBase=config.knowledgeBase;
-  const domainMap=config.knowledgeDomainMap&&typeof config.knowledgeDomainMap==='object'?config.knowledgeDomainMap:{};
+  const configuredMap=config.knowledgeDomainMap&&typeof config.knowledgeDomainMap==='object'&&!Array.isArray(config.knowledgeDomainMap)?config.knowledgeDomainMap:{};
+  const domainMap={...SPECIALIST_KNOWLEDGE_DOMAIN_MAP,...configuredMap};
   let knownDomains=[];
   if(knowledgeBase&&typeof knowledgeBase.retrieve==='function'&&typeof knowledgeBase.listDomains==='function'){
    try{knownDomains=knowledgeBase.listDomains();}catch{knownDomains=[];}
   }
   for(const logicalDomain of agent.knowledgeDomains){
-   const mappedDomain=typeof domainMap[logicalDomain]==='string'&&domainMap[logicalDomain].trim()?domainMap[logicalDomain].trim():logicalDomain;
-   if(!knowledgeBase||typeof knowledgeBase.retrieve!=='function'||!knownDomains.includes(mappedDomain)){
-    unavailableKnowledgeDomains.push(logicalDomain);continue;
+   const configured=Object.prototype.hasOwnProperty.call(domainMap,logicalDomain);
+   const rawMapping=configured?domainMap[logicalDomain]:logicalDomain;
+   const mappedDomains=typeof rawMapping==='string'&&rawMapping.trim()?[rawMapping.trim()]:
+    Array.isArray(rawMapping)?[...new Set(rawMapping.filter(value=>typeof value==='string'&&value.trim()).map(value=>value.trim()))]:[];
+   if(!mappedDomains.length){unavailableKnowledgeDomains.push(logicalDomain);continue;}
+   const availableDomains=mappedDomains.filter(domain=>knownDomains.includes(domain));
+   if(availableDomains.length!==mappedDomains.length)unavailableKnowledgeDomains.push(logicalDomain);
+   if(!knowledgeBase||typeof knowledgeBase.retrieve!=='function'||!availableDomains.length){
+    if(!unavailableKnowledgeDomains.includes(logicalDomain))unavailableKnowledgeDomains.push(logicalDomain);
+    continue;
    }
-   let retrieved;
-   try{retrieved=knowledgeBase.retrieve({query:'',domain:mappedDomain,now:input.now});}
-   catch{unavailableKnowledgeDomains.push(logicalDomain);continue;}
-   if(!retrieved||!Array.isArray(retrieved.facts)||!Array.isArray(retrieved.conflicts)){
-    unavailableKnowledgeDomains.push(logicalDomain);continue;
-   }
-   for(const fact of retrieved.facts){
-    if(!fact||fact.status!=='approved'||typeof fact.content!=='string'||!fact.content.trim()||
-       typeof fact.source!=='string'||!fact.source.trim()||typeof fact.verifiedAt!=='string'||
-       !Number.isFinite(Date.parse(fact.verifiedAt))||!Number.isFinite(fact.confidence)||
-       !Number.isInteger(fact.version)||fact.version<1)continue;
-    knowledgeEvidence.push(Object.freeze({logicalDomain,domain:fact.domain,claimKey:fact.claimKey,content:fact.content,source:fact.source,sourceType:fact.sourceType,owner:fact.owner,verifiedAt:fact.verifiedAt,confidence:fact.confidence,version:fact.version}));
-   }
-   for(const conflict of retrieved.conflicts){
-    if(conflict&&typeof conflict.claimKey==='string'&&typeof conflict.domain==='string')knowledgeConflicts.push(Object.freeze({logicalDomain,domain:conflict.domain,claimKey:conflict.claimKey}));
+   for(const mappedDomain of availableDomains){
+    let retrieved;
+    try{retrieved=knowledgeBase.retrieve({query:'',domain:mappedDomain,now:input.now});}
+    catch{
+     if(!unavailableKnowledgeDomains.includes(logicalDomain))unavailableKnowledgeDomains.push(logicalDomain);
+     continue;
+    }
+    if(!retrieved||!Array.isArray(retrieved.facts)||!Array.isArray(retrieved.conflicts)){
+     if(!unavailableKnowledgeDomains.includes(logicalDomain))unavailableKnowledgeDomains.push(logicalDomain);
+     continue;
+    }
+    for(const fact of retrieved.facts){
+     if(!fact||fact.status!=='approved'||typeof fact.content!=='string'||!fact.content.trim()||
+        typeof fact.source!=='string'||!fact.source.trim()||typeof fact.verifiedAt!=='string'||
+        !Number.isFinite(Date.parse(fact.verifiedAt))||!Number.isFinite(fact.confidence)||
+        !Number.isInteger(fact.version)||fact.version<1)continue;
+     knowledgeEvidence.push(Object.freeze({logicalDomain,domain:fact.domain,claimKey:fact.claimKey,content:fact.content,source:fact.source,sourceType:fact.sourceType,owner:fact.owner,verifiedAt:fact.verifiedAt,confidence:fact.confidence,version:fact.version}));
+    }
+    for(const conflict of retrieved.conflicts){
+     if(conflict&&typeof conflict.claimKey==='string'&&typeof conflict.domain==='string')knowledgeConflicts.push(Object.freeze({logicalDomain,domain:conflict.domain,claimKey:conflict.claimKey}));
+    }
    }
   }
   const knowledgeBytes=Buffer.byteLength(JSON.stringify({facts:knowledgeEvidence,conflicts:knowledgeConflicts,unavailableDomains:unavailableKnowledgeDomains}));
