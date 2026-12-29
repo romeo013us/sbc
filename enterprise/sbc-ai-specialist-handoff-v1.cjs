@@ -39,6 +39,11 @@ function createSpecialistDraftHandoff({sourceResult,targetSpecialistId,contextSc
  let output;
  try{output=JSON.parse(JSON.stringify(sourceResult.output));}
  catch{throw fail('SBC_SPECIALIST_HANDOFF_SOURCE_INVALID','The source draft output must be serializable.');}
+ const availableTargetInputs=target.inputs.filter(key=>Object.prototype.hasOwnProperty.call(output,key));
+ if(!availableTargetInputs.length)throw fail('SBC_SPECIALIST_HANDOFF_NO_COMPATIBLE_INPUTS','The source specialist has no declared output that matches a declared input of the target specialist.');
+ const targetInputDrafts=Object.fromEntries(availableTargetInputs.map(key=>[key,output[key]]));
+ const missingTargetInputs=target.inputs.filter(key=>!availableTargetInputs.includes(key));
+ const unmappedSourceOutputs=source.outputs.filter(key=>!target.inputs.includes(key));
  const handoff={
   version:VERSION,
   tenantId:sourceResult.tenantId,
@@ -48,6 +53,10 @@ function createSpecialistDraftHandoff({sourceResult,targetSpecialistId,contextSc
   sourceSpecialistVersion:sourceResult.specialistVersion||source.version,
   targetSpecialistId:target.id,
   output,
+  targetInputDrafts,
+  availableTargetInputs,
+  missingTargetInputs,
+  unmappedSourceOutputs,
   sourceRefs:[...new Set(sourceResult.sourceRefs)],
   model:sourceResult.model||null,
   usage:sourceResult.usage||null,
