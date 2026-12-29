@@ -166,7 +166,8 @@
     "test:ai-recommendation": "node --test test/sbc-ai-recommendation-validator-v1.test.cjs",
     "test:ai-voice-authorization": "node --test test/sbc-voice-dial-policy-compat.test.cjs test/sbc-ai-voice-consent-v1.test.cjs test/sbc-ai-voice-consent-mysql-concurrency.test.cjs test/sbc-ai-outbound-authorization-wiring.test.cjs test/sbc-ai-voice-cancellation-worker-v1.test.cjs test/sbc-ai-voice-origination-recovery.test.cjs test/sbc-ai-voice-realtime-lifecycle-wiring.test.cjs",
     "test:ai-voice-session-registry": "node --test test/sbc-ai-voice-session-registry-v1.test.cjs",
-    "test:ai-voice-session-mysql": "node --test test/sbc-ai-voice-session-mysql-concurrency.test.cjs"
+    "test:ai-voice-session-mysql": "node --test test/sbc-ai-voice-session-mysql-concurrency.test.cjs",
+    "test:ai-voice-lifecycle-e2e-mysql": "node --test test/sbc-ai-voice-lifecycle-e2e-mysql.test.cjs"
   },
   "dependencies": {
     "amqplib": "^0.10.9",
