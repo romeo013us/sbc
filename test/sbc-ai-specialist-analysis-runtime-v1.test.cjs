@@ -353,3 +353,36 @@ test('multi-domain mappings retrieve each available domain and report partial do
  assert.ok(result.knowledgeEvidence.some(fact=>fact.claimKey==='hosting'));
  assert.deepEqual(result.unavailableKnowledgeDomains,['sbc_catalog','godaddy_docs','vistaprint_docs']);
 });
+
+
+test('uses a verified industry playbook as bilingual discovery guidance, never as customer fact',async()=>{
+ const calls=[],specialistId='BUSINESS_DISCOVERY';
+ const runtime=createSpecialistAnalysisRuntime({
+  contextAuthority:authority,model:'gpt-6.1-terra',
+  executeRoutedTask:async input=>{calls.push(input);return {output:{text:responseFor(specialistId)}};}
+ });
+ const result=await runtime.execute({specialistId,
+  context:signedContext(specialistId,{lead_record:{industryId:'construction',businessName:'Verified Fixture'}}),
+  contextScope:scope,idempotencyKey:'industry-playbook-construction-es',language:'es'});
+ assert.equal(result.industryPlaybookId,'construction');
+ assert.equal(result.industryPlaybookUsed,true);
+ const prompt=calls[0].request.messages[0].content;
+ assert.match(prompt,/hypothesis_requires_confirmation/);
+ assert.match(prompt,/¿Qué servicios y tipos de proyectos son los más rentables para usted\?/);
+ assert.match(prompt,/PLAYBOOK_GUIDANCE_JSON/);
+ assert.match(prompt,/not evidence about this customer/i);
+});
+
+test('does not infer an industry playbook from unsupported industry labels',async()=>{
+ const calls=[],specialistId='BUSINESS_DISCOVERY';
+ const runtime=createSpecialistAnalysisRuntime({
+  contextAuthority:authority,model:'gpt-6.1-terra',
+  executeRoutedTask:async input=>{calls.push(input);return {output:{text:responseFor(specialistId)}};}
+ });
+ const result=await runtime.execute({specialistId,
+  context:signedContext(specialistId,{lead_record:{industry:'Construction'}}),
+  contextScope:scope,idempotencyKey:'industry-playbook-unknown'});
+ assert.equal(result.industryPlaybookId,null);
+ assert.equal(result.industryPlaybookUsed,false);
+ assert.match(calls[0].request.messages[0].content,/PLAYBOOK_GUIDANCE_JSON:\\nnull/);
+});
