@@ -110,7 +110,7 @@ test('specialist drafts can be queued for owner review without becoming verified
   idempotencyKey:'specialist:journey-9:needs-discovery',sourceRef:'crm:discovery:9',
   taskType:'first_conversation',sourceResult:specialist,
   contextScope:{tenantId:7,subjectId:'crm-subject-9'},targetSpecialistId:'QUALIFICATION',
-  correlationId:'journey-9'
+  correlationId:'journey-9',resolveCustomerId:async ({tenantId,subjectId})=>tenantId===7&&subjectId==='crm-subject-9'?'crm-customer-9':null,
  });
  assert.equal(result.status,'queued_for_human_review');
  assert.equal(result.reviewId,'91');
@@ -134,7 +134,7 @@ test('specialist draft review queue rejects tenant, customer, correlation and ta
   executionEnabled:false,externalActionsAuthorized:false};
  const base={reviewStore:store,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},
   idempotencyKey:'specialist:journey-9',sourceRef:'crm:discovery:9',taskType:'first_conversation',
-  sourceResult,contextScope:{tenantId:7,subjectId:'crm-subject-9'},targetSpecialistId:'QUALIFICATION',correlationId:'journey-9'};
+  sourceResult,contextScope:{tenantId:7,subjectId:'crm-subject-9'},targetSpecialistId:'QUALIFICATION',correlationId:'journey-9',resolveCustomerId:async ({tenantId,subjectId})=>tenantId===7&&subjectId==='crm-subject-9'?'crm-customer-9':null,};
  await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview({...base,tenantId:8}),e=>e.code==='SBC_SPECIALIST_HANDOFF_SCOPE_MISMATCH');
  await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview({...base,customerId:''}),e=>e.code==='REVIEW_SCOPE_REQUIRED');
  await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview({...base,correlationId:'wrong'}),e=>e.code==='SBC_SPECIALIST_HANDOFF_CORRELATION_MISMATCH');
@@ -167,5 +167,20 @@ test('specialist review source reference must be one of the draft provenance ref
   idempotencyKey:'specialist:journey-9:wrong-source',sourceRef:'crm:other-record:9',taskType:'first_conversation',
   sourceResult,contextScope:{tenantId:7,subjectId:'crm-subject-9'},targetSpecialistId:'QUALIFICATION',correlationId:'journey-9'
  }),error=>error.code==='REVIEW_SOURCE_REF_MISMATCH');
+ assert.equal(store.submissions.length,0);
+});
+
+
+test('specialist draft review requires a server-side subject-to-CRM customer mapping',async()=>{
+ const store=fakeStore();
+ const sourceResult={specialistId:'NEEDS_DISCOVERY',state:'draft_for_human_review',tenantId:7,subjectId:'crm-subject-9',
+  correlationId:'journey-9',sourceRefs:['crm:discovery:9'],
+  output:{discovery_record:{summary:'draft'},customer_priorities:{summary:'draft priorities'}},
+  executionEnabled:false,externalActionsAuthorized:false};
+ const base={reviewStore:store,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},
+  idempotencyKey:'specialist:journey-9:mapping',sourceRef:'crm:discovery:9',taskType:'first_conversation',
+  sourceResult,contextScope:{tenantId:7,subjectId:'crm-subject-9'},targetSpecialistId:'QUALIFICATION',correlationId:'journey-9'};
+ await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview(base),e=>e.code==='REVIEW_CUSTOMER_RESOLVER_REQUIRED');
+ await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview({...base,resolveCustomerId:async()=> 'different-customer'}),e=>e.code==='REVIEW_CUSTOMER_SCOPE_MISMATCH');
  assert.equal(store.submissions.length,0);
 });
