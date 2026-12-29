@@ -21,6 +21,8 @@ on:
       - 'test/sbc-ai-voice-session-registry-v1.test.cjs'
       - 'test/sbc-ai-voice-cancellation-worker-v1.test.cjs'
       - 'test/sbc-ai-voice-session-mysql-concurrency.test.cjs'
+      - 'test/sbc-ai-voice-origination-recovery.test.cjs'
+      - 'test/sbc-ai-voice-realtime-lifecycle-wiring.test.cjs'
       - 'test/sbc-voice-dial-policy-compat.test.cjs'
       - 'package.json'
       - 'package-lock.json'
