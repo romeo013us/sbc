@@ -164,3 +164,19 @@ test('analysis runner refuses a runtime result that claims external execution au
  assert.equal(result.executionEnabled,false);
  assert.equal(result.externalActionsAuthorized,false);
 });
+
+
+test('analysis runner derives a stable correlation ID from a stable idempotency key when omitted',async()=>{
+ const {createSpecialistPlanAnalysisRunner}=require('../enterprise/sbc-ai-specialist-orchestrator-v1.cjs');
+ const correlations=[];
+ const runner=createSpecialistPlanAnalysisRunner({
+  analysisRuntime:{async execute(input){correlations.push(input.correlationId);return {state:'draft_for_human_review',executionEnabled:false,externalActionsAuthorized:false};}},
+  resolveSignedContext:async()=>({context:{lead_record:{signed:true},public_evidence:{signed:true}},contextScope:{tenantId:12,subjectId:'customer-12'}})
+ });
+ const request={taskType:'prospect_research',specialistIds:['BUSINESS_DISCOVERY'],tenantId:12,subjectId:'customer-12',idempotencyKey:'stable-journey-12'};
+ await runner.analyze(request);
+ await runner.analyze(request);
+ assert.equal(correlations.length,2);
+ assert.equal(correlations[0],correlations[1]);
+ assert.ok(correlations[0].startsWith('sbc-journey:'));
+});
