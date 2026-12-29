@@ -66,9 +66,17 @@ function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
         j=await response.json().catch(()=>({}));
         if(!response.ok)throw Object.assign(new Error(j?.message||'Twilio could not create the outbound call.'),{statusCode:502});
       }catch(error){
-        await sessionRegistry.markFailed({id:sessionId,tenantId:tenant,error:error.message}).catch(registryError=>{
-          throw Object.assign(new Error('TWILIO_ORIGINATION_FAILED_AND_SESSION_FINALIZATION_FAILED'),{statusCode:503,cause:registryError});
-        });
+        const definitiveRejection=Boolean(response && response.status>=400 && response.status<500 && ![408,409].includes(response.status));
+        if(definitiveRejection){
+          await sessionRegistry.markFailed({id:sessionId,tenantId:tenant,error:error.message}).catch(registryError=>{
+            throw Object.assign(new Error('TWILIO_ORIGINATION_FAILED_AND_SESSION_FINALIZATION_FAILED'),{statusCode:503,cause:registryError});
+          });
+        }else{
+          // A timeout or provider/server failure can be ambiguous: Twilio may have
+          // accepted the request before the connection failed. Preserve PENDING
+          // for reconciliation rather than falsely declaring the call absent.
+          throw Object.assign(new Error('TWILIO_ORIGINATION_OUTCOME_UNKNOWN_SESSION_REQUIRES_RECONCILIATION'),{statusCode:503,cause:error});
+        }
         throw error;
       }
       const attached=await sessionRegistry.attachTwilioSid({id:sessionId,tenantId:tenant,twilioCallSid:String(j.sid||'')});
