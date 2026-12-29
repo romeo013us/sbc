@@ -90,12 +90,12 @@ function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
         const ended=await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(creds.sid)}/Calls/${encodeURIComponent(String(j.sid||''))}.json`,{method:'POST',headers:{Authorization:`Basic ${authHeader}`,'Content-Type':'application/x-www-form-urlencoded'},body:terminate,signal:AbortSignal.timeout(10000)}).catch(()=>null);
         if(ended?.ok)await sessionRegistry.markProviderTerminated({tenantId:tenant,twilioCallSid:String(j.sid||''),providerStatus:'COMPLETED'});
       }
-      return {eligibility,j,t,sessionCancellationRequested:attached.cancellationRequested};
+      return {eligibility,j,t,sessionCancellationRequested:attached.cancellationRequested,sessionStatus:attached.status};
     },dialPolicy.lockName(tenant,normalizedPhone));
     const {eligibility,j}=result;
-    const session={id:callId,leadId:String(c.id),tenantId:tenant,twilioCallSid:String(j.sid||''),status:'QUEUED',eligibility,offerSku:profile.recommendedOffer?.sku||'',createdAt:new Date().toISOString()};
+    const session={id:callId,leadId:String(c.id),tenantId:tenant,twilioCallSid:String(j.sid||''),status:String(result.sessionStatus||'QUEUED'),eligibility,offerSku:profile.recommendedOffer?.sku||'',createdAt:new Date().toISOString()};
     ctx().db.aiCallSessions=Array.isArray(ctx().db.aiCallSessions)?ctx().db.aiCallSessions:[];ctx().db.aiCallSessions.unshift(session);ctx().db.aiCallSessions=ctx().db.aiCallSessions.slice(0,2000);if(ctx().saveData)await ctx().saveData();
-    await closer.recordEvent({leadId:c.id,tenantId:tenant,eventType:'CALL_ATTEMPT',channel:'PHONE',outcome:'QUEUED',metadata:{callSessionId:callId,twilioCallSid:j.sid||'',offerSku:profile.recommendedOffer?.sku||'',eliteCloser:true}});
+    await closer.recordEvent({leadId:c.id,tenantId:tenant,eventType:'CALL_ATTEMPT',channel:'PHONE',outcome:session.status,metadata:{callSessionId:callId,twilioCallSid:j.sid||'',offerSku:profile.recommendedOffer?.sku||'',eliteCloser:true}});
     return {callSessionId:callId,twilioCallSid:j.sid,eligibility,profile,aiDisclosure:true};
   };
   global.__SBC_ELITE_CLOSER_DISPATCH_CALL=dispatchCall;
