@@ -3,6 +3,16 @@ const automation=require('./sbc-ai-automation-bridge-v1.cjs');
 const specialistHandoff=require('./sbc-ai-specialist-handoff-v1.cjs');
 const VERSION='1.0.0';
 function fail(code,message){return Object.assign(new Error(message||code),{code});}
+async function recordSpecialistJourney({journeyStore,journeyActor,tenantId,customerId,correlationId,idempotencyKey,eventType,specialistId,sourceSpecialistId,targetSpecialistId,reviewId,trustLevel,sourceRefs=[],missingInputs=[]}){
+ if(!journeyStore)return;
+ if(journeyStore.enabled!==true||typeof journeyStore.append!=='function')
+  throw fail('SPECIALIST_JOURNEY_STORE_DISABLED','An enabled specialist journey store is required');
+ const actor=journeyActor;
+ if(!actor||actor.role!=='owner'||!String(actor.id||'').trim())
+  throw fail('REVIEW_ACCESS_DENIED','An identified owner actor is required for journey recording');
+ await journeyStore.append({tenantId,customerId,correlationId,idempotencyKey,eventType,
+  specialistId,sourceSpecialistId,targetSpecialistId,reviewId,trustLevel,sourceRefs,missingInputs,actor});
+}
 function flattenMissing(plan){
  const seen=new Set(),out=[];
  for(const step of plan?.steps||[])for(const value of step.missingInputs||[])if(typeof value==='string'&&!seen.has(value)){seen.add(value);out.push(value);}
@@ -86,7 +96,7 @@ async function queueValidatedRecommendationForHumanReview({
 
 
 async function queueSpecialistDraftForHumanReview({
- reviewStore,tenantId,customerId,actor,idempotencyKey,sourceRef,
+ reviewStore,tenantId,customerId,actor,idempotencyKey,sourceRef,journeyStore,journeyActor,
  taskType='first_conversation',sourceResult,contextScope,targetSpecialistId,correlationId,resolveCustomerId
 }={}){
  if(!reviewStore||typeof reviewStore.submit!=='function'||reviewStore.enabled!==true)
@@ -128,6 +138,11 @@ async function queueSpecialistDraftForHumanReview({
    checkoutAuthorized:false,paymentAuthorized:false,fulfillmentReleaseAuthorized:false
   }
  });
+ await recordSpecialistJourney({journeyStore,journeyActor:journeyActor||actor,tenantId,customerId:verifiedCustomerId,
+  correlationId:handoff.correlationId,idempotencyKey:'review-submitted:'+result.reviewId+':'+handoff.sourceSpecialistId+':'+handoff.targetSpecialistId,
+  eventType:'review_submitted',specialistId:handoff.sourceSpecialistId,sourceSpecialistId:handoff.sourceSpecialistId,
+  targetSpecialistId:handoff.targetSpecialistId,reviewId:result.reviewId,trustLevel:'unverified_model_draft',
+  sourceRefs:handoff.sourceRefs,missingInputs:handoff.missingTargetInputs});
  const alreadySubmitted=result.status==='already_submitted';
  return Object.freeze({
   status:alreadySubmitted?'already_queued_for_human_review':'queued_for_human_review',
@@ -141,7 +156,7 @@ async function queueSpecialistDraftForHumanReview({
 
 
 async function getApprovedSpecialistDraftForNextSpecialist({
- reviewStore,tenantId,customerId,actor,reviewId,targetSpecialistId,correlationId,resolveCustomerId
+ reviewStore,tenantId,customerId,actor,reviewId,targetSpecialistId,correlationId,resolveCustomerId,journeyStore,journeyActor
 }={}){
  if(!reviewStore||typeof reviewStore.getApprovedSpecialistDraft!=='function'||reviewStore.enabled!==true)
   throw fail('REVIEW_BRIDGE_DISABLED','An enabled Human Review Center readback store is required');
@@ -169,6 +184,12 @@ async function getApprovedSpecialistDraftForNextSpecialist({
  if(!Array.isArray(handoff.availableTargetInputs)||!handoff.targetInputDrafts||typeof handoff.targetInputDrafts!=='object'||
     handoff.availableTargetInputs.some(key=>!Object.prototype.hasOwnProperty.call(handoff.targetInputDrafts,key)))
   throw fail('REVIEW_SPECIALIST_DRAFT_INVALID','The approved specialist input mapping is incomplete.');
+ await recordSpecialistJourney({journeyStore,journeyActor:journeyActor||actor,tenantId,customerId:verifiedCustomerId,
+  correlationId:correlation,idempotencyKey:'handoff-available:'+String(item.id)+':'+handoff.targetSpecialistId,
+  eventType:'handoff_available',specialistId:handoff.targetSpecialistId,
+  sourceSpecialistId:handoff.sourceSpecialistId,targetSpecialistId:handoff.targetSpecialistId,
+  reviewId:item.id,trustLevel:'unverified_model_draft',sourceRefs:handoff.sourceRefs,
+  missingInputs:handoff.missingTargetInputs});
  return Object.freeze({status:'approved_draft_available',reviewId:String(item.id),tenantId,customerId:verifiedCustomerId,expiresAt:item.expiresAt||null,
   subjectId:handoff.subjectId,correlationId:correlation,sourceSpecialistId:handoff.sourceSpecialistId,
   targetSpecialistId:handoff.targetSpecialistId,draftInputs:handoff.targetInputDrafts,
@@ -179,7 +200,7 @@ async function getApprovedSpecialistDraftForNextSpecialist({
 }
 
 
-function createApprovedSpecialistDraftResolver({reviewStore,actor,resolveCustomerId}={}){
+function createApprovedSpecialistDraftResolver({reviewStore,actor,resolveCustomerId,journeyStore,journeyActor}={}){
  if(!reviewStore||reviewStore.enabled!==true||typeof reviewStore.getApprovedSpecialistDraft!=='function')
   throw fail('REVIEW_BRIDGE_DISABLED','An enabled Human Review Center readback store is required');
  if(!actor||actor.role!=='owner'||!String(actor.id||'').trim())
@@ -198,7 +219,7 @@ function createApprovedSpecialistDraftResolver({reviewStore,actor,resolveCustome
    throw fail('REVIEW_CUSTOMER_SCOPE_UNVERIFIED','The specialist subject has no verified CRM customer mapping.');
   return getApprovedSpecialistDraftForNextSpecialist({
    reviewStore,tenantId,customerId:customerId.trim(),actor,reviewId,targetSpecialistId,correlationId,
-   resolveCustomerId
+   resolveCustomerId,journeyStore,journeyActor:journeyActor||actor
   });
  };
 }
