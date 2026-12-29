@@ -7,6 +7,7 @@ on:
     paths:
       - 'enterprise/sbc-ai-voice-consent-v1.cjs'
       - 'enterprise/sbc-ai-voice-session-registry-v1.cjs'
+      - 'enterprise/sbc-ai-voice-cancellation-worker-v1.cjs'
       - 'migrations/20261228_002_sbc_ai_voice_call_sessions.sql'
       - 'enterprise/sbc-ai-sales-voice-v5611.js'
       - 'enterprise/sbc-revenue-closer-v5611.js'
@@ -18,6 +19,7 @@ on:
       - 'test/sbc-ai-outbound-authorization-wiring.test.cjs'
       - 'test/sbc-ai-voice-consent-v1.test.cjs'
       - 'test/sbc-ai-voice-session-registry-v1.test.cjs'
+      - 'test/sbc-ai-voice-cancellation-worker-v1.test.cjs'
       - 'test/sbc-voice-dial-policy-compat.test.cjs'
       - 'package.json'
       - 'package-lock.json'
@@ -73,6 +75,7 @@ jobs:
         run: |
           node --check enterprise/sbc-ai-voice-consent-v1.cjs
           node --check enterprise/sbc-ai-voice-session-registry-v1.cjs
+          node --check enterprise/sbc-ai-voice-cancellation-worker-v1.cjs
           node --check enterprise/sbc-ai-sales-voice-v5611.js
           node --check enterprise/sbc-revenue-closer-v5611.js
           node --check enterprise/sbc-voice-dial-policy.cjs
