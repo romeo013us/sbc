@@ -83,11 +83,11 @@ test('revocation marks pending and active sessions for cancellation by tenant an
  assert.match(f.calls[0].sql,/phone=\?/);
 });
 
-test('revocation moves every active lifecycle state into the worker-claimable cancellation state',async()=>{
+test('revocation preserves a live cancellation lease while queueing unclaimed sessions',async()=>{
  const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
  await r.requestCancellation({tenantId:9,phone:'+13055550123',reason:'CONSENT_REVOKED'});
- assert.match(f.calls[0].sql,/status='CANCEL_REQUESTED'/);
- assert.doesNotMatch(f.calls[0].sql,/IF\(status=/);
+ assert.match(f.calls[0].sql,/status=CASE WHEN status='CANCEL_IN_PROGRESS' AND lease_until>UTC_TIMESTAMP\(6\) THEN 'CANCEL_IN_PROGRESS' ELSE 'CANCEL_REQUESTED' END/);
+ assert.match(f.calls[0].sql,/cancellation_requested=1/);
 });
 test('cancellation worker claims work with a bounded lease and retry counter',async()=>{
  const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
