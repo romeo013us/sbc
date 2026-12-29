@@ -185,6 +185,12 @@ async function getApprovedSpecialistDraftForNextSpecialist({
     handoff.availableTargetInputs.some(key=>!Object.prototype.hasOwnProperty.call(handoff.targetInputDrafts,key)))
   throw fail('REVIEW_SPECIALIST_DRAFT_INVALID','The approved specialist input mapping is incomplete.');
  await recordSpecialistJourney({journeyStore,journeyActor:journeyActor||actor,tenantId,customerId:verifiedCustomerId,
+  correlationId:correlation,idempotencyKey:'review-approval-verified:'+String(item.id)+':'+handoff.targetSpecialistId,
+  eventType:'review_approval_verified',specialistId:handoff.targetSpecialistId,
+  sourceSpecialistId:handoff.sourceSpecialistId,targetSpecialistId:handoff.targetSpecialistId,
+  reviewId:item.id,trustLevel:'human_decision',sourceRefs:handoff.sourceRefs,
+  missingInputs:handoff.missingTargetInputs});
+ await recordSpecialistJourney({journeyStore,journeyActor:journeyActor||actor,tenantId,customerId:verifiedCustomerId,
   correlationId:correlation,idempotencyKey:'handoff-available:'+String(item.id)+':'+handoff.targetSpecialistId,
   eventType:'handoff_available',specialistId:handoff.targetSpecialistId,
   sourceSpecialistId:handoff.sourceSpecialistId,targetSpecialistId:handoff.targetSpecialistId,
