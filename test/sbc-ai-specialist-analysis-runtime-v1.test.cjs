@@ -5,6 +5,7 @@ const assert=require('node:assert/strict');
 const {createContextEvidenceAuthority}=require('../enterprise/sbc-ai-context-evidence-v1.cjs');
 const registry=require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
 const {createSpecialistAnalysisRuntime}=require('../enterprise/sbc-ai-specialist-analysis-runtime-v1.cjs');
+const humanReviewBridge=require('../enterprise/sbc-ai-human-review-bridge-v1.cjs');
 const {createInitialKnowledgeBase,createKnowledgeBase}=require('../enterprise/sbc-ai-knowledge-base-v1.cjs');
 
 const now=()=>Date.parse('2026-12-29T12:00:00.000Z');
@@ -284,4 +285,35 @@ test('approved draft review IDs require a trusted resolver and numeric identity'
  const withResolver=createSpecialistAnalysisRuntime({contextAuthority:authority,model:'gpt-6.1-terra',
   resolveApprovedDraft:async()=>approvedDraftFor(),executeRoutedTask:async()=>({output:{text:responseFor(specialistId)}})});
  await assert.rejects(()=>withResolver.execute({...base,approvedDraftReviewId:'91 OR 1=1'}),error=>error.code==='SBC_SPECIALIST_APPROVED_DRAFT_ID_INVALID');
+});
+
+
+test('approved Human Review readback feeds the runtime only through the server-bound resolver',async()=>{
+ const specialistId='NEEDS_DISCOVERY',calls=[];
+ const handoff={tenantId:41,subjectId:'customer-41',correlationId:'journey-41-approved',sourceSpecialistId:'BUSINESS_RESEARCH',
+  targetSpecialistId:specialistId,targetInputDrafts:{business_profile:{summary:'Prior specialist draft; unverified.'}},
+  availableTargetInputs:['business_profile'],missingTargetInputs:[],sourceRefs:['crm:research:41'],
+  trustLevel:'unverified_model_draft',requiresHumanReview:true,executionEnabled:false,
+  externalActionsAuthorized:false,signedContextEvidence:false,contextEvidenceEnvelope:null};
+ const reviewStore={enabled:true,async getApprovedSpecialistDraft(input){
+  assert.equal(input.tenantId,41);assert.equal(input.customerId,'crm-customer-41');assert.equal(input.actor.id,'owner-41');
+  return {id:'91',tenantId:41,customerId:'crm-customer-41',status:'approved',
+   expiresAt:'2026-12-29T13:00:00.000Z',proposedPlan:{specialistHandoff:handoff}};
+ }};
+ const resolveApprovedDraft=humanReviewBridge.createApprovedSpecialistDraftResolver({
+  reviewStore,actor:{id:'owner-41',role:'owner'},
+  resolveCustomerId:async ({tenantId,subjectId})=>tenantId===41&&subjectId==='customer-41'?'crm-customer-41':null
+ });
+ const runtime=createSpecialistAnalysisRuntime({contextAuthority:authority,model:'gpt-6.1-terra',resolveApprovedDraft,
+  executeRoutedTask:async input=>{calls.push(input);return {output:{text:responseFor(specialistId)}};}});
+ const result=await runtime.execute({specialistId,context:signedContext(specialistId),contextScope:scope,
+  idempotencyKey:'full-approved-review-chain',correlationId:'journey-41-approved',approvedDraftReviewId:'91',
+  now:'2026-12-29T12:00:00.000Z'});
+ assert.equal(result.state,'draft_for_human_review');
+ assert.equal(result.approvedDraftReviewId,'91');
+ assert.deepEqual(result.draftSourceRefs,['crm:research:41']);
+ assert.match(calls[0].request.messages[0].content,/UNVERIFIED_APPROVED_DRAFT_JSON:/);
+ assert.match(calls[0].request.messages[0].content,/Prior specialist draft; unverified/);
+ assert.equal(result.executionEnabled,false);
+ assert.equal(result.externalActionsAuthorized,false);
 });
