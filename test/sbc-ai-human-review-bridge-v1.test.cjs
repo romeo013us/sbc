@@ -326,3 +326,20 @@ test('approved specialist handoff is journaled as unverified draft input, not ve
  assert.equal(events[1].sourceSpecialistId,'NEEDS_DISCOVERY');
  assert.equal(events[1].targetSpecialistId,'QUALIFICATION');
 });
+
+
+test('disabled optional journey storage does not block specialist draft submission',async()=>{
+ const store=fakeStore();
+ const sourceResult={specialistId:'NEEDS_DISCOVERY',state:'draft_for_human_review',tenantId:7,subjectId:'crm-subject-9',
+  correlationId:'journey-disabled-specialist',sourceRefs:['crm:discovery:disabled'],output:{discovery_record:{summary:'Draft'}},
+  executionEnabled:false,externalActionsAuthorized:false};
+ const result=await bridge.queueSpecialistDraftForHumanReview({
+  reviewStore:store,journeyStore:{enabled:false,append(){throw new Error('must not write');}},
+  tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},
+  idempotencyKey:'specialist:journey-disabled',sourceRef:'crm:discovery:disabled',taskType:'first_conversation',
+  sourceResult,contextScope:{tenantId:7,subjectId:'crm-subject-9'},targetSpecialistId:'QUALIFICATION',
+  correlationId:'journey-disabled-specialist',resolveCustomerId:async()=> 'crm-customer-9'
+ });
+ assert.equal(result.status,'queued_for_human_review');
+ assert.equal(store.submissions.length,1);
+});
