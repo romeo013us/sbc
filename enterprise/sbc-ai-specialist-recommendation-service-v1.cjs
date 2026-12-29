@@ -110,7 +110,7 @@ function createSbcAiSpecialistRecommendationService(config={}){
   });
   const candidate=parseCandidate(generated.output);
   const queued=await reviewBridge.queueValidatedRecommendationForHumanReview({
-   reviewStore,tenantId,customerId,actor:input.actor,idempotencyKey:'specialist-review:'+idempotencyKey,
+   reviewStore,journeyStore,journeyActor:input.actor,tenantId,customerId,actor:input.actor,idempotencyKey:'specialist-review:'+idempotencyKey,
    sourceRef,taskType,candidate,evidence,confirmedNeeds,knowledgeBase,now:input.now,
    specialistPlan
   });
