@@ -52,3 +52,20 @@ test('callback-first race is recognized when the origination request later times
  assert.equal(result.twilioCallSid,'CA'+'b'.repeat(32));
  assert.equal(result.status,'RINGING');
 });
+
+test('callback-first timeout continuation is not followed by an unconditional throw',()=>{
+ const route=fs.readFileSync(require.resolve('../routes/v5611-closer.js'),'utf8');
+ const start=route.indexOf('if(marked.alreadyReconciled&&marked.twilioCallSid)');
+ const end=route.indexOf('const providerSid=String(j.sid||\'\')',start);
+ assert.ok(start>=0&&end>start);
+ assert.doesNotMatch(route.slice(start,end),/throw error;/);
+});
+test('malformed successful response can use an already callback-bound provider SID',()=>{
+ const route=fs.readFileSync(require.resolve('../routes/v5611-closer.js'),'utf8');
+ const start=route.indexOf('let providerSid=String(j.sid||\'\')');
+ const end=route.indexOf('const attached=await sessionRegistry.attachTwilioSid',start);
+ assert.ok(start>=0&&end>start);
+ const branch=route.slice(start,end);
+ assert.match(branch,/marked\.alreadyReconciled&&marked\.twilioCallSid/);
+ assert.match(branch,/j=\{\.\.\.\(j\|\|\{\}\),sid:providerSid\}/);
+});
