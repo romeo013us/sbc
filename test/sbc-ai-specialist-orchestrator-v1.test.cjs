@@ -218,7 +218,8 @@ test('orchestration invokes the actual guarded specialist runtime and returns a 
 test('analysis runner records append-only journey lineage with distinct trust levels',async()=>{
  const events=[];
  const runner=createSpecialistPlanAnalysisRunner({
-  analysisRuntime:{async execute(){return {state:'draft_for_human_review',specialistId:'BUSINESS_DISCOVERY',
+  analysisRuntime:{async execute(input){return {state:'draft_for_human_review',specialistId:'BUSINESS_DISCOVERY',
+   tenantId:12,subjectId:'customer-12',correlationId:input.correlationId,
    sourceRefs:['verified:authority:lead-record','verified:authority:public-evidence'],executionEnabled:false,externalActionsAuthorized:false};}},
   resolveSignedContext:async()=>({context:{lead_record:{},public_evidence:{}},
    contextScope:{tenantId:12,subjectId:'customer-12'},sourceRefs:['resolver:untrusted:reference']}),
