@@ -386,3 +386,17 @@ test('does not infer an industry playbook from unsupported industry labels',asyn
  assert.equal(result.industryPlaybookUsed,false);
  assert.match(calls[0].request.messages[0].content,/PLAYBOOK_GUIDANCE_JSON:\nnull/);
 });
+
+
+test('does not inject prospecting industry playbooks into payment specialists',async()=>{
+ const calls=[],specialistId='PAYMENT_ORDER';
+ const runtime=createSpecialistAnalysisRuntime({
+  contextAuthority:authority,model:'gpt-6.1-terra',
+  executeRoutedTask:async input=>{calls.push(input);return {output:{text:responseFor(specialistId)}};}
+ });
+ const result=await runtime.execute({specialistId,
+  context:signedContext(specialistId,{close_record:{industryId:'construction'}}),
+  contextScope:scope,idempotencyKey:'industry-playbook-payment'});
+ assert.equal(result.industryPlaybookId,null);
+ assert.equal(result.industryPlaybookUsed,false);
+});
