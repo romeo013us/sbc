@@ -95,6 +95,19 @@ test('validated recommendations append a customer-journey review event with draf
  assert.equal(events[0].specialistId,'NEEDS_DISCOVERY');
 });
 
+test('disabled optional journey storage does not block a validated review submission',async()=>{
+ const store=fakeStore();
+ const result=await bridge.queueValidatedRecommendationForHumanReview({
+  reviewStore:store,journeyStore:{enabled:false,async append(){throw new Error('must not write');}},
+  tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},
+  idempotencyKey:'recommendation:journey-disabled',sourceRef:'crm-customer-9',
+  taskType:'solution_consulting',candidate:recommendationCandidate,evidence:recommendationEvidence,
+  confirmedNeeds:['single_page_web_presence'],knowledgeBase:createSbcInitialKnowledgeBase()
+ });
+ assert.equal(result.status,'queued_for_human_review');
+ assert.equal(store.submissions.length,1);
+});
+
 test('rejects unsupported recommendations before writing to the review queue',async()=>{
  const store=fakeStore();
  await assert.rejects(()=>bridge.queueValidatedRecommendationForHumanReview({
