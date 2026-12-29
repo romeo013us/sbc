@@ -42,6 +42,12 @@ function normalize(input={}){
  for(const value of [specialistId,sourceSpecialistId,targetSpecialistId])if(value&&!AGENT_IDS.has(value))throw fail('SPECIALIST_JOURNEY_SPECIALIST_INVALID','Unknown specialist ID');
  const reviewId=input.reviewId===null||input.reviewId===undefined?null:Number(input.reviewId);
  if(reviewId!==null&&(!Number.isSafeInteger(reviewId)||reviewId<=0))throw fail('SPECIALIST_JOURNEY_REVIEW_ID_INVALID','Review ID must be a positive integer');
+ if(['review_submitted','review_decided'].includes(eventType)&&reviewId===null)
+  throw fail('SPECIALIST_JOURNEY_REVIEW_ID_REQUIRED','A persisted review ID is required for review events');
+ if(eventType==='handoff_available'&&(reviewId===null||!sourceSpecialistId||!targetSpecialistId))
+  throw fail('SPECIALIST_JOURNEY_HANDOFF_LINEAGE_REQUIRED','An approved review ID and both specialist identities are required for a handoff event');
+ if(['context_resolved','context_verified','context_missing','analysis_completed','analysis_failed'].includes(eventType)&&!specialistId)
+  throw fail('SPECIALIST_JOURNEY_SPECIALIST_REQUIRED','A specialist identity is required for specialist execution events');
  const trustLevel=bounded(input.trustLevel,40,'trustLevel');
  if(trustLevel!==EVENT_TRUST[eventType])throw fail('SPECIALIST_JOURNEY_TRUST_LEVEL_INVALID','Trust level is fixed by the journey event type');
  const sourceRefs=idList(input.sourceRefs,30,190,'sourceRef');
