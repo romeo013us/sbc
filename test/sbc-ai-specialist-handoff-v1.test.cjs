@@ -104,3 +104,14 @@ test('rejects a handoff when no source output matches a declared target input',(
   correlationId:'journey-41'
  }),error=>error.code==='SBC_SPECIALIST_HANDOFF_NO_COMPATIBLE_INPUTS');
 });
+
+
+test('rejects declared source outputs that contain no draft content',()=>{
+ const incomplete=sourceDraft('NEEDS_DISCOVERY',{output:{
+  discovery_record:{summary:'   '},customer_priorities:''
+ }});
+ assert.throws(()=>createSpecialistDraftHandoff({
+  sourceResult:incomplete,targetSpecialistId:'QUALIFICATION',contextScope:scope,
+  correlationId:'journey-41'
+ }),error=>error.code==='SBC_SPECIALIST_HANDOFF_SOURCE_INVALID');
+});
