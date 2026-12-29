@@ -182,5 +182,6 @@ test('specialist draft review requires a server-side subject-to-CRM customer map
   sourceResult,contextScope:{tenantId:7,subjectId:'crm-subject-9'},targetSpecialistId:'QUALIFICATION',correlationId:'journey-9'};
  await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview(base),e=>e.code==='REVIEW_CUSTOMER_RESOLVER_REQUIRED');
  await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview({...base,resolveCustomerId:async()=> 'different-customer'}),e=>e.code==='REVIEW_CUSTOMER_SCOPE_MISMATCH');
+ await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview({...base,resolveCustomerId:async()=>{throw new Error('CRM unavailable');}}),e=>e.code==='REVIEW_CUSTOMER_SCOPE_UNVERIFIED');
  assert.equal(store.submissions.length,0);
 });
