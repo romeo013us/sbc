@@ -95,3 +95,8 @@ test('Twilio callback route acknowledges already-final sessions before mutating 
  assert.ok(finalGuard>=0);
  assert.ok(memoryMutation>finalGuard);
 });
+
+test('Twilio signature validation rejects malformed signature lengths without throwing',()=>{
+ const source=read('routes/v5611-closer.js');
+ assert.ok(source.includes('expectedBytes.length===providedBytes.length&&crypto.timingSafeEqual(expectedBytes,providedBytes)'));
+});
