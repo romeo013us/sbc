@@ -69,7 +69,7 @@ class AISalesVoiceBridge {
         sendAI({type:'conversation.item.create',item:{type:'function_call_output',call_id:e.call_id,output:JSON.stringify({ok:true,action:'HUMAN_HANDOFF_REQUESTED',message:'A human sales owner has been alerted. Tell the customer a specialist is joining the conversation now.'})}});
         sendAI({type:'response.create'});
       }
-      if(e.type==='error'){this.addActivity('ai_sales_voice_error',`AI voice session error: ${clean(e.error?.message||'Unknown',300)}`,{customerId:c.id});}
+      if(e.type==='error'){this.addActivity('ai_sales_voice_error',`AI voice session error: ${clean(e.error?.message||'Unknown',300)}`,{customerId:c.id});finish('AI_PROTOCOL_ERROR').catch(()=>{});}
     });
     ai.on('close',()=>{finish(handoff?'HANDOFF':'COMPLETED').catch(()=>{});});
     ai.on('error',error=>{this.addActivity('ai_sales_voice_error',`OpenAI Realtime socket failed: ${clean(error?.message||error||'unknown',240)}`,{customerId:c.id});finish('AI_SOCKET_ERROR').catch(()=>{});});
