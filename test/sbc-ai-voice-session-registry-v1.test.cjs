@@ -160,3 +160,14 @@ test('Twilio SID attachment is idempotent when a signed status callback arrived 
  assert.match(f.calls[0].sql,/status IN \('PENDING','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS'\)/);
  assert.match(f.calls[0].sql,/IF\(status='PENDING','INITIATED',status\)/);
 });
+
+test('terminal status callback before SID attach is preserved and does not request a second cancel',async()=>{
+ const f=fixture({row:{cancellation_requested:1,status:'CANCELLED'}});
+ const r=registry.createSessionRegistry({pool:f.pool});
+ const out=await r.attachTwilioSid({id:'session-1',tenantId:9,twilioCallSid:'CA123'});
+ assert.equal(out.attached,true);
+ assert.equal(out.cancellationRequested,false);
+ assert.equal(out.status,'CANCELLED');
+ assert.match(f.calls[0].sql,/status IN \('PENDING','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS','ENDED','CANCELLED'\)/);
+ assert.match(f.calls[0].sql,/WHEN status IN \('ENDED','CANCELLED','FAILED'\) THEN status/);
+});
