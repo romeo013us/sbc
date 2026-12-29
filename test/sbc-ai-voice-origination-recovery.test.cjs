@@ -39,3 +39,17 @@ test('dispatcher does not treat a malformed successful Twilio response as a conf
  assert.match(route,/markOriginationUnknown\(/);
  assert.match(route,/\\^CA\\[0-9a-f\\]\\{32\\}\\$/);
 });
+
+test('callback-first race is recognized when the origination request later times out',async()=>{
+ const calls=[];
+ const conn={
+  async execute(sql,args=[]){calls.push({sql,args});return [{affectedRows:0}];},
+  async query(sql,args=[]){calls.push({sql,args});return [[{status:'RINGING',twilio_call_sid:'CA'+'b'.repeat(32)}]];},
+  release(){}
+ };
+ const registry=createSessionRegistry({pool:{getConnection:async()=>conn}});
+ const result=await registry.markOriginationUnknown({id:'session-unknown',tenantId:17,error:'request timed out after callback'});
+ assert.equal(result.alreadyReconciled,true);
+ assert.equal(result.twilioCallSid,'CA'+'b'.repeat(32));
+ assert.equal(result.status,'RINGING');
+});
