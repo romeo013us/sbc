@@ -47,6 +47,15 @@ test('session registry attaches provider SID without clearing an earlier cancell
  assert.match(f.calls[0].sql,/tenant_id/);
 });
 
+test('provider-confirmed termination closes a cancellation-requested session within tenant scope',async()=>{
+ const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
+ const out=await r.markProviderTerminated({tenantId:9,twilioCallSid:'CA123',providerStatus:'COMPLETED'});
+ assert.equal(out.updated,true);
+ assert.match(f.calls[0].sql,/SET status='CANCELLED'/);
+ assert.match(f.calls[0].sql,/tenant_id=\? AND twilio_call_sid=\?/);
+ assert.match(f.calls[0].sql,/cancellation_requested=1/);
+ assert.deepEqual(f.calls[0].args,['COMPLETED',9,'CA123']);
+});
 test('failed Twilio origination transitions an unstarted session to FAILED',async()=>{
  const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
  const out=await r.markFailed({id:'session-1',tenantId:9,error:'Twilio request failed'});
