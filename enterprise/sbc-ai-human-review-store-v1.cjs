@@ -108,6 +108,18 @@ function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,au
   const [rows]=await pool.execute('SELECT id,tenant_id AS tenantId,customer_id AS customerId,status,task_type AS taskType,source_ref AS sourceRef,title,recommendation,rationale,risk,missing_information AS missingInformation,evidence,proposed_plan AS proposedPlan,created_at AS createdAt,expires_at AS expiresAt,decided_at AS decidedAt,decision_note AS decisionNote FROM sbc_ai_human_reviews WHERE tenant_id=? AND status=? AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP(3)) ORDER BY created_at ASC,id ASC LIMIT ?',[scope.tenantId,status,limit]);
   return Object.freeze((Array.isArray(rows)?rows:[]).map(mapRow));
  }
+ async function getApprovedSpecialistDraft(input={}){
+  const scope=await access(input,'read_approved_specialist');
+  const reviewId=clean(String(input.reviewId??''),32);
+  if(!/^\\d+$/.test(reviewId))throw fail('REVIEW_ID_INVALID','A valid review ID is required');
+  const [rows]=await pool.execute('SELECT id,tenant_id AS tenantId,customer_id AS customerId,status,task_type AS taskType,source_ref AS sourceRef,title,recommendation,rationale,risk,missing_information AS missingInformation,evidence,proposed_plan AS proposedPlan,created_at AS createdAt,expires_at AS expiresAt,decided_at AS decidedAt,decision_note AS decisionNote FROM sbc_ai_human_reviews WHERE id=? AND tenant_id=? AND customer_id=? AND status=\\'approved\\' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP(3)) LIMIT 1',[reviewId,scope.tenantId,scope.customerId]);
+  const row=rows?.[0];
+  if(!row)throw fail('REVIEW_APPROVED_DRAFT_NOT_FOUND','No unexpired approved review exists in this exact tenant and customer scope.');
+  const item=mapRow(row);
+  if(!item.proposedPlan?.specialistHandoff||item.proposedPlan.specialistHandoff.trustLevel!=='unverified_model_draft')
+   throw fail('REVIEW_SPECIALIST_DRAFT_INVALID','The approved review does not contain a valid unverified specialist handoff.');
+  return item;
+ }
  async function decide(input={}){
   const decision=input.decision;
   if(!DECISIONS.includes(decision))throw fail('REVIEW_DECISION_INVALID','Decision must be approved, rejected, or needs_information');
@@ -131,6 +143,6 @@ function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,au
    return Object.freeze({reviewId,status:decision,decisionRecorded:true,actionExecuted:false,requiresSeparateAuthorization:true});
   });
  }
- return Object.freeze({enabled:Boolean(active),submit,list,listTenant,decide});
+ return Object.freeze({enabled:Boolean(active),submit,list,listTenant,getApprovedSpecialistDraft,decide});
 }
 module.exports=Object.freeze({VERSION,STATUSES,DECISIONS,RISKS,normalizeSubmission,createSbcAiHumanReviewStore});
