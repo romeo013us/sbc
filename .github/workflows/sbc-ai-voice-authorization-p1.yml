@@ -28,9 +28,10 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/sbc-ai-voice-authorization-p1.yml'
-  push:
-    branches:
-      - fix/ai-voice-authorization-p1
+
+concurrency:
+  group: ai-voice-authorization-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
