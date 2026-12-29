@@ -4,7 +4,8 @@ const {listAgentIds}=require('./sbc-ai-specialist-registry-v1.cjs');
 
 const EVENT_TRUST=Object.freeze({
  plan_created:'system_metadata',
- context_resolved:'verified_context',
+ context_resolved:'system_metadata',
+ context_verified:'verified_context',
  context_missing:'system_metadata',
  analysis_completed:'unverified_model_draft',
  analysis_failed:'system_metadata',
