@@ -1,6 +1,6 @@
 'use strict';
 
-const ACTIVE_STATES = Object.freeze(['PENDING','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS']);
+const ACTIVE_STATES = Object.freeze(['PENDING','ORIGINATION_UNKNOWN','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS']);
 
 function tenant(value){
   const n=Number(value);
@@ -57,7 +57,7 @@ function createSessionRegistry({pool}={}){
         const [result]=await conn.execute(
           `UPDATE sbc_ai_voice_call_sessions
            SET twilio_call_sid=?,status=CASE WHEN status IN ('ENDED','CANCELLED','FAILED') THEN status WHEN cancellation_requested=1 THEN 'CANCEL_REQUESTED' WHEN status='PENDING' THEN 'INITIATED' ELSE status END,updated_at=UTC_TIMESTAMP(6)
-           WHERE id=? AND tenant_id=? AND status IN ('PENDING','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS','ENDED','CANCELLED') AND (twilio_call_sid IS NULL OR twilio_call_sid=?)`,
+           WHERE id=? AND tenant_id=? AND status IN ('PENDING','ORIGINATION_UNKNOWN','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS','ENDED','CANCELLED') AND (twilio_call_sid IS NULL OR twilio_call_sid=?)`,
           [sid,id,tenantId,sid]
         );
         const attached=Number(result?.affectedRows||0)===1;
@@ -89,6 +89,17 @@ function createSessionRegistry({pool}={}){
         return {updated:Number(result?.affectedRows||0)===1};
       }finally{conn.release?.();}
     },
+    async markOriginationUnknown({id,tenantId,error}={}) {
+      const t=tenant(tenantId),sessionId=required(id,'SESSION_ID'),message=String(error||'origination_outcome_unknown').slice(0,500),conn=await connection();
+      try{
+        const [result]=await conn.execute(
+          `UPDATE sbc_ai_voice_call_sessions SET status='ORIGINATION_UNKNOWN',last_error=?,updated_at=UTC_TIMESTAMP(6)
+           WHERE id=? AND tenant_id=? AND status='PENDING' AND twilio_call_sid IS NULL`,
+          [message,sessionId,t]
+        );
+        return {updated:Number(result?.affectedRows||0)===1};
+      }finally{conn.release?.();}
+    },
     async markFailed({id,tenantId,error}={}){
       const t=tenant(tenantId),sessionId=required(id,'SESSION_ID'),message=String(error||'origination_failed').slice(0,500),conn=await connection();
       try{
@@ -108,7 +119,7 @@ function createSessionRegistry({pool}={}){
         const [result]=await conn.execute(
           `UPDATE sbc_ai_voice_call_sessions
            SET cancellation_requested=1,cancellation_reason=?,status='CANCEL_REQUESTED',updated_at=UTC_TIMESTAMP(6)
-           WHERE tenant_id=? AND phone=? AND status IN ('PENDING','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS')`,
+           WHERE tenant_id=? AND phone=? AND status IN ('PENDING','ORIGINATION_UNKNOWN','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS')`,
           [reason,tenantId,normalizedPhone]
         );
         return {requested:Number(result?.affectedRows||0)>0,count:Number(result?.affectedRows||0)};
