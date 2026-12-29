@@ -60,7 +60,28 @@ function createSessionRegistry({pool}={}){
            WHERE id=? AND tenant_id=? AND status IN ('PENDING','CANCEL_REQUESTED') AND (twilio_call_sid IS NULL OR twilio_call_sid=?)`,
           [sid,id,tenantId,sid]
         );
-        return {attached:Number(result?.affectedRows||0)===1};
+        const attached=Number(result?.affectedRows||0)===1;
+        if(!attached)return {attached:false,cancellationRequested:false};
+        const [rows]=await conn.query(
+          `SELECT cancellation_requested,status FROM sbc_ai_voice_call_sessions
+           WHERE id=? AND tenant_id=? AND twilio_call_sid=? LIMIT 1`,
+          [id,tenantId,sid]
+        );
+        const row=Array.isArray(rows)?rows[0]:null;
+        if(!row)return {attached:false,cancellationRequested:false};
+        return {attached:true,cancellationRequested:Number(row.cancellation_requested)===1,status:String(row.status||'')};
+      }finally{conn.release?.();}
+    },
+    async markFailed({id,tenantId,error}={}){
+      const t=tenant(tenantId),sessionId=required(id,'SESSION_ID'),message=String(error||'origination_failed').slice(0,500),conn=await connection();
+      try{
+        const [result]=await conn.execute(
+          `UPDATE sbc_ai_voice_call_sessions SET status='FAILED',last_error=?,
+             ended_at=UTC_TIMESTAMP(6),lease_owner=NULL,lease_token=NULL,lease_until=NULL,updated_at=UTC_TIMESTAMP(6)
+           WHERE id=? AND tenant_id=? AND status IN ('PENDING','CANCEL_REQUESTED') AND twilio_call_sid IS NULL`,
+          [message,sessionId,t]
+        );
+        return {updated:Number(result?.affectedRows||0)===1};
       }finally{conn.release?.();}
     },
     async requestCancellation(input={}){
