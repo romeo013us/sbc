@@ -3,6 +3,10 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {buildSpecialistPlan,getTaskRoutes}=require('../enterprise/sbc-ai-specialist-orchestrator-v1.cjs');
 const {listAgentIds}=require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
+const registry=require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
+const {createContextEvidenceAuthority}=require('../enterprise/sbc-ai-context-evidence-v1.cjs');
+const {createSpecialistAnalysisRuntime}=require('../enterprise/sbc-ai-specialist-analysis-runtime-v1.cjs');
+
 test('selects only the specialists needed for prospect research in lifecycle order',()=>{
  const plan=buildSpecialistPlan({taskType:'prospect_research',availableInputs:['lead_record','public_evidence','verification_sources','lead_score','prior_interactions']});
  assert.deepEqual(plan.steps.map(s=>s.specialistId),getTaskRoutes().prospect_research);
@@ -179,4 +183,33 @@ test('analysis runner derives a stable correlation ID from a stable idempotency 
  assert.equal(correlations.length,2);
  assert.equal(correlations[0],correlations[1]);
  assert.ok(correlations[0].startsWith('sbc-journey:'));
+});
+
+
+test('orchestration invokes the actual guarded specialist runtime and returns a review-only draft',async()=>{
+ const tenantId=22,subjectId='customer-22',specialistId='BUSINESS_DISCOVERY';
+ const authority=createContextEvidenceAuthority({secret:'orchestrator-runtime-integration-secret-32-bytes',now:()=>Date.parse('2026-12-29T12:00:00.000Z')});
+ const agent=registry.getAgent(specialistId),context={};
+ for(const key of agent.inputs)context[key]=authority.issue({tenantId,subjectId,
+  sourceRef:'crm:'+specialistId+':'+key,sourceType:'verified_crm_fixture',value:{summary:'Verified '+key}});
+ let providerCalls=0;
+ const analysisRuntime=createSpecialistAnalysisRuntime({
+  contextAuthority:authority,model:'gpt-6.1-terra',
+  executeRoutedTask:async request=>{
+   providerCalls++;
+   return {output:{text:JSON.stringify(Object.fromEntries(agent.outputs.map(key=>[key,{summary:'Draft '+key}])))}};
+  }
+ });
+ const runner=createSpecialistPlanAnalysisRunner({analysisRuntime,
+  resolveSignedContext:async()=>({context,contextScope:{tenantId,subjectId}})});
+ const result=await runner.analyze({specialistIds:[specialistId],tenantId,subjectId,
+  idempotencyKey:'actual-runtime-integration',correlationId:'journey-22'});
+ assert.equal(providerCalls,1);
+ assert.equal(result.state,'drafts_ready_for_human_review');
+ assert.equal(result.results[0].state,'draft_for_human_review');
+ assert.equal(result.results[0].analysis.specialistId,specialistId);
+ assert.equal(result.results[0].analysis.executionEnabled,false);
+ assert.equal(result.results[0].analysis.externalActionsAuthorized,false);
+ assert.equal(result.executionEnabled,false);
+ assert.equal(result.externalActionsAuthorized,false);
 });
