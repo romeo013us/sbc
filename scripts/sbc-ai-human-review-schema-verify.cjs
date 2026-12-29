@@ -19,13 +19,13 @@ async function verifyHumanReviewSchema(pool){
   const group=indexGroups.get(key);group.columns[Number(item.seq)-1]=String(item.columnName);
   if(item.subPart!==null&&item.subPart!==undefined)group.prefix=true;
  }
- const hasIndex=(tableName,columns,unique)=>[...indexGroups.values()].some(group=>group.tableName===tableName&&group.nonUnique===(unique?0:group.nonUnique)&&(!unique||group.nonUnique===0)&&!group.prefix&&JSON.stringify(group.columns)===JSON.stringify(columns));
+ const hasIndex=(tableName,columns,unique,indexName)=>[...indexGroups.values()].some(group=>group.tableName===tableName&&(!indexName||group.indexName===indexName)&&(!unique||group.nonUnique===0)&&!group.prefix&&JSON.stringify(group.columns)===JSON.stringify(columns));
  const requiredIndexes=[
-  ['sbc_ai_human_reviews',['id'],false,'PRIMARY(id)'],
-  ['sbc_ai_human_reviews',['tenant_id','customer_id','idempotency_key'],true,'UNIQUE(tenant_id,customer_id,idempotency_key)'],
-  ['sbc_ai_human_review_audit',['id'],false,'PRIMARY(id)']
+  ['sbc_ai_human_reviews',['id'],false,'PRIMARY','PRIMARY(id)'],
+  ['sbc_ai_human_reviews',['tenant_id','customer_id','idempotency_key'],true,null,'UNIQUE(tenant_id,customer_id,idempotency_key)'],
+  ['sbc_ai_human_review_audit',['id'],false,'PRIMARY','PRIMARY(id)']
  ];
- const missingIndexes=requiredIndexes.filter(([tableName,columns,unique])=>!hasIndex(tableName,columns,unique)).map(([tableName,, ,label])=>tableName+':'+label);
+ const missingIndexes=requiredIndexes.filter(([tableName,columns,unique,indexName])=>!hasIndex(tableName,columns,unique,indexName)).map(([tableName,,,,label])=>tableName+':'+label);
  const engineOk=Object.keys(REQUIRED).every(name=>String(tables.find(t=>t.tableName===name)?.engine||'').toUpperCase()==='INNODB');
  const indexOk=missingIndexes.length===0;
  const ok=engineOk&&indexOk&&Object.values(missing).every(list=>list.length===0);
