@@ -26,7 +26,7 @@ function fakePool(){
  };
 }
 const owner={id:'owner-1',role:'owner'};
-const authorize=async()=>true;
+const authorize=async({tenantId})=>tenantId===7;
 const base={tenantId:7,customerId:'crm-42',correlationId:'sbc-journey:test-1',idempotencyKey:'event-1',actor:owner,eventType:'analysis_completed',specialistId:'BUSINESS_RESEARCH',trustLevel:'unverified_model_draft',sourceRefs:['crm:lead:42'],missingInputs:[]};
 
 test('journey store fails closed until enabled and schema verified',async()=>{
