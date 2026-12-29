@@ -145,10 +145,10 @@ test('analysis runner keeps planner pure and returns only review-only analysis r
 
 test('per-specialist input availability does not leak between agents in the planning contract',()=>{
  const plan=buildSpecialistPlan({specialistIds:['BUSINESS_DISCOVERY','CONTACT_VERIFIER'],
-  availableInputsBySpecialist:{BUSINESS_DISCOVERY:['lead_record'],CONTACT_VERIFIER:['lead_record','verification_sources']}});
+  availableInputsBySpecialist:{BUSINESS_DISCOVERY:['lead_record'],CONTACT_VERIFIER:['lead_record']}});
  const byId=Object.fromEntries(plan.steps.map(step=>[step.specialistId,step]));
  assert.deepEqual(byId.BUSINESS_DISCOVERY.missingInputs,['public_evidence']);
- assert.deepEqual(byId.CONTACT_VERIFIER.missingInputs,['eligibility_flags']);
+ assert.deepEqual(byId.CONTACT_VERIFIER.missingInputs,['verification_sources']);
 });
 
 test('analysis runner refuses a runtime result that claims external execution authority',async()=>{
