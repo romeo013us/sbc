@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const {createContextEvidenceAuthority}=require('../enterprise/sbc-ai-context-evidence-v1.cjs');
 const registry=require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
 const {createSpecialistAnalysisRuntime}=require('../enterprise/sbc-ai-specialist-analysis-runtime-v1.cjs');
-const {createInitialKnowledgeBase}=require('../enterprise/sbc-ai-knowledge-base-v1.cjs');
+const {createInitialKnowledgeBase,createKnowledgeBase}=require('../enterprise/sbc-ai-knowledge-base-v1.cjs');
 
 const now=()=>Date.parse('2026-12-29T12:00:00.000Z');
 const authority=createContextEvidenceAuthority({secret:'specialist-runtime-test-secret-at-least-32-bytes',now});
@@ -161,4 +161,34 @@ test('does not invent mappings or treat unavailable specialist knowledge domains
  });
  assert.deepEqual(result.knowledgeEvidence,[]);
  assert.deepEqual(result.unavailableKnowledgeDomains,registry.getAgent(specialistId).knowledgeDomains);
+});
+
+test('keeps conflicting knowledge out of usable evidence and reports the conflict separately',async()=>{
+ const knowledgeBase=createKnowledgeBase({facts:[
+  {id:'conflict-a',domain:'vendor-godaddy-hosting',claimKey:'plan-limit',content:'Claim A',source:'https://vendor.example/a',sourceType:'official_vendor_documentation',owner:'Vendor',verifiedAt:'2026-12-29T11:00:00.000Z',confidence:0.9,status:'approved',reviewIntervalDays:14,version:1},
+  {id:'conflict-b',domain:'vendor-godaddy-hosting',claimKey:'plan-limit',content:'Claim B',source:'https://vendor.example/b',sourceType:'official_vendor_documentation',owner:'Vendor',verifiedAt:'2026-12-29T11:00:00.000Z',confidence:0.9,status:'approved',reviewIntervalDays:14,version:1}
+ ]});
+ const runtime=createSpecialistAnalysisRuntime({
+  contextAuthority:authority,model:'gpt-6.1-terra',knowledgeBase,
+  knowledgeDomainMap:{godaddy_docs:'vendor-godaddy-hosting'},
+  executeRoutedTask:async input=>({output:{text:responseFor('SOLUTION_ARCHITECT')}})
+ });
+ const result=await runtime.execute({specialistId:'SOLUTION_ARCHITECT',context:signedContext('SOLUTION_ARCHITECT'),contextScope:scope,idempotencyKey:'knowledge-conflict-1',now:'2026-12-29T12:00:00.000Z'});
+ assert.equal(result.knowledgeEvidence.some(fact=>fact.claimKey==='plan-limit'),false);
+ assert.ok(result.knowledgeConflicts.some(conflict=>conflict.claimKey==='plan-limit'));
+});
+
+test('excludes stale and pending knowledge facts from specialist evidence',async()=>{
+ const knowledgeBase=createKnowledgeBase({facts:[
+  {id:'stale-fact',domain:'vendor-godaddy-hosting',claimKey:'stale-claim',content:'Stale claim',source:'https://vendor.example/stale',sourceType:'official_vendor_documentation',owner:'Vendor',verifiedAt:'2026-12-01T11:00:00.000Z',confidence:0.9,status:'approved',reviewIntervalDays:7,version:1},
+  {id:'pending-fact',domain:'vendor-godaddy-hosting',claimKey:'pending-claim',content:'Pending claim',source:'https://vendor.example/pending',sourceType:'official_vendor_documentation',owner:'Vendor',verifiedAt:'2026-12-29T11:00:00.000Z',confidence:0.9,status:'pending',reviewIntervalDays:14,version:1}
+ ]});
+ const runtime=createSpecialistAnalysisRuntime({
+  contextAuthority:authority,model:'gpt-6.1-terra',knowledgeBase,
+  knowledgeDomainMap:{godaddy_docs:'vendor-godaddy-hosting'},
+  executeRoutedTask:async()=>({output:{text:responseFor('SOLUTION_ARCHITECT')}})
+ });
+ const result=await runtime.execute({specialistId:'SOLUTION_ARCHITECT',context:signedContext('SOLUTION_ARCHITECT'),contextScope:scope,idempotencyKey:'knowledge-stale-pending-1',now:'2026-12-29T12:00:00.000Z'});
+ assert.equal(result.knowledgeEvidence.some(fact=>fact.claimKey==='stale-claim'),false);
+ assert.equal(result.knowledgeEvidence.some(fact=>fact.claimKey==='pending-claim'),false);
 });
