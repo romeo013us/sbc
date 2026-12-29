@@ -206,3 +206,82 @@ test('bounds retrieved knowledge before any model execution',async()=>{
  await assert.rejects(()=>runtime.execute({specialistId:'SOLUTION_ARCHITECT',context:signedContext('SOLUTION_ARCHITECT'),contextScope:scope,idempotencyKey:'knowledge-too-large-1',now:'2026-12-29T12:00:00.000Z'}),error=>error.code==='SBC_SPECIALIST_KNOWLEDGE_TOO_LARGE');
  assert.equal(calls,0);
 });
+
+
+function approvedDraftFor({reviewId='91',tenantId=41,subjectId='customer-41',targetSpecialistId='NEEDS_DISCOVERY',correlationId='journey-approved-1',expiresAt='2026-12-29T13:00:00.000Z',draftInputs={business_profile:{summary:'Prior model draft; verify independently.'}},availableTargetInputs=Object.keys(draftInputs),sourceRefs=['crm:prior-review:91']}={}) {
+ return {status:'approved_draft_available',reviewId,tenantId,subjectId,targetSpecialistId,correlationId,
+  expiresAt,humanApproved:true,trustLevel:'unverified_model_draft',requiresOriginalSignedContext:true,
+  executionEnabled:false,externalActionsAuthorized:false,draftInputs,availableTargetInputs,sourceRefs};
+}
+
+test('uses an approved prior specialist draft only as separate unverified supplemental context',async()=>{
+ const specialistId='NEEDS_DISCOVERY',calls=[],resolverCalls=[];
+ const runtime=createSpecialistAnalysisRuntime({
+  contextAuthority:authority,model:'gpt-6.1-terra',
+  resolveApprovedDraft:async input=>{resolverCalls.push(input);return approvedDraftFor({reviewId:'91',correlationId:'journey-approved-1'});},
+  executeRoutedTask:async input=>{calls.push(input);return {output:{text:responseFor(specialistId)}};}
+ });
+ const result=await runtime.execute({specialistId,context:signedContext(specialistId),contextScope:scope,
+  idempotencyKey:'approved-draft-journey-1',correlationId:'journey-approved-1',approvedDraftReviewId:'91',
+  now:'2026-12-29T12:00:00.000Z'});
+ assert.equal(resolverCalls.length,1);
+ assert.deepEqual(resolverCalls[0],{reviewId:'91',tenantId:41,subjectId:'customer-41',targetSpecialistId:specialistId,correlationId:'journey-approved-1'});
+ const prompt=calls[0].request.messages[0].content;
+ assert.match(prompt,/VERIFIED_CONTEXT_JSON:/);
+ assert.match(prompt,/UNVERIFIED_APPROVED_DRAFT_JSON:/);
+ assert.match(prompt,/Prior model draft; verify independently/);
+ assert.match(calls[0].request.system,/not verified evidence/);
+ assert.equal(result.state,'draft_for_human_review');
+ assert.deepEqual(result.sourceRefs,['crm:NEEDS_DISCOVERY:conversation_context','crm:NEEDS_DISCOVERY:business_profile']);
+ assert.deepEqual(result.draftSourceRefs,['crm:prior-review:91']);
+ assert.deepEqual(result.draftInputKeys,['business_profile']);
+ assert.equal(result.executionEnabled,false);
+ assert.equal(result.externalActionsAuthorized,false);
+});
+
+test('approved draft cannot replace missing original signed specialist context',async()=>{
+ const specialistId='NEEDS_DISCOVERY';
+ const resolverCalls=[],providerCalls=[];
+ const context=signedContext(specialistId);
+ delete context.conversation_context;
+ const runtime=createSpecialistAnalysisRuntime({
+  contextAuthority:authority,model:'gpt-6.1-terra',
+  resolveApprovedDraft:async input=>{resolverCalls.push(input);return approvedDraftFor({draftInputs:{conversation_context:{summary:'Prior draft tries to fill missing signed context'}},availableTargetInputs:['conversation_context']});},
+  executeRoutedTask:async input=>{providerCalls.push(input);return {output:{text:responseFor(specialistId)}};}
+ });
+ const result=await runtime.execute({specialistId,context,contextScope:scope,idempotencyKey:'approved-draft-cannot-replace-signed',
+  correlationId:'journey-approved-1',approvedDraftReviewId:'91'});
+ assert.equal(result.state,'needs_context');
+ assert.ok(result.missingInputs.includes('conversation_context'));
+ assert.equal(resolverCalls.length,0);
+ assert.equal(providerCalls.length,0);
+});
+
+test('rejects approved draft with mismatched scope, target, correlation, expiry, or trust flags',async()=>{
+ const specialistId='NEEDS_DISCOVERY';
+ const invalid=[
+  approvedDraftFor({tenantId:99}),
+  approvedDraftFor({targetSpecialistId:'CLOSING'}),
+  approvedDraftFor({correlationId:'another-journey'}),
+  approvedDraftFor({expiresAt:'2026-12-29T11:59:59.000Z'}),
+  {...approvedDraftFor(),humanApproved:false},
+  {...approvedDraftFor(),executionEnabled:true}
+ ];
+ for(let i=0;i<invalid.length;i++){
+  const runtime=createSpecialistAnalysisRuntime({contextAuthority:authority,model:'gpt-6.1-terra',
+   resolveApprovedDraft:async()=>invalid[i],executeRoutedTask:async()=>({output:{text:responseFor(specialistId)}})});
+  await assert.rejects(()=>runtime.execute({specialistId,context:signedContext(specialistId),contextScope:scope,
+   idempotencyKey:'approved-draft-invalid-'+i,correlationId:'journey-approved-1',approvedDraftReviewId:'91',
+   now:'2026-12-29T12:00:00.000Z'}),error=>error.code==='SBC_SPECIALIST_APPROVED_DRAFT_INVALID');
+ }
+});
+
+test('approved draft review IDs require a trusted resolver and numeric identity',async()=>{
+ const specialistId='NEEDS_DISCOVERY';
+ const base={specialistId,context:signedContext(specialistId),contextScope:scope,idempotencyKey:'approved-draft-resolver'};
+ const {runtime}=setup();
+ await assert.rejects(()=>runtime.execute({...base,approvedDraftReviewId:'91'}),error=>error.code==='SBC_SPECIALIST_APPROVED_DRAFT_RESOLVER_REQUIRED');
+ const withResolver=createSpecialistAnalysisRuntime({contextAuthority:authority,model:'gpt-6.1-terra',
+  resolveApprovedDraft:async()=>approvedDraftFor(),executeRoutedTask:async()=>({output:{text:responseFor(specialistId)}})});
+ await assert.rejects(()=>withResolver.execute({...base,approvedDraftReviewId:'91 OR 1=1'}),error=>error.code==='SBC_SPECIALIST_APPROVED_DRAFT_ID_INVALID');
+});
