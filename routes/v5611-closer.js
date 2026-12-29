@@ -88,10 +88,15 @@ function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
           }
         }
       }
-      const providerSid=String(j.sid||'');
+      let providerSid=String(j.sid||'');
       if(!/^CA[0-9a-f]{32}$/i.test(providerSid)){
         const marked=await sessionRegistry.markOriginationUnknown({id:sessionId,tenantId:tenant,error:'Twilio returned success without a valid Call SID'}).catch(()=>({updated:false}));
-        throw Object.assign(new Error(marked.updated?'TWILIO_ORIGINATION_RESPONSE_MISSING_CALL_SID_REQUIRES_RECONCILIATION':'TWILIO_ORIGINATION_RESPONSE_MISSING_CALL_SID_STATE_CONFLICT'),{statusCode:503});
+        if(marked.alreadyReconciled&&marked.twilioCallSid){
+          providerSid=marked.twilioCallSid;
+          j={...(j||{}),sid:providerSid};
+        }else{
+          throw Object.assign(new Error(marked.updated?'TWILIO_ORIGINATION_RESPONSE_MISSING_CALL_SID_REQUIRES_RECONCILIATION':'TWILIO_ORIGINATION_RESPONSE_MISSING_CALL_SID_STATE_CONFLICT'),{statusCode:503});
+        }
       }
       const attached=await sessionRegistry.attachTwilioSid({id:sessionId,tenantId:tenant,twilioCallSid:providerSid});
       if(!attached.attached){
