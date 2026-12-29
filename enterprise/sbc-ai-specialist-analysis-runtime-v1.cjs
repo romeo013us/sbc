@@ -152,7 +152,7 @@ function createSpecialistAnalysisRuntime(config={}){
      knowledgeEvidence.push(Object.freeze({logicalDomain,domain:fact.domain,claimKey:fact.claimKey,content:fact.content,source:fact.source,sourceType:fact.sourceType,owner:fact.owner,verifiedAt:fact.verifiedAt,confidence:fact.confidence,version:fact.version}));
     }
     for(const conflict of retrieved.conflicts){
-     if(conflict&&typeof conflict.claimKey==='string'&&typeof conflict.domain==='string')knowledgeConflicts.push(Object.freeze({logicalDomain,domain:conflict.domain,claimKey:conflict.claimKey}));
+     if(conflict&&typeof conflict.claimKey==='string'&&typeof conflict.domain==='string')knowledgeConflicts.push(Object.freeze({logicalDomain,domain:conflict.domain,claimKey:conflict.claimKey,factIds:Object.freeze(Array.isArray(conflict.factIds)?conflict.factIds.slice(0,20):[])}));
     }
    }
   }
