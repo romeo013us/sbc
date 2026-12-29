@@ -131,10 +131,10 @@ test('analysis runner keeps planner pure and returns only review-only analysis r
   analysisRuntime:{async execute(){calls++;return {state:'draft_for_human_review',executionEnabled:false,externalActionsAuthorized:false};}},
   resolveSignedContext:async()=>({context:{lead_record:{signed:true},public_evidence:{signed:true}},contextScope:{tenantId:12,subjectId:'customer-12'}})
  });
- const before=buildSpecialistPlan({taskType:'prospect_research',availableInputs:['lead_record']});
+ const before=buildSpecialistPlan({taskType:'prospect_research',availableInputs:['lead_record'],correlationId:'planner-purity-fixed'});
  const result=await runner.analyze({taskType:'prospect_research',specialistIds:['BUSINESS_DISCOVERY'],
   tenantId:12,subjectId:'customer-12',idempotencyKey:'journey-12-business-discovery'});
- const after=buildSpecialistPlan({taskType:'prospect_research',availableInputs:['lead_record']});
+ const after=buildSpecialistPlan({taskType:'prospect_research',availableInputs:['lead_record'],correlationId:'planner-purity-fixed'});
  assert.deepEqual(after,before);
  assert.equal(calls,1);
  assert.equal(result.plan.executionEnabled,false);
