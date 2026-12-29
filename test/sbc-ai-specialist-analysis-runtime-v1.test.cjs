@@ -370,7 +370,7 @@ test('uses a verified industry playbook as bilingual discovery guidance, never a
  assert.match(prompt,/hypothesis_requires_confirmation/);
  assert.match(prompt,/¿Qué servicios y tipos de proyectos son los más rentables para usted\?/);
  assert.match(prompt,/PLAYBOOK_GUIDANCE_JSON/);
- assert.match(prompt,/not evidence about this customer/i);
+ assert.match(calls[0].request.system,/not evidence about this customer/i);
 });
 
 test('does not infer an industry playbook from unsupported industry labels',async()=>{
