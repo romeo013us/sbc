@@ -76,29 +76,29 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
   }
   const resolvedById=Object.create(null),availableInputsBySpecialist=Object.create(null);
   for(const step of initialPlan.steps){
+   let resolved;
    try{
-    const resolved=await resolveSignedContext({tenantId,subjectId,specialistId:step.specialistId,correlationId:initialPlan.correlationId});
-    const context=resolved?.context;
-    const scope=resolved?.contextScope;
-    if(!context||typeof context!=='object'||Array.isArray(context)||
-       !scope||scope.tenantId!==tenantId||scope.subjectId!==subjectId){
-     resolvedById[step.specialistId]={state:'context_unavailable',reason:'context_scope_mismatch'};
-     availableInputsBySpecialist[step.specialistId]=[];
-     await recordJourney({tenantId,subjectId,correlationId:initialPlan.correlationId,baseKey,eventType:'context_missing',specialistId:step.specialistId});
-     continue;
-    }
-    resolvedById[step.specialistId]={state:'resolved',context,contextScope:scope,
-     approvedDraftReviewId:typeof resolved.approvedDraftReviewId==='string'?resolved.approvedDraftReviewId:null,
-     sourceRefs:Array.isArray(resolved.sourceRefs)?resolved.sourceRefs:[]};
-    availableInputsBySpecialist[step.specialistId]=Object.keys(context);
-    await recordJourney({tenantId,subjectId,correlationId:initialPlan.correlationId,baseKey,eventType:'context_resolved',
-     specialistId:step.specialistId,sourceRefs:resolvedById[step.specialistId].sourceRefs});
-   }catch(error){
-    if(journeyStore&&error?.code==='REVIEW_ACCESS_DENIED')throw error;
+    resolved=await resolveSignedContext({tenantId,subjectId,specialistId:step.specialistId,correlationId:initialPlan.correlationId});
+   }catch{
     resolvedById[step.specialistId]={state:'context_unavailable',reason:'context_resolution_failed'};
     availableInputsBySpecialist[step.specialistId]=[];
     await recordJourney({tenantId,subjectId,correlationId:initialPlan.correlationId,baseKey,eventType:'context_missing',specialistId:step.specialistId});
+    continue;
    }
+   const context=resolved?.context,scope=resolved?.contextScope;
+   if(!context||typeof context!=='object'||Array.isArray(context)||
+      !scope||scope.tenantId!==tenantId||scope.subjectId!==subjectId){
+    resolvedById[step.specialistId]={state:'context_unavailable',reason:'context_scope_mismatch'};
+    availableInputsBySpecialist[step.specialistId]=[];
+    await recordJourney({tenantId,subjectId,correlationId:initialPlan.correlationId,baseKey,eventType:'context_missing',specialistId:step.specialistId});
+    continue;
+   }
+   resolvedById[step.specialistId]={state:'resolved',context,contextScope:scope,
+    approvedDraftReviewId:typeof resolved.approvedDraftReviewId==='string'?resolved.approvedDraftReviewId:null,
+    sourceRefs:Array.isArray(resolved.sourceRefs)?resolved.sourceRefs:[]};
+   availableInputsBySpecialist[step.specialistId]=Object.keys(context);
+   await recordJourney({tenantId,subjectId,correlationId:initialPlan.correlationId,baseKey,eventType:'context_resolved',
+    specialistId:step.specialistId,sourceRefs:resolvedById[step.specialistId].sourceRefs});
   }
   const plan=buildSpecialistPlan({
    taskType:input.taskType,specialistIds:input.specialistIds,availableInputsBySpecialist,
@@ -138,7 +138,7 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
     await recordJourney({tenantId,subjectId,correlationId:plan.correlationId,baseKey,eventType:'analysis_failed',
      specialistId:step.specialistId,sourceRefs:resolved.sourceRefs});
     results.push(Object.freeze({specialistId:step.specialistId,state:'analysis_failed',
-     errorCode:'SPECIALIST_RUNTIME_RESULT_INVALID',executionEnabled:false,externalActionsAuthorized:false});
+     errorCode:'SPECIALIST_RUNTIME_RESULT_INVALID',executionEnabled:false,externalActionsAuthorized:false}));
     continue;
    }
    if(analysis.state==='draft_for_human_review'){
