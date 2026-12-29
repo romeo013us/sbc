@@ -104,6 +104,7 @@ test('prepares a sourced research brief and typed BUSINESS_RESEARCH specialist h
  assert.equal(result.brief.verifiedFacts.length,1);
  assert.equal(result.handoff.specialist.id,'BUSINESS_RESEARCH');
  assert.equal(result.handoff.handoffState,'ready_for_orchestrator_review');
+ assert.deepEqual(result.handoff.executionContract.missingOutputs,[]);
  assert.equal(result.handoff.executionEnabled,false);
 });
 test('does not mark a research handoff ready when no source observations are supplied',()=>{
