@@ -133,7 +133,7 @@ function createSpecialistAnalysisRuntime(config={}){
   const generated=await executeRoutedTask(request);
   const output=parseOutput(generated?.output?.text,agent);
   return Object.freeze({
-   version:VERSION,specialistId:agent.id,specialistVersion:agent.version,correlationId,
+   version:VERSION,specialistId:agent.id,specialistVersion:agent.version,\n   tenantId:scope.tenantId,subjectId:scope.subjectId,correlationId,
    state:'draft_for_human_review',output,sourceRefs:Object.freeze(sourceRefs),
    model:generated.route?.model||model,usage:generated.usage||null,
    knowledgeEvidence:Object.freeze(knowledgeEvidence),knowledgeConflicts:Object.freeze(knowledgeConflicts),
