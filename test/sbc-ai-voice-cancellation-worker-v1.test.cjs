@@ -22,6 +22,7 @@ test('cancellation worker claims a lease, requests provider termination, then co
  assert.equal(calls[0][0],'claim');
  assert.equal(calls[1][0],'cancelled');
  assert.equal(calls[1][1].leaseToken,'lease-1');
+ assert.equal(calls[1][1].providerStatus,'COMPLETED');
  await worker.stop();
 });
 
