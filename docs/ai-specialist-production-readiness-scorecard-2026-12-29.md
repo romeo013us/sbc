@@ -117,12 +117,21 @@ Do not raise a specialist's callable, integrated, executable, or production-cert
 
 ## Post-baseline progress — PR #868 (unmerged)
 
-The following work exists on the separate draft branch `feat/specialist-analysis-execution-runtime`; it is **not present on `a-sbc-master` and is not production-enabled**:
+The following work exists on the separate draft branch `feat/specialist-analysis-execution-runtime`; it is **not present on `a-sbc-master`, no new migration has been applied to a live database, and no production execution is enabled**.
 
 - A shared callable analysis runtime can address each of the 30 registered specialist IDs through one guarded executor contract. It requires signed tenant/customer-scoped context, uses the existing model router and spend/provider controls, validates each specialist's declared output schema, and returns review-only drafts. This is not 30 independently implemented executors.
-- The runtime supports explicit per-specialist knowledge-domain mappings and excludes conflicting, stale, pending, or oversized knowledge. Not all 30 specialists have a verified complete domain map.
-- A typed handoff contract preserves source specialist, target specialist, tenant/customer scope, correlation ID, source references, model provenance, and the unverified-draft trust level. It maps only output keys declared as target inputs and reports missing target inputs; it does not convert drafts into signed context evidence.
-- The Human Review bridge queues specialist drafts as unverified evidence and requires a server-side subject-to-CRM customer mapping before writing. Human approval remains separate from action authorization.
-- No production routes, migrations, CRM writes, outreach, payment, fulfillment, or deployment wiring are included.
+- A planner-to-runtime orchestration runner resolves signed context separately for each specialist, computes per-specialist input availability, preserves lifecycle routing and stable correlation/idempotency, and skips specialists whose declared inputs are missing.
+- Journey recording now requires a trusted server-side subject-to-CRM customer resolver. It does not assume an internal subject ID is the CRM customer ID.
+- An append-only application event interface and MySQL migration record journey planning, context resolution, successful context verification, analysis outcomes, specialist review submission, verified owner approval, and downstream handoff availability. Tenant, CRM customer, and correlation scope are retained; idempotency conflicts fail closed.
+- Trust remains separated: context resolution is metadata; context verification is recorded only after the guarded runtime accepts the signed evidence; model output remains `unverified_model_draft`; verified owner approval is a separate human-decision event and does not promote the draft into signed evidence.
+- The journey schema verifier is read-only and checks required columns, InnoDB, the primary key, and the full composite idempotency index. The existing Human Review schema verifier was also strengthened to check its primary keys and tenant/customer idempotency uniqueness.
+- The typed handoff contract preserves source specialist, target specialist, tenant/customer scope, correlation ID, source references, model provenance, and the unverified-draft trust level. It maps only output keys declared as target inputs and reports missing target inputs; it does not convert drafts into signed context evidence.
+- The Human Review bridge links specialist drafts to journey events after submission and records verified approval and handoff availability. It requires a server-side subject-to-CRM customer mapping before writing or exposing the next-specialist draft.
+- The shared analysis and journey components remain isolated from production routes. No CRM writes, outreach, payment, fulfillment, live provider calls, schema application, or deployment wiring is included.
 
-**Status at this documentation update:** the specialist-contract workflow on the earlier test-only commit reproduced the missing customer-mapping guard (expected RED result). The guard, target-input compatibility checks, and idempotent duplicate-reporting behavior are now committed on PR #868. The latest specialist-contract workflow has not yet completed, so these changes are pending CI verification. The 0/30 production-certified count remains unchanged.
+**Latest verified CI snapshot:** PR #868 head `7293f28bea85dcaddd4d1482ef0d5c75980f9808` passed:
+- `SBC Specialist Execution Contracts`: **251 tests passed, 0 failed**.
+- `SBC AI Specialist Recommendation and Human Review`: passed.
+- `SBC Production Gate 360`: passed.
+
+PR #868 remains open and draft. The 0/30 independently production-certified count remains unchanged. The shared callable analysis path and its passing CI are implementation progress, not staging/live certification or authorization to enable production execution.
