@@ -8,8 +8,8 @@ test('Realtime lifecycle closes both provider sockets and removes process-local 
   const finish=source.match(/const finish=async\(outcome='COMPLETED'\)=>\{([\s\S]*?)\};\n    ai\.on\('open'/);
   assert.ok(finish,'finish lifecycle function must exist');
   assert.match(finish[1],/this\.sessions\.delete\(/);
-  assert.match(finish[1],/ai\.close\(/,'finishing must close the OpenAI Realtime socket');
-  assert.match(finish[1],/socket\.close\(/,'finishing must close the Twilio media socket');
+  assert.match(finish[1],/\[ai,socket\]/,'finishing must close both sides of the bridge');
+  assert.match(finish[1],/peer\.close\(/,'finishing must close the Twilio media socket');
   assert.match(finish[1],/removeAllListeners\(/,'finishing must detach socket listeners');
 });
 
