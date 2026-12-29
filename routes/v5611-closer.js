@@ -71,6 +71,7 @@ function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
           await sessionRegistry.markFailed({id:sessionId,tenantId:tenant,error:error.message}).catch(registryError=>{
             throw Object.assign(new Error('TWILIO_ORIGINATION_FAILED_AND_SESSION_FINALIZATION_FAILED'),{statusCode:503,cause:registryError});
           });
+          throw error;
         }else{
           // Twilio may have accepted the request before the connection failed.
           // Persist an explicit review state; never retry automatically or mark absent.
@@ -86,7 +87,6 @@ function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
             throw Object.assign(new Error('TWILIO_ORIGINATION_OUTCOME_UNKNOWN_SESSION_REQUIRES_RECONCILIATION'),{statusCode:503,cause:error});
           }
         }
-        throw error;
       }
       const providerSid=String(j.sid||'');
       if(!/^CA[0-9a-f]{32}$/i.test(providerSid)){
