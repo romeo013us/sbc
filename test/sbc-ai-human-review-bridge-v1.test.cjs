@@ -97,3 +97,47 @@ test('requires stable review identity and a verified CRM customer scope',async()
  }),error=>error.code==='REVIEW_IDEMPOTENCY_REQUIRED');
  assert.equal(store.submissions.length,0);
 });
+
+const {createSpecialistDraftHandoff}=require('../enterprise/sbc-ai-specialist-handoff-v1.cjs');
+test('specialist drafts can be queued for owner review without becoming verified evidence or authorizing actions',async()=>{
+ const store=fakeStore();
+ const specialist={specialistId:'NEEDS_DISCOVERY',specialistVersion:'1.0.0',state:'draft_for_human_review',
+  tenantId:7,subjectId:'crm-subject-9',correlationId:'journey-9',sourceRefs:['crm:discovery:9'],
+  output:{discovery_summary:{summary:'Unverified model draft'}},model:'approved-model',usage:{actualCostUsd:0.001},
+  provenance:'Model-generated draft; not independently verified.',executionEnabled:false,externalActionsAuthorized:false};
+ const result=await bridge.queueSpecialistDraftForHumanReview({
+  reviewStore:store,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},
+  idempotencyKey:'specialist:journey-9:needs-discovery',sourceRef:'crm:discovery:9',
+  taskType:'first_conversation',sourceResult:specialist,
+  contextScope:{tenantId:7,subjectId:'crm-subject-9'},targetSpecialistId:'QUALIFICATION',
+  correlationId:'journey-9'
+ });
+ assert.equal(result.status,'queued_for_human_review');
+ assert.equal(result.reviewId,'91');
+ assert.equal(result.executionEnabled,false);
+ assert.equal(result.externalActionsAuthorized,false);
+ assert.equal(result.customerContactAuthorized,false);
+ assert.equal(store.submissions.length,1);
+ const submitted=store.submissions[0];
+ assert.equal(submitted.customerId,'crm-customer-9');
+ assert.equal(submitted.evidence[0].verified,false);
+ assert.equal(submitted.proposedPlan.specialistHandoff.trustLevel,'unverified_model_draft');
+ assert.equal(submitted.proposedPlan.specialistHandoff.requiresHumanReview,true);
+ assert.equal(submitted.proposedPlan.specialistHandoff.signedContextEvidence,false);
+ assert.equal(submitted.proposedPlan.paymentAuthorized,false);
+ assert.equal(submitted.proposedPlan.fulfillmentReleaseAuthorized,false);
+});
+test('specialist draft review queue rejects tenant, customer, correlation and task mismatches before submit',async()=>{
+ const store=fakeStore();
+ const sourceResult={specialistId:'NEEDS_DISCOVERY',state:'draft_for_human_review',tenantId:7,subjectId:'crm-subject-9',
+  correlationId:'journey-9',sourceRefs:['crm:discovery:9'],output:{discovery_summary:{summary:'draft'}},
+  executionEnabled:false,externalActionsAuthorized:false};
+ const base={reviewStore:store,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},
+  idempotencyKey:'specialist:journey-9',sourceRef:'crm:discovery:9',taskType:'first_conversation',
+  sourceResult,contextScope:{tenantId:7,subjectId:'crm-subject-9'},targetSpecialistId:'QUALIFICATION',correlationId:'journey-9'};
+ await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview({...base,tenantId:8}),e=>e.code==='SBC_SPECIALIST_HANDOFF_SCOPE_MISMATCH');
+ await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview({...base,customerId:''}),e=>e.code==='REVIEW_SCOPE_REQUIRED');
+ await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview({...base,correlationId:'wrong'}),e=>e.code==='SBC_SPECIALIST_HANDOFF_CORRELATION_MISMATCH');
+ await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview({...base,taskType:'unknown'}),e=>e.code==='REVIEW_TASK_TYPE_INVALID');
+ assert.equal(store.submissions.length,0);
+});
