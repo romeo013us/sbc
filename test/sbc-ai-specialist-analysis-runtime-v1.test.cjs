@@ -317,3 +317,35 @@ test('approved Human Review readback feeds the runtime only through the server-b
  assert.equal(result.executionEnabled,false);
  assert.equal(result.externalActionsAuthorized,false);
 });
+
+
+test('default knowledge map retrieves all available SBC and vendor domains for the solution architect',async()=>{
+ const specialistId='SOLUTION_ARCHITECT';
+ const knowledgeBase=createInitialKnowledgeBase({verifiedAt:'2026-12-29T11:00:00.000Z'});
+ const runtime=createSpecialistAnalysisRuntime({
+  contextAuthority:authority,model:'gpt-6.1-terra',knowledgeBase,
+  executeRoutedTask:async()=>({output:{text:responseFor(specialistId)}})
+ });
+ const result=await runtime.execute({specialistId,context:signedContext(specialistId),contextScope:scope,
+  idempotencyKey:'knowledge-default-map-1',now:'2026-12-29T12:00:00.000Z'});
+ const domains=[...new Set(result.knowledgeEvidence.map(fact=>fact.domain))].sort();
+ assert.deepEqual(domains,['sbc-offers','vendor-godaddy-domains','vendor-godaddy-email',
+  'vendor-godaddy-hosting','vendor-godaddy-wordpress','vendor-vistaprint-print']);
+ assert.deepEqual(result.unavailableKnowledgeDomains,[]);
+});
+
+test('multi-domain mappings retrieve each available domain and report partial domain gaps',async()=>{
+ const specialistId='SOLUTION_ARCHITECT';
+ const knowledgeBase=createKnowledgeBase({facts:[
+  {id:'hosting-fact',domain:'vendor-godaddy-hosting',claimKey:'hosting',content:'Hosting fact',source:'https://vendor.example/hosting',sourceType:'official_vendor_documentation',owner:'Vendor',verifiedAt:'2026-12-29T11:00:00.000Z',confidence:0.9,status:'approved',reviewIntervalDays:14,version:1}
+ ]});
+ const runtime=createSpecialistAnalysisRuntime({
+  contextAuthority:authority,model:'gpt-6.1-terra',knowledgeBase,
+  knowledgeDomainMap:{sbc_catalog:null,godaddy_docs:['vendor-godaddy-hosting','vendor-godaddy-email'],vistaprint_docs:null},
+  executeRoutedTask:async()=>({output:{text:responseFor(specialistId)}})
+ });
+ const result=await runtime.execute({specialistId,context:signedContext(specialistId),contextScope:scope,
+  idempotencyKey:'knowledge-partial-map-1',now:'2026-12-29T12:00:00.000Z'});
+ assert.ok(result.knowledgeEvidence.some(fact=>fact.claimKey==='hosting'));
+ assert.deepEqual(result.unavailableKnowledgeDomains,['sbc_catalog','godaddy_docs','vistaprint_docs']);
+});
