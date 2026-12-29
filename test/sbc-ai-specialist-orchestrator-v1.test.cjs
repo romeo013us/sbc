@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {buildSpecialistPlan,getTaskRoutes}=require('../enterprise/sbc-ai-specialist-orchestrator-v1.cjs');
+const {buildSpecialistPlan,getTaskRoutes,createSpecialistPlanAnalysisRunner}=require('../enterprise/sbc-ai-specialist-orchestrator-v1.cjs');
 const {listAgentIds}=require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
 const registry=require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
 const {createContextEvidenceAuthority}=require('../enterprise/sbc-ai-context-evidence-v1.cjs');
