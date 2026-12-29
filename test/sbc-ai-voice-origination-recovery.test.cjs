@@ -1,6 +1,7 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
+const fs=require('node:fs');
 const {createSessionRegistry}=require('../enterprise/sbc-ai-voice-session-registry-v1.cjs');
 
 test('ambiguous Twilio origination is durably marked for reconciliation, never falsely failed',async()=>{
@@ -30,4 +31,11 @@ test('late signed provider callback can resolve an ambiguous origination session
  assert.equal(result.updated,true);
  assert.match(calls[0].sql,/twilio_call_sid=COALESCE\(twilio_call_sid,\?\)/);
  assert.match(calls[0].sql,/status NOT IN \('FAILED','CANCELLED','ENDED'\)/);
+});
+
+test('dispatcher does not treat a malformed successful Twilio response as a confirmed origination',()=>{
+ const route=fs.readFileSync(require.resolve('../routes/v5611-closer.js'),'utf8');
+ assert.match(route,/Twilio returned success without a valid Call SID/);
+ assert.match(route,/markOriginationUnknown\(/);
+ assert.match(route,/^CA\[0-9a-f\]\{32\}/m);
 });
