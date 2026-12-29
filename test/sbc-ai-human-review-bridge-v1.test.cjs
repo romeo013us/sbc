@@ -285,10 +285,11 @@ test('approved specialist handoff is journaled as unverified draft input, not ve
   correlationId:'journey-9',resolveCustomerId:async()=> 'crm-customer-9'
  });
  assert.equal(result.status,'approved_draft_available');
- assert.equal(events.length,1);
- assert.equal(events[0].eventType,'handoff_available');
- assert.equal(events[0].trustLevel,'unverified_model_draft');
+ assert.equal(events.length,2);
+ assert.deepEqual(events.map(event=>event.eventType),['review_approval_verified','handoff_available']);
+ assert.deepEqual(events.map(event=>event.trustLevel),['human_decision','unverified_model_draft']);
  assert.equal(events[0].reviewId,'91');
- assert.equal(events[0].sourceSpecialistId,'NEEDS_DISCOVERY');
- assert.equal(events[0].targetSpecialistId,'QUALIFICATION');
+ assert.equal(events[1].reviewId,'91');
+ assert.equal(events[1].sourceSpecialistId,'NEEDS_DISCOVERY');
+ assert.equal(events[1].targetSpecialistId,'QUALIFICATION');
 });
