@@ -93,11 +93,19 @@ function createSessionRegistry({pool}={}){
       const t=tenant(tenantId),sessionId=required(id,'SESSION_ID'),message=String(error||'origination_outcome_unknown').slice(0,500),conn=await connection();
       try{
         const [result]=await conn.execute(
-          `UPDATE sbc_ai_voice_call_sessions SET status='ORIGINATION_UNKNOWN',last_error=?,updated_at=UTC_TIMESTAMP(6)
-           WHERE id=? AND tenant_id=? AND status='PENDING' AND twilio_call_sid IS NULL`,
+          `UPDATE sbc_ai_voice_call_sessions SET status=CASE WHEN cancellation_requested=1 THEN 'CANCEL_REQUESTED' ELSE 'ORIGINATION_UNKNOWN' END,
+             last_error=?,updated_at=UTC_TIMESTAMP(6)
+           WHERE id=? AND tenant_id=? AND status IN ('PENDING','CANCEL_REQUESTED') AND twilio_call_sid IS NULL`,
           [message,sessionId,t]
         );
-        return {updated:Number(result?.affectedRows||0)===1};
+        if(Number(result?.affectedRows||0)===1)return {updated:true};
+        const [rows]=await conn.query(
+          'SELECT status,twilio_call_sid FROM sbc_ai_voice_call_sessions WHERE id=? AND tenant_id=? LIMIT 1',
+          [sessionId,t]
+        );
+        const row=Array.isArray(rows)?rows[0]:null;
+        if(row&&row.twilio_call_sid)return {updated:false,alreadyReconciled:true,status:String(row.status||''),twilioCallSid:String(row.twilio_call_sid)};
+        return {updated:false,status:String(row?.status||'')};
       }finally{conn.release?.();}
     },
     async markFailed({id,tenantId,error}={}){
