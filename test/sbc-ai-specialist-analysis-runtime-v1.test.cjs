@@ -36,7 +36,7 @@ test('runs a registered specialist analysis with verified context and returns a 
  const result=await runtime.execute({specialistId,context:signedContext(specialistId),contextScope:scope,idempotencyKey:'journey-41-discovery-1',correlationId:'journey-41',language:'en'});
  assert.equal(calls.length,1);
  assert.equal(calls[0].taskType,'account_manager_conversation');
- assert.equal(calls[0].idempotencyKey,'journey-41-discovery-1');
+ assert.match(calls[0].idempotencyKey,/^sbc-specialist:[a-f0-9]{64}$/);
  assert.match(calls[0].request.messages[0].content,/SPECIALIST_ID: NEEDS_DISCOVERY/);
  assert.equal(result.specialistId,specialistId);
  assert.equal(result.state,'draft_for_human_review');
