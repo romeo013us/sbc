@@ -74,6 +74,13 @@ test('unknown specialists, invalid event types, and malformed scope are rejected
  await assert.rejects(()=>store.append({...base,tenantId:0}),error=>error.code==='SPECIALIST_JOURNEY_SCOPE_REQUIRED');
 });
 
+test('review and handoff events require a persisted review ID and specialist lineage',async()=>{
+ const store=createSbcAiSpecialistJourneyStore({pool:fakePool(),enabled:true,schemaVerified:true,authorize});
+ await assert.rejects(()=>store.append({...base,eventType:'review_submitted',trustLevel:'unverified_model_draft'}),
+  error=>error.code==='SPECIALIST_JOURNEY_REVIEW_ID_REQUIRED');
+ await assert.rejects(()=>store.append({...base,eventType:'handoff_available',trustLevel:'unverified_model_draft',reviewId:91}),
+  error=>error.code==='SPECIALIST_JOURNEY_HANDOFF_LINEAGE_REQUIRED');
+});
 test('reads are tenant, customer, and correlation scoped and owner-authorized',async()=>{
  const pool=fakePool(),store=createSbcAiSpecialistJourneyStore({pool,enabled:true,schemaVerified:true,authorize});
  await store.append(base);
