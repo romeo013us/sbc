@@ -88,6 +88,31 @@ test('does not permit external or restricted actions through the analysis runtim
  assert.equal(calls.length,0);
 });
 
+
+test('all 30 registered specialists can run through the same guarded executor contract',async()=>{
+ const calls=[];
+ const runtime=createSpecialistAnalysisRuntime({
+  contextAuthority:authority,model:'gpt-6.1-terra',
+  executeRoutedTask:async input=>{
+   calls.push(input);
+   const match=input.request.messages[0].content.match(/SPECIALIST_ID: ([A-Z_]+)/);
+   return {output:{text:responseFor(match[1])},usage:{actualCostUsd:0.001}};
+  }
+ });
+ for(const agent of registry.AGENTS){
+  const result=await runtime.execute({
+   specialistId:agent.id,context:signedContext(agent.id),contextScope:scope,
+   idempotencyKey:'matrix-'+agent.id,correlationId:'matrix-'+agent.id
+  });
+  assert.equal(result.specialistId,agent.id);
+  assert.equal(result.state,'draft_for_human_review');
+  assert.deepEqual(Object.keys(result.output),agent.outputs);
+  assert.equal(result.executionEnabled,false);
+  assert.equal(result.externalActionsAuthorized,false);
+ }
+ assert.equal(calls.length,30);
+});
+
 test('rejects unknown specialists and missing idempotency keys',async()=>{
  const {runtime}=setup();
  await assert.rejects(()=>runtime.execute({specialistId:'NOT_REGISTERED',context:{},contextScope:scope,idempotencyKey:'unknown'}),/Unknown specialist/);
