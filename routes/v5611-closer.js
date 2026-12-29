@@ -58,7 +58,7 @@ function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
       const t=ticket(c.id,tenant);
       const wsUrl=base.replace(/^http:/,'ws:').replace(/^https:/,'wss:')+`/ws/ai-sales-media?ticket=${encodeURIComponent(t)}`;
       const twiml=`<?xml version="1.0" encoding="UTF-8"?><Response><Connect><Stream url="${wsUrl}"><Parameter name="callSessionId" value="${callId}"/><Parameter name="leadId" value="${String(c.id).replace(/[^A-Za-z0-9_-]/g,'').slice(0,80)}"/></Stream></Connect><Hangup/></Response>`;
-      const authHeader=Buffer.from(`${creds.sid}:${creds.token}`).toString('base64');const statusCallback=base+'/api/v5611/closer/twilio/status';const params=new URLSearchParams({To:eligibility.phone,From:creds.from,Twiml:twiml,StatusCallback:statusCallback,StatusCallbackEvent:'initiated ringing answered completed'});
+      const authHeader=Buffer.from(`${creds.sid}:${creds.token}`).toString('base64');const statusCallback=base+'/api/v5611/closer/twilio/status?sessionId='+encodeURIComponent(sessionId)+'&tenantId='+encodeURIComponent(String(tenant));const params=new URLSearchParams({To:eligibility.phone,From:creds.from,Twiml:twiml,StatusCallback:statusCallback,StatusCallbackEvent:'initiated ringing answered completed'});
       await sessionRegistry.createPending({id:sessionId,tenantId:tenant,contactId:c.id,phone:normalizedPhone,idempotencyKey});
       let response,j;
       try{
@@ -114,7 +114,39 @@ function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
     return require('./v56131-twilio-inbox').receiveVerified(req,res,ctx().REVENUE_SUPERVISOR);
   });
 
-  app.post('/api/v5611/closer/twilio/status',async(req,res)=>{try{if(!verifyTwilio(req))return res.status(403).type('text/xml').send('<Response></Response>');const sid=String(req.body?.CallSid||'');const status=String(req.body?.CallStatus||'').toUpperCase();const sessions=Array.isArray(ctx().db?.aiCallSessions)?ctx().db.aiCallSessions:[];const session=sessions.find(x=>String(x.twilioCallSid)===sid);if(session){session.status=status;session.endedAt=['COMPLETED','BUSY','NO-ANSWER','FAILED','CANCELED'].includes(status)?new Date().toISOString():session.endedAt||null;if(status==='ANSWERED')session.startedAt=session.startedAt||new Date().toISOString();const c=customerFor(session.leadId);const hard=global.__SBC_ELITE_HARDENING;if(hard){hard.publish({leadId:session.leadId,tenantId:session.tenantId,state:status==='ANSWERED'?'CONNECTED':'RINGING',stage:'ATTENTION',channel:'PHONE',meta:{callSid:sid,callStatus:status}});if((status==='NO-ANSWER'||status==='BUSY')&&c){try{const hs=await hard.queueHandshake(c,status,{callSid:sid});if(hs?.queued){session.handshakeId=hs.id;session.handshakeChannel=hs.channel;}}catch(e){}}}await closer.recordEvent({leadId:session.leadId,eventType:status==='ANSWERED'?'CALL_CONNECTED':'CALL_STATUS',channel:'PHONE',outcome:status,metadata:{callSid:sid}});if(ctx().saveData)await ctx().saveData();}res.type('text/xml').send('<Response></Response>');}catch(e){res.type('text/xml').status(500).send('<Response></Response>')}});
+  app.post('/api/v5611/closer/twilio/status',async(req,res)=>{
+    try {
+      if(!verifyTwilio(req))return res.status(403).type('text/xml').send('<Response></Response>');
+      const sid=String(req.body?.CallSid||''),status=String(req.body?.CallStatus||'').toLowerCase();
+      const sessionId=String(req.query?.sessionId||''),tenantId=Number(req.query?.tenantId);
+      if(!sid||!sessionId||!Number.isSafeInteger(tenantId)||tenantId<=0)return res.status(400).type('text/xml').send('<Response></Response>');
+      const pool=closer.pool;
+      if(!pool||typeof pool.getConnection!=='function')return res.status(503).type('text/xml').send('<Response></Response>');
+      const sessionRegistry=createSessionRegistry({pool});
+      const reconciled=await sessionRegistry.reconcileProviderStatus({id:sessionId,tenantId,twilioCallSid:sid,status});
+      if(!reconciled.updated)return res.status(404).type('text/xml').send('<Response></Response>');
+      const sessions=Array.isArray(ctx().db?.aiCallSessions)?ctx().db.aiCallSessions:[];
+      const session=sessions.find(x=>String(x.id)===sessionId&&String(x.twilioCallSid)===sid&&Number(x.tenantId)===tenantId);
+      if(session) {
+        session.status=status.toUpperCase();
+        const terminal=['completed','busy','failed','no-answer','canceled','cancelled'].includes(status);
+        session.endedAt=terminal?(session.endedAt||new Date().toISOString()):session.endedAt||null;
+        if(status==='answered'||status==='in-progress')session.startedAt=session.startedAt||new Date().toISOString();
+        const c=customerFor(session.leadId),hard=global.__SBC_ELITE_HARDENING;
+        if(hard) {
+          hard.publish({leadId:session.leadId,tenantId:session.tenantId,state:(status==='answered'||status==='in-progress')?'CONNECTED':'RINGING',stage:'ATTENTION',channel:'PHONE',meta:{callSid:sid,callStatus:status}});
+          if((status==='no-answer'||status==='busy')&&c) {
+            try {const hs=await hard.queueHandshake(c,status.toUpperCase(),{callSid:sid});if(hs?.queued){session.handshakeId=hs.id;session.handshakeChannel=hs.channel;}}catch(e){}
+          }
+        }
+        await closer.recordEvent({leadId:session.leadId,tenantId,eventType:(status==='answered'||status==='in-progress')?'CALL_CONNECTED':'CALL_STATUS',channel:'PHONE',outcome:status.toUpperCase(),metadata:{callSid:sid}});
+        if(ctx().saveData)await ctx().saveData();
+      }
+      return res.type('text/xml').send('<Response></Response>');
+    } catch(e) {
+      return res.type('text/xml').status(500).send('<Response></Response>');
+    }
+  });
 
   app.post('/api/v5611/closer/call-outcome',auth,async(req,res)=>{try{const c=customerFor(req.body?.leadId);if(!c)return res.status(404).json({ok:false,error:'Lead not found.'});await ensure();const status=String(req.body?.status||'').toUpperCase();await closer.recordEvent({leadId:c.id,tenantId:global.__SBC_REQUIRE_TENANT(req),eventType:status==='COMPLETED'?'CALL_CONNECTED':'CALL_OUTCOME',channel:'PHONE',outcome:status,metadata:{callSid:req.body?.callSid||''}});const hard=global.__SBC_ELITE_HARDENING;const smsAllowed=bool(c.smsOptIn)||bool(c.smsConsent)||bool(c.consentToSms);let sms=null;if(hard&&(status==='NO_ANSWER'||status==='BUSY')){try{await hard.queueHandshake(c,status,{callSid:req.body?.callSid||''});}catch{}}if((status==='NO_ANSWER'||status==='BUSY')&&smsAllowed&&ctx().sendSms){sms=await ctx().sendSms(c,`Hi, this is Kim with SBC. I just tried to reach you about ${c.businessName||'your business'}. If text is easier, reply here and I can continue from where the call left off.`);await closer.recordEvent({leadId:c.id,tenantId:global.__SBC_REQUIRE_TENANT(req),eventType:'SMS_FOLLOWUP_SENT',channel:'SMS',outcome:'SENT',metadata:{callSid:req.body?.callSid||'',sid:sms?.sid||''}});}res.json({ok:true,status,sms,smsSuppressed:(status==='NO_ANSWER'||status==='BUSY')&&!smsAllowed});}catch(e){res.status(400).json({ok:false,error:e.message})}});
 
