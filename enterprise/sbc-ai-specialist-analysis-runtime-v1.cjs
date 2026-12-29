@@ -8,6 +8,7 @@ const VERSION='1.0.0';
 const RESTRICTED_ACTIONS=new Set(['outreach','pricing_exception','checkout','payment','fulfillment_release','refund','account_changes']);
 const MAX_CONTEXT_BYTES=64000;
 const MAX_OUTPUT_BYTES=24000;
+const MAX_KNOWLEDGE_BYTES=32000;
 
 function fail(code,message){return Object.assign(new Error(message||code),{code});}
 function hasEvidence(value){
@@ -101,6 +102,8 @@ function createSpecialistAnalysisRuntime(config={}){
     if(conflict&&typeof conflict.claimKey==='string'&&typeof conflict.domain==='string')knowledgeConflicts.push(Object.freeze({logicalDomain,domain:conflict.domain,claimKey:conflict.claimKey}));
    }
   }
+  const knowledgeBytes=Buffer.byteLength(JSON.stringify({facts:knowledgeEvidence,conflicts:knowledgeConflicts,unavailableDomains:unavailableKnowledgeDomains}));
+  if(knowledgeBytes>MAX_KNOWLEDGE_BYTES)throw fail('SBC_SPECIALIST_KNOWLEDGE_TOO_LARGE','Verified specialist knowledge exceeds the bounded analysis input size.');
   const correlationId=normalizeCorrelation(input.correlationId);
   const language=input.language==='es'?'es':'en';
   const system=[
