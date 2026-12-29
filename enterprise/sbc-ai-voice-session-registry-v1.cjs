@@ -56,8 +56,8 @@ function createSessionRegistry({pool}={}){
       try{
         const [result]=await conn.execute(
           `UPDATE sbc_ai_voice_call_sessions
-           SET twilio_call_sid=?,status=IF(cancellation_requested=1,'CANCEL_REQUESTED',IF(status='PENDING','INITIATED',status)),updated_at=UTC_TIMESTAMP(6)
-           WHERE id=? AND tenant_id=? AND status IN ('PENDING','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS') AND (twilio_call_sid IS NULL OR twilio_call_sid=?)`,
+           SET twilio_call_sid=?,status=CASE WHEN status IN ('ENDED','CANCELLED','FAILED') THEN status WHEN cancellation_requested=1 THEN 'CANCEL_REQUESTED' WHEN status='PENDING' THEN 'INITIATED' ELSE status END,updated_at=UTC_TIMESTAMP(6)
+           WHERE id=? AND tenant_id=? AND status IN ('PENDING','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS','ENDED','CANCELLED') AND (twilio_call_sid IS NULL OR twilio_call_sid=?)`,
           [sid,id,tenantId,sid]
         );
         const attached=Number(result?.affectedRows||0)===1;
@@ -69,7 +69,9 @@ function createSessionRegistry({pool}={}){
         );
         const row=Array.isArray(rows)?rows[0]:null;
         if(!row)return {attached:false,cancellationRequested:false};
-        return {attached:true,cancellationRequested:Number(row.cancellation_requested)===1,status:String(row.status||'')};
+        const currentStatus=String(row.status||'');
+        const finalState=['ENDED','CANCELLED','FAILED'].includes(currentStatus);
+        return {attached:true,cancellationRequested:Number(row.cancellation_requested)===1&&!finalState,status:currentStatus};
       }finally{conn.release?.();}
     },
     async markProviderTerminated({tenantId,twilioCallSid,providerStatus='COMPLETED'}={}){
