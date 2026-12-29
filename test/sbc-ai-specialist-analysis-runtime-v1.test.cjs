@@ -113,6 +113,10 @@ test('all 30 registered specialists can run through the same guarded executor co
  assert.equal(calls.length,30);
 });
 
+test('production runtime construction fails closed without owner gate, ledger, and provider adapter',()=>{
+ assert.throws(()=>createSpecialistAnalysisRuntime({contextAuthority:authority}),/owner execution gate/);
+});
+
 test('rejects unknown specialists and missing idempotency keys',async()=>{
  const {runtime}=setup();
  await assert.rejects(()=>runtime.execute({specialistId:'NOT_REGISTERED',context:{},contextScope:scope,idempotencyKey:'unknown'}),/Unknown specialist/);
