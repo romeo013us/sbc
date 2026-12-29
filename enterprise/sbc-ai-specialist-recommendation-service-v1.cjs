@@ -49,7 +49,7 @@ function parseCandidate(output){
 }
 function createSbcAiSpecialistRecommendationService(config={}){
  const env=config.env||process.env||{};
- const ledger=config.ledger,knowledgeBase=config.knowledgeBase,reviewStore=config.reviewStore;
+ const ledger=config.ledger,knowledgeBase=config.knowledgeBase,reviewStore=config.reviewStore,journeyStore=config.journeyStore;
  const ownerExecutionGate=config.ownerExecutionGate,authorizeScope=config.authorizeScope,resolveCustomerContext=config.resolveCustomerContext;
  const openaiKey=typeof env.OPENAI_API_KEY==='string'?env.OPENAI_API_KEY:'';
  const anthropicKey=typeof env.ANTHROPIC_API_KEY==='string'?env.ANTHROPIC_API_KEY:'';
