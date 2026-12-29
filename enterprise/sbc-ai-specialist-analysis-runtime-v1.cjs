@@ -167,7 +167,7 @@ function createSpecialistAnalysisRuntime(config={}){
    providers:config.providers,
    idempotencyKey:'sbc-specialist:'+crypto.createHash('sha256').update([scope.tenantId,scope.subjectId,agent.id,idempotencyKey].join('|')).digest('hex'),
    now:input.now,
-   request:{system,messages:[{role:'user',content:'SPECIALIST_ID: '+agent.id+'\\nCORRELATION_ID: '+correlationId+'\\nVERIFIED_CONTEXT_JSON:\\n'+contextJson+'\\nUNVERIFIED_APPROVED_DRAFT_JSON:\\n'+JSON.stringify(approvedDraft||{})+'\\nVERIFIED_KNOWLEDGE_JSON:\\n'+JSON.stringify({facts:knowledgeEvidence,conflicts:knowledgeConflicts,unavailableDomains:unavailableKnowledgeDomains})}]}
+   request:{system,messages:[{role:'user',content:'SPECIALIST_ID: '+agent.id+'\nCORRELATION_ID: '+correlationId+'\nVERIFIED_CONTEXT_JSON:\n'+contextJson+'\nUNVERIFIED_APPROVED_DRAFT_JSON:\n'+JSON.stringify(approvedDraft||{})+'\nVERIFIED_KNOWLEDGE_JSON:\n'+JSON.stringify({facts:knowledgeEvidence,conflicts:knowledgeConflicts,unavailableDomains:unavailableKnowledgeDomains})}]}
   };
   const generated=await executeRoutedTask(request);
   const output=parseOutput(generated?.output?.text,agent);
