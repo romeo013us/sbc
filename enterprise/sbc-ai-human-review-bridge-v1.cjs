@@ -86,7 +86,7 @@ async function queueValidatedRecommendationForHumanReview({
    checkoutAuthorized:false,paymentAuthorized:false,fulfillmentReleaseAuthorized:false
   }
  });
- if(journeyStore){
+ if(journeyStore?.enabled===true){
   const firstStep=Array.isArray(specialistPlan?.steps)?specialistPlan.steps.find(step=>step&&typeof step.specialistId==='string'):null;
   const sourceRefs=recommendation.evidence.map(item=>item.id);
   await recordSpecialistJourney({journeyStore,journeyActor:journeyActor||actor,tenantId,customerId:verifiedCustomerId,
