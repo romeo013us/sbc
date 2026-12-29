@@ -36,6 +36,14 @@ function createSpecialistAnalysisRuntime(config={}){
  if(!contextAuthority||typeof contextAuthority.verify!=='function')throw new TypeError('A trusted server context evidence authority is required');
  if(typeof executeRoutedTask!=='function')throw new TypeError('executeRoutedTask is required');
  if(!Object.prototype.hasOwnProperty.call(router.MODELS,model)||!router.MODELS[model].approved)throw new Error('Specialist model is not in the approved model catalog');
+ if(typeof config.executeRoutedTask!=='function'){
+  const providerName=router.MODELS[model].provider;
+  const ledger=config.ledger;
+  const provider=config.providers&&config.providers[providerName];
+  if(typeof config.executionGate!=='function')throw new TypeError('A server-side owner execution gate is required');
+  if(!ledger||!['reserve','commitUsage','release','freezeReservation'].every(name=>typeof ledger[name]==='function'))throw new TypeError('The persistent shared spend ledger is required');
+  if(!provider||provider.enabled!==true||typeof provider.preflight!=='function'||typeof provider.execute!=='function')throw new TypeError('An enabled approved provider adapter is required');
+ }
  async function execute(input={}){
   const agent=registry.getAgent(input.specialistId);
   if(!agent)throw new Error('Unknown specialist: '+String(input.specialistId||''));
