@@ -53,7 +53,6 @@ async function queueValidatedRecommendationForHumanReview({
  if(!reviewStore||typeof reviewStore.submit!=='function'||reviewStore.enabled!==true)throw fail('REVIEW_BRIDGE_DISABLED','An enabled Human Review Center store is required');
  const verifiedCustomerId=typeof customerId==='string'?customerId.trim():'';
  if(!verifiedCustomerId)throw fail('REVIEW_SCOPE_REQUIRED','A verified CRM customer ID is required');
- if(typeof resolveCustomerId!=='function')throw fail('REVIEW_CUSTOMER_RESOLVER_REQUIRED','A server-side subject-to-CRM customer resolver is required');
  const key=typeof idempotencyKey==='string'?idempotencyKey.trim().slice(0,190):'';
  const ref=typeof sourceRef==='string'?sourceRef.trim().slice(0,190):'';
  if(!key||!ref)throw fail('REVIEW_IDEMPOTENCY_REQUIRED','Stable idempotencyKey and sourceRef are required');
@@ -94,6 +93,7 @@ async function queueSpecialistDraftForHumanReview({
   throw fail('REVIEW_BRIDGE_DISABLED','An enabled Human Review Center store is required');
  const verifiedCustomerId=typeof customerId==='string'?customerId.trim():'';
  if(!verifiedCustomerId)throw fail('REVIEW_SCOPE_REQUIRED','A verified CRM customer ID is required');
+ if(typeof resolveCustomerId!=='function')throw fail('REVIEW_CUSTOMER_RESOLVER_REQUIRED','A server-side subject-to-CRM customer resolver is required');
  if(!Number.isSafeInteger(tenantId)||tenantId<1)throw fail('REVIEW_SCOPE_REQUIRED','A server-derived tenant ID is required');
  const key=typeof idempotencyKey==='string'?idempotencyKey.trim().slice(0,190):'';
  const ref=typeof sourceRef==='string'?sourceRef.trim().slice(0,190):'';
