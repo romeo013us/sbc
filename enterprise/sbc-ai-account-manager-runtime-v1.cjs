@@ -86,6 +86,9 @@ function prepareResearchHandoff(input){
   ...(Array.isArray(input.researchInput.observations)&&input.researchInput.observations.length?{research_queries:signed('research:'+String(input.correlationId||'brief'),'research_queries',input.researchInput.observations)}:{}),
   research_brief:signed('research:'+String(input.correlationId||'brief'),'research_brief',brief),
   source_ledger:signed('research:'+String(input.correlationId||'brief'),'source_ledger',brief.verifiedFacts.map(f=>({url:f.sourceUrl,observedAt:f.observedAt,claim:f.claim})))
+ },proposedOutput:{
+  research_brief:brief,
+  source_ledger:brief.verifiedFacts.map(f=>({url:f.sourceUrl,observedAt:f.observedAt,claim:f.claim}))
  }});
  return Object.freeze({brief,handoff});
 }
@@ -119,7 +122,8 @@ function buildSpecialistHandoff(input){
  const correlationId=input.correlationId||turn.conversationId||crypto.randomUUID();
  const contextScope=input.contextScope&&typeof input.contextScope==='object'?input.contextScope:{};
  const context=Object.fromEntries(agent.inputs.filter(key=>specialistExecution.hasVerifiedContext(payload[key],contextScope)).map(key=>[key,payload[key]]));
- const executionContract=specialistExecution.prepareSpecialistInvocation({specialistId:agent.id,context,contextScope,proposedOutput:{},requestedAction:'analysis',correlationId});
+ const proposedOutput=input.proposedOutput&&typeof input.proposedOutput==='object'?input.proposedOutput:{};
+ const executionContract=specialistExecution.prepareSpecialistInvocation({specialistId:agent.id,context,contextScope,proposedOutput,requestedAction:'analysis',correlationId});
  const missingInputs=executionContract.missingInputs;
  return Object.freeze({
   correlationId,executionEnabled:false,executionContract,
