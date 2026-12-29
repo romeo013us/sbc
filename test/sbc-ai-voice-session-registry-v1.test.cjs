@@ -171,3 +171,9 @@ test('terminal status callback before SID attach is preserved and does not reque
  assert.match(f.calls[0].sql,/status IN \('PENDING','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS','ENDED','CANCELLED'\)/);
  assert.match(f.calls[0].sql,/WHEN status IN \('ENDED','CANCELLED','FAILED'\) THEN status/);
 });
+
+test('direct provider termination cannot mark cancellation without a terminal status',async()=>{
+ const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
+ await assert.rejects(r.markProviderTerminated({tenantId:9,twilioCallSid:'CA123',providerStatus:'in-progress'}),/TWILIO_TERMINAL_STATUS_REQUIRED/);
+ assert.equal(f.calls.length,0);
+});
