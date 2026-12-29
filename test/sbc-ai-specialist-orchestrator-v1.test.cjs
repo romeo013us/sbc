@@ -213,3 +213,36 @@ test('orchestration invokes the actual guarded specialist runtime and returns a 
  assert.equal(result.executionEnabled,false);
  assert.equal(result.externalActionsAuthorized,false);
 });
+
+
+test('analysis runner records append-only journey lineage with distinct trust levels',async()=>{
+ const events=[];
+ const runner=createSpecialistPlanAnalysisRunner({
+  analysisRuntime:{async execute(){return {state:'draft_for_human_review',specialistId:'BUSINESS_DISCOVERY',
+   sourceRefs:['crm:lead:42'],executionEnabled:false,externalActionsAuthorized:false};}},
+  resolveSignedContext:async()=>({context:{lead_record:{},public_evidence:{}},
+   contextScope:{tenantId:12,subjectId:'customer-12'}}),
+  journeyStore:{enabled:true,async append(event){events.push(event);return {status:'recorded'};}},
+  journeyActor:{id:'owner-1',role:'owner'}
+ });
+ const result=await runner.analyze({taskType:'prospect_research',specialistIds:['BUSINESS_DISCOVERY'],
+  tenantId:12,subjectId:'customer-12',idempotencyKey:'journey-lineage-12'});
+ assert.equal(result.results[0].state,'draft_for_human_review');
+ assert.deepEqual(events.map(event=>event.eventType),['plan_created','context_resolved','context_verified','analysis_completed']);
+ assert.deepEqual(events.map(event=>event.trustLevel),['system_metadata','system_metadata','verified_context','unverified_model_draft']);
+ assert.ok(events.every(event=>event.customerId==='customer-12'&&event.correlationId===result.plan.correlationId));
+ assert.equal(events[3].sourceRefs[0],'crm:lead:42');
+});
+
+test('journey audit failure before analysis prevents provider execution',async()=>{
+ let runtimeCalls=0;
+ const runner=createSpecialistPlanAnalysisRunner({
+  analysisRuntime:{async execute(){runtimeCalls++;return {state:'draft_for_human_review',executionEnabled:false,externalActionsAuthorized:false};}},
+  resolveSignedContext:async()=>({context:{lead_record:{},public_evidence:{}},contextScope:{tenantId:12,subjectId:'customer-12'}}),
+  journeyStore:{enabled:true,async append(){throw Object.assign(new Error('audit unavailable'),{code:'JOURNEY_WRITE_FAILED'});}},
+  journeyActor:{id:'owner-1',role:'owner'}
+ });
+ await assert.rejects(()=>runner.analyze({taskType:'prospect_research',specialistIds:['BUSINESS_DISCOVERY'],
+  tenantId:12,subjectId:'customer-12',idempotencyKey:'journey-audit-failure'}),error=>error.code==='JOURNEY_WRITE_FAILED');
+ assert.equal(runtimeCalls,0);
+});
