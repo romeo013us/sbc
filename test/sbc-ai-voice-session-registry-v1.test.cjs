@@ -105,3 +105,25 @@ test('session registry refuses missing pool and invalid tenant scope',async()=>{
  await assert.rejects(r.requestCancellation({tenantId:0,phone:'+13055550123'}),/TENANT_CONTEXT_REQUIRED/);
  await assert.rejects(r.createPending({id:'s',tenantId:9,phone:'+13055550123',idempotencyKey:'idem-s'}),/AI_VOICE_SESSION_DATABASE_UNAVAILABLE/);
 });
+
+test('Twilio status reconciliation is tenant, session, and Call SID scoped',async()=>{
+ const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
+ const out=await r.reconcileProviderStatus({id:'session-1',tenantId:9,twilioCallSid:'CA123',status:'in-progress'});
+ assert.equal(out.updated,true);
+ assert.equal(out.terminal,false);
+ assert.match(f.calls[0].sql,/WHERE id=\? AND tenant_id=\? AND twilio_call_sid=\?/);
+ assert.deepEqual(f.calls[0].args.slice(-3),['session-1',9,'CA123']);
+ assert.match(f.calls[0].sql,/status NOT IN \('FAILED','CANCELLED','ENDED'\)/);
+});
+test('terminal Twilio callback closes a revoked session as CANCELLED',async()=>{
+ const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
+ const out=await r.reconcileProviderStatus({id:'session-1',tenantId:9,twilioCallSid:'CA123',status:'completed'});
+ assert.equal(out.terminal,true);
+ assert.match(f.calls[0].sql,/IF\(cancellation_requested=1,'CANCELLED','ENDED'\)/);
+ assert.match(f.calls[0].sql,/cancelled_at/);
+});
+test('Twilio status reconciliation rejects unsupported provider states',async()=>{
+ const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
+ await assert.rejects(r.reconcileProviderStatus({id:'session-1',tenantId:9,twilioCallSid:'CA123',status:'mystery'}),/UNSUPPORTED_TWILIO_CALL_STATUS/);
+ assert.equal(f.calls.length,0);
+});
