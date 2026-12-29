@@ -142,3 +142,12 @@ test('duplicate terminal provider callback is acknowledged without reopening the
  assert.match(calls[1].sql,/WHERE id=\? AND tenant_id=\? AND twilio_call_sid=\?/);
  assert.deepEqual(calls[1].args,['session-1',9,'CA123']);
 });
+
+test('Realtime session correlation is tenant, session, and Twilio SID scoped',async()=>{
+ const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
+ const out=await r.attachRealtimeSession({id:'session-1',tenantId:9,twilioCallSid:'CA123',realtimeSessionId:'sess_abc123'});
+ assert.equal(out.updated,true);
+ assert.match(f.calls[0].sql,/SET realtime_session_id=/);
+ assert.match(f.calls[0].sql,/WHERE id=\? AND tenant_id=\? AND twilio_call_sid=\?/);
+ assert.deepEqual(f.calls[0].args,['sess_abc123','session-1',9,'CA123','sess_abc123']);
+});
