@@ -70,8 +70,8 @@ function createAiVoiceCancellationWorker({
             if (out.updated) exhausted++;
             continue;
           }
-          await terminate(row);
-          const out = await registry.markCancelled({ id: row.id, tenantId: row.tenant_id, leaseToken });
+          const providerResult = await terminate(row);
+          const out = await registry.markCancelled({ id: row.id, tenantId: row.tenant_id, leaseToken, providerStatus: providerResult.providerStatus.toUpperCase() });
           if (out.updated) cancelled++;
           // If the lease was lost, leave the row for its current owner/reconciler.
         } catch (error) {
