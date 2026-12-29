@@ -175,7 +175,7 @@ function createSessionRegistry({pool}={}){
       try {
         const [result]=await conn.execute(
           `UPDATE sbc_ai_voice_call_sessions
-           SET status=CASE
+           SET twilio_call_sid=COALESCE(twilio_call_sid,?),status=CASE
              WHEN ? IN ('completed','busy','failed','no-answer','canceled','cancelled') THEN IF(cancellation_requested=1,'CANCELLED','ENDED')
              WHEN cancellation_requested=1 THEN 'CANCEL_REQUESTED'
              WHEN ?='initiated' THEN 'INITIATED'
@@ -189,8 +189,8 @@ function createSessionRegistry({pool}={}){
              lease_token=IF(? IN ('completed','busy','failed','no-answer','canceled','cancelled'),NULL,lease_token),
              lease_until=IF(? IN ('completed','busy','failed','no-answer','canceled','cancelled'),NULL,lease_until),
              updated_at=UTC_TIMESTAMP(6)
-           WHERE id=? AND tenant_id=? AND twilio_call_sid=? AND status NOT IN ('FAILED','CANCELLED','ENDED')`,
-          [activeState,activeState,activeState,activeState,activeState,activeState,activeState,activeState,activeState,activeState,activeState,sessionId,t,sid]
+           WHERE id=? AND tenant_id=? AND (twilio_call_sid IS NULL OR twilio_call_sid=?) AND status NOT IN ('FAILED','CANCELLED','ENDED')`,
+          [sid,activeState,activeState,activeState,activeState,activeState,activeState,activeState,activeState,activeState,activeState,activeState,sessionId,t,sid]
         );
         const updated=Number(result?.affectedRows||0)===1;
         if(updated)return {updated:true,terminal,alreadyFinal:false};
