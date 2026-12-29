@@ -1,5 +1,6 @@
 'use strict';
 const automation=require('./sbc-ai-automation-bridge-v1.cjs');
+const specialistHandoff=require('./sbc-ai-specialist-handoff-v1.cjs');
 const VERSION='1.0.0';
 function fail(code,message){return Object.assign(new Error(message||code),{code});}
 function flattenMissing(plan){
@@ -83,4 +84,49 @@ async function queueValidatedRecommendationForHumanReview({
  });
 }
 
-module.exports=Object.freeze({VERSION,flattenMissing,queueAutomationEventForHumanReview,queuePendingAutomationBatchForHumanReview,queueValidatedRecommendationForHumanReview});
+
+async function queueSpecialistDraftForHumanReview({
+ reviewStore,tenantId,customerId,actor,idempotencyKey,sourceRef,
+ taskType='first_conversation',sourceResult,contextScope,targetSpecialistId,correlationId
+}={}){
+ if(!reviewStore||typeof reviewStore.submit!=='function'||reviewStore.enabled!==true)
+  throw fail('REVIEW_BRIDGE_DISABLED','An enabled Human Review Center store is required');
+ const verifiedCustomerId=typeof customerId==='string'?customerId.trim():'';
+ if(!verifiedCustomerId)throw fail('REVIEW_SCOPE_REQUIRED','A verified CRM customer ID is required');
+ if(!Number.isSafeInteger(tenantId)||tenantId<1)throw fail('REVIEW_SCOPE_REQUIRED','A server-derived tenant ID is required');
+ const key=typeof idempotencyKey==='string'?idempotencyKey.trim().slice(0,190):'';
+ const ref=typeof sourceRef==='string'?sourceRef.trim().slice(0,190):'';
+ if(!key||!ref)throw fail('REVIEW_IDEMPOTENCY_REQUIRED','Stable idempotencyKey and sourceRef are required');
+ const allowedTasks=new Set(['prospect_research','first_conversation','solution_consulting','proposal_and_close','paid_customer_handoff','customer_growth']);
+ if(!allowedTasks.has(taskType))throw fail('REVIEW_TASK_TYPE_INVALID','Unsupported specialist task type');
+ const handoff=specialistHandoff.createSpecialistDraftHandoff({
+  sourceResult,targetSpecialistId,contextScope,correlationId
+ });
+ if(handoff.tenantId!==tenantId)throw fail('SBC_SPECIALIST_HANDOFF_SCOPE_MISMATCH','The review tenant must match the specialist draft tenant.');
+ const result=await reviewStore.submit({
+  tenantId,customerId:verifiedCustomerId,actor,idempotencyKey:key,taskType,sourceRef:ref,
+  title:'AI specialist draft: '+handoff.sourceSpecialistId.replace(/_/g,' '),
+  recommendation:'Review the specialist draft and verify every claim against the original CRM evidence before deciding whether it can inform the next workflow stage.',
+  rationale:'This is an unverified model-generated draft from '+handoff.sourceSpecialistId+'. It is not signed context evidence, does not establish customer consent or approval, and cannot authorize customer contact, checkout, payment, or fulfillment.',
+  risk:'medium',
+  missingInformation:[],
+  evidence:handoff.sourceRefs.map(source=>({kind:'specialist_model_draft_source',source,verified:false,trustLevel:'unverified_model_draft'})),
+  proposedPlan:{
+   specialistHandoff:handoff,
+   targetSpecialistId:handoff.targetSpecialistId,
+   requiresHumanReview:true,
+   originalSignedContextMustBeRevalidated:true,
+   executionEnabled:false,externalActionsAuthorized:false,customerContactAuthorized:false,
+   checkoutAuthorized:false,paymentAuthorized:false,fulfillmentReleaseAuthorized:false
+  }
+ });
+ return Object.freeze({
+  status:'queued_for_human_review',reviewCreated:true,reviewId:result.reviewId,
+  reviewStatus:result.reviewStatus||'pending',sourceSpecialistId:handoff.sourceSpecialistId,
+  targetSpecialistId:handoff.targetSpecialistId,trustLevel:handoff.trustLevel,
+  executionEnabled:false,externalActionsAuthorized:false,customerContactAuthorized:false,
+  checkoutAuthorized:false,paymentAuthorized:false,fulfillmentReleaseAuthorized:false
+ });
+}
+
+module.exports=Object.freeze({VERSION,flattenMissing,queueAutomationEventForHumanReview,queuePendingAutomationBatchForHumanReview,queueValidatedRecommendationForHumanReview,queueSpecialistDraftForHumanReview});
