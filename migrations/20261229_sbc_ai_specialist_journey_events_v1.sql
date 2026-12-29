@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS sbc_ai_specialist_journey_events (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id BIGINT UNSIGNED NOT NULL,
+  customer_id VARCHAR(128) NOT NULL,
+  correlation_id VARCHAR(128) NOT NULL,
+  idempotency_key VARCHAR(190) NOT NULL,
+  request_hash CHAR(64) NOT NULL,
+  event_type VARCHAR(80) NOT NULL,
+  specialist_id VARCHAR(64) NULL,
+  source_specialist_id VARCHAR(64) NULL,
+  target_specialist_id VARCHAR(64) NULL,
+  review_id BIGINT UNSIGNED NULL,
+  trust_level ENUM('verified_context','unverified_model_draft','human_decision','system_metadata') NOT NULL,
+  source_refs JSON NOT NULL,
+  missing_inputs JSON NOT NULL,
+  actor_id VARCHAR(128) NOT NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_sbc_ai_specialist_journey_idempotency (tenant_id, customer_id, correlation_id, idempotency_key),
+  KEY idx_sbc_ai_specialist_journey_history (tenant_id, customer_id, correlation_id, id),
+  KEY idx_sbc_ai_specialist_journey_review (tenant_id, customer_id, review_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
