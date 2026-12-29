@@ -41,7 +41,7 @@ function normalizeSubmission(input={}){
  if(expiresAt&&!Number.isFinite(expiresAt.getTime()))throw fail('REVIEW_EXPIRY_INVALID','Review expiry must be a valid timestamp');
  return {idempotencyKey,taskType,sourceRef,title,recommendation,rationale,risk,missingInformation,evidence,proposedPlan,expiresAt:expiresAt?expiresAt.toISOString():null};
 }
-function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,authorize}={}){
+function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,authorize,journeyStore}={}){
  const active=enabled===true&&schemaVerified===true&&pool&&typeof pool.getConnection==='function'&&typeof authorize==='function';
  async function access(input,action){
   if(!active)throw fail('REVIEW_STORE_DISABLED','Human Review Center storage is disabled');
@@ -129,7 +129,7 @@ function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,au
   const note=clean(input.note,2000);
   if(decision!=='approved'&&!note)throw fail('REVIEW_NOTE_REQUIRED','A reason is required for rejection or an information request');
   return transaction(async db=>{
-   const [rows]=await db.execute('SELECT id,status,task_type AS taskType,source_ref AS sourceRef,CASE WHEN expires_at IS NOT NULL AND expires_at<=CURRENT_TIMESTAMP(3) THEN 1 ELSE 0 END AS isExpired FROM sbc_ai_human_reviews WHERE id=? AND tenant_id=? AND customer_id=? FOR UPDATE',[reviewId,scope.tenantId,scope.customerId]);
+   const [rows]=await db.execute('SELECT id,status,task_type AS taskType,source_ref AS sourceRef,proposed_plan AS proposedPlan,CASE WHEN expires_at IS NOT NULL AND expires_at<=CURRENT_TIMESTAMP(3) THEN 1 ELSE 0 END AS isExpired FROM sbc_ai_human_reviews WHERE id=? AND tenant_id=? AND customer_id=? FOR UPDATE',[reviewId,scope.tenantId,scope.customerId]);
    const review=rows?.[0];if(!review)throw fail('REVIEW_NOT_FOUND','Review item was not found in this tenant and customer scope');
    if(review.status!=='pending')throw fail('REVIEW_NOT_PENDING','Only pending review items can receive a decision');
    if(Number(review.isExpired)===1){
@@ -140,6 +140,20 @@ function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,au
    const [updated]=await db.execute('UPDATE sbc_ai_human_reviews SET status=?,decision_note=?,decided_by=?,decided_at=CURRENT_TIMESTAMP(3),updated_at=CURRENT_TIMESTAMP(3) WHERE id=? AND tenant_id=? AND customer_id=? AND status=\'pending\'',[decision,note||null,clean(String(input.actor.id||''),128),reviewId,scope.tenantId,scope.customerId]);
    if(Number(updated.affectedRows)!==1)throw fail('REVIEW_DECISION_CONFLICT','Review item changed before the decision was recorded');
    await db.execute('INSERT INTO sbc_ai_human_review_audit (review_id,tenant_id,customer_id,actor_id,event_type,decision_note,created_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP(3))',[reviewId,scope.tenantId,scope.customerId,clean(String(input.actor.id||''),128),'human_decision:'+decision,note||null]);
+   let proposedPlan=review.proposedPlan;
+   if(typeof proposedPlan==='string'){try{proposedPlan=JSON.parse(proposedPlan);}catch(_){proposedPlan={};}}
+   const handoff=proposedPlan?.specialistHandoff;
+   if(handoff&&journeyStore?.enabled===true){
+    if(typeof journeyStore.appendInTransaction!=='function')throw fail('REVIEW_JOURNEY_TRANSACTION_UNAVAILABLE','Atomic specialist journey audit is unavailable');
+    await journeyStore.appendInTransaction({connection:db,actor:input.actor,event:{
+     tenantId:scope.tenantId,customerId:scope.customerId,correlationId:handoff.correlationId,
+     idempotencyKey:'review-decided:'+reviewId+':'+decision,eventType:'review_decided',
+     specialistId:handoff.targetSpecialistId||handoff.sourceSpecialistId||null,
+     sourceSpecialistId:handoff.sourceSpecialistId||null,targetSpecialistId:handoff.targetSpecialistId||null,
+     reviewId:Number(reviewId),trustLevel:'human_decision',sourceRefs:Array.isArray(handoff.sourceRefs)?handoff.sourceRefs:[],
+     missingInputs:Array.isArray(handoff.missingTargetInputs)?handoff.missingTargetInputs:[]
+    }});
+   }
    return Object.freeze({reviewId,status:decision,decisionRecorded:true,actionExecuted:false,requiresSeparateAuthorization:true});
   });
  }
