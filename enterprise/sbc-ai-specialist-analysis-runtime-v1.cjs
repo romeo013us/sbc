@@ -9,6 +9,7 @@ const RESTRICTED_ACTIONS=new Set(['outreach','pricing_exception','checkout','pay
 const MAX_CONTEXT_BYTES=64000;
 const MAX_OUTPUT_BYTES=24000;
 const MAX_KNOWLEDGE_BYTES=32000;
+const MAX_APPROVED_DRAFT_BYTES=16000;
 
 function fail(code,message){return Object.assign(new Error(message||code),{code});}
 function hasEvidence(value){
@@ -70,6 +71,44 @@ function createSpecialistAnalysisRuntime(config={}){
    state:'needs_context',missingInputs:Object.freeze(missingInputs),sourceRefs:Object.freeze(sourceRefs),
    executionEnabled:false,externalActionsAuthorized:false
   });
+  const correlationId=normalizeCorrelation(input.correlationId);
+  let approvedDraft=null,draftSourceRefs=[];
+  const approvedDraftReviewId=typeof input.approvedDraftReviewId==='string'?input.approvedDraftReviewId.trim():'';
+  if(approvedDraftReviewId){
+   if(approvedDraftReviewId.length>32||!/^\\d+$/.test(approvedDraftReviewId))
+    throw fail('SBC_SPECIALIST_APPROVED_DRAFT_ID_INVALID','A valid approved Human Review ID is required.');
+   if(typeof config.resolveApprovedDraft!=='function')
+    throw fail('SBC_SPECIALIST_APPROVED_DRAFT_RESOLVER_REQUIRED','A trusted server-side approved-draft resolver is required.');
+   let resolved;
+   try{resolved=await config.resolveApprovedDraft({
+    reviewId:approvedDraftReviewId,tenantId:scope.tenantId,subjectId:scope.subjectId,
+    targetSpecialistId:agent.id,correlationId
+   });}catch{throw fail('SBC_SPECIALIST_APPROVED_DRAFT_UNAVAILABLE','The approved specialist draft could not be revalidated.');}
+   const validIdentity=resolved&&resolved.status==='approved_draft_available'&&
+    String(resolved.reviewId)===approvedDraftReviewId&&resolved.tenantId===scope.tenantId&&
+    resolved.subjectId===scope.subjectId&&resolved.targetSpecialistId===agent.id&&
+    resolved.correlationId===correlationId;
+   const validTrust=resolved?.humanApproved===true&&resolved?.trustLevel==='unverified_model_draft'&&
+    resolved?.requiresOriginalSignedContext===true&&resolved?.executionEnabled===false&&
+    resolved?.externalActionsAuthorized===false;
+   const draftInputs=resolved?.draftInputs;
+   const draftKeys=draftInputs&&typeof draftInputs==='object'&&!Array.isArray(draftInputs)?Object.keys(draftInputs):[];
+   const available=Array.isArray(resolved?.availableTargetInputs)?resolved.availableTargetInputs:[];
+   const validKeys=draftKeys.length>0&&draftKeys.length===available.length&&
+    draftKeys.every(key=>available.includes(key)&&agent.inputs.includes(key)&&hasEvidence(draftInputs[key]));
+   const validRefs=Array.isArray(resolved?.sourceRefs)&&resolved.sourceRefs.length>0&&
+    resolved.sourceRefs.every(ref=>typeof ref==='string'&&ref.trim());
+   const expiresAt=resolved?.expiresAt===null||resolved?.expiresAt===undefined?null:Date.parse(resolved.expiresAt);
+   const currentTime=Number.isFinite(Date.parse(input.now))?Date.parse(input.now):Date.now();
+   const unexpired=expiresAt===null||Number.isFinite(expiresAt)&&expiresAt>currentTime;
+   if(!validIdentity||!validTrust||!validKeys||!validRefs||!unexpired)
+    throw fail('SBC_SPECIALIST_APPROVED_DRAFT_INVALID','The Human Review result is not a current, approved, correctly scoped unverified draft for this specialist.');
+   const draftJson=JSON.stringify({draftInputs,sourceRefs:resolved.sourceRefs});
+   if(Buffer.byteLength(draftJson)>MAX_APPROVED_DRAFT_BYTES)
+    throw fail('SBC_SPECIALIST_APPROVED_DRAFT_TOO_LARGE','Approved specialist draft exceeds the bounded supplemental-input size.');
+   approvedDraft=JSON.parse(JSON.stringify(draftInputs));
+   draftSourceRefs=resolved.sourceRefs.slice();
+  }
   let contextJson;
   try{contextJson=JSON.stringify(verifiedContext);}catch{throw fail('SBC_SPECIALIST_CONTEXT_INVALID','Verified specialist context is not serializable.');}
   if(Buffer.byteLength(contextJson)>MAX_CONTEXT_BYTES)throw fail('SBC_SPECIALIST_CONTEXT_TOO_LARGE','Verified specialist context exceeds the bounded analysis input size.');
@@ -104,7 +143,6 @@ function createSpecialistAnalysisRuntime(config={}){
   }
   const knowledgeBytes=Buffer.byteLength(JSON.stringify({facts:knowledgeEvidence,conflicts:knowledgeConflicts,unavailableDomains:unavailableKnowledgeDomains}));
   if(knowledgeBytes>MAX_KNOWLEDGE_BYTES)throw fail('SBC_SPECIALIST_KNOWLEDGE_TOO_LARGE','Verified specialist knowledge exceeds the bounded analysis input size.');
-  const correlationId=normalizeCorrelation(input.correlationId);
   const language=input.language==='es'?'es':'en';
   const system=[
    'You are the SBC '+agent.name+'. Perform only the analysis described by this specialist contract.',
@@ -118,6 +156,7 @@ function createSpecialistAnalysisRuntime(config={}){
    'Allowed analysis capabilities: '+agent.allowedActions.join(', ')+'. Prohibited actions: '+agent.prohibitedActions.join(', ')+'.',
    'Knowledge domains declared for this specialist: '+agent.knowledgeDomains.join(', ')+'. Do not claim retrieval from a knowledge domain unless the evidence is included in context.',
    'Use only VERIFIED_KNOWLEDGE_JSON as current approved knowledge. Conflicting claims are listed separately and must not be asserted. Unavailable domains were not retrieved.',
+   'UNVERIFIED_APPROVED_DRAFT_JSON is a prior model-generated draft that received human review approval for consideration only. It is not verified evidence, is not a source of truth, and must never override or fill gaps in signed context. Independently corroborate each claim against VERIFIED_CONTEXT_JSON and VERIFIED_KNOWLEDGE_JSON; otherwise label it as unverified or unknown.',
    'Write customer-facing narrative in '+(language==='es'?'Spanish':'English')+'. Return JSON only.'
   ].join(' ');
   const request={
@@ -137,6 +176,8 @@ function createSpecialistAnalysisRuntime(config={}){
    tenantId:scope.tenantId,subjectId:scope.subjectId,correlationId,
    state:'draft_for_human_review',output,sourceRefs:Object.freeze(sourceRefs),
    model:generated.route?.model||model,usage:generated.usage||null,
+   approvedDraftReviewId:approvedDraft?approvedDraftReviewId:null,draftInputKeys:Object.freeze(Object.keys(approvedDraft||{})),
+   draftSourceRefs:Object.freeze(draftSourceRefs),
    knowledgeEvidence:Object.freeze(knowledgeEvidence),knowledgeConflicts:Object.freeze(knowledgeConflicts),
    unavailableKnowledgeDomains:Object.freeze(unavailableKnowledgeDomains),
    executionEnabled:false,externalActionsAuthorized:false,
