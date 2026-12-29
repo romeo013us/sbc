@@ -102,6 +102,7 @@ async function queueSpecialistDraftForHumanReview({
  const handoff=specialistHandoff.createSpecialistDraftHandoff({
   sourceResult,targetSpecialistId,contextScope,correlationId
  });
+ if(!handoff.sourceRefs.includes(ref))throw fail('REVIEW_SOURCE_REF_MISMATCH','The review source reference must be present in the specialist draft provenance.');
  if(handoff.tenantId!==tenantId)throw fail('SBC_SPECIALIST_HANDOFF_SCOPE_MISMATCH','The review tenant must match the specialist draft tenant.');
  if(Buffer.byteLength(JSON.stringify({specialistHandoff:handoff}))>10000)throw fail('SBC_SPECIALIST_HANDOFF_TOO_LARGE','Specialist draft exceeds the Human Review Center payload limit; no review item was written.');
  const result=await reviewStore.submit({
