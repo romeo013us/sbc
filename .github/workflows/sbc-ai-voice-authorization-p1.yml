@@ -75,7 +75,7 @@ jobs:
         run: npm run test:ai-voice-session-registry
       - name: Run MySQL multi-worker cancellation lease acceptance
         run: npm run test:ai-voice-session-mysql
-      - name: Run MySQL end-to-end AI voice lifecycle acceptance
+      - name: Run MySQL lifecycle state acceptance (provider boundary simulated)
         run: npm run test:ai-voice-lifecycle-e2e-mysql
       - name: Run existing human-call route regression
         run: node --test test/sbc-call-command-live-v3-routes.test.cjs
