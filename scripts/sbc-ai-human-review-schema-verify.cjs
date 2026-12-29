@@ -11,9 +11,25 @@ async function verifyHumanReviewSchema(pool){
  const tables=await rows(pool,'SELECT TABLE_NAME AS tableName,ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME IN (?,?)',[database,...Object.keys(REQUIRED)]);
  const columns=await rows(pool,'SELECT TABLE_NAME AS tableName,COLUMN_NAME AS columnName FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME IN (?,?)',[database,...Object.keys(REQUIRED)]);
  const missing={};for(const [table,names] of Object.entries(REQUIRED)){const found=new Set(columns.filter(x=>x.tableName===table).map(x=>x.columnName));missing[table]=names.filter(name=>!found.has(name));}
+ const indexes=await rows(pool,'SELECT TABLE_NAME AS tableName,INDEX_NAME AS indexName,NON_UNIQUE AS nonUnique,SEQ_IN_INDEX AS seq,COLUMN_NAME AS columnName,SUB_PART AS subPart FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=? AND TABLE_NAME IN (?,?)',[database,...Object.keys(REQUIRED)]);
+ const indexGroups=new Map();
+ for(const item of indexes){
+  const key=String(item.tableName)+'|'+String(item.indexName);
+  if(!indexGroups.has(key))indexGroups.set(key,{tableName:String(item.tableName),indexName:String(item.indexName),nonUnique:Number(item.nonUnique),columns:[]});
+  const group=indexGroups.get(key);group.columns[Number(item.seq)-1]=String(item.columnName);
+  if(item.subPart!==null&&item.subPart!==undefined)group.prefix=true;
+ }
+ const hasIndex=(tableName,columns,unique)=>[...indexGroups.values()].some(group=>group.tableName===tableName&&group.nonUnique===(unique?0:group.nonUnique)&&(!unique||group.nonUnique===0)&&!group.prefix&&JSON.stringify(group.columns)===JSON.stringify(columns));
+ const requiredIndexes=[
+  ['sbc_ai_human_reviews',['id'],false,'PRIMARY(id)'],
+  ['sbc_ai_human_reviews',['tenant_id','customer_id','idempotency_key'],true,'UNIQUE(tenant_id,customer_id,idempotency_key)'],
+  ['sbc_ai_human_review_audit',['id'],false,'PRIMARY(id)']
+ ];
+ const missingIndexes=requiredIndexes.filter(([tableName,columns,unique])=>!hasIndex(tableName,columns,unique)).map(([tableName,, ,label])=>tableName+':'+label);
  const engineOk=Object.keys(REQUIRED).every(name=>String(tables.find(t=>t.tableName===name)?.engine||'').toUpperCase()==='INNODB');
- const ok=engineOk&&Object.values(missing).every(list=>list.length===0);
- return Object.freeze({ok,database,tableCount:tables.length,engineOk,missingColumns:Object.freeze(missing),readOnly:true});
+ const indexOk=missingIndexes.length===0;
+ const ok=engineOk&&indexOk&&Object.values(missing).every(list=>list.length===0);
+ return Object.freeze({ok,database,tableCount:tables.length,engineOk,indexOk,missingIndexes:Object.freeze(missingIndexes),missingColumns:Object.freeze(missing),readOnly:true});
 }
 async function main(){
  const env=process.env;for(const key of ['SBC_AI_STAGING_DB_HOST','SBC_AI_STAGING_DB_USER','SBC_AI_STAGING_DB_PASSWORD','SBC_AI_STAGING_DB_NAME'])if(!env[key])throw new Error('Missing required staging setting: '+key);
