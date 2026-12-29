@@ -155,3 +155,17 @@ test('oversized specialist drafts are rejected before the Human Review Center wr
  }),error=>error.code==='SBC_SPECIALIST_HANDOFF_TOO_LARGE');
  assert.equal(store.submissions.length,0);
 });
+
+test('specialist review source reference must be one of the draft provenance references',async()=>{
+ const store=fakeStore();
+ const sourceResult={specialistId:'NEEDS_DISCOVERY',state:'draft_for_human_review',tenantId:7,subjectId:'crm-subject-9',
+  correlationId:'journey-9',sourceRefs:['crm:discovery:9'],
+  output:{discovery_record:{summary:'draft'},customer_priorities:{summary:'draft priorities'}},
+  executionEnabled:false,externalActionsAuthorized:false};
+ await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview({
+  reviewStore:store,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},
+  idempotencyKey:'specialist:journey-9:wrong-source',sourceRef:'crm:other-record:9',taskType:'first_conversation',
+  sourceResult,contextScope:{tenantId:7,subjectId:'crm-subject-9'},targetSpecialistId:'QUALIFICATION',correlationId:'journey-9'
+ }),error=>error.code==='REVIEW_SOURCE_REF_MISMATCH');
+ assert.equal(store.submissions.length,0);
+});
