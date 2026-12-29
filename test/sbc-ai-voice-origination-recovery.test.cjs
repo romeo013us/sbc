@@ -37,5 +37,5 @@ test('dispatcher does not treat a malformed successful Twilio response as a conf
  const route=fs.readFileSync(require.resolve('../routes/v5611-closer.js'),'utf8');
  assert.match(route,/Twilio returned success without a valid Call SID/);
  assert.match(route,/markOriginationUnknown\(/);
- assert.match(route,/^CA\[0-9a-f\]\{32\}/m);
+ assert.match(route,/\\^CA\\[0-9a-f\\]\\{32\\}\\$/);
 });
