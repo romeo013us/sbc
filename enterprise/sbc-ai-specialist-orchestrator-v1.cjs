@@ -152,14 +152,13 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
     continue;
    }
    if(analysis.state==='draft_for_human_review'){
-    // Only the trusted resolver's signed-evidence references may receive verified_context trust.
-    // Model-returned references belong exclusively to the unverified draft event.
-    const verifiedSourceRefs=resolved.sourceRefs;
-    const draftSourceRefs=Array.isArray(analysis.sourceRefs)?analysis.sourceRefs:[];
+    // The analysis runtime's sourceRefs are emitted only after its trusted authority verifies
+    // every signed envelope. Never promote resolver-supplied or model-authored references.
+    const verifiedSourceRefs=Array.isArray(analysis.sourceRefs)?analysis.sourceRefs:[];
     await recordJourney({tenantId,customerId:journeyCustomerId,correlationId:plan.correlationId,baseKey,eventType:'context_verified',
      specialistId:step.specialistId,sourceRefs:verifiedSourceRefs});
     await recordJourney({tenantId,customerId:journeyCustomerId,correlationId:plan.correlationId,baseKey,eventType:'analysis_completed',
-     specialistId:step.specialistId,sourceRefs:draftSourceRefs});
+     specialistId:step.specialistId,sourceRefs:verifiedSourceRefs});
    }else{
     await recordJourney({tenantId,customerId:journeyCustomerId,correlationId:plan.correlationId,baseKey,eventType:'context_missing',
      specialistId:step.specialistId,sourceRefs:resolved.sourceRefs,missingInputs:analysis.missingInputs||[]});
