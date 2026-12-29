@@ -96,6 +96,28 @@ function createSbcAiSpecialistJourneyStore({pool,enabled=false,schemaVerified=fa
    return Object.freeze({status:'already_recorded',eventId:String(prior.id),trustLevel:prior.trustLevel,executionEnabled:false,externalActionsAuthorized:false});
   }
  }
+
+ async function appendInTransaction({connection,event,actor}={}){
+  if(!connection||typeof connection.execute!=='function')throw fail('SPECIALIST_JOURNEY_TRANSACTION_REQUIRED','An active review transaction connection is required');
+  const input={...(event||{}),actor};
+  const scope=await access(input,'append');
+  const data=normalize(input);
+  if(scope.tenantId!==data.tenantId||scope.customerId!==data.customerId)
+   throw fail('SPECIALIST_JOURNEY_SCOPE_MISMATCH','Journey scope changed during validation');
+  const actorId=bounded(String(actor?.id||''),128,'actor.id');
+  const requestHash=crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
+  try{
+   const [result]=await connection.execute('INSERT INTO sbc_ai_specialist_journey_events (tenant_id,customer_id,correlation_id,idempotency_key,request_hash,event_type,specialist_id,source_specialist_id,target_specialist_id,review_id,trust_level,source_refs,missing_inputs,actor_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP(3))',
+    [data.tenantId,data.customerId,data.correlationId,data.idempotencyKey,requestHash,data.eventType,data.specialistId,data.sourceSpecialistId,data.targetSpecialistId,data.reviewId,data.trustLevel,JSON.stringify(data.sourceRefs),JSON.stringify(data.missingInputs),actorId]);
+   return Object.freeze({status:'recorded',eventId:String(result.insertId),trustLevel:data.trustLevel,executionEnabled:false,externalActionsAuthorized:false});
+  }catch(error){
+   if(error?.code!=='ER_DUP_ENTRY')throw error;
+   const [rows]=await connection.execute('SELECT id,request_hash AS requestHash,trust_level AS trustLevel FROM sbc_ai_specialist_journey_events WHERE tenant_id=? AND customer_id=? AND correlation_id=? AND idempotency_key=? LIMIT 1',[data.tenantId,data.customerId,data.correlationId,data.idempotencyKey]);
+   const prior=rows?.[0];if(!prior)throw error;
+   if(prior.requestHash!==requestHash)throw fail('SPECIALIST_JOURNEY_IDEMPOTENCY_CONFLICT','Journey idempotency key was reused for different event content');
+   return Object.freeze({status:'already_recorded',eventId:String(prior.id),trustLevel:prior.trustLevel,executionEnabled:false,externalActionsAuthorized:false});
+  }
+ }
  async function list(input={}){
   const scope=await access(input,'list');
   const correlationId=bounded(input.correlationId,128,'correlationId');
@@ -103,6 +125,6 @@ function createSbcAiSpecialistJourneyStore({pool,enabled=false,schemaVerified=fa
   const [rows]=await pool.execute('SELECT id,tenant_id AS tenantId,customer_id AS customerId,correlation_id AS correlationId,event_type AS eventType,specialist_id AS specialistId,source_specialist_id AS sourceSpecialistId,target_specialist_id AS targetSpecialistId,review_id AS reviewId,trust_level AS trustLevel,source_refs AS sourceRefs,missing_inputs AS missingInputs,actor_id AS actorId,created_at AS createdAt FROM sbc_ai_specialist_journey_events WHERE tenant_id=? AND customer_id=? AND correlation_id=? ORDER BY id ASC LIMIT ?',[scope.tenantId,scope.customerId,correlationId,limit]);
   return Object.freeze((Array.isArray(rows)?rows:[]).map(mapRow));
  }
- return Object.freeze({enabled:Boolean(active),append,list});
+ return Object.freeze({enabled:Boolean(active),append,appendInTransaction,list});
 }
 module.exports=Object.freeze({VERSION:'1.0.0',EVENT_TRUST,normalize,createSbcAiSpecialistJourneyStore});
