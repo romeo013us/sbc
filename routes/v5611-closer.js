@@ -77,6 +77,11 @@ function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
         await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(creds.sid)}/Calls/${encodeURIComponent(String(j.sid||''))}.json`,{method:'POST',headers:{Authorization:`Basic ${authHeader}`,'Content-Type':'application/x-www-form-urlencoded'},body:terminate,signal:AbortSignal.timeout(10000)}).catch(()=>{});
         throw Object.assign(new Error('AI_VOICE_SESSION_SID_ATTACH_FAILED_CALL_TERMINATION_REQUESTED'),{statusCode:503});
       }
+      if(attached.cancellationRequested){
+        const terminate=new URLSearchParams({Status:'completed'});
+        const ended=await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(creds.sid)}/Calls/${encodeURIComponent(String(j.sid||''))}.json`,{method:'POST',headers:{Authorization:`Basic ${authHeader}`,'Content-Type':'application/x-www-form-urlencoded'},body:terminate,signal:AbortSignal.timeout(10000)}).catch(()=>null);
+        if(ended?.ok)await sessionRegistry.markProviderTerminated({tenantId:tenant,twilioCallSid:String(j.sid||''),providerStatus:'COMPLETED'});
+      }
       return {eligibility,j,t,sessionCancellationRequested:attached.cancellationRequested};
     },dialPolicy.lockName(tenant,normalizedPhone));
     const {eligibility,j}=result;
