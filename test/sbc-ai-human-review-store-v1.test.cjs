@@ -63,3 +63,15 @@ test('numeric review IDs are accepted and approval remains non-executing',async(
  assert.equal(result.status,'approved');assert.equal(result.actionExecuted,false);assert.equal(result.requiresSeparateAuthorization,true);
  assert.equal(statements.length,3);
 });
+
+
+test('approved specialist review can be read back only by the authorized owner in exact customer scope',async()=>{
+ const calls=[];
+ const pool={async execute(sql,params){calls.push({sql,params});return [[{id:44,tenantId:7,customerId:'customer-1',status:'approved',taskType:'first_conversation',sourceRef:'lead-44',title:'Approved draft',recommendation:'Review draft',rationale:'Unverified model output',risk:'medium',missingInformation:'[]',evidence:'[]',proposedPlan:JSON.stringify({specialistHandoff:{trustLevel:'unverified_model_draft'}}),createdAt:'2026-12-29T12:00:00Z',expiresAt:null,decidedAt:'2026-12-29T12:01:00Z',decisionNote:null}]];}};
+ const store=createSbcAiHumanReviewStore({pool,enabled:true,schemaVerified:true,authorize:async scope=>scope.tenantId===7&&scope.customerId==='customer-1'&&scope.action==='read_approved_specialist'});
+ const item=await store.getApprovedSpecialistDraft({tenantId:7,customerId:'customer-1',actor,reviewId:'44'});
+ assert.equal(item.status,'approved');assert.equal(item.proposedPlan.specialistHandoff.trustLevel,'unverified_model_draft');
+ assert.deepEqual(calls[0].params,['44',7,'customer-1']);
+ await assert.rejects(()=>store.getApprovedSpecialistDraft({tenantId:7,customerId:'other',actor,reviewId:'44'}),e=>e.code==='REVIEW_ACCESS_DENIED');
+ await assert.rejects(()=>store.getApprovedSpecialistDraft({tenantId:7,customerId:'customer-1',actor,reviewId:'4 OR 1=1'}),e=>e.code==='REVIEW_ID_INVALID');
+});
