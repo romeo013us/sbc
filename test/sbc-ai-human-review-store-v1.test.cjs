@@ -75,3 +75,32 @@ test('approved specialist review can be read back only by the authorized owner i
  await assert.rejects(()=>store.getApprovedSpecialistDraft({tenantId:7,customerId:'other',actor,reviewId:'44'}),e=>e.code==='REVIEW_ACCESS_DENIED');
  await assert.rejects(()=>store.getApprovedSpecialistDraft({tenantId:7,customerId:'customer-1',actor,reviewId:'4 OR 1=1'}),e=>e.code==='REVIEW_ID_INVALID');
 });
+
+
+test('specialist review decisions append a journey event inside the same MySQL transaction',async()=>{
+ const statements=[];
+ const db={beginTransaction:async()=>{statements.push('BEGIN');},commit:async()=>{statements.push('COMMIT');},rollback:async()=>{statements.push('ROLLBACK');},release:()=>{},
+  async execute(sql,params){
+   statements.push({sql,params});
+   if(sql.startsWith('SELECT id,status'))return[[{id:71,status:'pending',taskType:'first_conversation',sourceRef:'lead-71',isExpired:0,proposedPlan:JSON.stringify({specialistHandoff:{sourceSpecialistId:'FIRST_CONTACT',targetSpecialistId:'NEEDS_DISCOVERY',correlationId:'journey-71',sourceRefs:['crm:71'],missingTargetInputs:['business_goal']}})}]];
+   return[{affectedRows:1,insertId:91}];
+  }};
+ let sameConnection=false;
+ const journeyStore={enabled:true,appendInTransaction:async({connection,event})=>{sameConnection=connection===db;assert.equal(event.eventType,'review_decided');assert.equal(event.reviewId,71);assert.equal(event.trustLevel,'human_decision');}};
+ const store=createSbcAiHumanReviewStore({pool:{getConnection:async()=>db},journeyStore,enabled:true,schemaVerified:true,authorize:async()=>true});
+ const result=await store.decide({...base,reviewId:'71',decision:'approved'});
+ assert.equal(result.decisionRecorded,true);
+ assert.equal(sameConnection,true);
+ assert.equal(statements.at(-1),'COMMIT');
+});
+
+test('specialist decision rolls back when its journey audit cannot be persisted',async()=>{
+ const statements=[];
+ const db={beginTransaction:async()=>statements.push('BEGIN'),commit:async()=>statements.push('COMMIT'),rollback:async()=>statements.push('ROLLBACK'),release:()=>{},
+  async execute(sql){statements.push(sql);if(sql.startsWith('SELECT id,status'))return[[{id:72,status:'pending',taskType:'first_conversation',sourceRef:'lead-72',isExpired:0,proposedPlan:JSON.stringify({specialistHandoff:{sourceSpecialistId:'FIRST_CONTACT',targetSpecialistId:'NEEDS_DISCOVERY',correlationId:'journey-72',sourceRefs:['crm:72'],missingTargetInputs:[]}})}]];return[{affectedRows:1}];}};
+ const journeyStore={enabled:true,appendInTransaction:async()=>{throw Object.assign(new Error('journey insert failed'),{code:'DB_WRITE_FAILED'});}};
+ const store=createSbcAiHumanReviewStore({pool:{getConnection:async()=>db},journeyStore,enabled:true,schemaVerified:true,authorize:async()=>true});
+ await assert.rejects(()=>store.decide({...base,reviewId:'72',decision:'approved'}),e=>e.code==='DB_WRITE_FAILED');
+ assert.equal(statements.includes('COMMIT'),false);
+ assert.equal(statements.at(-1),'ROLLBACK');
+});
