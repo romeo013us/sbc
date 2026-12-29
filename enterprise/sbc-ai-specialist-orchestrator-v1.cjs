@@ -1,4 +1,5 @@
 'use strict';
+const crypto=require('node:crypto');
 const registry=require('./sbc-ai-specialist-registry-v1.cjs');
 const VERSION='1.0.0';
 const TASK_ROUTES=Object.freeze({
@@ -23,7 +24,7 @@ function buildSpecialistPlan({taskType,specialistIds,availableInputs=[],customer
   return Object.freeze({specialistId:agent.id,stage:agent.stage,mission:agent.mission,missingInputs:Object.freeze(missingInputs),state:blocked?'blocked_by_customer_control':missingInputs.length?'needs_context':'ready_for_review',executionEnabled:false,enabledByDefault:agent.enabledByDefault});
  });
  return Object.freeze({
-  version:VERSION,correlationId:typeof correlationId==='string'?correlationId.slice(0,120):null,
+  version:VERSION,correlationId:typeof correlationId==='string'&&correlationId.trim()?correlationId.trim().slice(0,120):crypto.randomUUID(),
   taskType:typeof taskType==='string'?taskType:null,customerControl,
   state:blocked?'blocked':steps.every(s=>s.state==='ready_for_review')?'ready_for_review':'needs_context',
   steps:Object.freeze(steps),executionEnabled:false,externalActionsAuthorized:false,

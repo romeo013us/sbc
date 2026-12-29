@@ -41,3 +41,11 @@ test('first-contact and competitive workflows include their dedicated specialist
  assert.deepEqual(getTaskRoutes().first_contact,['FIRST_CONTACT','ENGAGEMENT_MANAGER','NEEDS_DISCOVERY','QUALIFICATION','PROBLEM_DIAGNOSIS']);
  assert.deepEqual(getTaskRoutes().solution_consulting,['COMPETITIVE_INTELLIGENCE','SOLUTION_ARCHITECT','VALUE_CONSULTANT','DEMONSTRATION','OBJECTION_RESOLUTION']);
 });
+
+test('creates a correlation ID when callers omit one and preserves supplied IDs',()=>{
+ const generated=buildSpecialistPlan({taskType:'first_contact'});
+ assert.equal(typeof generated.correlationId,'string');
+ assert.ok(generated.correlationId.length>10);
+ const supplied=buildSpecialistPlan({taskType:'first_contact',correlationId:'customer-journey-77'});
+ assert.equal(supplied.correlationId,'customer-journey-77');
+});

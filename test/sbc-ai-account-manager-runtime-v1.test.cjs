@@ -96,7 +96,7 @@ test('exposes evidence-gated consultative SBC solution matching through the Acco
 
 
 test('prepares a sourced research brief and typed BUSINESS_RESEARCH specialist handoff',()=>{
- const result=runtime.prepareResearchHandoff({correlationId:'research-1',researchInput:{prospect:{businessName:'Miami Tile',industry:'construction'},now:'2026-12-27T12:00:00Z',observations:[{claim:'Lists tile installation services',url:'https://miamitile.example/services',observedAt:'2026-12-27T11:00:00Z',sourceType:'website',identityMatch:'high'}]}});
+ const result=runtime.prepareResearchHandoff({tenantId:1,customerId:'customer-research-1',correlationId:'research-1',researchInput:{prospect:{businessName:'Miami Tile',industry:'construction'},now:'2026-12-27T12:00:00Z',observations:[{claim:'Lists tile installation services',url:'https://miamitile.example/services',observedAt:'2026-12-27T11:00:00Z',sourceType:'website',identityMatch:'high'}]}});
  assert.equal(result.brief.verifiedFacts.length,1);
  assert.equal(result.handoff.specialist.id,'BUSINESS_RESEARCH');
  assert.equal(result.handoff.handoffState,'ready_for_orchestrator_review');

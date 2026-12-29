@@ -1,0 +1,55 @@
+name: SBC Specialist Execution Contracts
+
+on:
+  pull_request:
+    paths:
+      - 'enterprise/sbc-ai-specialist-*-v1.cjs'
+      - 'enterprise/sbc-ai-account-manager-runtime-v1.cjs'
+      - 'test/sbc-ai-account-manager-conversation-v1.test.cjs'
+      - 'enterprise/sbc-ai-context-evidence-v1.cjs'
+      - 'test/sbc-ai-context-evidence-v1.test.cjs'
+      - 'test/sbc-ai-specialist-scenario-matrix-v1.test.cjs'
+      - 'enterprise/sbc-am-square-readback-v1.cjs'
+      - 'enterprise/sbc-am-square-order-coverage-v1.cjs'
+      - 'enterprise/sbc-square-order-provider-v1.cjs'
+      - 'enterprise/sbc-am-fulfillment-review-v1.cjs'
+      - 'test/sbc-ai-specialist-*-v1.test.cjs'
+      - 'test/sbc-am-square-readback-v1.test.cjs'
+      - 'test/sbc-am-square-order-coverage-v1.test.cjs'
+      - 'test/sbc-square-order-provider-v1.test.cjs'
+      - 'test/sbc-am-fulfillment-review-v1.test.cjs'
+      - '.github/workflows/sbc-specialist-contracts.yml'
+  push:
+    branches:
+      - a-sbc-master
+      - 'feat/specialist-execution-contracts-v1'
+    paths:
+      - 'enterprise/sbc-ai-specialist-*-v1.cjs'
+      - 'enterprise/sbc-ai-account-manager-runtime-v1.cjs'
+      - 'enterprise/sbc-ai-context-evidence-v1.cjs'
+      - 'enterprise/sbc-am-square-readback-v1.cjs'
+      - 'enterprise/sbc-am-square-order-coverage-v1.cjs'
+      - 'enterprise/sbc-am-fulfillment-review-v1.cjs'
+      - 'test/sbc-ai-specialist-*-v1.test.cjs'
+      - 'test/sbc-ai-context-evidence-v1.test.cjs'
+      - 'test/sbc-ai-account-manager-conversation-v1.test.cjs'
+      - 'test/sbc-am-square-readback-v1.test.cjs'
+      - 'enterprise/sbc-square-order-provider-v1.cjs'
+      - 'test/sbc-square-order-provider-v1.test.cjs'
+      - 'test/sbc-am-square-order-coverage-v1.test.cjs'
+      - 'test/sbc-am-fulfillment-review-v1.test.cjs'
+      - '.github/workflows/sbc-specialist-contracts.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  specialist-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run 30 specialist scenario contracts
+        run: node --test test/sbc-ai-specialist-execution-contract-v1.test.cjs test/sbc-ai-context-evidence-v1.test.cjs test/sbc-ai-specialist-scenario-matrix-v1.test.cjs test/sbc-ai-specialist-registry-v1.test.cjs test/sbc-ai-specialist-orchestrator-v1.test.cjs test/sbc-ai-account-manager-evaluation-v1.test.cjs test/sbc-ai-account-manager-conversation-v1.test.cjs test/sbc-am-square-readback-v1.test.cjs test/sbc-am-square-order-coverage-v1.test.cjs test/sbc-square-order-provider-v1.test.cjs test/sbc-am-fulfillment-review-v1.test.cjs

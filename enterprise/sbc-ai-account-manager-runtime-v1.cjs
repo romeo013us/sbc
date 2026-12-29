@@ -4,6 +4,10 @@ const VERSION='1.0.1';
 const SPECIALISTS=require('./sbc-ai-specialist-registry-v1.cjs');
 const responseGuard=require('./sbc-ai-conversation-guard-v1.cjs');
 const specialistOrchestrator=require('./sbc-ai-specialist-orchestrator-v1.cjs');
+const specialistExecution=require('./sbc-ai-specialist-execution-contract-v1.cjs');
+const contextEvidence=require('./sbc-ai-context-evidence-v1.cjs');
+const CONTEXT_AUTHORITY=process.env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET
+ ? contextEvidence.createContextEvidenceAuthority({secret:process.env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET}) : null;
 const VALID_CONSENT=new Set(['unknown','verified','not_required','denied']);
 const SYSTEM_POLICY=[
  'You are SBC’s transparent, highly capable AI Account Manager. Never claim to be human or imply that a human has reviewed a draft when that has not happened.',
@@ -74,11 +78,14 @@ function prepareResearchHandoff(input){
  const research=require('./sbc-ai-customer-intelligence-v1.cjs');
  const brief=research.buildResearchBrief(input.researchInput);
  const turn={control:'normal',allowSalesContinuation:true,specialistId:'BUSINESS_RESEARCH'};
- const handoff=buildSpecialistHandoff({turn,correlationId:input.correlationId,taskPayload:{
-  business_profile:brief.prospect,
-  ...(Array.isArray(input.researchInput.observations)&&input.researchInput.observations.length?{research_queries:input.researchInput.observations}:{}),
-  research_brief:brief,
-  source_ledger:brief.verifiedFacts.map(f=>({url:f.sourceUrl,observedAt:f.observedAt,claim:f.claim}))
+ const contextScope={tenantId:Number(input.tenantId),subjectId:String(input.customerId||'')};
+ const signed=(sourceRef,sourceType,value)=>CONTEXT_AUTHORITY&&Number.isSafeInteger(contextScope.tenantId)&&contextScope.tenantId>0&&contextScope.subjectId
+  ? CONTEXT_AUTHORITY.issue({...contextScope,sourceRef,sourceType,value}) : null;
+ const handoff=buildSpecialistHandoff({turn,correlationId:input.correlationId,contextScope,taskPayload:{
+  business_profile:signed('research:'+String(input.correlationId||'brief'),'research_brief',brief.prospect),
+  ...(Array.isArray(input.researchInput.observations)&&input.researchInput.observations.length?{research_queries:signed('research:'+String(input.correlationId||'brief'),'research_queries',input.researchInput.observations)}:{}),
+  research_brief:signed('research:'+String(input.correlationId||'brief'),'research_brief',brief),
+  source_ledger:signed('research:'+String(input.correlationId||'brief'),'source_ledger',brief.verifiedFacts.map(f=>({url:f.sourceUrl,observedAt:f.observedAt,claim:f.claim})))
  }});
  return Object.freeze({brief,handoff});
 }
@@ -109,13 +116,17 @@ function buildSpecialistHandoff(input){
  const agent=SPECIALISTS.getAgent(turn.specialistId);
  if(!agent)throw new Error('specialist is not registered');
  const payload=input.taskPayload&&typeof input.taskPayload==='object'?input.taskPayload:{};
- const missingInputs=agent.inputs.filter(key=>!Object.prototype.hasOwnProperty.call(payload,key)||payload[key]===null||payload[key]===undefined);
+ const correlationId=input.correlationId||turn.conversationId||crypto.randomUUID();
+ const contextScope=input.contextScope&&typeof input.contextScope==='object'?input.contextScope:{};
+ const context=Object.fromEntries(agent.inputs.filter(key=>specialistExecution.hasVerifiedContext(payload[key],contextScope)).map(key=>[key,payload[key]]));
+ const executionContract=specialistExecution.prepareSpecialistInvocation({specialistId:agent.id,context,contextScope,proposedOutput:{},requestedAction:'analysis',correlationId});
+ const missingInputs=executionContract.missingInputs;
  return Object.freeze({
-  correlationId:input.correlationId||null,executionEnabled:false,
+  correlationId,executionEnabled:false,executionContract,
   specialist:Object.freeze({id:agent.id,name:agent.name,version:agent.version,stage:agent.stage}),
   taskPayload:Object.freeze({...payload}),requiredInputs:agent.inputs,missingInputs:Object.freeze(missingInputs),
   allowedActions:agent.allowedActions,prohibitedActions:agent.prohibitedActions,knowledgeDomains:agent.knowledgeDomains,
-  handoffState:missingInputs.length?'needs_context':'ready_for_orchestrator_review'
+  handoffState:executionContract.state==='ready_for_human_review'?'ready_for_orchestrator_review':executionContract.state
  });
 }
 const CRM_MODEL_FIELDS=Object.freeze(['version','capturedAt','customerId','businessName','serviceSlug','packageId','intent','pendingInquiries','paidOrders','openOrders','nextAction','contactSuppressed','updatedAt','inquiries','events','orders','appointments']);
@@ -135,9 +146,16 @@ async function createConversationResponse(input,dependencies={}){
  if(input.channel==='outbound_phone')return Object.freeze({status:'blocked',control:'outbound_voice_not_enabled',language:turn.language,deliveryAuthorized:false,response:null});
  if(!['chat','inbound_chat','website_chat'].includes(input.channel||'chat'))return Object.freeze({status:'blocked',control:'channel_not_enabled',language:turn.language,deliveryAuthorized:false,response:null});
  const knowledge=retrieveKnowledgeForTurn({knowledgeBase:dependencies.knowledgeBase,query:input.message,domain:input.knowledgeDomain,now:input.now});
- const handoff=buildSpecialistHandoff({turn,correlationId:input.turnId||input.conversationId,taskPayload:{
-  customer_goal:input.message,conversation_history:safeHistory(input.conversationHistory),
-  verified_business_facts:knowledge.evidence,relevant_verified_catalog_entries:knowledge.evidence
+ const contextScope={tenantId:Number(input.conversationScope?.tenantId??input.tenantId),subjectId:String(input.conversationScope?.customerId??input.customerId??'')};
+ const turnRef='conversation-turn:'+String(input.turnId||input.conversationId||'unscoped').slice(0,120);
+ const issueContext=(sourceType,value)=>CONTEXT_AUTHORITY&&Number.isSafeInteger(contextScope.tenantId)&&contextScope.tenantId>0&&contextScope.subjectId
+  ? CONTEXT_AUTHORITY.issue({...contextScope,sourceRef:turnRef,sourceType,value}) : null;
+ const catalogEvidence=knowledge.evidence.filter(f=>/(catalog|product|price|service|offer)/i.test(String(f.claimKey||'')));
+ const handoff=buildSpecialistHandoff({turn,correlationId:input.turnId||input.conversationId,contextScope,taskPayload:{
+  customer_goal:issueContext('customer_statement',input.message),
+  conversation_history:issueContext('conversation_history',{messages:safeHistory(input.conversationHistory),loadedFromConversationStore:Boolean(input.conversationScope)}),
+  verified_business_facts:knowledge.evidence.length?issueContext('approved_knowledge_base',knowledge.evidence):null,
+  relevant_verified_catalog_entries:catalogEvidence.length?issueContext('approved_catalog_knowledge',catalogEvidence):null
  }});
  const evidenceText=knowledge.evidence.map(f=>'['+f.claimKey+'] '+f.content+' (Source: '+f.source+'; verified: '+f.verifiedAt+')').join('\n')||'No verified facts were retrieved. Do not state unsupported product claims or prices.';
  const conflictText=knowledge.conflicts.length?'Conflicting knowledge was detected. Do not make claims about the conflicting facts.':'No knowledge conflicts were returned.';
@@ -170,6 +188,6 @@ async function createConversationResponse(input,dependencies={}){
  const rawResponse=result&&result.output&&typeof result.output.text==='string'?result.output.text:'';
  const checked=responseGuard.validateAssistantResponse({text:rawResponse,language:turn.language,evidence:knowledge.evidence});
  const safe=checked.accepted?checked:responseGuard.safeFallback(turn.language,checked.reason);
- return Object.freeze({status:'shadow_only',control:'normal',language:turn.language,specialist:handoff.specialist,specialistPlan,missingSpecialistInputs:handoff.missingInputs,response:safe.text,responseGuard:Object.freeze({accepted:checked.accepted,reason:checked.reason,evidenceIds:checked.evidenceIds||[]}),deliveryAuthorized:false,provider:result.route&&result.route.provider||null,model:result.route&&result.route.model||null,usage:result.usage||null,knowledgeEvidenceCount:knowledge.evidence.length,knowledgeConflicts:knowledge.conflicts.length});
+ return Object.freeze({status:'shadow_only',control:'normal',language:turn.language,specialist:handoff.specialist,specialistHandoff:handoff,specialistPlan,missingSpecialistInputs:handoff.missingInputs,response:safe.text,responseGuard:Object.freeze({accepted:checked.accepted,reason:checked.reason,evidenceIds:checked.evidenceIds||[]}),deliveryAuthorized:false,provider:result.route&&result.route.provider||null,model:result.route&&result.route.model||null,usage:result.usage||null,knowledgeEvidenceCount:knowledge.evidence.length,knowledgeConflicts:knowledge.conflicts.length});
 }
 module.exports=Object.freeze({VERSION,SYSTEM_POLICY,prepareTurn,requireVerifiedClaim,detectLanguage,retrieveKnowledgeForTurn,getIndustryContext,matchSolutions,buildSpecialistHandoff,prepareResearchHandoff,createConversationResponse});
