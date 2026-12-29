@@ -34,7 +34,7 @@ test('MySQL cancellation leases are exclusive across workers and recover after e
    KEY idx_sbc_ai_voice_tenant_phone_active (tenant_id,phone,status),
    KEY idx_sbc_ai_voice_contact (tenant_id,contact_id,created_at),
    CONSTRAINT chk_sbc_ai_voice_session_status CHECK (status IN
-    ('PENDING','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS','CANCELLED','ENDED','FAILED'))
+    ('PENDING','ORIGINATION_UNKNOWN','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS','CANCELLED','ENDED','FAILED'))
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
   await pool.query('DELETE FROM sbc_ai_voice_call_sessions WHERE tenant_id=? AND id IN (?,?,?)',[tenantId,...ids]);
   await pool.execute(`INSERT INTO sbc_ai_voice_call_sessions
