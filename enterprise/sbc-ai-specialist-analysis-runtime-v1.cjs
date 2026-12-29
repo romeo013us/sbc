@@ -12,6 +12,13 @@ const MAX_CONTEXT_BYTES=64000;
 const MAX_OUTPUT_BYTES=24000;
 const MAX_KNOWLEDGE_BYTES=32000;
 const MAX_APPROVED_DRAFT_BYTES=16000;
+const INDUSTRY_PLAYBOOK_SPECIALIST_IDS=new Set([
+ 'MARKET_STRATEGIST','ICP_SPECIALIST','BUSINESS_DISCOVERY','BUSINESS_RESEARCH',
+ 'CAMPAIGN_PLANNER','ACCOUNT_PREPARATION','FIRST_CONTACT','ENGAGEMENT_MANAGER',
+ 'NEEDS_DISCOVERY','QUALIFICATION','PROBLEM_DIAGNOSIS','SOLUTION_ARCHITECT',
+ 'VALUE_CONSULTANT','DEMONSTRATION','OBJECTION_RESOLUTION','PROPOSAL_BUILDER',
+ 'FOLLOWUP_NEGOTIATION'
+]);
 
 function fail(code,message){return Object.assign(new Error(message||code),{code});}
 function hasEvidence(value){
@@ -163,7 +170,7 @@ function createSpecialistAnalysisRuntime(config={}){
   const industryId=typeof verifiedContext.business_profile?.industryId==='string'?verifiedContext.business_profile.industryId.trim():
    typeof verifiedContext.lead_record?.industryId==='string'?verifiedContext.lead_record.industryId.trim():'';
   let industryPlaybookId=null,industryPlaybookGuidance=null;
-  if(industryId&&industryPlaybooks.listIndustryIds().includes(industryId)){
+  if(industryId&&INDUSTRY_PLAYBOOK_SPECIALIST_IDS.has(agent.id)&&industryPlaybooks.listIndustryIds().includes(industryId)){
    const playbook=industryPlaybooks.getIndustryPlaybook(industryId);
    if(playbook){
     industryPlaybookId=industryId;
