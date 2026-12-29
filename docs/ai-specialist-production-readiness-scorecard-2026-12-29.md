@@ -1,0 +1,115 @@
+# SBC 30-Agent Production Readiness Scorecard
+
+**Snapshot:** 2026-12-29  
+**Repository:** `romeo013us/sbc`  
+**Baseline branch:** `a-sbc-master`  
+**Purpose:** Separate specialist definitions and simulated contract coverage from callable, integrated, safely executable, end-to-end certified agents.
+
+## Executive result
+
+The repository contains **30 registered specialist definitions** and a **30-scenario synthetic specialist matrix**. Each specialist is represented in a shared invocation-contract test that checks required context, declared outputs, allowed/prohibited actions, and fail-closed behavior.
+
+That is meaningful foundation work, but it is not proof of 30 independently operating AI agents:
+
+- The specialist orchestrator is explicitly **planning-only**: every plan and step sets `executionEnabled: false`; it does not invoke specialist models or perform work.
+- The specialist execution-contract module validates evidence, output completeness, and approval state. It does not execute an agent.
+- The Account Manager runtime and model/provider adapters provide a shared conversation/model capability, while the recommendation service generates a specialist recommendation for human review. These are not 30 separate specialist execution paths.
+- Registry `knowledgeDomains` are metadata. Shared knowledge retrieval exists, but a verified per-specialist knowledge binding and execution path has not been established for all 30.
+- The specialist matrix is synthetic contract/scenario coverage, not a live customer lifecycle test.
+
+**Verified baseline counts**
+
+| Measure | Verified count | Meaning |
+|---|---:|---|
+| Registered specialist definitions | 30 / 30 | All 30 exist in the registry |
+| Synthetic specialist scenarios | 30 / 30 | One scenario is defined and tested per specialist |
+| Generic invocation-contract coverage | 30 / 30 | Shared validator is exercised for each specialist |
+| Dedicated callable specialist executors | 0 / 30 verified | No per-specialist executor was found in the audited specialist architecture |
+| Independently production-certified specialists | 0 / 30 verified | No specialist has passed the full execution, integration, safety, and live-environment certification bar |
+
+The last two counts mean **not verified in the audited architecture**, not that no related business workflow exists anywhere else in SBC.
+
+## Readiness definitions
+
+A specialist receives credit only when evidence supports the criterion:
+
+1. **Defined** — registered with a stable ID, mission, inputs, outputs, capabilities, prohibited actions, and knowledge domains.
+2. **Callable** — has an independently addressable runtime executor that can accept a typed task and return a typed result; a registry entry or plan is not enough.
+3. **Contract-tested** — tests prove required inputs, output shape, provenance, permitted/prohibited actions, and fail-closed behavior.
+4. **Knowledge-integrated** — retrieves current, approved, source-attributed facts relevant to that specialist's domain and preserves conflicts/staleness.
+5. **Handoff-integrated** — receives and returns typed, provenance-preserving outputs through the lifecycle with missing-input and ownership handling.
+6. **Safely executable** — execution is gated by tenant scope, consent/suppression, owner approval where required, spend reservation, idempotency, and durable audit evidence.
+7. **End-to-end validated** — a realistic synthetic lifecycle proves the specialist's actual runtime path, not only a mock or plan.
+8. **Production-certified** — staging/live environment evidence, operational monitoring, recovery behavior, owner acceptance, and regression gates are complete.
+
+## Specialist inventory
+
+All 30 rows below are verified as registry definitions and included in the synthetic scenario matrix. The generic invocation-contract test also iterates across the registry. No row is marked independently callable or production-certified because the audited architecture exposes a shared planning/validation path rather than a dedicated specialist executor.
+
+| # | Specialist ID | Lifecycle stage | Defined | Scenario + contract tests | Dedicated executor | Production certified |
+|---:|---|---|---|---|---|---|
+| 1 | MARKET_STRATEGIST | Market discovery | Yes | Yes | Not verified | No |
+| 2 | ICP_SPECIALIST | Market discovery | Yes | Yes | Not verified | No |
+| 3 | BUSINESS_DISCOVERY | Prospect research | Yes | Yes | Not verified | No |
+| 4 | CONTACT_VERIFIER | Prospect research | Yes | Yes | Not verified | No |
+| 5 | BUSINESS_RESEARCH | Prospect research | Yes | Yes | Not verified | No |
+| 6 | LEAD_SCORER | Prospect research | Yes | Yes | Not verified | No |
+| 7 | CAMPAIGN_PLANNER | Prospect research | Yes | Yes | Not verified | No |
+| 8 | ACCOUNT_PREPARATION | Prospect research | Yes | Yes | Not verified | No |
+| 9 | FIRST_CONTACT | First conversation | Yes | Yes | Not verified | No |
+| 10 | ENGAGEMENT_MANAGER | First conversation | Yes | Yes | Not verified | No |
+| 11 | NEEDS_DISCOVERY | First conversation | Yes | Yes | Not verified | No |
+| 12 | QUALIFICATION | First conversation | Yes | Yes | Not verified | No |
+| 13 | PROBLEM_DIAGNOSIS | First conversation | Yes | Yes | Not verified | No |
+| 14 | COMPETITIVE_INTELLIGENCE | Solution consulting | Yes | Yes | Not verified | No |
+| 15 | SOLUTION_ARCHITECT | Solution consulting | Yes | Yes | Not verified | No |
+| 16 | VALUE_CONSULTANT | Solution consulting | Yes | Yes | Not verified | No |
+| 17 | DEMONSTRATION | Solution consulting | Yes | Yes | Not verified | No |
+| 18 | OBJECTION_RESOLUTION | Solution consulting | Yes | Yes | Not verified | No |
+| 19 | PROPOSAL_BUILDER | Proposal and close | Yes | Yes | Not verified | No |
+| 20 | FOLLOWUP_NEGOTIATION | Proposal and close | Yes | Yes | Not verified | No |
+| 21 | CLOSING | Proposal and close | Yes | Yes | Not verified | No |
+| 22 | PAYMENT_ORDER | Proposal and close | Yes | Yes | Not verified | No |
+| 23 | CUSTOMER_ONBOARDING | Paid customer handoff | Yes | Yes | Not verified | No |
+| 24 | FULFILLMENT_COORDINATOR | Paid customer handoff | Yes | Yes | Not verified | No |
+| 25 | PRODUCTION | Paid customer handoff | Yes | Yes | Not verified | No |
+| 26 | QUALITY_ASSURANCE | Paid customer handoff | Yes | Yes | Not verified | No |
+| 27 | DELIVERY_ACCEPTANCE | Paid customer handoff | Yes | Yes | Not verified | No |
+| 28 | CUSTOMER_SUCCESS | Customer growth | Yes | Yes | Not verified | No |
+| 29 | RETENTION_RENEWAL | Customer growth | Yes | Yes | Not verified | No |
+| 30 | EXPANSION_REFERRAL | Customer growth | Yes | Yes | Not verified | No |
+
+## Shared architecture evidence
+
+| Component | Verified capability | Readiness implication |
+|---|---|---|
+| `sbc-ai-specialist-registry-v1.cjs` | 30 immutable specialist definitions; input/output/action/knowledge metadata | Definition layer complete |
+| `sbc-ai-specialist-orchestrator-v1.cjs` | Six lifecycle task routes and context-aware plans | Planning only; no agent invocation |
+| `sbc-ai-specialist-execution-contract-v1.cjs` | Signed-context verification, output completeness, action allow/deny, approval-state checks | Safe invocation contract foundation; not an executor |
+| `sbc-ai-specialist-scenario-matrix-v1.test.cjs` | 30 realistic synthetic scenarios, including English, Spanish, and mixed-language prompts | Scenario coverage exists; not live execution evidence |
+| `sbc-ai-account-manager-runtime-v1.cjs` | Shared bilingual Account Manager conversation runtime, knowledge retrieval, and specialist handoff preparation | Shared runtime capability; specialist-level execution remains unproven |
+| `sbc-ai-specialist-recommendation-service-v1.cjs` | Model-backed recommendation draft and human-review queue integration | Recommends a plan; does not execute specialist work |
+| `sbc-ai-knowledge-base-v1.cjs` | Approved/pending/rejected sourced facts with freshness and provenance fields | Shared knowledge foundation; per-specialist retrieval mapping still needs proof |
+| `sbc-ai-crm-context-v1.cjs` | Owner- and tenant-scoped, redacted CRM context read model | CRM context foundation; complete lifecycle write/handoff path not proven |
+| `sbc-ai-spend-execution-v1.cjs` and model/provider adapters | Spend reservation, provider execution, actual-usage reconciliation, and guarded provider adapters | Shared model execution controls exist; they do not establish 30 agent executors |
+
+## Lifecycle coverage still requiring proof
+
+The following are the next implementation and certification gates:
+
+- **Prospecting:** independently callable research, ICP, contact verification, scoring, campaign planning, and account-preparation tasks; sourced data freshness and suppression enforcement.
+- **Conversation:** actual specialist routing within the shared bilingual Account Manager runtime; context continuity, language selection, and natural turn quality.
+- **Consulting:** evidence-backed diagnosis, competitive comparison, solution fit, technical demonstration, objection handling, and verified catalog/pricing.
+- **Closing and payment:** exact proposal acceptance, authorized checkout, provider-confirmed payment evidence, idempotent reconciliation, and no false paid state.
+- **Fulfillment:** paid-order gate, complete onboarding packet, duplicate-safe work order, assigned production, QA release block, and acceptance/remediation.
+- **Retention and growth:** account health, support triage, renewal terms, cancellation rights, customer permission, relevant expansion, and referral consent.
+
+## Current isolated changes and dependencies
+
+- PR #865, **Fix Account Manager research handoff output completeness**, is open and unmerged. Its specialist-contract workflow and the other returned PR workflows completed successfully on its head commit. This PR contains the test-clock correction for the signed context fixture, which otherwise expires after 24 hours.
+- PR #866, **Fix first-conversation specialist route alias**, is open and unmerged. Its current CI run includes failures caused by the stale fixture clock still present on the base branch; the same failure class is addressed by PR #865. Do not interpret those 65 context failures as evidence that the route-alias change caused 65 regressions. Revalidate #866 after the prerequisite test-clock fix is available on its base.
+- Gate 3 downstream fencing remains isolated. No production schema migration or runtime wiring is included in this scorecard.
+
+## Acceptance rule
+
+Do not raise a specialist's callable, integrated, executable, or production-certified status based on registry presence, a generated plan, a prompt, a mock, or a synthetic test alone. Promote a row only when the corresponding implementation and test evidence are linked and the required safety gates pass.
