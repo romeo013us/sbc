@@ -169,7 +169,7 @@ async function getApprovedSpecialistDraftForNextSpecialist({
  if(!Array.isArray(handoff.availableTargetInputs)||!handoff.targetInputDrafts||typeof handoff.targetInputDrafts!=='object'||
     handoff.availableTargetInputs.some(key=>!Object.prototype.hasOwnProperty.call(handoff.targetInputDrafts,key)))
   throw fail('REVIEW_SPECIALIST_DRAFT_INVALID','The approved specialist input mapping is incomplete.');
- return Object.freeze({status:'approved_draft_available',reviewId:String(item.id),tenantId,customerId:verifiedCustomerId,
+ return Object.freeze({status:'approved_draft_available',reviewId:String(item.id),tenantId,customerId:verifiedCustomerId,expiresAt:item.expiresAt||null,
   subjectId:handoff.subjectId,correlationId:correlation,sourceSpecialistId:handoff.sourceSpecialistId,
   targetSpecialistId:handoff.targetSpecialistId,draftInputs:handoff.targetInputDrafts,
   availableTargetInputs:handoff.availableTargetInputs,missingTargetInputs:handoff.missingTargetInputs,
