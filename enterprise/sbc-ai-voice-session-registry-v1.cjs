@@ -192,7 +192,15 @@ function createSessionRegistry({pool}={}){
            WHERE id=? AND tenant_id=? AND twilio_call_sid=? AND status NOT IN ('FAILED','CANCELLED','ENDED')`,
           [activeState,activeState,activeState,activeState,activeState,activeState,activeState,activeState,activeState,activeState,activeState,sessionId,t,sid]
         );
-        return {updated:Number(result?.affectedRows||0)===1,terminal};
+        const updated=Number(result?.affectedRows||0)===1;
+        if(updated)return {updated:true,terminal,alreadyFinal:false};
+        const [rows]=await conn.query(
+          `SELECT status FROM sbc_ai_voice_call_sessions WHERE id=? AND tenant_id=? AND twilio_call_sid=? LIMIT 1`,
+          [sessionId,t,sid]
+        );
+        const current=Array.isArray(rows)?rows[0]:null;
+        const alreadyFinal=Boolean(current&&['CANCELLED','ENDED','FAILED'].includes(String(current.status||'').toUpperCase()));
+        return {updated:false,terminal,alreadyFinal};
       } finally {conn.release?.();}
     },
     async markEnded({tenantId,twilioCallSid,status='COMPLETED'}={}){
