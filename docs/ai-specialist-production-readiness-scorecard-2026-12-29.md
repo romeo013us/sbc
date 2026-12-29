@@ -113,3 +113,16 @@ The following are the next implementation and certification gates:
 ## Acceptance rule
 
 Do not raise a specialist's callable, integrated, executable, or production-certified status based on registry presence, a generated plan, a prompt, a mock, or a synthetic test alone. Promote a row only when the corresponding implementation and test evidence are linked and the required safety gates pass.
+
+
+## Post-baseline progress — PR #868 (unmerged)
+
+The following work exists on the separate draft branch `feat/specialist-analysis-execution-runtime`; it is **not present on `a-sbc-master` and is not production-enabled**:
+
+- A shared callable analysis runtime can address each of the 30 registered specialist IDs through one guarded executor contract. It requires signed tenant/customer-scoped context, uses the existing model router and spend/provider controls, validates each specialist's declared output schema, and returns review-only drafts. This is not 30 independently implemented executors.
+- The runtime supports explicit per-specialist knowledge-domain mappings and excludes conflicting, stale, pending, or oversized knowledge. Not all 30 specialists have a verified complete domain map.
+- A typed handoff contract preserves source specialist, target specialist, tenant/customer scope, correlation ID, source references, model provenance, and the unverified-draft trust level. It maps only output keys declared as target inputs and reports missing target inputs; it does not convert drafts into signed context evidence.
+- The Human Review bridge queues specialist drafts as unverified evidence and requires a server-side subject-to-CRM customer mapping before writing. Human approval remains separate from action authorization.
+- No production routes, migrations, CRM writes, outreach, payment, fulfillment, or deployment wiring are included.
+
+**Status at this documentation update:** the specialist-contract workflow on the earlier test-only commit reproduced the missing customer-mapping guard (expected RED result). The guard, target-input compatibility checks, and idempotent duplicate-reporting behavior are now committed on PR #868. The latest specialist-contract workflow has not yet completed, so these changes are pending CI verification. The 0/30 production-certified count remains unchanged.
