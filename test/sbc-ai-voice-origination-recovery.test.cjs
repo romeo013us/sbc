@@ -13,8 +13,8 @@ test('ambiguous Twilio origination is durably marked for reconciliation, never f
  const registry=createSessionRegistry({pool:{getConnection:async()=>conn}});
  const result=await registry.markOriginationUnknown({id:'session-unknown',tenantId:17,error:'request timeout'});
  assert.equal(result.updated,true);
- assert.match(calls[0].sql,/status='ORIGINATION_UNKNOWN'/);
- assert.match(calls[0].sql,/status='PENDING'/);
+ assert.match(calls[0].sql,/ELSE 'ORIGINATION_UNKNOWN'/);
+ assert.match(calls[0].sql,/status IN \\('PENDING','CANCEL_REQUESTED'\\)/);
  assert.match(calls[0].sql,/twilio_call_sid IS NULL/);
  assert.deepEqual(calls[0].args,['request timeout','session-unknown',17]);
 });
