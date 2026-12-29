@@ -124,7 +124,8 @@ function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
       if(!pool||typeof pool.getConnection!=='function')return res.status(503).type('text/xml').send('<Response></Response>');
       const sessionRegistry=createSessionRegistry({pool});
       const reconciled=await sessionRegistry.reconcileProviderStatus({id:sessionId,tenantId,twilioCallSid:sid,status});
-      if(!reconciled.updated&&!reconciled.alreadyFinal)return res.status(404).type('text/xml').send('<Response></Response>');
+      if(reconciled.alreadyFinal)return res.type('text/xml').send('<Response></Response>');
+      if(!reconciled.updated)return res.status(404).type('text/xml').send('<Response></Response>');
       const sessions=Array.isArray(ctx().db?.aiCallSessions)?ctx().db.aiCallSessions:[];
       const session=sessions.find(x=>String(x.id)===sessionId&&String(x.twilioCallSid)===sid&&Number(x.tenantId)===tenantId);
       if(session) {
