@@ -140,17 +140,17 @@ function createSessionRegistry({pool}={}){
       }catch(error){try{await conn.rollback();}catch{}throw error;}
       finally{conn.release?.();}
     },
-    async markCancelled({id,tenantId,leaseToken}={}){
-      const t=tenant(tenantId),sessionId=required(id,'SESSION_ID'),token=required(leaseToken,'LEASE_TOKEN'),conn=await connection();
-      try{
+    async markCancelled({id,tenantId,leaseToken,providerStatus='COMPLETED'}={}) {
+      const t=tenant(tenantId),sessionId=required(id,'SESSION_ID'),token=required(leaseToken,'LEASE_TOKEN'),state=String(providerStatus).toUpperCase(),conn=await connection();
+      try {
         const [result]=await conn.execute(
-          `UPDATE sbc_ai_voice_call_sessions SET status='CANCELLED',cancelled_at=UTC_TIMESTAMP(6),
+          `UPDATE sbc_ai_voice_call_sessions SET status='CANCELLED',provider_status=?,cancelled_at=UTC_TIMESTAMP(6),
              lease_owner=NULL,lease_token=NULL,lease_until=NULL,updated_at=UTC_TIMESTAMP(6)
            WHERE id=? AND tenant_id=? AND status='CANCEL_IN_PROGRESS' AND lease_token=?`,
-          [sessionId,t,token]
+          [state,sessionId,t,token]
         );
         return {updated:Number(result?.affectedRows||0)===1};
-      }finally{conn.release?.();}
+      } finally {conn.release?.();}
     },
     async markCancellationRetry({id,tenantId,leaseToken,error,retrySeconds=15}={}){
       const t=tenant(tenantId),sessionId=required(id,'SESSION_ID'),token=required(leaseToken,'LEASE_TOKEN'),message=String(error||'provider_error').slice(0,500),delay=Math.max(5,Math.min(900,Math.floor(Number(retrySeconds)||15))),conn=await connection();
