@@ -156,15 +156,16 @@ function createSbcPolicyKnowledgeFacts({verifiedAt='2026-12-29T12:00:00.000Z'}={
  ];
 }
 
-function createInitialKnowledgeBase({ verifiedAt = new Date().toISOString() } = {}) {
-  const { createVendorKnowledgeFacts } = require('./sbc-ai-vendor-source-catalog-v1.cjs');
-  return createKnowledgeBase({
-    facts: [
-      ...createSbcInitialKnowledgeFacts({ verifiedAt }),
-      ...createVendorKnowledgeFacts({ verifiedAt }),
-      ...createSbcPolicyKnowledgeFacts({verifiedAt})
-    ]
-  });
+function createInitialKnowledgeBase({verifiedAt}={}){
+ const {createVendorKnowledgeFacts}=require('./sbc-ai-vendor-source-catalog-v1.cjs');
+ const verificationOverride=typeof verifiedAt==='string'&&verifiedAt.trim()?{verifiedAt}:undefined;
+ return createKnowledgeBase({
+  facts:[
+   ...createSbcInitialKnowledgeFacts(verificationOverride||{}),
+   ...createVendorKnowledgeFacts(verificationOverride||{}),
+   ...createSbcPolicyKnowledgeFacts(verificationOverride||{})
+  ]
+ });
 }
 
 module.exports = { createKnowledgeBase, createSbcInitialKnowledgeBase, createSbcInitialKnowledgeFacts, createSbcPolicyKnowledgeFacts, createInitialKnowledgeBase, validateFact };
