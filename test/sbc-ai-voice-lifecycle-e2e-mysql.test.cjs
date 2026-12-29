@@ -8,7 +8,7 @@ const consent=require('../enterprise/sbc-ai-voice-consent-v1.cjs');
 const policy=require('../enterprise/sbc-voice-dial-policy.cjs');
 const {createSessionRegistry}=require('../enterprise/sbc-ai-voice-session-registry-v1.cjs');
 
-test('MySQL end-to-end AI voice lifecycle: grant, authorize, originate, revoke, cancel, callback and recover',{
+test('MySQL lifecycle state acceptance: grant, authorize, revoke, cancel, callback and recover (provider boundary simulated)',{
  skip:process.env.SBC_AI_VOICE_MYSQL_TEST!=='1'
 },async()=>{
  const pool=mysql.createPool({
