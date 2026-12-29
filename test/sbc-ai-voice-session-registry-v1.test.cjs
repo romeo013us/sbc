@@ -151,3 +151,12 @@ test('Realtime session correlation is tenant, session, and Twilio SID scoped',as
  assert.match(f.calls[0].sql,/WHERE id=\? AND tenant_id=\? AND twilio_call_sid=\?/);
  assert.deepEqual(f.calls[0].args,['sess_abc123','session-1',9,'CA123','sess_abc123']);
 });
+
+test('Twilio SID attachment is idempotent when a signed status callback arrived first',async()=>{
+ const f=fixture({row:{cancellation_requested:0,status:'RINGING'}});
+ const r=registry.createSessionRegistry({pool:f.pool});
+ const out=await r.attachTwilioSid({id:'session-1',tenantId:9,twilioCallSid:'CA123'});
+ assert.equal(out.attached,true);
+ assert.match(f.calls[0].sql,/status IN \('PENDING','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS'\)/);
+ assert.match(f.calls[0].sql,/IF\(status='PENDING','INITIATED',status\)/);
+});
