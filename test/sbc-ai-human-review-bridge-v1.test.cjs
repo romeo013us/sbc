@@ -245,3 +245,50 @@ test('server-bound approved draft resolver requires a trusted owner and CRM reso
  assert.throws(()=>bridge.createApprovedSpecialistDraftResolver({reviewStore:{enabled:true,getApprovedSpecialistDraft(){}}}),e=>e.code==='REVIEW_ACCESS_DENIED');
  assert.throws(()=>bridge.createApprovedSpecialistDraftResolver({reviewStore:{enabled:true,getApprovedSpecialistDraft(){}},actor:{id:'owner',role:'owner'}}),e=>e.code==='REVIEW_CUSTOMER_RESOLVER_REQUIRED');
 });
+
+
+test('specialist review submission is linked to its customer journey without promoting draft trust',async()=>{
+ const store=fakeStore(),events=[],actor={id:'owner',role:'owner'};
+ const sourceResult={specialistId:'NEEDS_DISCOVERY',state:'draft_for_human_review',tenantId:7,subjectId:'crm-subject-9',
+  correlationId:'journey-9',sourceRefs:['crm:discovery:9'],
+  output:{discovery_record:{summary:'draft'},customer_priorities:{summary:'draft priorities'}},
+  executionEnabled:false,externalActionsAuthorized:false};
+ const result=await bridge.queueSpecialistDraftForHumanReview({
+  reviewStore:store,journeyStore:{enabled:true,async append(event){events.push(event);}},journeyActor:actor,
+  tenantId:7,customerId:'crm-customer-9',actor,idempotencyKey:'specialist:journey-9:audit',
+  sourceRef:'crm:discovery:9',taskType:'first_conversation',sourceResult,
+  contextScope:{tenantId:7,subjectId:'crm-subject-9'},targetSpecialistId:'QUALIFICATION',
+  correlationId:'journey-9',resolveCustomerId:async()=> 'crm-customer-9'
+ });
+ assert.equal(result.reviewId,'91');
+ assert.equal(events.length,1);
+ assert.equal(events[0].eventType,'review_submitted');
+ assert.equal(events[0].trustLevel,'unverified_model_draft');
+ assert.equal(events[0].reviewId,91);
+ assert.equal(events[0].sourceSpecialistId,'NEEDS_DISCOVERY');
+ assert.equal(events[0].targetSpecialistId,'QUALIFICATION');
+});
+
+test('approved specialist handoff is journaled as unverified draft input, not verified evidence',async()=>{
+ const events=[],actor={id:'owner',role:'owner'};
+ const handoff={version:'1.0.0',tenantId:7,subjectId:'crm-subject-9',correlationId:'journey-9',
+  sourceSpecialistId:'NEEDS_DISCOVERY',targetSpecialistId:'QUALIFICATION',
+  targetInputDrafts:{discovery_record:{summary:'draft'}},availableTargetInputs:['discovery_record'],
+  missingTargetInputs:[],sourceRefs:['crm:discovery:9'],trustLevel:'unverified_model_draft',
+  requiresHumanReview:true,executionEnabled:false,externalActionsAuthorized:false,
+  signedContextEvidence:false,contextEvidenceEnvelope:null};
+ const reviewStore={enabled:true,async getApprovedSpecialistDraft(){return {id:'91',tenantId:7,customerId:'crm-customer-9',
+  status:'approved',proposedPlan:{specialistHandoff:handoff}};}};
+ const result=await bridge.getApprovedSpecialistDraftForNextSpecialist({
+  reviewStore,journeyStore:{enabled:true,async append(event){events.push(event);}},journeyActor:actor,
+  tenantId:7,customerId:'crm-customer-9',actor,reviewId:'91',targetSpecialistId:'QUALIFICATION',
+  correlationId:'journey-9',resolveCustomerId:async()=> 'crm-customer-9'
+ });
+ assert.equal(result.status,'approved_draft_available');
+ assert.equal(events.length,1);
+ assert.equal(events[0].eventType,'handoff_available');
+ assert.equal(events[0].trustLevel,'unverified_model_draft');
+ assert.equal(events[0].reviewId,91);
+ assert.equal(events[0].sourceSpecialistId,'NEEDS_DISCOVERY');
+ assert.equal(events[0].targetSpecialistId,'QUALIFICATION');
+});
