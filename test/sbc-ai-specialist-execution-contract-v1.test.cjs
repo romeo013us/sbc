@@ -4,7 +4,8 @@ process.env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET='test-specialist-context-secret-
 const assert = require('node:assert/strict');
 const registry = require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
 const {createContextEvidenceAuthority}=require('../enterprise/sbc-ai-context-evidence-v1.cjs');
-const contextAuthority=createContextEvidenceAuthority({secret:process.env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET,now:()=>Date.parse('2026-12-28T03:00:00Z')});
+const fixtureNow = Date.now();
+const contextAuthority=createContextEvidenceAuthority({secret:process.env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET,now:()=>fixtureNow});
 const contextScope={tenantId:77,subjectId:'synthetic-customer'};
 const {prepareSpecialistInvocation:prepareSpecialistInvocationRaw,createSpecialistHandoff}=require('../enterprise/sbc-ai-specialist-execution-contract-v1.cjs');
 function invoke(input){
