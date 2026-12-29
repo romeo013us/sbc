@@ -20,7 +20,7 @@ async function verifySpecialistJourneySchema(pool){
   const group=groups.get(key);group.columns[Number(item.seq)-1]=String(item.columnName);
   if(item.subPart!==null&&item.subPart!==undefined)group.prefix=true;
  }
- const hasIndex=(name,columns,unique)=>[...groups.values()].some(group=>group.indexName===name&&(!unique||group.nonUnique===0)&&!group.prefix&&JSON.stringify(group.columns)===JSON.stringify(columns));
+ const hasIndex=(name,columns,unique)=>[...groups.values()].some(group=>group.indexName===name&&group.nonUnique===0&&!group.prefix&&JSON.stringify(group.columns)===JSON.stringify(columns));
  const missingIndexes=[];
  if(!hasIndex('PRIMARY',['id'],false))missingIndexes.push('PRIMARY(id)');
  if(![...groups.values()].some(group=>group.nonUnique===0&&!group.prefix&&JSON.stringify(group.columns)===JSON.stringify(['tenant_id','customer_id','correlation_id','idempotency_key'])))missingIndexes.push('UNIQUE(tenant_id,customer_id,correlation_id,idempotency_key)');
