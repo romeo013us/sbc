@@ -77,8 +77,14 @@ function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
           const marked=await sessionRegistry.markOriginationUnknown({id:sessionId,tenantId:tenant,error:error.message}).catch(registryError=>{
             throw Object.assign(new Error('TWILIO_ORIGINATION_UNKNOWN_AND_RECONCILIATION_STATE_FAILED'),{statusCode:503,cause:registryError});
           });
-          if(!marked.updated)throw Object.assign(new Error('TWILIO_ORIGINATION_UNKNOWN_SESSION_STATE_CONFLICT'),{statusCode:503,cause:error});
-          throw Object.assign(new Error('TWILIO_ORIGINATION_OUTCOME_UNKNOWN_SESSION_REQUIRES_RECONCILIATION'),{statusCode:503,cause:error});
+          if(marked.alreadyReconciled&&marked.twilioCallSid){
+            // A signed callback may have bound the Call SID before this timed-out
+            // create-call request unwound. Continue with that durable provider identity.
+            j={...(j||{}),sid:marked.twilioCallSid};
+          }else{
+            if(!marked.updated)throw Object.assign(new Error('TWILIO_ORIGINATION_UNKNOWN_SESSION_STATE_CONFLICT'),{statusCode:503,cause:error});
+            throw Object.assign(new Error('TWILIO_ORIGINATION_OUTCOME_UNKNOWN_SESSION_REQUIRES_RECONCILIATION'),{statusCode:503,cause:error});
+          }
         }
         throw error;
       }
