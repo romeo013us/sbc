@@ -458,8 +458,13 @@ app.post('/api/money-machine-2/appointment',ownerOnly,async(req,res)=>{try{const
 app.post('/api/money-machine-2/consent',ownerOnly,async(req,res)=>{try{
  const tenantId=requireRequestTenant(req),b=req.body||{};
  await ensureRevenueOSSchema();
- if(Object.prototype.hasOwnProperty.call(b,'aiVoiceConsent'))
-  await require('./enterprise/sbc-ai-voice-consent-v1.cjs').record({pool:mysqlPool,tenantId,contactId:b.contactId,phone:b.phone,granted:b.aiVoiceConsent,source:b.aiVoiceConsentSource,consentText:b.aiVoiceConsentText,consentVersion:b.aiVoiceConsentVersion,evidenceReference:b.aiVoiceEvidenceReference,actorId:req.user?.id||'owner'});
+ if(Object.prototype.hasOwnProperty.call(b,'aiVoiceConsent')){
+  const consentEvent=await require('./enterprise/sbc-ai-voice-consent-v1.cjs').record({pool:mysqlPool,tenantId,contactId:b.contactId,phone:b.phone,granted:b.aiVoiceConsent,source:b.aiVoiceConsentSource,consentText:b.aiVoiceConsentText,consentVersion:b.aiVoiceConsentVersion,evidenceReference:b.aiVoiceEvidenceReference,actorId:req.user?.id||'owner'});
+  if(b.aiVoiceConsent===false){
+   const {createSessionRegistry}=require('./enterprise/sbc-ai-voice-session-registry-v1.cjs');
+   await createSessionRegistry({pool:mysqlPool}).requestCancellation({tenantId,phone:consentEvent.phone,reason:'AI_VOICE_CONSENT_REVOKED'});
+  }
+ }
  const hasMarketing=Object.prototype.hasOwnProperty.call(b,'hasMarketingConsent');
  const hasSuppression=Object.prototype.hasOwnProperty.call(b,'suppressed');
  if(mysqlPool&&(hasMarketing||hasSuppression)){
