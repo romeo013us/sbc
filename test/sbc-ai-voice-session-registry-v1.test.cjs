@@ -47,6 +47,23 @@ test('session registry attaches provider SID without clearing an earlier cancell
  assert.match(f.calls[0].sql,/tenant_id/);
 });
 
+test('failed Twilio origination transitions an unstarted session to FAILED',async()=>{
+ const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
+ const out=await r.markFailed({id:'session-1',tenantId:9,error:'Twilio request failed'});
+ assert.equal(out.updated,true);
+ assert.match(f.calls[0].sql,/SET status='FAILED'/);
+ assert.match(f.calls[0].sql,/twilio_call_sid IS NULL/);
+ assert.deepEqual(f.calls[0].args,['Twilio request failed','session-1',9]);
+});
+test('provider SID attach reports a cancellation that arrived during origination',async()=>{
+ const f=fixture({row:{cancellation_requested:1,status:'CANCEL_REQUESTED'}});
+ const r=registry.createSessionRegistry({pool:f.pool});
+ const out=await r.attachTwilioSid({id:'session-1',tenantId:9,twilioCallSid:'CA123'});
+ assert.equal(out.attached,true);
+ assert.equal(out.cancellationRequested,true);
+ assert.equal(out.status,'CANCEL_REQUESTED');
+ assert.match(f.calls[1].sql,/cancellation_requested/);
+});
 test('revocation marks pending and active sessions for cancellation by tenant and phone',async()=>{
  const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
  const out=await r.requestCancellation({tenantId:9,phone:'+13055550123',reason:'CONSENT_REVOKED'});
