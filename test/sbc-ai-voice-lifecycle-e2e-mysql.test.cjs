@@ -2,6 +2,8 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const mysql=require('mysql2/promise');
+const fs=require('node:fs');
+const path=require('node:path');
 const consent=require('../enterprise/sbc-ai-voice-consent-v1.cjs');
 const policy=require('../enterprise/sbc-voice-dial-policy.cjs');
 const {createSessionRegistry}=require('../enterprise/sbc-ai-voice-session-registry-v1.cjs');
@@ -21,17 +23,15 @@ test('MySQL end-to-end AI voice lifecycle: grant, authorize, originate, revoke, 
  const recoveredSid='CA'+require('node:crypto').randomBytes(16).toString('hex');
  const registry=createSessionRegistry({pool});
  try{
-  await pool.query(`CREATE TABLE IF NOT EXISTS sbc_ai_voice_consent_event_order(
-   tenant_id BIGINT NOT NULL,phone VARCHAR(40) NOT NULL,event_order BIGINT UNSIGNED NOT NULL,
-   PRIMARY KEY(tenant_id,phone)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
-  await pool.query(`CREATE TABLE IF NOT EXISTS sbc_ai_voice_consent_ledger(
-   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,tenant_id BIGINT NOT NULL,contact_id VARCHAR(120) NULL,
-   phone VARCHAR(40) NOT NULL,channel VARCHAR(30) NOT NULL,purpose VARCHAR(60) NOT NULL,event_type VARCHAR(20) NOT NULL,
-   consent_text TEXT NULL,consent_version VARCHAR(80) NULL,consent_source VARCHAR(120) NOT NULL,
-   evidence_reference VARCHAR(255) NULL,actor_id VARCHAR(120) NULL,event_order BIGINT UNSIGNED NOT NULL,
-   occurred_at DATETIME(6) NOT NULL,created_at DATETIME(6) NOT NULL,
-   UNIQUE KEY uq_ai_voice_consent_event_order(tenant_id,phone,event_order),
-   KEY idx_ai_voice_consent_latest(tenant_id,phone,channel,purpose,event_order)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  // Apply the exact checked-in production DDL to the disposable CI database.
+  // This prevents the acceptance fixture from drifting away from migration schemas.
+  for (const migration of [
+   '20261228_001_sbc_ai_voice_consent_ledger.sql',
+   '20261228_002_sbc_ai_voice_call_sessions.sql'
+  ]) {
+   const sql=fs.readFileSync(path.join(__dirname,'..','migrations',migration),'utf8');
+   for (const statement of sql.split(';').map(part=>part.trim()).filter(Boolean)) await pool.query(statement);
+  }
   await pool.query(`CREATE TABLE IF NOT EXISTS sbc_revenue_control(
    tenant_id BIGINT NOT NULL PRIMARY KEY,global_kill TINYINT NOT NULL DEFAULT 0,
    outbound_kill TINYINT NOT NULL DEFAULT 0,sales_kill TINYINT NOT NULL DEFAULT 0) ENGINE=InnoDB`);
@@ -45,22 +45,7 @@ test('MySQL end-to-end AI voice lifecycle: grant, authorize, originate, revoke, 
   await pool.query(`CREATE TABLE IF NOT EXISTS sbc_revenue_touch_suppression(
    tenant_id BIGINT NOT NULL,contact_id VARCHAR(120) NOT NULL,channel VARCHAR(30) NOT NULL,
    suppressed TINYINT NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
-  await pool.query(`CREATE TABLE IF NOT EXISTS sbc_ai_voice_call_sessions(
-   id VARCHAR(80) NOT NULL PRIMARY KEY,tenant_id BIGINT NOT NULL,contact_id VARCHAR(120) NULL,
-   phone VARCHAR(40) NOT NULL,idempotency_key VARCHAR(120) NOT NULL,twilio_call_sid VARCHAR(64) NULL,
-   realtime_session_id VARCHAR(120) NULL,status VARCHAR(32) NOT NULL,cancellation_requested TINYINT(1) NOT NULL DEFAULT 0,
-   cancellation_reason VARCHAR(80) NULL,attempt_count INT UNSIGNED NOT NULL DEFAULT 0,lease_owner VARCHAR(120) NULL,
-   lease_token VARCHAR(80) NULL,lease_until DATETIME(6) NULL,provider_status VARCHAR(40) NULL,last_error VARCHAR(500) NULL,
-   created_at DATETIME(6) NOT NULL,updated_at DATETIME(6) NOT NULL,started_at DATETIME(6) NULL,
-   ended_at DATETIME(6) NULL,cancelled_at DATETIME(6) NULL,
-   UNIQUE KEY uq_sbc_ai_voice_session_idempotency(tenant_id,idempotency_key),
-   UNIQUE KEY uq_sbc_ai_voice_session_twilio_sid(twilio_call_sid),
-   KEY idx_sbc_ai_voice_cancel_work(cancellation_requested,status,lease_until,updated_at),
-   KEY idx_sbc_ai_voice_tenant_phone_active(tenant_id,phone,status),
-   KEY idx_sbc_ai_voice_contact(tenant_id,contact_id,created_at),
-   CONSTRAINT chk_sbc_ai_voice_session_status CHECK(status IN
-    ('PENDING','ORIGINATION_UNKNOWN','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS','CANCELLED','ENDED','FAILED'))
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+
 
   await pool.execute('INSERT INTO sbc_revenue_control(tenant_id,global_kill,outbound_kill,sales_kill) VALUES(?,0,0,0) ON DUPLICATE KEY UPDATE global_kill=0,outbound_kill=0,sales_kill=0',[tenantId]);
   await pool.execute('INSERT INTO sbc_customers(id,tenant_id,phone,status,assigned_to) VALUES(?,?,?,\'ACTIVE\',\'owner\') ON DUPLICATE KEY UPDATE phone=VALUES(phone),status=\'ACTIVE\'',[contactId,tenantId,phone]);
