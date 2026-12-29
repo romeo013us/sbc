@@ -35,7 +35,19 @@ function createSessionRegistry({pool}={}){
            ON DUPLICATE KEY UPDATE id=IF(tenant_id=VALUES(tenant_id) AND phone=VALUES(phone),id,id)`,
           [id,tenantId,contactId,normalizedPhone,idempotencyKey]
         );
-        return {id,insertId:result?.insertId||null};
+        const [rows]=await conn.query(
+          `SELECT id,tenant_id,contact_id,phone,idempotency_key,status
+           FROM sbc_ai_voice_call_sessions
+           WHERE tenant_id=? AND idempotency_key=? LIMIT 1`,
+          [tenantId,idempotencyKey]
+        );
+        const existing=Array.isArray(rows)?rows[0]:null;
+        if(!existing || String(existing.id)!==id || Number(existing.tenant_id)!==tenantId ||
+           String(existing.phone)!==normalizedPhone ||
+           String(existing.contact_id??'')!==String(contactId??'')) {
+          throw Object.assign(new Error('AI_VOICE_SESSION_IDEMPOTENCY_CONFLICT'),{code:'AI_VOICE_SESSION_IDEMPOTENCY_CONFLICT'});
+        }
+        return {id:String(existing.id),status:String(existing.status||'PENDING'),insertId:result?.insertId||null};
       }finally{conn.release?.();}
     },
     async attachTwilioSid(input={}){
@@ -117,15 +129,15 @@ function createSessionRegistry({pool}={}){
         return {updated:Number(result?.affectedRows||0)===1};
       }finally{conn.release?.();}
     },
-    async markEnded({twilioCallSid,status='COMPLETED'}={}){
-      const sid=required(twilioCallSid,'TWILIO_CALL_SID'),state=String(status).toUpperCase();
+    async markEnded({tenantId,twilioCallSid,status='COMPLETED'}={}){
+      const t=tenant(tenantId),sid=required(twilioCallSid,'TWILIO_CALL_SID'),state=String(status).toUpperCase();
       const conn=await connection();
       try{
         const [result]=await conn.execute(
           `UPDATE sbc_ai_voice_call_sessions SET status='ENDED',provider_status=?,ended_at=UTC_TIMESTAMP(6),
              lease_owner=NULL,lease_token=NULL,lease_until=NULL,updated_at=UTC_TIMESTAMP(6)
-           WHERE twilio_call_sid=? AND status NOT IN ('CANCELLED','ENDED')`,
-          [state,sid]
+           WHERE tenant_id=? AND twilio_call_sid=? AND status NOT IN ('CANCELLED','ENDED')`,
+          [state,t,sid]
         );
         return {updated:Number(result?.affectedRows||0)>0};
       }finally{conn.release?.();}
