@@ -84,3 +84,23 @@ test('does not treat handoff output as signed context evidence for downstream ex
  assert.equal(handoff.trustLevel,'unverified_model_draft');
  assert.equal(handoff.requiresHumanReview,true);
 });
+
+
+test('exposes only source outputs declared as target inputs and preserves remaining required inputs',()=>{
+ const handoff=createSpecialistDraftHandoff({
+  sourceResult:sourceDraft(),targetSpecialistId:'QUALIFICATION',contextScope:scope,
+  correlationId:'journey-41'
+ });
+ assert.deepEqual(Object.keys(handoff.targetInputDrafts),['discovery_record']);
+ assert.deepEqual(handoff.availableTargetInputs,['discovery_record']);
+ assert.deepEqual(handoff.missingTargetInputs,['lead_score']);
+ assert.deepEqual(handoff.unmappedSourceOutputs,['customer_priorities']);
+ assert.equal(handoff.trustLevel,'unverified_model_draft');
+});
+
+test('rejects a handoff when no source output matches a declared target input',()=>{
+ assert.throws(()=>createSpecialistDraftHandoff({
+  sourceResult:sourceDraft(),targetSpecialistId:'MARKET_STRATEGIST',contextScope:scope,
+  correlationId:'journey-41'
+ }),error=>error.code==='SBC_SPECIALIST_HANDOFF_NO_COMPATIBLE_INPUTS');
+});
