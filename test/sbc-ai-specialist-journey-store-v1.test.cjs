@@ -89,3 +89,17 @@ test('reads are tenant, customer, and correlation scoped and owner-authorized',a
  assert.equal(result[0].specialistId,'BUSINESS_RESEARCH');
  await assert.rejects(()=>store.list({tenantId:8,customerId:'crm-42',correlationId:'sbc-journey:test-1',actor:owner}),error=>error.code==='REVIEW_ACCESS_DENIED');
 });
+
+
+test('appendInTransaction writes the decision event through the caller transaction connection',async()=>{
+ const pool=fakePool(),store=createSbcAiSpecialistJourneyStore({pool,enabled:true,schemaVerified:true,authorize});
+ const connection={execute:pool.execute.bind(pool)};
+ const event={tenantId:7,customerId:'crm-42',correlationId:'sbc-journey:review-91',idempotencyKey:'review-decided:91:approved',
+  eventType:'review_decided',sourceSpecialistId:'FIRST_CONTACT',targetSpecialistId:'NEEDS_DISCOVERY',
+  reviewId:91,trustLevel:'human_decision',sourceRefs:['crm:lead:42'],missingInputs:['business_goal']};
+ const result=await store.appendInTransaction({connection,event,actor:owner});
+ assert.equal(result.status,'recorded');
+ assert.equal(pool.rows.length,1);
+ assert.equal(pool.rows[0].eventType,'review_decided');
+ assert.equal(pool.rows[0].trustLevel,'human_decision');
+});
