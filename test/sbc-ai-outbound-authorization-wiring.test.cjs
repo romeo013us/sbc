@@ -84,3 +84,14 @@ test('AI call origination persists a pending session before Twilio and handles r
  assert.ok(dispatch.includes('attached.cancellationRequested'),'revocation during provider origination must be detected');
  assert.ok(dispatch.includes('sessionRegistry.markProviderTerminated('),'provider-confirmed termination must be persisted');
 });
+
+test('Twilio callback route acknowledges already-final sessions before mutating in-memory state',()=>{
+ const route=read('routes/v5611-closer.js');
+ const start=route.indexOf("app.post('/api/v5611/closer/twilio/status'");
+ const end=route.indexOf("app.post('/api/v5611/closer/call-outcome'",start);
+ const callback=route.slice(start,end);
+ const finalGuard=callback.indexOf("if(reconciled.alreadyFinal)return res.type('text/xml').send('<Response></Response>');");
+ const memoryMutation=callback.indexOf("session.status=status.toUpperCase()");
+ assert.ok(finalGuard>=0);
+ assert.ok(memoryMutation>finalGuard);
+});
