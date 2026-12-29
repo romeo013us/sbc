@@ -43,7 +43,7 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
   const baseKey=typeof input.idempotencyKey==='string'?input.idempotencyKey.trim():'';
   if(!baseKey||baseKey.length>150)throw new TypeError('A stable idempotencyKey of 1-150 characters is required');
   const initialPlan=buildSpecialistPlan({
-   taskType:input.taskType,specialistIds:input.specialistIds,customerControl:input.customerControl||'normal',
+   taskType:input.taskType,specialistIds:input.specialistIds,customerControl:input.customerControl===undefined?'normal':input.customerControl,
    correlationId:input.correlationId
   });
   if(initialPlan.state==='blocked'){
@@ -93,8 +93,14 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
      language:input.language,now:input.now,
      ...(resolved.approvedDraftReviewId?{approvedDraftReviewId:resolved.approvedDraftReviewId}:{})
     });
-    results.push(Object.freeze({specialistId:step.specialistId,state:analysis?.state||'analysis_failed',
-     missingInputs:analysis?.missingInputs||Object.freeze([]),analysis,
+    if(!analysis||!['draft_for_human_review','needs_context'].includes(analysis.state)||
+       analysis.executionEnabled!==false||analysis.externalActionsAuthorized!==false){
+     results.push(Object.freeze({specialistId:step.specialistId,state:'analysis_failed',
+      errorCode:'SPECIALIST_RUNTIME_RESULT_INVALID',executionEnabled:false,externalActionsAuthorized:false}));
+     continue;
+    }
+    results.push(Object.freeze({specialistId:step.specialistId,state:analysis.state,
+     missingInputs:analysis.missingInputs||Object.freeze([]),analysis,
      executionEnabled:false,externalActionsAuthorized:false}));
    }catch(error){
     results.push(Object.freeze({specialistId:step.specialistId,state:'analysis_failed',
