@@ -264,7 +264,7 @@ test('specialist review submission is linked to its customer journey without pro
  assert.equal(events.length,1);
  assert.equal(events[0].eventType,'review_submitted');
  assert.equal(events[0].trustLevel,'unverified_model_draft');
- assert.equal(events[0].reviewId,91);
+ assert.equal(events[0].reviewId,'91');
  assert.equal(events[0].sourceSpecialistId,'NEEDS_DISCOVERY');
  assert.equal(events[0].targetSpecialistId,'QUALIFICATION');
 });
@@ -288,7 +288,7 @@ test('approved specialist handoff is journaled as unverified draft input, not ve
  assert.equal(events.length,1);
  assert.equal(events[0].eventType,'handoff_available');
  assert.equal(events[0].trustLevel,'unverified_model_draft');
- assert.equal(events[0].reviewId,91);
+ assert.equal(events[0].reviewId,'91');
  assert.equal(events[0].sourceSpecialistId,'NEEDS_DISCOVERY');
  assert.equal(events[0].targetSpecialistId,'QUALIFICATION');
 });
