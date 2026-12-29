@@ -35,7 +35,7 @@ test('late signed provider callback can resolve an ambiguous origination session
 
 test('dispatcher does not treat a malformed successful Twilio response as a confirmed origination',()=>{
  const route=fs.readFileSync(require.resolve('../routes/v5611-closer.js'),'utf8');
- assert.match(route,/Twilio returned success without a valid Call SID/);
+ assert.ok(route.includes("if(!/^CA[0-9a-f]{32}$/i.test(providerSid))"));
  assert.match(route,/markOriginationUnknown\(/);
  assert.match(route,/\\^CA\\[0-9a-f\\]\\{32\\}\\$/);
 });
