@@ -219,9 +219,9 @@ test('analysis runner records append-only journey lineage with distinct trust le
  const events=[];
  const runner=createSpecialistPlanAnalysisRunner({
   analysisRuntime:{async execute(){return {state:'draft_for_human_review',specialistId:'BUSINESS_DISCOVERY',
-   sourceRefs:['crm:lead:42'],executionEnabled:false,externalActionsAuthorized:false};}},
+   sourceRefs:['verified:authority:lead-record','verified:authority:public-evidence'],executionEnabled:false,externalActionsAuthorized:false};}},
   resolveSignedContext:async()=>({context:{lead_record:{},public_evidence:{}},
-   contextScope:{tenantId:12,subjectId:'customer-12'},sourceRefs:['signed:crm:lead:42','signed:crm:profile:42']}),
+   contextScope:{tenantId:12,subjectId:'customer-12'},sourceRefs:['resolver:untrusted:reference']}),
   journeyStore:{enabled:true,async append(event){events.push(event);return {status:'recorded'};}},
   journeyActor:{id:'owner-1',role:'owner'},
   resolveJourneyCustomerId:async({tenantId,subjectId})=>tenantId===12&&subjectId==='customer-12'?'crm-customer-12':null
@@ -232,8 +232,9 @@ test('analysis runner records append-only journey lineage with distinct trust le
  assert.deepEqual(events.map(event=>event.eventType),['plan_created','context_resolved','context_verified','analysis_completed']);
  assert.deepEqual(events.map(event=>event.trustLevel),['system_metadata','system_metadata','verified_context','unverified_model_draft']);
  assert.ok(events.every(event=>event.customerId==='crm-customer-12'&&event.correlationId===result.plan.correlationId));
- assert.deepEqual(events[2].sourceRefs,['signed:crm:lead:42','signed:crm:profile:42']);
- assert.deepEqual(events[3].sourceRefs,['crm:lead:42']);
+ assert.deepEqual(events[2].sourceRefs,['verified:authority:lead-record','verified:authority:public-evidence']);
+ assert.deepEqual(events[3].sourceRefs,['verified:authority:lead-record','verified:authority:public-evidence']);
+ assert.notDeepEqual(events[2].sourceRefs,['resolver:untrusted:reference']);
 });
 
 test('journey audit failure before analysis prevents provider execution',async()=>{
