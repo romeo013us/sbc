@@ -1,0 +1,95 @@
+'use strict';
+
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {createContextEvidenceAuthority}=require('../enterprise/sbc-ai-context-evidence-v1.cjs');
+const registry=require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
+const {createSpecialistAnalysisRuntime}=require('../enterprise/sbc-ai-specialist-analysis-runtime-v1.cjs');
+
+const now=()=>Date.parse('2026-12-29T12:00:00.000Z');
+const authority=createContextEvidenceAuthority({secret:'specialist-runtime-test-secret-at-least-32-bytes',now});
+const scope={tenantId:41,subjectId:'customer-41'};
+function signedContext(specialistId,overrides={}){
+ const agent=registry.getAgent(specialistId);
+ return Object.fromEntries(agent.inputs.map((key,index)=>[key,authority.issue({
+  ...scope,sourceRef:'crm:'+specialistId+':'+key,sourceType:'verified_test_fixture',
+  value:overrides[key]===undefined?{summary:'Verified fixture for '+key,recordId:'fixture-'+index}:overrides[key]
+ })]));
+}
+function responseFor(specialistId,overrides={}){
+ const agent=registry.getAgent(specialistId);
+ return JSON.stringify(Object.fromEntries(agent.outputs.map(key=>[key,overrides[key]===undefined?{summary:'Draft '+key,evidenceRefs:['fixture-evidence-1']}:overrides[key]])));
+}
+function setup({response,authority:contextAuthority=authority}={}){
+ const calls=[];
+ const executeRoutedTask=async input=>{
+  calls.push(input);
+  return {output:{text:response||responseFor(input.request.messages[0].content.match(/SPECIALIST_ID: ([A-Z_]+)/)?.[1]||'NEEDS_DISCOVERY')},usage:{actualCostUsd:0.001}};
+ };
+ const runtime=createSpecialistAnalysisRuntime({contextAuthority,executeRoutedTask,model:'gpt-6.1-terra'});
+ return {runtime,calls};
+}
+
+test('runs a registered specialist analysis with verified context and returns a review-only draft',async()=>{
+ const specialistId='NEEDS_DISCOVERY';
+ const {runtime,calls}=setup({response:responseFor(specialistId)});
+ const result=await runtime.execute({specialistId,context:signedContext(specialistId),contextScope:scope,idempotencyKey:'journey-41-discovery-1',correlationId:'journey-41',language:'en'});
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].taskType,'account_manager_conversation');
+ assert.equal(calls[0].idempotencyKey,'journey-41-discovery-1');
+ assert.match(calls[0].request.messages[0].content,/SPECIALIST_ID: NEEDS_DISCOVERY/);
+ assert.equal(result.specialistId,specialistId);
+ assert.equal(result.state,'draft_for_human_review');
+ assert.deepEqual(Object.keys(result.output),registry.getAgent(specialistId).outputs);
+ assert.equal(result.executionEnabled,false);
+ assert.equal(result.externalActionsAuthorized,false);
+ assert.deepEqual(result.sourceRefs,['crm:NEEDS_DISCOVERY:conversation_context','crm:NEEDS_DISCOVERY:business_profile']);
+});
+
+test('blocks missing signed context before provider execution',async()=>{
+ const specialistId='NEEDS_DISCOVERY';
+ const {runtime,calls}=setup();
+ const context=signedContext(specialistId);
+ delete context.conversation_context;
+ const result=await runtime.execute({specialistId,context,contextScope:scope,idempotencyKey:'missing-context'});
+ assert.equal(result.state,'needs_context');
+ assert.ok(result.missingInputs.includes('conversation_context'));
+ assert.equal(calls.length,0);
+});
+
+test('rejects forged, expired, or wrong-scope context before provider execution',async()=>{
+ const specialistId='NEEDS_DISCOVERY';
+ const {runtime,calls}=setup();
+ const forged=signedContext(specialistId);
+ forged.conversation_context={payload:{value:'forged'},signature:'not-a-signature'};
+ const result=await runtime.execute({specialistId,context:forged,contextScope:scope,idempotencyKey:'forged-context'});
+ assert.equal(result.state,'needs_context');
+ assert.ok(result.missingInputs.includes('conversation_context'));
+ assert.equal(calls.length,0);
+});
+
+test('rejects model output that omits a required specialist output',async()=>{
+ const specialistId='NEEDS_DISCOVERY';
+ const agent=registry.getAgent(specialistId);
+ const partial=JSON.stringify({[agent.outputs[0]]:{summary:'only one output'}});
+ const {runtime,calls}=setup({response:partial});
+ await assert.rejects(()=>runtime.execute({specialistId,context:signedContext(specialistId),contextScope:scope,idempotencyKey:'partial-output'}),error=>error.code==='SBC_SPECIALIST_OUTPUT_INVALID');
+ assert.equal(calls.length,1);
+});
+
+test('rejects non-JSON model output',async()=>{
+ const {runtime}=setup({response:'Here is a draft, not JSON.'});
+ await assert.rejects(()=>runtime.execute({specialistId:'NEEDS_DISCOVERY',context:signedContext('NEEDS_DISCOVERY'),contextScope:scope,idempotencyKey:'invalid-json'}),error=>error.code==='SBC_SPECIALIST_OUTPUT_INVALID');
+});
+
+test('does not permit external or restricted actions through the analysis runtime',async()=>{
+ const {runtime,calls}=setup();
+ await assert.rejects(()=>runtime.execute({specialistId:'FIRST_CONTACT',requestedAction:'outreach',context:signedContext('FIRST_CONTACT'),contextScope:scope,idempotencyKey:'outreach-attempt'}),error=>error.code==='SBC_SPECIALIST_ACTION_NOT_PERMITTED');
+ assert.equal(calls.length,0);
+});
+
+test('rejects unknown specialists and missing idempotency keys',async()=>{
+ const {runtime}=setup();
+ await assert.rejects(()=>runtime.execute({specialistId:'NOT_REGISTERED',context:{},contextScope:scope,idempotencyKey:'unknown'}),/Unknown specialist/);
+ await assert.rejects(()=>runtime.execute({specialistId:'NEEDS_DISCOVERY',context:signedContext('NEEDS_DISCOVERY'),contextScope:scope}),/idempotencyKey/);
+});
