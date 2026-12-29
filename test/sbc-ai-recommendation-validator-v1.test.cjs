@@ -30,7 +30,7 @@ test('Starter card-inclusion conflict downgrades only the affected offer to manu
  assert.equal(result.status,'manual_review');
  assert.equal(result.options[0].offerId,'starter');
  assert.ok(result.missingInformation.some(value=>value.includes('card inclusion is unresolved')));
- assert.ok(result.risks.some(value=>value.includes('Do not promise printed business cards')));
+ assert.ok(result.risks.some(value=>value.includes('Do not promise or include printed business cards in Starter')));
  assert.equal(result.knowledgeConflicts[0].claimKey,'sbc-starter-card-inclusion');
 });
 
