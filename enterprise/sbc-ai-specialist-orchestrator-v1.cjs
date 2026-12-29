@@ -34,9 +34,29 @@ function buildSpecialistPlan({taskType,specialistIds,availableInputs=[],availabl
  });
 }
 
-function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContext}={}){
+function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContext,journeyStore,journeyActor}={}){
  if(!analysisRuntime||typeof analysisRuntime.execute!=='function')throw new TypeError('A guarded specialist analysis runtime is required');
  if(typeof resolveSignedContext!=='function')throw new TypeError('A trusted server-side signed-context resolver is required');
+ if(journeyStore&&(!journeyStore.enabled||typeof journeyStore.append!=='function'||!journeyActor||journeyActor.role!=='owner'||!String(journeyActor.id||'').trim())){
+  throw new TypeError('Journey recording requires an enabled store and identified owner actor');
+ }
+ async function recordJourney({tenantId,subjectId,correlationId,baseKey,eventType,specialistId,sourceRefs=[],missingInputs=[]}){
+  if(!journeyStore)return;
+  const keyHash=crypto.createHash('sha256').update(baseKey).digest('hex').slice(0,48);
+  const suffix=specialistId?':'+specialistId:'';
+  await journeyStore.append({
+   tenantId,customerId:subjectId,correlationId,
+   idempotencyKey:'journey:'+keyHash+':'+eventType+suffix,
+   actor:journeyActor,eventType,specialistId:specialistId||undefined,
+   trustLevel:({
+    plan_created:'system_metadata',context_resolved:'system_metadata',
+    context_verified:'verified_context',context_missing:'system_metadata',
+    analysis_completed:'unverified_model_draft',analysis_failed:'system_metadata'
+   })[eventType],
+   sourceRefs:Array.isArray(sourceRefs)?sourceRefs:[],
+   missingInputs:Array.isArray(missingInputs)?missingInputs:[]
+  });
+ }
  async function analyze(input={}){
   const tenantId=input.tenantId,subjectId=typeof input.subjectId==='string'?input.subjectId.trim():'';
   if(!Number.isSafeInteger(tenantId)||tenantId<1||!subjectId)throw new TypeError('A valid tenantId and subjectId are required');
@@ -48,6 +68,7 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
    taskType:input.taskType,specialistIds:input.specialistIds,customerControl:input.customerControl===undefined?'normal':input.customerControl,
    correlationId:requestedCorrelation
   });
+  await recordJourney({tenantId,subjectId,correlationId:initialPlan.correlationId,baseKey,eventType:'plan_created'});
   if(initialPlan.state==='blocked'){
    return Object.freeze({version:VERSION,plan:initialPlan,state:'blocked',
     results:Object.freeze(initialPlan.steps.map(step=>Object.freeze({specialistId:step.specialistId,state:'blocked_by_customer_control',executionEnabled:false,externalActionsAuthorized:false}))),
@@ -63,14 +84,20 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
        !scope||scope.tenantId!==tenantId||scope.subjectId!==subjectId){
      resolvedById[step.specialistId]={state:'context_unavailable',reason:'context_scope_mismatch'};
      availableInputsBySpecialist[step.specialistId]=[];
+     await recordJourney({tenantId,subjectId,correlationId:initialPlan.correlationId,baseKey,eventType:'context_missing',specialistId:step.specialistId});
      continue;
     }
     resolvedById[step.specialistId]={state:'resolved',context,contextScope:scope,
-     approvedDraftReviewId:typeof resolved.approvedDraftReviewId==='string'?resolved.approvedDraftReviewId:null};
+     approvedDraftReviewId:typeof resolved.approvedDraftReviewId==='string'?resolved.approvedDraftReviewId:null,
+     sourceRefs:Array.isArray(resolved.sourceRefs)?resolved.sourceRefs:[]};
     availableInputsBySpecialist[step.specialistId]=Object.keys(context);
-   }catch{
+    await recordJourney({tenantId,subjectId,correlationId:initialPlan.correlationId,baseKey,eventType:'context_resolved',
+     specialistId:step.specialistId,sourceRefs:resolvedById[step.specialistId].sourceRefs});
+   }catch(error){
+    if(journeyStore&&error?.code==='REVIEW_ACCESS_DENIED')throw error;
     resolvedById[step.specialistId]={state:'context_unavailable',reason:'context_resolution_failed'};
     availableInputsBySpecialist[step.specialistId]=[];
+    await recordJourney({tenantId,subjectId,correlationId:initialPlan.correlationId,baseKey,eventType:'context_missing',specialistId:step.specialistId});
    }
   }
   const plan=buildSpecialistPlan({
@@ -85,30 +112,48 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
     continue;
    }
    if(step.state!=='ready_for_review'){
+    await recordJourney({tenantId,subjectId,correlationId:plan.correlationId,baseKey,eventType:'context_missing',
+     specialistId:step.specialistId,sourceRefs:resolved.sourceRefs,missingInputs:step.missingInputs});
     results.push(Object.freeze({specialistId:step.specialistId,state:'needs_context',missingInputs:step.missingInputs}));
     continue;
    }
+   let analysis;
    try{
-    const analysis=await analysisRuntime.execute({
+    analysis=await analysisRuntime.execute({
      specialistId:step.specialistId,context:resolved.context,contextScope:resolved.contextScope,
      idempotencyKey:baseKey+':'+step.specialistId,correlationId:plan.correlationId,
      language:input.language,now:input.now,
      ...(resolved.approvedDraftReviewId?{approvedDraftReviewId:resolved.approvedDraftReviewId}:{})
     });
-    if(!analysis||!['draft_for_human_review','needs_context'].includes(analysis.state)||
-       analysis.executionEnabled!==false||analysis.externalActionsAuthorized!==false){
-     results.push(Object.freeze({specialistId:step.specialistId,state:'analysis_failed',
-      errorCode:'SPECIALIST_RUNTIME_RESULT_INVALID',executionEnabled:false,externalActionsAuthorized:false}));
-     continue;
-    }
-    results.push(Object.freeze({specialistId:step.specialistId,state:analysis.state,
-     missingInputs:analysis.missingInputs||Object.freeze([]),analysis,
-     executionEnabled:false,externalActionsAuthorized:false}));
    }catch(error){
+    await recordJourney({tenantId,subjectId,correlationId:plan.correlationId,baseKey,eventType:'analysis_failed',
+     specialistId:step.specialistId,sourceRefs:resolved.sourceRefs});
     results.push(Object.freeze({specialistId:step.specialistId,state:'analysis_failed',
      errorCode:typeof error?.code==='string'?error.code:'SPECIALIST_ANALYSIS_FAILED',
      executionEnabled:false,externalActionsAuthorized:false}));
+    continue;
    }
+   if(!analysis||!['draft_for_human_review','needs_context'].includes(analysis.state)||
+      analysis.executionEnabled!==false||analysis.externalActionsAuthorized!==false){
+    await recordJourney({tenantId,subjectId,correlationId:plan.correlationId,baseKey,eventType:'analysis_failed',
+     specialistId:step.specialistId,sourceRefs:resolved.sourceRefs});
+    results.push(Object.freeze({specialistId:step.specialistId,state:'analysis_failed',
+     errorCode:'SPECIALIST_RUNTIME_RESULT_INVALID',executionEnabled:false,externalActionsAuthorized:false});
+    continue;
+   }
+   if(analysis.state==='draft_for_human_review'){
+    const sourceRefs=Array.isArray(analysis.sourceRefs)?analysis.sourceRefs:resolved.sourceRefs;
+    await recordJourney({tenantId,subjectId,correlationId:plan.correlationId,baseKey,eventType:'context_verified',
+     specialistId:step.specialistId,sourceRefs});
+    await recordJourney({tenantId,subjectId,correlationId:plan.correlationId,baseKey,eventType:'analysis_completed',
+     specialistId:step.specialistId,sourceRefs});
+   }else{
+    await recordJourney({tenantId,subjectId,correlationId:plan.correlationId,baseKey,eventType:'context_missing',
+     specialistId:step.specialistId,sourceRefs:resolved.sourceRefs,missingInputs:analysis.missingInputs||[]});
+   }
+   results.push(Object.freeze({specialistId:step.specialistId,state:analysis.state,
+    missingInputs:analysis.missingInputs||Object.freeze([]),analysis,
+    executionEnabled:false,externalActionsAuthorized:false}));
   }
   const completed=results.filter(result=>result.state==='draft_for_human_review').length;
   const blocked=results.filter(result=>result.state==='blocked_by_customer_control').length;
@@ -120,6 +165,5 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
  }
  return Object.freeze({version:VERSION,enabled:true,analyze});
 }
-
 function getTaskRoutes(){return Object.freeze(Object.fromEntries(Object.entries(TASK_ROUTES).map(([k,v])=>[k,Object.freeze([...v])])));}
 module.exports=Object.freeze({VERSION,TASK_ROUTES,getTaskRoutes,buildSpecialistPlan,createSpecialistPlanAnalysisRunner});
