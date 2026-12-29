@@ -23,7 +23,7 @@ test('session registry creates an idempotent pending record before Twilio origin
  assert.match(f.calls[0].sql,/INSERT INTO sbc_ai_voice_call_sessions/);
  assert.match(f.calls[0].sql,/ON DUPLICATE KEY/);
  assert.equal(f.calls[0].args[0],'session-1');
- assert.match(f.calls[1].sql,/WHERE tenant_id=\\? AND idempotency_key=\\?/);
+ assert.match(f.calls[1].sql,/WHERE tenant_id=\? AND idempotency_key=\?/);
  assert.equal(out.status,'CANCEL_REQUESTED');
 });
 
@@ -36,7 +36,7 @@ test('provider completion update requires tenant and provider SID together',asyn
  const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
  const out=await r.markEnded({tenantId:9,twilioCallSid:'CA123',status:'COMPLETED'});
  assert.equal(out.updated,true);
- assert.match(f.calls[0].sql,/WHERE tenant_id=\\? AND twilio_call_sid=\\?/);
+ assert.match(f.calls[0].sql,/WHERE tenant_id=\? AND twilio_call_sid=\?/);
  assert.deepEqual(f.calls[0].args,['COMPLETED',9,'CA123']);
 });
 test('session registry attaches provider SID without clearing an earlier cancellation request',async()=>{
