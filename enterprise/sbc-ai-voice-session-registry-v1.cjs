@@ -203,6 +203,18 @@ function createSessionRegistry({pool}={}){
         return {updated:false,terminal,alreadyFinal};
       } finally {conn.release?.();}
     },
+    async attachRealtimeSession({id,tenantId,twilioCallSid,realtimeSessionId}={}) {
+      const t=tenant(tenantId),sessionId=required(id,'SESSION_ID'),sid=required(twilioCallSid,'TWILIO_CALL_SID'),realtimeId=required(realtimeSessionId,'REALTIME_SESSION_ID'),conn=await connection();
+      try {
+        const [result]=await conn.execute(
+          `UPDATE sbc_ai_voice_call_sessions SET realtime_session_id=?,updated_at=UTC_TIMESTAMP(6)
+           WHERE id=? AND tenant_id=? AND twilio_call_sid=? AND status IN ('INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS')
+             AND (realtime_session_id IS NULL OR realtime_session_id=?)`,
+          [realtimeId,sessionId,t,sid,realtimeId]
+        );
+        return {updated:Number(result?.affectedRows||0)===1};
+      } finally {conn.release?.();}
+    },
     async markEnded({tenantId,twilioCallSid,status='COMPLETED'}={}){
       const t=tenant(tenantId),sid=required(twilioCallSid,'TWILIO_CALL_SID'),state=String(status).toUpperCase();
       const conn=await connection();
