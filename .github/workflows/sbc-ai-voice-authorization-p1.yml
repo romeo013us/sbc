@@ -20,6 +20,7 @@ on:
       - 'test/sbc-ai-voice-consent-v1.test.cjs'
       - 'test/sbc-ai-voice-session-registry-v1.test.cjs'
       - 'test/sbc-ai-voice-cancellation-worker-v1.test.cjs'
+      - 'test/sbc-ai-voice-session-mysql-concurrency.test.cjs'
       - 'test/sbc-voice-dial-policy-compat.test.cjs'
       - 'package.json'
       - 'package-lock.json'
@@ -69,6 +70,8 @@ jobs:
         run: npm run test:ai-voice-authorization
       - name: Run durable session registry tests
         run: npm run test:ai-voice-session-registry
+      - name: Run MySQL multi-worker cancellation lease acceptance
+        run: npm run test:ai-voice-session-mysql
       - name: Run existing human-call route regression
         run: node --test test/sbc-call-command-live-v3-routes.test.cjs
       - name: Syntax-check changed server modules
