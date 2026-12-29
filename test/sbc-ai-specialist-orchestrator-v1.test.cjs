@@ -257,3 +257,20 @@ test('journey-enabled orchestration requires a trusted subject-to-CRM customer r
   journeyStore:{enabled:true,async append(){}},journeyActor:{id:'owner-1',role:'owner'}
  }),/trusted subject-to-CRM customer resolver/);
 });
+
+
+test('journey recording fails closed when the server cannot resolve the CRM customer',async()=>{
+ let runtimeCalls=0,events=0;
+ const runner=createSpecialistPlanAnalysisRunner({
+  analysisRuntime:{async execute(){runtimeCalls++;return {state:'draft_for_human_review',executionEnabled:false,externalActionsAuthorized:false};}},
+  resolveSignedContext:async()=>({context:{lead_record:{},public_evidence:{}},contextScope:{tenantId:12,subjectId:'customer-12'}}),
+  journeyStore:{enabled:true,async append(){events++;}},
+  journeyActor:{id:'owner-1',role:'owner'},
+  resolveJourneyCustomerId:async()=>null
+ });
+ await assert.rejects(()=>runner.analyze({taskType:'prospect_research',specialistIds:['BUSINESS_DISCOVERY'],
+  tenantId:12,subjectId:'customer-12',idempotencyKey:'journey-missing-crm-map'}),
+  error=>error.code==='SPECIALIST_JOURNEY_CUSTOMER_SCOPE_UNVERIFIED');
+ assert.equal(runtimeCalls,0);
+ assert.equal(events,0);
+});
