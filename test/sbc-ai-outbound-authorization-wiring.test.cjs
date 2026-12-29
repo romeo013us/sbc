@@ -100,3 +100,16 @@ test('Twilio signature validation rejects malformed signature lengths without th
  const source=read('routes/v5611-closer.js');
  assert.ok(source.includes('expectedBytes.length===providedBytes.length&&crypto.timingSafeEqual(expectedBytes,providedBytes)'));
 });
+
+test('AI voice consent revocation enqueues tenant-and-phone scoped cancellation work',()=>{
+ const source=read('server.js');
+ const start=source.indexOf("app.post('/api/money-machine-2/consent'");
+ const end=source.indexOf("const SBC_PRIVATE_PREVIEW_EDGE",start);
+ const route=source.slice(start,end);
+ const record=route.indexOf("require('./enterprise/sbc-ai-voice-consent-v1.cjs').record(");
+ const revoke=route.indexOf('requestCancellation(');
+ assert.ok(record>=0,'AI voice consent must be recorded first');
+ assert.ok(revoke>record,'revocation must enqueue cancellation only after the durable ledger event');
+ assert.match(route,/b\.aiVoiceConsent===false/,'only an explicit revoke should enqueue cancellation');
+ assert.match(route,/tenantId,phone:consentEvent\.phone/,'cancellation must use the normalized ledger phone and authenticated tenant');
+});
