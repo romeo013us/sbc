@@ -1,6 +1,10 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
+// The handoff test requires cryptographically signed context evidence. Supply a
+// deterministic test-only key before loading the runtime (which initializes
+// its evidence authority at module load); never weaken production fail-closed behavior.
+process.env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET ||= 'sbc-test-only-context-evidence-secret-32-bytes-minimum';
 const runtime=require('../enterprise/sbc-ai-account-manager-runtime-v1.cjs');
 
 test('creates a bilingual customer turn using customer language and conversation context',()=>{
