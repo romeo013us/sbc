@@ -1,6 +1,33 @@
 name: SBC AI Voice Authorization P1
 
 on:
+  push:
+    branches:
+      - fix/ai-voice-authorization-p1-rebased
+    paths:
+      - 'enterprise/sbc-ai-voice-consent-v1.cjs'
+      - 'enterprise/sbc-ai-voice-session-registry-v1.cjs'
+      - 'enterprise/sbc-ai-voice-cancellation-worker-v1.cjs'
+      - 'migrations/20261228_002_sbc_ai_voice_call_sessions.sql'
+      - 'enterprise/sbc-ai-sales-voice-v5611.js'
+      - 'enterprise/sbc-revenue-closer-v5611.js'
+      - 'enterprise/sbc-voice-dial-policy.cjs'
+      - 'migrations/20261228_001_sbc_ai_voice_consent_ledger.sql'
+      - 'routes/v5611-closer.js'
+      - 'server.js'
+      - 'test/sbc-call-command-live-v3-routes.test.cjs'
+      - 'test/sbc-ai-outbound-authorization-wiring.test.cjs'
+      - 'test/sbc-ai-voice-consent-v1.test.cjs'
+      - 'test/sbc-ai-voice-session-registry-v1.test.cjs'
+      - 'test/sbc-ai-voice-cancellation-worker-v1.test.cjs'
+      - 'test/sbc-ai-voice-session-mysql-concurrency.test.cjs'
+      - 'test/sbc-ai-voice-origination-recovery.test.cjs'
+      - 'test/sbc-ai-voice-realtime-lifecycle-wiring.test.cjs'
+      - 'test/sbc-ai-voice-lifecycle-e2e-mysql.test.cjs'
+      - 'test/sbc-voice-dial-policy-compat.test.cjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/sbc-ai-voice-authorization-p1.yml'
   pull_request:
     branches:
       - a-sbc-master
