@@ -151,7 +151,7 @@ test('oversized specialist drafts are rejected before the Human Review Center wr
  await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview({
   reviewStore:store,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},
   idempotencyKey:'specialist:journey-9:large',sourceRef:'crm:discovery:9',taskType:'first_conversation',
-  sourceResult,contextScope:{tenantId:7,subjectId:'crm-subject-9'},targetSpecialistId:'QUALIFICATION',correlationId:'journey-9'
+  sourceResult,contextScope:{tenantId:7,subjectId:'crm-subject-9'},targetSpecialistId:'QUALIFICATION',correlationId:'journey-9',resolveCustomerId:async ({tenantId,subjectId})=>tenantId===7&&subjectId==='crm-subject-9'?'crm-customer-9':null
  }),error=>error.code==='SBC_SPECIALIST_HANDOFF_TOO_LARGE');
  assert.equal(store.submissions.length,0);
 });
@@ -165,7 +165,7 @@ test('specialist review source reference must be one of the draft provenance ref
  await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview({
   reviewStore:store,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},
   idempotencyKey:'specialist:journey-9:wrong-source',sourceRef:'crm:other-record:9',taskType:'first_conversation',
-  sourceResult,contextScope:{tenantId:7,subjectId:'crm-subject-9'},targetSpecialistId:'QUALIFICATION',correlationId:'journey-9'
+  sourceResult,contextScope:{tenantId:7,subjectId:'crm-subject-9'},targetSpecialistId:'QUALIFICATION',correlationId:'journey-9',resolveCustomerId:async ({tenantId,subjectId})=>tenantId===7&&subjectId==='crm-subject-9'?'crm-customer-9':null
  }),error=>error.code==='REVIEW_SOURCE_REF_MISMATCH');
  assert.equal(store.submissions.length,0);
 });
