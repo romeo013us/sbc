@@ -49,3 +49,10 @@ test('creates a correlation ID when callers omit one and preserves supplied IDs'
  const supplied=buildSpecialistPlan({taskType:'first_contact',correlationId:'customer-journey-77'});
  assert.equal(supplied.correlationId,'customer-journey-77');
 });
+
+test('accepts first_conversation as the Account Manager alias for first_contact',()=>{
+ const plan=buildSpecialistPlan({taskType:'first_conversation'});
+ assert.deepEqual(plan.steps.map(step=>step.specialistId),getTaskRoutes().first_contact);
+ assert.equal(plan.taskType,'first_conversation');
+ assert.equal(plan.executionEnabled,false);
+});

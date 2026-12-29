@@ -14,7 +14,8 @@ const BLOCKING_CONTROLS=new Set(['suppress_outreach','wrong_party_stop','human_h
 function uniqueStrings(values){return [...new Set((Array.isArray(values)?values:[]).filter(v=>typeof v==='string').map(v=>v.trim()).filter(Boolean))];}
 function buildSpecialistPlan({taskType,specialistIds,availableInputs=[],customerControl='normal',correlationId}={}){
  if(!['normal','suppress_outreach','wrong_party_stop','human_handoff','hold_for_consent'].includes(customerControl))throw new TypeError('customerControl is invalid');
- const requested=uniqueStrings(specialistIds||TASK_ROUTES[taskType]);
+ const routeTaskType=taskType==='first_conversation'?'first_contact':taskType;
+ const requested=uniqueStrings(specialistIds||TASK_ROUTES[routeTaskType]);
  if(!requested.length)throw new TypeError('A known taskType or specialistIds list is required');
  const agents=requested.map(id=>{const agent=registry.getAgent(id);if(!agent)throw new Error('Unknown specialist: '+id);return agent;}).sort((a,b)=>a.stage-b.stage);
  const inputs=new Set(uniqueStrings(availableInputs));
