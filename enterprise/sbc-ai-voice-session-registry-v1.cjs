@@ -56,8 +56,8 @@ function createSessionRegistry({pool}={}){
       try{
         const [result]=await conn.execute(
           `UPDATE sbc_ai_voice_call_sessions
-           SET twilio_call_sid=?,status=IF(cancellation_requested=1,'CANCEL_REQUESTED','INITIATED'),updated_at=UTC_TIMESTAMP(6)
-           WHERE id=? AND tenant_id=? AND status IN ('PENDING','CANCEL_REQUESTED') AND (twilio_call_sid IS NULL OR twilio_call_sid=?)`,
+           SET twilio_call_sid=?,status=IF(cancellation_requested=1,'CANCEL_REQUESTED',IF(status='PENDING','INITIATED',status)),updated_at=UTC_TIMESTAMP(6)
+           WHERE id=? AND tenant_id=? AND status IN ('PENDING','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS') AND (twilio_call_sid IS NULL OR twilio_call_sid=?)`,
           [sid,id,tenantId,sid]
         );
         const attached=Number(result?.affectedRows||0)===1;
