@@ -139,4 +139,43 @@ async function queueSpecialistDraftForHumanReview({
  });
 }
 
-module.exports=Object.freeze({VERSION,flattenMissing,queueAutomationEventForHumanReview,queuePendingAutomationBatchForHumanReview,queueValidatedRecommendationForHumanReview,queueSpecialistDraftForHumanReview});
+
+async function getApprovedSpecialistDraftForNextSpecialist({
+ reviewStore,tenantId,customerId,actor,reviewId,targetSpecialistId,correlationId,resolveCustomerId
+}={}){
+ if(!reviewStore||typeof reviewStore.getApprovedSpecialistDraft!=='function'||reviewStore.enabled!==true)
+  throw fail('REVIEW_BRIDGE_DISABLED','An enabled Human Review Center readback store is required');
+ const verifiedCustomerId=typeof customerId==='string'?customerId.trim():'';
+ if(!verifiedCustomerId||!Number.isSafeInteger(tenantId)||tenantId<1)
+  throw fail('REVIEW_SCOPE_REQUIRED','A server-derived tenant and verified CRM customer ID are required');
+ if(typeof resolveCustomerId!=='function')throw fail('REVIEW_CUSTOMER_RESOLVER_REQUIRED','A server-side subject-to-CRM customer resolver is required');
+ const item=await reviewStore.getApprovedSpecialistDraft({tenantId,customerId:verifiedCustomerId,actor,reviewId});
+ if(item.status!=='approved'||Number(item.tenantId)!==tenantId||String(item.customerId)!==verifiedCustomerId)
+  throw fail('REVIEW_APPROVED_DRAFT_SCOPE_MISMATCH','The approved review must match the requested tenant and customer.');
+ const handoff=item.proposedPlan?.specialistHandoff;
+ if(!handoff||handoff.trustLevel!=='unverified_model_draft'||handoff.signedContextEvidence!==false||
+    handoff.contextEvidenceEnvelope!==null||handoff.executionEnabled!==false||handoff.externalActionsAuthorized!==false||
+    handoff.requiresHumanReview!==true)
+  throw fail('REVIEW_SPECIALIST_DRAFT_INVALID','The approved record is not a safe unverified specialist handoff.');
+ if(handoff.tenantId!==tenantId)throw fail('REVIEW_SPECIALIST_DRAFT_SCOPE_MISMATCH','The specialist handoff tenant does not match the approved review.');
+ if(handoff.targetSpecialistId!==targetSpecialistId)throw fail('REVIEW_SPECIALIST_TARGET_MISMATCH','The approved draft was prepared for a different downstream specialist.');
+ const correlation=typeof correlationId==='string'?correlationId.trim():'';
+ if(!correlation||handoff.correlationId!==correlation)throw fail('REVIEW_SPECIALIST_CORRELATION_MISMATCH','The approved draft belongs to a different customer journey.');
+ let resolvedCustomerId;
+ try{resolvedCustomerId=await resolveCustomerId({tenantId:handoff.tenantId,subjectId:handoff.subjectId});}
+ catch{throw fail('REVIEW_CUSTOMER_SCOPE_UNVERIFIED','The server-side CRM customer mapping could not be verified.');}
+ if(typeof resolvedCustomerId!=='string'||resolvedCustomerId.trim()!==verifiedCustomerId)
+  throw fail('REVIEW_CUSTOMER_SCOPE_MISMATCH','The approved specialist subject does not map to this CRM customer.');
+ if(!Array.isArray(handoff.availableTargetInputs)||!handoff.targetInputDrafts||typeof handoff.targetInputDrafts!=='object'||
+    handoff.availableTargetInputs.some(key=>!Object.prototype.hasOwnProperty.call(handoff.targetInputDrafts,key)))
+  throw fail('REVIEW_SPECIALIST_DRAFT_INVALID','The approved specialist input mapping is incomplete.');
+ return Object.freeze({status:'approved_draft_available',reviewId:String(item.id),tenantId,customerId:verifiedCustomerId,
+  subjectId:handoff.subjectId,correlationId:correlation,sourceSpecialistId:handoff.sourceSpecialistId,
+  targetSpecialistId:handoff.targetSpecialistId,draftInputs:handoff.targetInputDrafts,
+  availableTargetInputs:handoff.availableTargetInputs,missingTargetInputs:handoff.missingTargetInputs,
+  sourceRefs:handoff.sourceRefs,trustLevel:'unverified_model_draft',humanApproved:true,
+  requiresOriginalSignedContext:true,executionEnabled:false,externalActionsAuthorized:false,
+  customerContactAuthorized:false,checkoutAuthorized:false,paymentAuthorized:false,fulfillmentReleaseAuthorized:false});
+}
+
+module.exports=Object.freeze({VERSION,flattenMissing,queueAutomationEventForHumanReview,queuePendingAutomationBatchForHumanReview,queueValidatedRecommendationForHumanReview,queueSpecialistDraftForHumanReview,getApprovedSpecialistDraftForNextSpecialist});
