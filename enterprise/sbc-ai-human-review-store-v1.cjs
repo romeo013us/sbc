@@ -111,7 +111,7 @@ function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,au
  async function getApprovedSpecialistDraft(input={}){
   const scope=await access(input,'read_approved_specialist');
   const reviewId=clean(String(input.reviewId??''),32);
-  if(!/^\\d+$/.test(reviewId))throw fail('REVIEW_ID_INVALID','A valid review ID is required');
+  if(!/^\d+$/.test(reviewId))throw fail('REVIEW_ID_INVALID','A valid review ID is required');
   const [rows]=await pool.execute("SELECT id,tenant_id AS tenantId,customer_id AS customerId,status,task_type AS taskType,source_ref AS sourceRef,title,recommendation,rationale,risk,missing_information AS missingInformation,evidence,proposed_plan AS proposedPlan,created_at AS createdAt,expires_at AS expiresAt,decided_at AS decidedAt,decision_note AS decisionNote FROM sbc_ai_human_reviews WHERE id=? AND tenant_id=? AND customer_id=? AND status='approved' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP(3)) LIMIT 1",[reviewId,scope.tenantId,scope.customerId]);
   const row=rows?.[0];
   if(!row)throw fail('REVIEW_APPROVED_DRAFT_NOT_FOUND','No unexpired approved review exists in this exact tenant and customer scope.');
