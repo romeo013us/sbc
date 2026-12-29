@@ -164,6 +164,37 @@ function createSessionRegistry({pool}={}){
         return {updated:Number(result?.affectedRows||0)===1};
       }finally{conn.release?.();}
     },
+    async reconcileProviderStatus({id,tenantId,twilioCallSid,status}={}) {
+      const t=tenant(tenantId),sessionId=required(id,'SESSION_ID'),sid=required(twilioCallSid,'TWILIO_CALL_SID');
+      const state=String(status||'').trim().toLowerCase();
+      const allowed=new Set(['initiated','ringing','answered','in-progress','completed','busy','failed','no-answer','canceled','cancelled']);
+      if(!allowed.has(state))throw new Error('UNSUPPORTED_TWILIO_CALL_STATUS');
+      const activeState=state==='answered'?'in-progress':state;
+      const terminal=['completed','busy','failed','no-answer','canceled','cancelled'].includes(activeState);
+      const conn=await connection();
+      try {
+        const [result]=await conn.execute(
+          `UPDATE sbc_ai_voice_call_sessions
+           SET status=CASE
+             WHEN ? IN ('completed','busy','failed','no-answer','canceled','cancelled') THEN IF(cancellation_requested=1,'CANCELLED','ENDED')
+             WHEN cancellation_requested=1 THEN 'CANCEL_REQUESTED'
+             WHEN ?='initiated' THEN 'INITIATED'
+             WHEN ?='ringing' THEN 'RINGING'
+             WHEN ?='in-progress' THEN 'IN_PROGRESS'
+             ELSE status END,
+             provider_status=?,started_at=IF(?='in-progress',COALESCE(started_at,UTC_TIMESTAMP(6)),started_at),
+             ended_at=IF(? IN ('completed','busy','failed','no-answer','canceled','cancelled'),COALESCE(ended_at,UTC_TIMESTAMP(6)),ended_at),
+             cancelled_at=IF(? IN ('completed','busy','failed','no-answer','canceled','cancelled') AND cancellation_requested=1,COALESCE(cancelled_at,UTC_TIMESTAMP(6)),cancelled_at),
+             lease_owner=IF(? IN ('completed','busy','failed','no-answer','canceled','cancelled'),NULL,lease_owner),
+             lease_token=IF(? IN ('completed','busy','failed','no-answer','canceled','cancelled'),NULL,lease_token),
+             lease_until=IF(? IN ('completed','busy','failed','no-answer','canceled','cancelled'),NULL,lease_until),
+             updated_at=UTC_TIMESTAMP(6)
+           WHERE id=? AND tenant_id=? AND twilio_call_sid=? AND status NOT IN ('FAILED','CANCELLED','ENDED')`,
+          [activeState,activeState,activeState,activeState,activeState,activeState,activeState,activeState,activeState,activeState,activeState,sessionId,t,sid]
+        );
+        return {updated:Number(result?.affectedRows||0)===1,terminal};
+      } finally {conn.release?.();}
+    },
     async markEnded({tenantId,twilioCallSid,status='COMPLETED'}={}){
       const t=tenant(tenantId),sid=required(twilioCallSid,'TWILIO_CALL_SID'),state=String(status).toUpperCase();
       const conn=await connection();
