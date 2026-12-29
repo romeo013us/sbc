@@ -333,7 +333,9 @@ test('default knowledge map retrieves all available SBC and vendor domains for t
   'vendor-godaddy-hosting','vendor-godaddy-wordpress','vendor-vistaprint-print']);
  assert.deepEqual(result.unavailableKnowledgeDomains,[]);
  assert.equal(result.knowledgeEvidence.some(fact=>fact.claimKey==='sbc-starter-card-inclusion'),false);
- assert.ok(result.knowledgeConflicts.some(conflict=>conflict.claimKey==='sbc-starter-card-inclusion'));
+ const starterConflict=result.knowledgeConflicts.find(conflict=>conflict.claimKey==='sbc-starter-card-inclusion');
+ assert.ok(starterConflict);
+ assert.equal(starterConflict.factIds.length,2);
 });
 
 test('multi-domain mappings retrieve each available domain and report partial domain gaps',async()=>{
