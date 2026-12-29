@@ -29,3 +29,10 @@ test('Twilio media socket errors trigger full lifecycle cleanup',()=>{
   assert.match(source,/socket\\.on\\('error',\\s*\\(error\\)\\s*=>\\s*\\{[\\s\\S]*?finish\\('TWILIO_SOCKET_ERROR'\\)/,
     'a Twilio socket error must close both peers and remove local session state');
 });
+
+test('OpenAI Realtime protocol error events trigger full lifecycle cleanup',()=>{
+  const handler=source.match(/if\\(e\\.type==='error'\\)\\{([\\s\\S]*?)\\}\\n    \\}\\);/);
+  assert.ok(handler,'Realtime protocol error event handler must exist');
+  assert.match(handler[1],/finish\\('AI_PROTOCOL_ERROR'\\)/,
+    'a provider protocol error must close both peers and remove local session state');
+});
