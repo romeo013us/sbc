@@ -11,6 +11,15 @@ function freezeTree(value){
  }
  return value;
 }
+function hasDraftContent(value){
+ if(value===null||value===undefined)return false;
+ if(typeof value==='string')return value.trim().length>0;
+ if(typeof value==='number')return Number.isFinite(value);
+ if(typeof value==='boolean')return true;
+ if(Array.isArray(value))return value.some(hasDraftContent);
+ if(typeof value==='object')return Object.values(value).some(hasDraftContent);
+ return false;
+}
 function createSpecialistDraftHandoff({sourceResult,targetSpecialistId,contextScope,correlationId}={}){
  const source=registry.getAgent(sourceResult?.specialistId);
  const target=registry.getAgent(targetSpecialistId);
@@ -33,7 +42,7 @@ function createSpecialistDraftHandoff({sourceResult,targetSpecialistId,contextSc
  }
  const expected=new Set(source.outputs),actual=Object.keys(sourceResult.output);
  if(actual.length!==expected.size||actual.some(key=>!expected.has(key))||
-    source.outputs.some(key=>sourceResult.output[key]===undefined||sourceResult.output[key]===null)){
+    source.outputs.some(key=>!hasDraftContent(sourceResult.output[key]))){
   throw fail('SBC_SPECIALIST_HANDOFF_SOURCE_INVALID','The source draft must contain exactly the source specialist declared outputs.');
  }
  let output;
