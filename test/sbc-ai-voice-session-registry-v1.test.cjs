@@ -83,12 +83,19 @@ test('revocation marks pending and active sessions for cancellation by tenant an
  assert.match(f.calls[0].sql,/phone=\?/);
 });
 
+test('revocation moves every active lifecycle state into the worker-claimable cancellation state',async()=>{
+ const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
+ await r.requestCancellation({tenantId:9,phone:'+13055550123',reason:'CONSENT_REVOKED'});
+ assert.match(f.calls[0].sql,/status='CANCEL_REQUESTED'/);
+ assert.doesNotMatch(f.calls[0].sql,/IF\(status=/);
+});
 test('cancellation worker claims work with a bounded lease and retry counter',async()=>{
  const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
  const rows=await r.claimCancellationBatch({workerId:'worker-1',limit:5,leaseSeconds:30});
  assert.equal(rows.length,1);
  assert.equal(f.calls[0].kind,'begin');
  assert.match(f.calls[1].sql,/FOR UPDATE SKIP LOCKED/);
+ assert.match(f.calls[1].sql,/twilio_call_sid IS NOT NULL/);
  assert.match(f.calls[1].sql,/attempt_count=attempt_count\+1/);
  assert.match(f.calls[2].sql,/lease_token/);
 });
