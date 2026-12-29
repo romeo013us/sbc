@@ -223,14 +223,15 @@ test('analysis runner records append-only journey lineage with distinct trust le
   resolveSignedContext:async()=>({context:{lead_record:{},public_evidence:{}},
    contextScope:{tenantId:12,subjectId:'customer-12'}}),
   journeyStore:{enabled:true,async append(event){events.push(event);return {status:'recorded'};}},
-  journeyActor:{id:'owner-1',role:'owner'}
+  journeyActor:{id:'owner-1',role:'owner'},
+  resolveJourneyCustomerId:async({tenantId,subjectId})=>tenantId===12&&subjectId==='customer-12'?'crm-customer-12':null
  });
  const result=await runner.analyze({taskType:'prospect_research',specialistIds:['BUSINESS_DISCOVERY'],
   tenantId:12,subjectId:'customer-12',idempotencyKey:'journey-lineage-12'});
  assert.equal(result.results[0].state,'draft_for_human_review');
  assert.deepEqual(events.map(event=>event.eventType),['plan_created','context_resolved','context_verified','analysis_completed']);
  assert.deepEqual(events.map(event=>event.trustLevel),['system_metadata','system_metadata','verified_context','unverified_model_draft']);
- assert.ok(events.every(event=>event.customerId==='customer-12'&&event.correlationId===result.plan.correlationId));
+ assert.ok(events.every(event=>event.customerId==='crm-customer-12'&&event.correlationId===result.plan.correlationId));
  assert.equal(events[3].sourceRefs[0],'crm:lead:42');
 });
 
@@ -240,9 +241,19 @@ test('journey audit failure before analysis prevents provider execution',async()
   analysisRuntime:{async execute(){runtimeCalls++;return {state:'draft_for_human_review',executionEnabled:false,externalActionsAuthorized:false};}},
   resolveSignedContext:async()=>({context:{lead_record:{},public_evidence:{}},contextScope:{tenantId:12,subjectId:'customer-12'}}),
   journeyStore:{enabled:true,async append(){throw Object.assign(new Error('audit unavailable'),{code:'JOURNEY_WRITE_FAILED'});}},
-  journeyActor:{id:'owner-1',role:'owner'}
+  journeyActor:{id:'owner-1',role:'owner'},
+  resolveJourneyCustomerId:async()=> 'crm-customer-12'
  });
  await assert.rejects(()=>runner.analyze({taskType:'prospect_research',specialistIds:['BUSINESS_DISCOVERY'],
   tenantId:12,subjectId:'customer-12',idempotencyKey:'journey-audit-failure'}),error=>error.code==='JOURNEY_WRITE_FAILED');
  assert.equal(runtimeCalls,0);
+});
+
+
+test('journey-enabled orchestration requires a trusted subject-to-CRM customer resolver',()=>{
+ assert.throws(()=>createSpecialistPlanAnalysisRunner({
+  analysisRuntime:{async execute(){return {state:'draft_for_human_review',executionEnabled:false,externalActionsAuthorized:false};}},
+  resolveSignedContext:async()=>({context:{lead_record:{},public_evidence:{}},contextScope:{tenantId:12,subjectId:'customer-12'}}),
+  journeyStore:{enabled:true,async append(){}},journeyActor:{id:'owner-1',role:'owner'}
+ }),/trusted subject-to-CRM customer resolver/);
 });
