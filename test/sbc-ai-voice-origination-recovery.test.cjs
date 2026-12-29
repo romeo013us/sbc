@@ -37,7 +37,6 @@ test('dispatcher does not treat a malformed successful Twilio response as a conf
  const route=fs.readFileSync(require.resolve('../routes/v5611-closer.js'),'utf8');
  assert.ok(route.includes("if(!/^CA[0-9a-f]{32}$/i.test(providerSid))"));
  assert.match(route,/markOriginationUnknown\(/);
- assert.match(route,/\\^CA\\[0-9a-f\\]\\{32\\}\\$/);
 });
 
 test('callback-first race is recognized when the origination request later times out',async()=>{
