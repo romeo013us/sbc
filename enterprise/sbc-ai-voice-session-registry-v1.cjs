@@ -103,7 +103,7 @@ function createSessionRegistry({pool}={}){
       try{
         const [result]=await conn.execute(
           `UPDATE sbc_ai_voice_call_sessions
-           SET cancellation_requested=1,cancellation_reason=?,status=IF(status='PENDING','CANCEL_REQUESTED',status),updated_at=UTC_TIMESTAMP(6)
+           SET cancellation_requested=1,cancellation_reason=?,status='CANCEL_REQUESTED',updated_at=UTC_TIMESTAMP(6)
            WHERE tenant_id=? AND phone=? AND status IN ('PENDING','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS')`,
           [reason,tenantId,normalizedPhone]
         );
@@ -118,7 +118,8 @@ function createSessionRegistry({pool}={}){
         const [rows]=await conn.query(
           `SELECT id,tenant_id,phone,twilio_call_sid,status,attempt_count
            FROM sbc_ai_voice_call_sessions
-           WHERE cancellation_requested=1 AND status IN ('CANCEL_REQUESTED','CANCEL_IN_PROGRESS')
+           WHERE cancellation_requested=1 AND twilio_call_sid IS NOT NULL
+             AND status IN ('CANCEL_REQUESTED','CANCEL_IN_PROGRESS')
              AND (lease_until IS NULL OR lease_until < UTC_TIMESTAMP(6))
            ORDER BY updated_at,id LIMIT ? FOR UPDATE SKIP LOCKED`,[batch]
         );
