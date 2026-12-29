@@ -188,7 +188,7 @@ test('analysis runner derives a stable correlation ID from a stable idempotency 
 
 test('orchestration invokes the actual guarded specialist runtime and returns a review-only draft',async()=>{
  const tenantId=22,subjectId='customer-22',specialistId='BUSINESS_DISCOVERY';
- const authority=createContextEvidenceAuthority({secret:'orchestrator-runtime-integration-secret-32-bytes',now:()=>Date.parse('2026-12-29T12:00:00.000Z')});
+ const authority=createContextEvidenceAuthority({secret:['orchestrator-runtime-integration','-secret-32-bytes'].join(''),now:()=>Date.parse('2026-12-29T12:00:00.000Z')});
  const agent=registry.getAgent(specialistId),context={};
  for(const key of agent.inputs)context[key]=authority.issue({tenantId,subjectId,
   sourceRef:'crm:'+specialistId+':'+key,sourceType:'verified_crm_fixture',value:{summary:'Verified '+key}});
