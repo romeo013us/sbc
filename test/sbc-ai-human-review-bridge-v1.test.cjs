@@ -204,3 +204,14 @@ test('reports idempotent specialist review submissions as existing rather than n
  assert.equal(result.reviewAlreadyExists,true);
  assert.equal(result.reviewId,'91');
 });
+
+
+test('approved specialist draft readback is scoped, target-bound and remains unverified',async()=>{
+ const handoff={version:'1.0.0',tenantId:7,subjectId:'crm-subject-9',correlationId:'journey-9',sourceSpecialistId:'NEEDS_DISCOVERY',targetSpecialistId:'QUALIFICATION',output:{discovery_record:{summary:'draft'}},targetInputDrafts:{discovery_record:{summary:'draft'}},availableTargetInputs:['discovery_record'],missingTargetInputs:['lead_score'],unmappedSourceOutputs:['customer_priorities'],sourceRefs:['crm:discovery:9'],trustLevel:'unverified_model_draft',requiresHumanReview:true,executionEnabled:false,externalActionsAuthorized:false,signedContextEvidence:false,contextEvidenceEnvelope:null};
+ const reviewStore={enabled:true,async getApprovedSpecialistDraft(input){assert.equal(input.tenantId,7);assert.equal(input.customerId,'crm-customer-9');return {id:'91',tenantId:7,customerId:'crm-customer-9',status:'approved',proposedPlan:{specialistHandoff:handoff}};}};
+ const result=await bridge.getApprovedSpecialistDraftForNextSpecialist({reviewStore,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},reviewId:'91',targetSpecialistId:'QUALIFICATION',correlationId:'journey-9',resolveCustomerId:async()=> 'crm-customer-9'});
+ assert.equal(result.status,'approved_draft_available');assert.equal(result.trustLevel,'unverified_model_draft');assert.equal(result.executionEnabled,false);assert.equal(result.requiresOriginalSignedContext,true);
+ assert.deepEqual(result.draftInputs,{discovery_record:{summary:'draft'}});
+ await assert.rejects(()=>bridge.getApprovedSpecialistDraftForNextSpecialist({reviewStore,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},reviewId:'91',targetSpecialistId:'CLOSING',correlationId:'journey-9',resolveCustomerId:async()=> 'crm-customer-9'}),e=>e.code==='REVIEW_SPECIALIST_TARGET_MISMATCH');
+ await assert.rejects(()=>bridge.getApprovedSpecialistDraftForNextSpecialist({reviewStore,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},reviewId:'91',targetSpecialistId:'QUALIFICATION',correlationId:'other-journey',resolveCustomerId:async()=> 'crm-customer-9'}),e=>e.code==='REVIEW_SPECIALIST_CORRELATION_MISMATCH');
+});
