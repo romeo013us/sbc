@@ -3,11 +3,11 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const registry=require('../enterprise/sbc-ai-voice-session-registry-v1.cjs');
 
-function fixture(){
+function fixture({row={id:'session-1',tenant_id:9,contact_id:'c-1',phone:'+13055550123',idempotency_key:'idem-1',twilio_call_sid:'CA123',status:'CANCEL_REQUESTED',attempt_count:0}}={}){
  const calls=[];
  const conn={
   async execute(sql,args=[]){calls.push({sql,args});return [{affectedRows:1,insertId:7}];},
-  async query(sql,args=[]){calls.push({sql,args});return [[{id:'session-1',tenant_id:9,phone:'+13055550123',twilio_call_sid:'CA123',status:'CANCEL_REQUESTED',attempt_count:0}]];},
+  async query(sql,args=[]){calls.push({sql,args});return [[row]];},
   async beginTransaction(){calls.push({kind:'begin'});},
   async commit(){calls.push({kind:'commit'});},
   async rollback(){calls.push({kind:'rollback'});},
@@ -23,8 +23,22 @@ test('session registry creates an idempotent pending record before Twilio origin
  assert.match(f.calls[0].sql,/INSERT INTO sbc_ai_voice_call_sessions/);
  assert.match(f.calls[0].sql,/ON DUPLICATE KEY/);
  assert.equal(f.calls[0].args[0],'session-1');
+ assert.match(f.calls[1].sql,/WHERE tenant_id=\\? AND idempotency_key=\\?/);
+ assert.equal(out.status,'CANCEL_REQUESTED');
 });
 
+test('session registry rejects an idempotency key reused for a different session or phone',async()=>{
+ const f=fixture({row:{id:'other-session',tenant_id:9,contact_id:'c-1',phone:'+13055550123',idempotency_key:'idem-1'}});
+ const r=registry.createSessionRegistry({pool:f.pool});
+ await assert.rejects(r.createPending({id:'session-1',tenantId:9,contactId:'c-1',phone:'+13055550123',idempotencyKey:'idem-1'}),/AI_VOICE_SESSION_IDEMPOTENCY_CONFLICT/);
+});
+test('provider completion update requires tenant and provider SID together',async()=>{
+ const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
+ const out=await r.markEnded({tenantId:9,twilioCallSid:'CA123',status:'COMPLETED'});
+ assert.equal(out.updated,true);
+ assert.match(f.calls[0].sql,/WHERE tenant_id=\\? AND twilio_call_sid=\\?/);
+ assert.deepEqual(f.calls[0].args,['COMPLETED',9,'CA123']);
+});
 test('session registry attaches provider SID without clearing an earlier cancellation request',async()=>{
  const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
  const out=await r.attachTwilioSid({id:'session-1',tenantId:9,twilioCallSid:'CA123'});
