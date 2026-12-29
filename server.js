@@ -222,7 +222,7 @@ function startRevenueGrowthSupervisor(){ try { const growth=global.__SBC_REVENUE
 
 async function runGrowthLedgerSnapshot(){ try { const G=global.__SBC_GROWTH_OPS; if(!G||!mysqlPool)return; await G.ensureTables(mysqlPool); const tenantId=1; const date=new Date(Date.now()-86400000); const out=await G.buildSnapshot({db,pool:mysqlPool,tenantId,date}); jsonLog('info','growth_ledger_nightly',{ledgerDate:out.ledgerDate,leads:out.metrics.leads,qualified:out.metrics.qualified,customers:out.metrics.customers,orders:out.metrics.orders,revenue:out.metrics.revenue,calls:out.metrics.calls,conversionRate:out.metrics.conversionRate}); } catch(e){ jsonLog('error','growth_ledger_nightly_error',{error:e.message}); } }
 function startGrowthLedger(){ try { const schedule=()=>{ const now=new Date(),next=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()+1,0,10,0)); const wait=Math.max(1000,next.getTime()-now.getTime()); const timer=setTimeout(()=>{runGrowthLedgerSnapshot();schedule();},wait); sbcBackgroundTimers.push(timer); }; schedule(); } catch(e){ console.warn('[GROWTH LEDGER] startup:',e.message); } }
-function startEliteCloserSupervisor(){ try { const elite=global.__SBC_ELITE_CLOSER; if(!elite)return; const run=async()=>{ try { const leads=(db.customers||[]).filter(c=>String(c.status||'').toLowerCase()!=='do not contact'); const queue=await elite.buildQueue(leads,c=>REVENUE_CLOSER.eligibility(c,{policy:'strict'}),1); const hard=global.__SBC_ELITE_HARDENING; const ready=queue.filter(x=>x.eligible&&!(hard&&hard.isFrozen(x.leadId))); if(ready.length) jsonLog('info','elite_closer_supervisor',{ready:ready.length,topLead:ready[0]?.leadId||'',topAction:ready[0]?.action||'',topScore:ready[0]?.priorityScore||0}); const auto=String(process.env.SBC_ELITE_CLOSER_AUTO_DISPATCH||'false').toLowerCase()==='true'; if(auto&&typeof global.__SBC_ELITE_CLOSER_DISPATCH_CALL==='function'){ const max=Math.max(1,Math.min(10,Number(process.env.SBC_ELITE_CLOSER_AUTO_BATCH||3))); const active=Array.isArray(db.aiCallSessions)?db.aiCallSessions:[]; let sent=0; for(const q of ready){ if(sent>=max) break; const recent=active.some(x=>String(x.leadId)===String(q.leadId)&&Date.now()-new Date(x.createdAt||0).getTime()<24*60*60*1000); if(recent) continue; try{await global.__SBC_ELITE_CLOSER_DISPATCH_CALL(q.leadId,1); sent++;}catch(e){jsonLog('warn','elite_closer_auto_dispatch_blocked',{leadId:q.leadId,error:e.message,eligibility:e.eligibility||null});}} if(sent) jsonLog('info','elite_closer_auto_dispatch',{sent,batch:max}); } } catch(e){ jsonLog('error','elite_closer_supervisor_error',{error:e.message}); } }; run(); sbcBackgroundTimers.push(setInterval(run,Math.max(300000,Number(process.env.SBC_ELITE_CLOSER_INTERVAL_MS||600000)))); } catch(e){ console.warn('[ELITE CLOSER] startup:',e.message); } }
+function startEliteCloserSupervisor(){ try { const elite=global.__SBC_ELITE_CLOSER; if(!elite)return; const run=async()=>{ try { const leads=(db.customers||[]).filter(c=>String(c.status||'').toLowerCase()!=='do not contact'); const queue=await elite.buildQueue(leads,c=>REVENUE_CLOSER.eligibility(c,{policy:'strict',candidateOnly:true}),1); const hard=global.__SBC_ELITE_HARDENING; const ready=queue.filter(x=>x.eligible&&!(hard&&hard.isFrozen(x.leadId))); if(ready.length) jsonLog('info','elite_closer_supervisor',{ready:ready.length,topLead:ready[0]?.leadId||'',topAction:ready[0]?.action||'',topScore:ready[0]?.priorityScore||0}); const auto=String(process.env.SBC_ELITE_CLOSER_AUTO_DISPATCH||'false').toLowerCase()==='true'; if(auto&&typeof global.__SBC_ELITE_CLOSER_DISPATCH_CALL==='function'){ const max=Math.max(1,Math.min(10,Number(process.env.SBC_ELITE_CLOSER_AUTO_BATCH||3))); const active=Array.isArray(db.aiCallSessions)?db.aiCallSessions:[]; let sent=0; for(const q of ready){ if(sent>=max) break; const recent=active.some(x=>String(x.leadId)===String(q.leadId)&&Date.now()-new Date(x.createdAt||0).getTime()<24*60*60*1000); if(recent) continue; try{await global.__SBC_ELITE_CLOSER_DISPATCH_CALL(q.leadId,1); sent++;}catch(e){jsonLog('warn','elite_closer_auto_dispatch_blocked',{leadId:q.leadId,error:e.message,eligibility:e.eligibility||null});}} if(sent) jsonLog('info','elite_closer_auto_dispatch',{sent,batch:max}); } } catch(e){ jsonLog('error','elite_closer_supervisor_error',{error:e.message}); } }; run(); sbcBackgroundTimers.push(setInterval(run,Math.max(300000,Number(process.env.SBC_ELITE_CLOSER_INTERVAL_MS||600000)))); } catch(e){ console.warn('[ELITE CLOSER] startup:',e.message); } }
 
 
 
@@ -455,7 +455,37 @@ app.post('/api/money-machine-2/action',ownerOnly,async(req,res)=>{try{const tena
 app.post('/api/money-machine-2/call-transition',ownerOnly,async(req,res)=>{try{assertCallTransition(req.body?.from,req.body?.to);const out=await CALLING_STATE_MACHINE.transition({eventId:req.body?.eventId,currentState:req.body?.from,nextState:req.body?.to,context:req.body?.context||{}});res.json(out);}catch(e){res.status(409).json({ok:false,error:e.message});}});
 app.post('/api/money-machine-2/communication-check',async(req,res)=>{try{const tenantId=requireRequestTenant(req),b=req.body||{};const out=await OUTREACH_SUPPRESSION.verifyOutboundPermission({tenantId,phone:b.phone,channel:b.channel,purpose:b.purpose,suppressed:Boolean(b.suppressed),optInProof:b.optInProof});res.json({ok:true,...out});}catch(e){res.status(503).json({ok:false,error:e.message});}});
 app.post('/api/money-machine-2/appointment',ownerOnly,async(req,res)=>{try{const tenantId=requireRequestTenant(req);res.status(201).json({ok:true,...await APPOINTMENT_QUEUE.register({tenantId,prospectEmail:req.body?.prospectEmail,bookingMetadata:req.body?.bookingMetadata||{}})});}catch(e){res.status(400).json({ok:false,error:e.message});}});
-app.post('/api/money-machine-2/consent',ownerOnly,async(req,res)=>{try{const tenantId=requireRequestTenant(req),b=req.body||{};await ensureRevenueOSSchema();if(mysqlPool)await mysqlPool.query(`INSERT INTO sbc_lead_consent_registry(tenant_id,contact_id,phone,has_marketing_consent,opt_in_timestamp,consent_source,consent_text,suppressed,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE contact_id=VALUES(contact_id),has_marketing_consent=VALUES(has_marketing_consent),opt_in_timestamp=VALUES(opt_in_timestamp),consent_source=VALUES(consent_source),consent_text=VALUES(consent_text),suppressed=VALUES(suppressed),updated_at=UTC_TIMESTAMP()`,[tenantId,b.contactId||null,String(b.phone||''),b.hasMarketingConsent?1:0,b.optInTimestamp||null,b.consentSource||'owner',b.consentText||null,b.suppressed?1:0]);res.status(201).json({ok:true});}catch(e){res.status(400).json({ok:false,error:e.message});}});
+app.post('/api/money-machine-2/consent',ownerOnly,async(req,res)=>{try{
+ const tenantId=requireRequestTenant(req),b=req.body||{};
+ await ensureRevenueOSSchema();
+ if(Object.prototype.hasOwnProperty.call(b,'aiVoiceConsent')){
+  const consentEvent=await require('./enterprise/sbc-ai-voice-consent-v1.cjs').record({pool:mysqlPool,tenantId,contactId:b.contactId,phone:b.phone,granted:b.aiVoiceConsent,source:b.aiVoiceConsentSource,consentText:b.aiVoiceConsentText,consentVersion:b.aiVoiceConsentVersion,evidenceReference:b.aiVoiceEvidenceReference,actorId:req.user?.id||'owner'});
+  if(b.aiVoiceConsent===false){
+   const {createSessionRegistry}=require('./enterprise/sbc-ai-voice-session-registry-v1.cjs');
+   await createSessionRegistry({pool:mysqlPool}).requestCancellation({tenantId,phone:consentEvent.phone,reason:'AI_VOICE_CONSENT_REVOKED'});
+  }
+ }
+ const hasMarketing=Object.prototype.hasOwnProperty.call(b,'hasMarketingConsent');
+ const hasSuppression=Object.prototype.hasOwnProperty.call(b,'suppressed');
+ if(mysqlPool&&(hasMarketing||hasSuppression)){
+  const phone=String(b.phone||'');
+  await mysqlPool.query(`INSERT INTO sbc_lead_consent_registry(tenant_id,contact_id,phone,has_marketing_consent,opt_in_timestamp,consent_source,consent_text,suppressed,created_at,updated_at)
+   VALUES(?,?,?,?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())
+   ON DUPLICATE KEY UPDATE
+    contact_id=IF(?,VALUES(contact_id),contact_id),
+    has_marketing_consent=IF(?,VALUES(has_marketing_consent),has_marketing_consent),
+    opt_in_timestamp=IF(?,VALUES(opt_in_timestamp),opt_in_timestamp),
+    consent_source=IF(?,VALUES(consent_source),consent_source),
+    consent_text=IF(?,VALUES(consent_text),consent_text),
+    suppressed=IF(?,VALUES(suppressed),suppressed),
+    updated_at=UTC_TIMESTAMP()`,
+   [tenantId,b.contactId||null,phone,hasMarketing?(b.hasMarketingConsent?1:0):0,
+    b.optInTimestamp||null,b.consentSource||'owner',b.consentText||null,hasSuppression?(b.suppressed?1:0):0,
+    Boolean(b.contactId),hasMarketing,hasMarketing,hasMarketing,hasMarketing,hasSuppression]);
+ }
+ res.status(201).json({ok:true});
+}catch(e){res.status(400).json({ok:false,error:e.message});}});
+
 
 const SBC_PRIVATE_PREVIEW_EDGE=require('./enterprise/sbc-ai-preview-edge-allowlist.cjs');
 const SBC_VOICE_EDGE=require('./enterprise/sbc-call-command-live-v3.cjs');
@@ -4729,6 +4759,7 @@ async function cleanupExpiredDemoArtifacts(){
 
 // Graceful shutdown for GoDaddy/Node restarts; no PM2/Docker dependency is required.
 let sbcHttpServer=null;let sbcShutdownStarted=false;let sbcBackgroundTimers=[];
+let sbcAiVoiceCancellationWorker=null;
 const SBC_REVENUE_AUTOPILOT_RUNTIME={configured:false,workerLeader:false,scheduled:false,intervalMs:null,batchSize:null,lastAttemptAt:null,lastCycleAt:null,lastBlockedReason:'',lastErrorAt:null,lastErrorCode:'',lastResult:null};
 const SBC_GOD_TIER_REVENUE_RUNTIME={configured:false,workerLeader:false,scheduled:false,intervalMs:null,lastAttemptAt:null,lastCycleAt:null,lastBlockedReason:'',lastErrorAt:null,lastErrorCode:'',lastResult:null};
 async function gracefulShutdown(signal='SIGTERM'){
@@ -4736,6 +4767,7 @@ async function gracefulShutdown(signal='SIGTERM'){
   try{RUNTIME_HARDENING.beginShutdown();}catch{}
   console.log(`[SBC SHUTDOWN] ${signal} received; draining active work.`);
   for(const t of sbcBackgroundTimers)try{clearInterval(t)}catch{}
+  try{await sbcAiVoiceCancellationWorker?.stop();}catch(e){console.warn('[AI VOICE CANCELLATION] shutdown drain:',e.message);}
   try{SBC_NATIVE_AUTONOMY.stop()}catch{}
   try{if(mysqlKeepaliveTimer)clearInterval(mysqlKeepaliveTimer)}catch{}
   mysqlKeepaliveTimer=null;
@@ -11373,6 +11405,26 @@ const startOperationalRuntime=async()=>{if(SBC_RUNTIME_READ_ONLY){console.log('[
     const kimMissionEnabled=String(process.env.SBC_KIM_AUTONOMOUS_ROUTINE||'false').toLowerCase()==='true' && String(process.env.SBC_AUTOMATION_TENANT_ID||'').trim()!==''; /* SBC_V6624_EXISTING_SCHEMA_TENANT_AUTONOMY: explicit tenant and opt-in required */
     const kimMissionIntervalMs=Math.max(120000,Number(process.env.SBC_KIM_MISSION_INTERVAL_MS||300000));
   V464_FORTRESS.startStateSync({scope:'operational',intervalMs:Number(process.env.SBC_V464_STATE_SYNC_MS||10000),getState:async()=>({buildVersion:BUILD_VERSION,architectureVersion:ARCHITECTURE_VERSION,savedAt:new Date().toISOString(),process:{pid:process.pid,uptimeSeconds:Math.floor(process.uptime())},resource:V464_FORTRESS.adaptivePolicy(),database:{customers:Array.isArray(db.customers)?db.customers.length:0,quotes:Array.isArray(db.quotes)?db.quotes.length:0,orders:Array.isArray(db.orders)?db.orders.length:0,renewals:Array.isArray(db.renewals)?db.renewals.length:0,activities:Array.isArray(db.activities)?db.activities.length:0},sessionStore:await SESSION_STORE.redisHealth().catch(()=>({configured:false,ready:false}))})}).catch(e=>console.warn('[SBC V46.4] state sync startup:',e.message)); const v452MemoryWatch=async()=>{const m=V452.memoryWatchdog();if(m.pressure){V452.telemetry('memory_pressure',m);try{await saveData();}catch(e){console.warn('[SBC V452] pre-limit state flush:',e.message)}}}; v452MemoryWatch(); sbcBackgroundTimers.push(setInterval(v452MemoryWatch,15000)); syncAllSalesQueues().catch(e=>console.warn('Sales queue startup sync:',e.message)); const workerLeader=await acquireWorkerLeader();SBC_REVENUE_AUTOPILOT_RUNTIME.workerLeader=Boolean(workerLeader);SBC_REVENUE_AUTOPILOT_RUNTIME.scheduled=Boolean(workerLeader&&revenueAutopilotEnabled);if(workerLeader){
+      // Consent-revocation cleanup is a safety worker, not an outbound dialing feature.
+      // It only claims durable cancellation rows and is started by the elected worker leader.
+      try {
+        const twilioSid=String(process.env.SBC_TWILIO_ACCOUNT_SID||process.env.TWILIO_ACCOUNT_SID||'');
+        const twilioToken=String(process.env.SBC_TWILIO_AUTH_TOKEN||process.env.TWILIO_AUTH_TOKEN||'');
+        if(mysqlPool&&twilioSid&&twilioToken){
+          const {createAiVoiceCancellationWorker}=require('./enterprise/sbc-ai-voice-cancellation-worker-v1.cjs');
+          sbcAiVoiceCancellationWorker=createAiVoiceCancellationWorker({
+            pool:mysqlPool,accountSid:twilioSid,authToken:twilioToken,
+            intervalMs:Math.max(2000,Number(process.env.SBC_AI_VOICE_CANCEL_INTERVAL_MS||5000)),
+            batchSize:Math.max(1,Math.min(20,Number(process.env.SBC_AI_VOICE_CANCEL_BATCH||10))),
+            onError:(error,meta)=>jsonLog('error','ai_voice_cancellation_worker_error',{error:String(error?.message||error),...meta})
+          }).start();
+          console.log('[SBC AI VOICE] durable cancellation worker started under worker-leader lease.');
+        } else {
+          console.warn('[SBC AI VOICE] cancellation worker deferred: database or Twilio credentials unavailable.');
+        }
+      } catch(workerError) {
+        console.warn('[SBC AI VOICE] cancellation worker startup deferred:',workerError.message);
+      }
       REVENUE_AUTOPILOT_V56150.configure({db,mysqlPool,asyncIngest:ASYNC_INGEST,createWebsiteDemo,saveData,audit,sqlDateTime,eventBroker:REVENUE_EVENT_BROKER_V56160,config:{dropzoneEnabled:String(process.env.SBC_AUTOPILOT_DROPZONE_ENABLED||'true').toLowerCase()!=='false',autoDemo:false,autoOutbound:false}});
       REVENUE_AUTOPILOT_V56150.start();
       REVENUE_EVENT_BROKER_V56160.configure({db,mysqlPool,saveData,audit,sqlDateTime});

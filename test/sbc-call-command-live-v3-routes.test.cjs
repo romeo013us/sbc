@@ -34,7 +34,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
    async rollback(){if(snapshot){state.customers=snapshot.customers;state.events=snapshot.events;state.outbox=snapshot.outbox;}},
    async commit(){snapshot=null},release(){},
    async query(sql,p){
-    if(sql.startsWith('SELECT global_kill,'))return [paused?[{global_kill:1,outbound_kill:0,sales_kill:0}]:[]];
+    if(sql.startsWith('SELECT global_kill,'))return [paused?[{global_kill:1,outbound_kill:0,sales_kill:0}]:[{global_kill:0,outbound_kill:0,sales_kill:0}]];
     if(sql.startsWith('SELECT id,phone,status,assigned_to,tenant_id FROM sbc_customers'))return [state.customers.filter(x=>x.tenant_id===p[0]&&[p[1],p[2]].includes(String(x.phone||'').replace(/\D/g,'')))];
     if(sql.includes('FROM sbc_lead_consent_registry'))return [registryBlocked?[{id:1}]:[]];
     if(sql.includes('FROM sbc_revenue_touch_suppression'))return [[]];
@@ -57,7 +57,7 @@ test('V3 account permission, one-use Twilio webhook, no client-number overrides 
      state.events.push({id:p[0],activity_type:p[1],message:p[2],meta_json:p[3],
       created_at:p[4],tenant_id:p[5]});return [{affectedRows:1},[]];
     }
-    if(sql==='SELECT GET_LOCK(?,0) AS acquired'){lockRequests++;if(denyLock||activeLock)return [[{acquired:0}],[]];activeLock=p[0];return [[{acquired:1}],[]];}
+    if(sql.startsWith('SELECT GET_LOCK(?,')&&sql.endsWith(') AS acquired')){assert.equal(p[1],0,'legacy human-call policy retains immediate lock acquisition');lockRequests++;if(denyLock||activeLock)return [[{acquired:0}],[]];activeLock=p[0];return [[{acquired:1}],[]];}
     if(sql==='SELECT RELEASE_LOCK(?) AS released'){assert.equal(activeLock,p[0]);activeLock=null;lockReleases++;return [[{released:1}],[]];}
     if(sql.startsWith('SELECT id,meta_json FROM sbc_activities')){
      let rows=state.events.filter(x=>x.tenant_id===p[0]&&x.activity_type===p[1]);

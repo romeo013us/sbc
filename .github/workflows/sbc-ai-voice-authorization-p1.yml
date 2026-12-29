@@ -1,0 +1,119 @@
+name: SBC AI Voice Authorization P1
+
+on:
+  push:
+    branches:
+      - fix/ai-voice-authorization-p1-rebased
+    paths:
+      - 'enterprise/sbc-ai-voice-consent-v1.cjs'
+      - 'enterprise/sbc-ai-voice-session-registry-v1.cjs'
+      - 'enterprise/sbc-ai-voice-cancellation-worker-v1.cjs'
+      - 'migrations/20261228_002_sbc_ai_voice_call_sessions.sql'
+      - 'enterprise/sbc-ai-sales-voice-v5611.js'
+      - 'enterprise/sbc-revenue-closer-v5611.js'
+      - 'enterprise/sbc-voice-dial-policy.cjs'
+      - 'migrations/20261228_001_sbc_ai_voice_consent_ledger.sql'
+      - 'routes/v5611-closer.js'
+      - 'server.js'
+      - 'test/sbc-call-command-live-v3-routes.test.cjs'
+      - 'test/sbc-ai-outbound-authorization-wiring.test.cjs'
+      - 'test/sbc-ai-voice-consent-v1.test.cjs'
+      - 'test/sbc-ai-voice-session-registry-v1.test.cjs'
+      - 'test/sbc-ai-voice-cancellation-worker-v1.test.cjs'
+      - 'test/sbc-ai-voice-session-mysql-concurrency.test.cjs'
+      - 'test/sbc-ai-voice-origination-recovery.test.cjs'
+      - 'test/sbc-ai-voice-realtime-lifecycle-wiring.test.cjs'
+      - 'test/sbc-ai-voice-lifecycle-e2e-mysql.test.cjs'
+      - 'test/sbc-voice-dial-policy-compat.test.cjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/sbc-ai-voice-authorization-p1.yml'
+  pull_request:
+    branches:
+      - a-sbc-master
+    paths:
+      - 'enterprise/sbc-ai-voice-consent-v1.cjs'
+      - 'enterprise/sbc-ai-voice-session-registry-v1.cjs'
+      - 'enterprise/sbc-ai-voice-cancellation-worker-v1.cjs'
+      - 'migrations/20261228_002_sbc_ai_voice_call_sessions.sql'
+      - 'enterprise/sbc-ai-sales-voice-v5611.js'
+      - 'enterprise/sbc-revenue-closer-v5611.js'
+      - 'enterprise/sbc-voice-dial-policy.cjs'
+      - 'migrations/20261228_001_sbc_ai_voice_consent_ledger.sql'
+      - 'routes/v5611-closer.js'
+      - 'server.js'
+      - 'test/sbc-call-command-live-v3-routes.test.cjs'
+      - 'test/sbc-ai-outbound-authorization-wiring.test.cjs'
+      - 'test/sbc-ai-voice-consent-v1.test.cjs'
+      - 'test/sbc-ai-voice-session-registry-v1.test.cjs'
+      - 'test/sbc-ai-voice-cancellation-worker-v1.test.cjs'
+      - 'test/sbc-ai-voice-session-mysql-concurrency.test.cjs'
+      - 'test/sbc-ai-voice-origination-recovery.test.cjs'
+      - 'test/sbc-ai-voice-realtime-lifecycle-wiring.test.cjs'
+      - 'test/sbc-ai-voice-lifecycle-e2e-mysql.test.cjs'
+      - 'test/sbc-voice-dial-policy-compat.test.cjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/sbc-ai-voice-authorization-p1.yml'
+
+concurrency:
+  group: ai-voice-authorization-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  focused-authorization-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: sbc_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      SBC_AI_VOICE_MYSQL_TEST: '1'
+      SBC_MYSQL_HOST: 127.0.0.1
+      SBC_MYSQL_PORT: 3306
+      SBC_MYSQL_USER: root
+      SBC_MYSQL_PASSWORD: root
+      SBC_MYSQL_DATABASE: sbc_test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run focused AI voice authorization suite
+        run: npm run test:ai-voice-authorization
+      - name: Run durable session registry tests
+        run: npm run test:ai-voice-session-registry
+      - name: Run MySQL multi-worker cancellation lease acceptance
+        run: npm run test:ai-voice-session-mysql
+      - name: Run MySQL lifecycle state acceptance (provider boundary simulated)
+        run: npm run test:ai-voice-lifecycle-e2e-mysql
+      - name: Run existing human-call route regression
+        run: node --test test/sbc-call-command-live-v3-routes.test.cjs
+      - name: Syntax-check changed server modules
+        run: |
+          node --check enterprise/sbc-ai-voice-consent-v1.cjs
+          node --check enterprise/sbc-ai-voice-session-registry-v1.cjs
+          node --check enterprise/sbc-ai-voice-cancellation-worker-v1.cjs
+          node --check enterprise/sbc-ai-sales-voice-v5611.js
+          node --check enterprise/sbc-revenue-closer-v5611.js
+          node --check enterprise/sbc-voice-dial-policy.cjs
+          node --check routes/v5611-closer.js
+          node --check server.js

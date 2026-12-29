@@ -152,22 +152,27 @@ function lockName(tenant,phone){
 }
 // The lock is taken before BEGIN, so the next worker sees the committed attempt.
 // Never return an uncertain advisory lock to the pool.
-async function withLock(pool,fn,lock=null){
+async function withLock(pool,fn,lock=null,lockWaitSeconds=0,beforeLock=null){
+ if(!Number.isInteger(lockWaitSeconds)||lockWaitSeconds<0||lockWaitSeconds>30)throw Error('INVALID_CALL_SESSION_LOCK_WAIT');
+ if(beforeLock!==null&&typeof beforeLock!=='function')throw Error('INVALID_CALL_SESSION_CONTEXT');
  const conn=await pool.getConnection();
  let active=false,held=false,discard=false,key;
  try{
+  // Capture event context before waiting for a named lock. This lets callers
+  // preserve request ordering even when a later event commits first.
+  const context=beforeLock?await beforeLock(conn):undefined;
   if(lock){
    key=typeof lock==='function'?await lock(conn):lock;
    if(!key)throw Error('CALL_SESSION_LOCK_UNAVAILABLE');
    try{
-    const [rows]=await conn.query('SELECT GET_LOCK(?,0) AS acquired',[key]);
+    const [rows]=await conn.query('SELECT GET_LOCK(?,?) AS acquired',[key,lockWaitSeconds]);
     if(rows?.[0]?.acquired===0)throw Error('ANOTHER_CALL_SESSION_ACTIVE');
     if(rows?.[0]?.acquired!==1)throw Error('CALL_SESSION_LOCK_UNAVAILABLE');
     held=true;
    }catch(err){if(err.message!=='ANOTHER_CALL_SESSION_ACTIVE')discard=true;throw err;}
   }
   await conn.beginTransaction();active=true;
-  const value=await fn(conn,key);
+  const value=await fn(conn,key,context);
   await conn.commit();active=false;
   return value;
  }catch(err){
@@ -216,16 +221,41 @@ async function recentDials(conn,tenant,phone){
   });
  }
 }
-async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null,getCached,interactive=false,independent=false}={}){
+async function assertAiVoiceConsent(conn,tenant,phone,suffix=''){
+ const digits=phone.slice(1),local=/^1\d{10}$/.test(digits)?digits.slice(1):digits;
+ const [rows]=await queryStage(conn,'AI_VOICE_CONSENT',
+  `SELECT tenant_id,phone,channel,purpose,event_type,consent_text,consent_version,consent_source,event_order,occurred_at
+   FROM sbc_ai_voice_consent_ledger
+   WHERE tenant_id=? AND phone IN (?,?,?) AND LOWER(channel)='voice'
+    AND LOWER(purpose)='ai_sales_call' AND occurred_at<=UTC_TIMESTAMP(6)
+   ORDER BY event_order DESC LIMIT 1`+suffix,[tenant,phone,digits,local]);
+ if(!Array.isArray(rows)||rows.length!==1)throw Error('AI_VOICE_CONSENT_REQUIRED');
+ const grant=rows[0];
+ const event=String(grant.event_type||'').trim().toUpperCase();
+ const samePhone=[phone,digits,local].includes(onlyDigits(grant.phone))||String(grant.phone||'')===phone;
+ const complete=Number(grant.tenant_id)===tenant&&samePhone&&
+  String(grant.channel||'').toLowerCase()==='voice'&&
+  String(grant.purpose||'').toLowerCase()==='ai_sales_call'&&
+  event==='GRANTED'&&String(grant.consent_text||'').trim().length>=20&&
+  String(grant.consent_version||'').trim()&&String(grant.consent_source||'').trim()&&
+  grant.occurred_at;
+ if(!complete)throw Error('AI_VOICE_CONSENT_REQUIRED');
+}
+async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null,getCached,interactive=false,independent=false,requireAiVoiceConsent=false}={}){
  lockName(tenant,phone);
  const digits=phone.slice(1),local=/^1\d{10}$/.test(digits)?digits.slice(1):digits;
  const suffix=lock?' FOR UPDATE':'';
  const readModule=optionalReader(conn,tenant,interactive);
+ const legacyControlAbsent=Object.freeze({legacyControlAbsent:true});
  const controls=await readModule('OUTBOUND_CONTROL',async()=>{
   const [rows]=await queryStage(conn,'OUTBOUND_CONTROL','SELECT global_kill,outbound_kill,sales_kill FROM sbc_revenue_control WHERE tenant_id=? LIMIT 1'+suffix,[tenant]);
   return rows;
- });
- if(!Array.isArray(controls)||controls.length>1||controls.some(c=>[c.global_kill,c.outbound_kill,c.sales_kill].some(v=>v!==0)))throw Error('OUTBOUND_PAUSED');
+ },()=>legacyControlAbsent);
+ if(controls===legacyControlAbsent){
+  // Only the policy's verified legacy interactive-owner fallback may omit
+  // this table. AI voice and non-interactive dispatch always require a row.
+  if(interactive!==true||requireAiVoiceConsent===true)throw Error('OUTBOUND_PAUSED');
+ }else if(!Array.isArray(controls)||controls.length!==1||controls.some(c=>[c.global_kill,c.outbound_kill,c.sales_kill].some(v=>!(v===0||v==='0'))))throw Error('OUTBOUND_PAUSED');
  const accounts=await matchingAccounts(conn,tenant,phone,{lock,getCached});
  if(independent&&accounts.length)throw Error('USE_EXISTING_CONTACT');
  if(customerId&&!accounts.some(a=>String(a.id)===String(customerId)&&voice.phone(a.phone)===phone))
@@ -244,6 +274,7 @@ async function check(conn,tenant,phone,{lock=false,customerId=null,callerId=null
  });
  if(!Array.isArray(blocked))throw Error('DNC_PHONE_CHECK_INCOMPLETE');
  if(blocked.length)throw Error('DNC_PHONE_SUPPRESSED');
+ if(requireAiVoiceConsent===true)await assertAiVoiceConsent(conn,tenant,phone,suffix);
  // Do not impose an arbitrary per-number rolling call cap here.
  // Consent, DNC, tenant scope, assignment, owner pause, and active-session
  // protections above remain mandatory for every dial.
