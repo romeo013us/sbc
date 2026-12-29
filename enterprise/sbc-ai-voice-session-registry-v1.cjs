@@ -72,6 +72,19 @@ function createSessionRegistry({pool}={}){
         return {attached:true,cancellationRequested:Number(row.cancellation_requested)===1,status:String(row.status||'')};
       }finally{conn.release?.();}
     },
+    async markProviderTerminated({tenantId,twilioCallSid,providerStatus='COMPLETED'}={}){
+      const t=tenant(tenantId),sid=required(twilioCallSid,'TWILIO_CALL_SID'),state=String(providerStatus).toUpperCase(),conn=await connection();
+      try{
+        const [result]=await conn.execute(
+          `UPDATE sbc_ai_voice_call_sessions SET status='CANCELLED',provider_status=?,cancelled_at=UTC_TIMESTAMP(6),
+             lease_owner=NULL,lease_token=NULL,lease_until=NULL,updated_at=UTC_TIMESTAMP(6)
+           WHERE tenant_id=? AND twilio_call_sid=? AND cancellation_requested=1
+             AND status IN ('CANCEL_REQUESTED','CANCEL_IN_PROGRESS','INITIATED','RINGING','IN_PROGRESS')`,
+          [state,t,sid]
+        );
+        return {updated:Number(result?.affectedRows||0)===1};
+      }finally{conn.release?.();}
+    },
     async markFailed({id,tenantId,error}={}){
       const t=tenant(tenantId),sessionId=required(id,'SESSION_ID'),message=String(error||'origination_failed').slice(0,500),conn=await connection();
       try{
