@@ -42,7 +42,12 @@ function createAiVoiceCancellationWorker({
       const detail = response ? `TWILIO_CANCEL_HTTP_${response.status}` : 'TWILIO_CANCEL_NO_RESPONSE';
       throw Object.assign(new Error(detail), { statusCode: response?.status || 0 });
     }
-    return response;
+    const providerResult = await response.json().catch(() => null);
+    const providerStatus = String(providerResult?.status || '').toLowerCase();
+    if (!['completed','canceled','failed','busy','no-answer'].includes(providerStatus)) {
+      throw Object.assign(new Error('TWILIO_CANCEL_NOT_PROVIDER_CONFIRMED'), { providerStatus: providerStatus || 'unknown' });
+    }
+    return { providerStatus };
   };
 
   const pulse = async () => {
