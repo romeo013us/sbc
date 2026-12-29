@@ -56,7 +56,7 @@ test('callback-first race is recognized when the origination request later times
 test('callback-first timeout continuation is not followed by an unconditional throw',()=>{
  const route=fs.readFileSync(require.resolve('../routes/v5611-closer.js'),'utf8');
  const start=route.indexOf('if(marked.alreadyReconciled&&marked.twilioCallSid)');
- const end=route.indexOf('const providerSid=String(j.sid||\'\')',start);
+ const end=route.indexOf("let providerSid=String(j.sid||'')",start);
  assert.ok(start>=0&&end>start);
  assert.doesNotMatch(route.slice(start,end),/throw error;/);
 });
