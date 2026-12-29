@@ -97,6 +97,7 @@ async function main(pool){
  await pool.query('CREATE TABLE sbc_lead_consent_registry (id INT,tenant_id BIGINT,contact_id VARCHAR(80),phone VARCHAR(40),suppressed TINYINT)');
  await pool.query('CREATE TABLE sbc_revenue_touch_suppression (id INT,tenant_id BIGINT,contact_id VARCHAR(80),channel VARCHAR(30),suppressed TINYINT)');
  await pool.query('CREATE TABLE sbc_revenue_control (tenant_id BIGINT,global_kill TINYINT,outbound_kill TINYINT,sales_kill TINYINT)');
+ await pool.query('INSERT INTO sbc_revenue_control VALUES (1,0,0,0)');
  const phone='+13055550147';
  await pool.query("INSERT INTO sbc_customers VALUES (1,'acct','(305) 555-0147','rep','Lead')");
  await pool.query("INSERT INTO sbc_lead_consent_registry VALUES (1,2,'foreign','3055550147',1)");
@@ -109,7 +110,7 @@ async function main(pool){
  await pool.query("INSERT INTO sbc_lead_consent_registry VALUES (2,1,'other','+1 305-555-0147',1)");
  await assert.rejects(reserve('b'),/DNC_PHONE_SUPPRESSED/);
  await pool.query("UPDATE sbc_lead_consent_registry SET suppressed=0 WHERE tenant_id=1");
- await pool.query("INSERT INTO sbc_revenue_control VALUES (1,0,1,0)");
+ await pool.query("UPDATE sbc_revenue_control SET outbound_kill=1 WHERE tenant_id=1");
  await assert.rejects(reserve('b'),/OUTBOUND_PAUSED/);
  await pool.query("UPDATE sbc_revenue_control SET outbound_kill=0 WHERE tenant_id=1");
  const contenders=await Promise.allSettled(['b','c','d','e'].map(reserve));
