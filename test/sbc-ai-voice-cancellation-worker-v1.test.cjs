@@ -73,3 +73,18 @@ test('worker rejects malformed provider SID before issuing an HTTP request',asyn
  assert.equal(out.retried,1);
  await worker.stop();
 });
+
+test('HTTP success without terminal Twilio call status is not treated as cancellation success',async()=>{
+ const calls=[];
+ const registry={
+  async claimCancellationBatch(){return [{id:'s5',tenant_id:8,twilio_call_sid:sid,attempt_count:1,leaseToken:'lease-5'}];},
+  async markCancelled(){throw new Error('must_not_cancel');},
+  async markCancellationRetry(args){calls.push(args);return {updated:true};}
+ };
+ const worker=createAiVoiceCancellationWorker({pool:{getConnection(){}},accountSid:'AC'+'f'.repeat(32),authToken:'secret',registry,fetchImpl:async()=>({ok:true,status:200,json:async()=>({status:'in-progress'})})});
+ const out=await worker.pulse();
+ assert.equal(out.cancelled,0);
+ assert.equal(out.retried,1);
+ assert.match(calls[0].error,/TWILIO_CANCEL_NOT_PROVIDER_CONFIRMED/);
+ await worker.stop();
+});
