@@ -4,9 +4,9 @@ const specialistHandoff=require('./sbc-ai-specialist-handoff-v1.cjs');
 const VERSION='1.0.0';
 function fail(code,message){return Object.assign(new Error(message||code),{code});}
 async function recordSpecialistJourney({journeyStore,journeyActor,tenantId,customerId,correlationId,idempotencyKey,eventType,specialistId,sourceSpecialistId,targetSpecialistId,reviewId,trustLevel,sourceRefs=[],missingInputs=[]}){
- if(!journeyStore)return;
- if(journeyStore.enabled!==true||typeof journeyStore.append!=='function')
-  throw fail('SPECIALIST_JOURNEY_STORE_DISABLED','An enabled specialist journey store is required');
+ if(!journeyStore||journeyStore.enabled!==true)return;
+ if(typeof journeyStore.append!=='function')
+  throw fail('SPECIALIST_JOURNEY_STORE_UNAVAILABLE','The enabled specialist journey store cannot append events');
  const actor=journeyActor;
  if(!actor||actor.role!=='owner'||!String(actor.id||'').trim())
   throw fail('REVIEW_ACCESS_DENIED','An identified owner actor is required for journey recording');
