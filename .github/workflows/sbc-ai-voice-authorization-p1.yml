@@ -23,6 +23,7 @@ on:
       - 'test/sbc-ai-voice-session-mysql-concurrency.test.cjs'
       - 'test/sbc-ai-voice-origination-recovery.test.cjs'
       - 'test/sbc-ai-voice-realtime-lifecycle-wiring.test.cjs'
+      - 'test/sbc-ai-voice-lifecycle-e2e-mysql.test.cjs'
       - 'test/sbc-voice-dial-policy-compat.test.cjs'
       - 'package.json'
       - 'package-lock.json'
@@ -74,6 +75,8 @@ jobs:
         run: npm run test:ai-voice-session-registry
       - name: Run MySQL multi-worker cancellation lease acceptance
         run: npm run test:ai-voice-session-mysql
+      - name: Run MySQL end-to-end AI voice lifecycle acceptance
+        run: npm run test:ai-voice-lifecycle-e2e-mysql
       - name: Run existing human-call route regression
         run: node --test test/sbc-call-command-live-v3-routes.test.cjs
       - name: Syntax-check changed server modules
