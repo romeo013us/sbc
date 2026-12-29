@@ -8,6 +8,7 @@ const { RevenueCloser, objectionStrategy, chooseOffer } = require('../enterprise
 const {callWindowGate,isolateObjection} = require('../enterprise/sbc-elite-hardening-v56121');
 const dialPolicy = require('../enterprise/sbc-voice-dial-policy.cjs');
 const voicePolicy = require('../enterprise/sbc-call-command-live-v3.cjs');
+const {createSessionRegistry} = require('../enterprise/sbc-ai-voice-session-registry-v1.cjs');
 
 function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
   const ctx=()=>getContext?getContext():{};
@@ -41,10 +42,13 @@ function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
     await ensure();
     const normalizedPhone=voicePolicy.phone(c.phone);
     const pool=closer.pool;
+    const sessionRegistry=createSessionRegistry({pool});
     if(!pool||typeof pool.getConnection!=='function')throw Object.assign(new Error('AI voice authorization database is unavailable.'),{statusCode:503});
     const creds=twilioCreds();const base=publicOrigin();
     if(!creds.sid||!creds.token||!creds.from||!base||!process.env.OPENAI_API_KEY)throw Object.assign(new Error('AI caller infrastructure is not fully configured.'),{statusCode:503,missing:{twilio:!(creds.sid&&creds.token&&creds.from),publicUrl:!base,openai:!process.env.OPENAI_API_KEY}});
     const profile=await closer.profile(c,tenant);const callId=crypto.randomUUID();
+    const sessionId=callId;
+    const idempotencyKey=`ai-voice:${tenant}:${callId}`;
     const result=await dialPolicy.withLock(pool,async conn=>{
       await dialPolicy.check(conn,tenant,normalizedPhone,{lock:true,customerId:c.id,requireAiVoiceConsent:true});
       const eligibility=closer.eligibility(c,{policy:'strict',voiceConsentVerified:true});
@@ -55,9 +59,25 @@ function registerV5611Closer(app,{auth,ownerOnly,getContext={}}={}){
       const wsUrl=base.replace(/^http:/,'ws:').replace(/^https:/,'wss:')+`/ws/ai-sales-media?ticket=${encodeURIComponent(t)}`;
       const twiml=`<?xml version="1.0" encoding="UTF-8"?><Response><Connect><Stream url="${wsUrl}"><Parameter name="callSessionId" value="${callId}"/><Parameter name="leadId" value="${String(c.id).replace(/[^A-Za-z0-9_-]/g,'').slice(0,80)}"/></Stream></Connect><Hangup/></Response>`;
       const authHeader=Buffer.from(`${creds.sid}:${creds.token}`).toString('base64');const statusCallback=base+'/api/v5611/closer/twilio/status';const params=new URLSearchParams({To:eligibility.phone,From:creds.from,Twiml:twiml,StatusCallback:statusCallback,StatusCallbackEvent:'initiated ringing answered completed'});
-      const response=await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(creds.sid)}/Calls.json`,{method:'POST',headers:{Authorization:`Basic ${authHeader}`,'Content-Type':'application/x-www-form-urlencoded'},body:params,signal:AbortSignal.timeout(20000)});
-      const j=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(new Error(j?.message||'Twilio could not create the outbound call.'),{statusCode:502});
-      return {eligibility,j,t};
+      await sessionRegistry.createPending({id:sessionId,tenantId:tenant,contactId:c.id,phone:normalizedPhone,idempotencyKey});
+      let response,j;
+      try{
+        response=await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(creds.sid)}/Calls.json`,{method:'POST',headers:{Authorization:`Basic ${authHeader}`,'Content-Type':'application/x-www-form-urlencoded'},body:params,signal:AbortSignal.timeout(20000)});
+        j=await response.json().catch(()=>({}));
+        if(!response.ok)throw Object.assign(new Error(j?.message||'Twilio could not create the outbound call.'),{statusCode:502});
+      }catch(error){
+        await sessionRegistry.markFailed({id:sessionId,tenantId:tenant,error:error.message}).catch(registryError=>{
+          throw Object.assign(new Error('TWILIO_ORIGINATION_FAILED_AND_SESSION_FINALIZATION_FAILED'),{statusCode:503,cause:registryError});
+        });
+        throw error;
+      }
+      const attached=await sessionRegistry.attachTwilioSid({id:sessionId,tenantId:tenant,twilioCallSid:String(j.sid||'')});
+      if(!attached.attached){
+        const terminate=new URLSearchParams({Status:'completed'});
+        await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(creds.sid)}/Calls/${encodeURIComponent(String(j.sid||''))}.json`,{method:'POST',headers:{Authorization:`Basic ${authHeader}`,'Content-Type':'application/x-www-form-urlencoded'},body:terminate,signal:AbortSignal.timeout(10000)}).catch(()=>{});
+        throw Object.assign(new Error('AI_VOICE_SESSION_SID_ATTACH_FAILED_CALL_TERMINATION_REQUESTED'),{statusCode:503});
+      }
+      return {eligibility,j,t,sessionCancellationRequested:attached.cancellationRequested};
     },dialPolicy.lockName(tenant,normalizedPhone));
     const {eligibility,j}=result;
     const session={id:callId,leadId:String(c.id),tenantId:tenant,twilioCallSid:String(j.sid||''),status:'QUEUED',eligibility,offerSku:profile.recommendedOffer?.sku||'',createdAt:new Date().toISOString()};
