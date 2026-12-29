@@ -141,3 +141,17 @@ test('specialist draft review queue rejects tenant, customer, correlation and ta
  await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview({...base,taskType:'unknown'}),e=>e.code==='REVIEW_TASK_TYPE_INVALID');
  assert.equal(store.submissions.length,0);
 });
+
+test('oversized specialist drafts are rejected before the Human Review Center write',async()=>{
+ const store=fakeStore();
+ const sourceResult={specialistId:'NEEDS_DISCOVERY',state:'draft_for_human_review',tenantId:7,subjectId:'crm-subject-9',
+  correlationId:'journey-9',sourceRefs:['crm:discovery:9'],
+  output:{discovery_record:{summary:'x'.repeat(6000)},customer_priorities:{summary:'y'.repeat(6000)}},
+  executionEnabled:false,externalActionsAuthorized:false};
+ await assert.rejects(()=>bridge.queueSpecialistDraftForHumanReview({
+  reviewStore:store,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},
+  idempotencyKey:'specialist:journey-9:large',sourceRef:'crm:discovery:9',taskType:'first_conversation',
+  sourceResult,contextScope:{tenantId:7,subjectId:'crm-subject-9'},targetSpecialistId:'QUALIFICATION',correlationId:'journey-9'
+ }),error=>error.code==='SBC_SPECIALIST_HANDOFF_TOO_LARGE');
+ assert.equal(store.submissions.length,0);
+});
