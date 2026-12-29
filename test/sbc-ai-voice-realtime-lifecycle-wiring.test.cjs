@@ -19,3 +19,13 @@ test('Realtime correlation persistence failure fails the media bridge closed',()
   assert.match(correlation[1],/finish\(/,'unpersisted correlation must terminate the session');
   assert.match(correlation[1],/socket\.close\(/,'unpersisted correlation must close the Twilio stream');
 });
+
+test('OpenAI Realtime socket errors trigger full lifecycle cleanup',()=>{
+  assert.match(source,/ai\\.on\\('error',\\s*\\(error\\)\\s*=>\\s*\\{[\\s\\S]*?finish\\('AI_SOCKET_ERROR'\\)/,
+    'an OpenAI socket error must close both peers and remove local session state');
+});
+
+test('Twilio media socket errors trigger full lifecycle cleanup',()=>{
+  assert.match(source,/socket\\.on\\('error',\\s*\\(error\\)\\s*=>\\s*\\{[\\s\\S]*?finish\\('TWILIO_SOCKET_ERROR'\\)/,
+    'a Twilio socket error must close both peers and remove local session state');
+});
