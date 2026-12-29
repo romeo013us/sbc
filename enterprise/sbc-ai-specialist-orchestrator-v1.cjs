@@ -143,8 +143,14 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
      executionEnabled:false,externalActionsAuthorized:false}));
     continue;
    }
+   const verifiedAgent=registry.getAgent(step.specialistId);
+   const journeyProvenanceValid=!journeyStore||Boolean(analysis&&
+    analysis.specialistId===step.specialistId&&analysis.tenantId===tenantId&&
+    analysis.subjectId===subjectId&&analysis.correlationId===plan.correlationId&&
+    Array.isArray(analysis.sourceRefs)&&analysis.sourceRefs.length===verifiedAgent.inputs.length&&
+    analysis.sourceRefs.every(ref=>typeof ref==='string'&&ref.trim()));
    if(!analysis||!['draft_for_human_review','needs_context'].includes(analysis.state)||
-      analysis.executionEnabled!==false||analysis.externalActionsAuthorized!==false){
+      analysis.executionEnabled!==false||analysis.externalActionsAuthorized!==false||!journeyProvenanceValid){
     await recordJourney({tenantId,customerId:journeyCustomerId,correlationId:plan.correlationId,baseKey,eventType:'analysis_failed',
      specialistId:step.specialistId,sourceRefs:resolved.sourceRefs});
     results.push(Object.freeze({specialistId:step.specialistId,state:'analysis_failed',
