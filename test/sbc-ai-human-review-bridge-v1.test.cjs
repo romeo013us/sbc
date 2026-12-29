@@ -103,7 +103,7 @@ test('specialist drafts can be queued for owner review without becoming verified
  const store=fakeStore();
  const specialist={specialistId:'NEEDS_DISCOVERY',specialistVersion:'1.0.0',state:'draft_for_human_review',
   tenantId:7,subjectId:'crm-subject-9',correlationId:'journey-9',sourceRefs:['crm:discovery:9'],
-  output:{discovery_summary:{summary:'Unverified model draft'}},model:'approved-model',usage:{actualCostUsd:0.001},
+  output:{discovery_record:{summary:'Unverified model draft'},customer_priorities:{summary:'Unverified priorities draft'}},model:'approved-model',usage:{actualCostUsd:0.001},
   provenance:'Model-generated draft; not independently verified.',executionEnabled:false,externalActionsAuthorized:false};
  const result=await bridge.queueSpecialistDraftForHumanReview({
   reviewStore:store,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},
@@ -130,7 +130,7 @@ test('specialist drafts can be queued for owner review without becoming verified
 test('specialist draft review queue rejects tenant, customer, correlation and task mismatches before submit',async()=>{
  const store=fakeStore();
  const sourceResult={specialistId:'NEEDS_DISCOVERY',state:'draft_for_human_review',tenantId:7,subjectId:'crm-subject-9',
-  correlationId:'journey-9',sourceRefs:['crm:discovery:9'],output:{discovery_summary:{summary:'draft'}},
+  correlationId:'journey-9',sourceRefs:['crm:discovery:9'],output:{discovery_record:{summary:'draft'},customer_priorities:{summary:'draft priorities'}},
   executionEnabled:false,externalActionsAuthorized:false};
  const base={reviewStore:store,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},
   idempotencyKey:'specialist:journey-9',sourceRef:'crm:discovery:9',taskType:'first_conversation',
