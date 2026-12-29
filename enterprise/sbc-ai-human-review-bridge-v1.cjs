@@ -53,6 +53,7 @@ async function queueValidatedRecommendationForHumanReview({
  if(!reviewStore||typeof reviewStore.submit!=='function'||reviewStore.enabled!==true)throw fail('REVIEW_BRIDGE_DISABLED','An enabled Human Review Center store is required');
  const verifiedCustomerId=typeof customerId==='string'?customerId.trim():'';
  if(!verifiedCustomerId)throw fail('REVIEW_SCOPE_REQUIRED','A verified CRM customer ID is required');
+ if(typeof resolveCustomerId!=='function')throw fail('REVIEW_CUSTOMER_RESOLVER_REQUIRED','A server-side subject-to-CRM customer resolver is required');
  const key=typeof idempotencyKey==='string'?idempotencyKey.trim().slice(0,190):'';
  const ref=typeof sourceRef==='string'?sourceRef.trim().slice(0,190):'';
  if(!key||!ref)throw fail('REVIEW_IDEMPOTENCY_REQUIRED','Stable idempotencyKey and sourceRef are required');
@@ -87,7 +88,7 @@ async function queueValidatedRecommendationForHumanReview({
 
 async function queueSpecialistDraftForHumanReview({
  reviewStore,tenantId,customerId,actor,idempotencyKey,sourceRef,
- taskType='first_conversation',sourceResult,contextScope,targetSpecialistId,correlationId
+ taskType='first_conversation',sourceResult,contextScope,targetSpecialistId,correlationId,resolveCustomerId
 }={}){
  if(!reviewStore||typeof reviewStore.submit!=='function'||reviewStore.enabled!==true)
   throw fail('REVIEW_BRIDGE_DISABLED','An enabled Human Review Center store is required');
@@ -104,6 +105,11 @@ async function queueSpecialistDraftForHumanReview({
  });
  if(!handoff.sourceRefs.includes(ref))throw fail('REVIEW_SOURCE_REF_MISMATCH','The review source reference must be present in the specialist draft provenance.');
  if(handoff.tenantId!==tenantId)throw fail('SBC_SPECIALIST_HANDOFF_SCOPE_MISMATCH','The review tenant must match the specialist draft tenant.');
+ let resolvedCustomerId;
+ try{resolvedCustomerId=await resolveCustomerId({tenantId:handoff.tenantId,subjectId:handoff.subjectId});}
+ catch{throw fail('REVIEW_CUSTOMER_SCOPE_UNVERIFIED','The server-side CRM customer mapping could not be verified.');}
+ if(typeof resolvedCustomerId!=='string'||resolvedCustomerId.trim()!==verifiedCustomerId)
+  throw fail('REVIEW_CUSTOMER_SCOPE_MISMATCH','The supplied CRM customer ID does not match the server-resolved specialist subject.');
  if(Buffer.byteLength(JSON.stringify({specialistHandoff:handoff}))>10000)throw fail('SBC_SPECIALIST_HANDOFF_TOO_LARGE','Specialist draft exceeds the Human Review Center payload limit; no review item was written.');
  const result=await reviewStore.submit({
   tenantId,customerId:verifiedCustomerId,actor,idempotencyKey:key,taskType,sourceRef:ref,
