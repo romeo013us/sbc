@@ -177,3 +177,9 @@ test('direct provider termination cannot mark cancellation without a terminal st
  await assert.rejects(r.markProviderTerminated({tenantId:9,twilioCallSid:'CA123',providerStatus:'in-progress'}),/TWILIO_TERMINAL_STATUS_REQUIRED/);
  assert.equal(f.calls.length,0);
 });
+
+test('leased cancellation completion rejects nonterminal provider state',async()=>{
+ const f=fixture(),r=registry.createSessionRegistry({pool:f.pool});
+ await assert.rejects(r.markCancelled({id:'session-1',tenantId:9,leaseToken:'lease',providerStatus:'in-progress'}),/TWILIO_TERMINAL_STATUS_REQUIRED/);
+ assert.equal(f.calls.length,0);
+});
