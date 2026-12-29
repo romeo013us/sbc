@@ -215,3 +215,33 @@ test('approved specialist draft readback is scoped, target-bound and remains unv
  await assert.rejects(()=>bridge.getApprovedSpecialistDraftForNextSpecialist({reviewStore,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},reviewId:'91',targetSpecialistId:'CLOSING',correlationId:'journey-9',resolveCustomerId:async()=> 'crm-customer-9'}),e=>e.code==='REVIEW_SPECIALIST_TARGET_MISMATCH');
  await assert.rejects(()=>bridge.getApprovedSpecialistDraftForNextSpecialist({reviewStore,tenantId:7,customerId:'crm-customer-9',actor:{id:'owner',role:'owner'},reviewId:'91',targetSpecialistId:'QUALIFICATION',correlationId:'other-journey',resolveCustomerId:async()=> 'crm-customer-9'}),e=>e.code==='REVIEW_SPECIALIST_CORRELATION_MISMATCH');
 });
+
+test('server-bound approved draft resolver derives customer scope and revalidates owner approval',async()=>{
+ const handoff={tenantId:7,subjectId:'crm-subject-9',correlationId:'journey-9',sourceSpecialistId:'NEEDS_DISCOVERY',
+  targetSpecialistId:'QUALIFICATION',targetInputDrafts:{discovery_record:{summary:'prior draft'}},
+  availableTargetInputs:['discovery_record'],missingTargetInputs:[],sourceRefs:['crm:discovery:9'],
+  trustLevel:'unverified_model_draft',requiresHumanReview:true,executionEnabled:false,
+  externalActionsAuthorized:false,signedContextEvidence:false,contextEvidenceEnvelope:null};
+ const store={enabled:true,async getApprovedSpecialistDraft(input){
+  assert.equal(input.tenantId,7);assert.equal(input.customerId,'crm-customer-9');
+  assert.equal(input.actor.id,'owner-1');assert.equal(input.reviewId,'91');
+  return {id:'91',tenantId:7,customerId:'crm-customer-9',status:'approved',expiresAt:'2026-12-29T13:00:00.000Z',
+   proposedPlan:{specialistHandoff:handoff}};
+ }};
+ const resolver=bridge.createApprovedSpecialistDraftResolver({
+  reviewStore:store,actor:{id:'owner-1',role:'owner'},
+  resolveCustomerId:async ({tenantId,subjectId})=>tenantId===7&&subjectId==='crm-subject-9'?'crm-customer-9':null
+ });
+ const result=await resolver({reviewId:'91',tenantId:7,subjectId:'crm-subject-9',
+  targetSpecialistId:'QUALIFICATION',correlationId:'journey-9'});
+ assert.equal(result.status,'approved_draft_available');
+ assert.equal(result.subjectId,'crm-subject-9');
+ assert.equal(result.expiresAt,'2026-12-29T13:00:00.000Z');
+ assert.equal(result.trustLevel,'unverified_model_draft');
+ assert.equal(result.executionEnabled,false);
+ assert.deepEqual(result.draftInputs,{discovery_record:{summary:'prior draft'}});
+});
+test('server-bound approved draft resolver requires a trusted owner and CRM resolver',()=>{
+ assert.throws(()=>bridge.createApprovedSpecialistDraftResolver({reviewStore:{enabled:true,getApprovedSpecialistDraft(){}}}),e=>e.code==='REVIEW_ACCESS_DENIED');
+ assert.throws(()=>bridge.createApprovedSpecialistDraftResolver({reviewStore:{enabled:true,getApprovedSpecialistDraft(){}},actor:{id:'owner',role:'owner'}}),e=>e.code==='REVIEW_CUSTOMER_RESOLVER_REQUIRED');
+});
