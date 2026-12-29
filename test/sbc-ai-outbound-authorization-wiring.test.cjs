@@ -79,6 +79,8 @@ test('AI call origination persists a pending session before Twilio and handles r
  assert.ok(pending>=0&&provider>pending,'durable PENDING row must precede provider origination');
  assert.ok(attach>provider,'Twilio SID must be attached after provider creation');
  assert.ok(dispatch.includes('sessionRegistry.markFailed('),'failed provider origination must finalize its pending row');
+ assert.ok(dispatch.includes('TWILIO_ORIGINATION_OUTCOME_UNKNOWN_SESSION_REQUIRES_RECONCILIATION'),'ambiguous provider outcomes must remain durable for reconciliation');
+ assert.ok(dispatch.includes('definitiveRejection'),'only definitive provider rejection may mark a session FAILED');
  assert.ok(dispatch.includes('attached.cancellationRequested'),'revocation during provider origination must be detected');
  assert.ok(dispatch.includes('sessionRegistry.markProviderTerminated('),'provider-confirmed termination must be persisted');
 });
