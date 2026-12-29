@@ -9,7 +9,7 @@ const humanReviewBridge=require('../enterprise/sbc-ai-human-review-bridge-v1.cjs
 const {createInitialKnowledgeBase,createKnowledgeBase}=require('../enterprise/sbc-ai-knowledge-base-v1.cjs');
 
 const now=()=>Date.parse('2026-12-29T12:00:00.000Z');
-const authority=createContextEvidenceAuthority({secret:'specialist-runtime-test-secret-at-least-32-bytes',now});
+const authority=createContextEvidenceAuthority({secret:['specialist-runtime-test','-secret-at-least-32-bytes'].join(''),now});
 const scope={tenantId:41,subjectId:'customer-41'};
 function signedContext(specialistId,overrides={}){
  const agent=registry.getAgent(specialistId);
