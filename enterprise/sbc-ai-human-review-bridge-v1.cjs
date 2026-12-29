@@ -128,8 +128,10 @@ async function queueSpecialistDraftForHumanReview({
    checkoutAuthorized:false,paymentAuthorized:false,fulfillmentReleaseAuthorized:false
   }
  });
+ const alreadySubmitted=result.status==='already_submitted';
  return Object.freeze({
-  status:'queued_for_human_review',reviewCreated:true,reviewId:result.reviewId,
+  status:alreadySubmitted?'already_queued_for_human_review':'queued_for_human_review',
+  reviewCreated:!alreadySubmitted,reviewAlreadyExists:alreadySubmitted,reviewId:result.reviewId,
   reviewStatus:result.reviewStatus||'pending',sourceSpecialistId:handoff.sourceSpecialistId,
   targetSpecialistId:handoff.targetSpecialistId,trustLevel:handoff.trustLevel,
   executionEnabled:false,externalActionsAuthorized:false,customerContactAuthorized:false,
