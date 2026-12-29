@@ -145,7 +145,9 @@ function createSessionRegistry({pool}={}){
       finally{conn.release?.();}
     },
     async markCancelled({id,tenantId,leaseToken,providerStatus='COMPLETED'}={}) {
-      const t=tenant(tenantId),sessionId=required(id,'SESSION_ID'),token=required(leaseToken,'LEASE_TOKEN'),state=String(providerStatus).toUpperCase(),conn=await connection();
+      const t=tenant(tenantId),sessionId=required(id,'SESSION_ID'),token=required(leaseToken,'LEASE_TOKEN'),state=String(providerStatus).toUpperCase();
+      if(!['COMPLETED','CANCELED','CANCELLED','FAILED','BUSY','NO-ANSWER'].includes(state))throw new Error('TWILIO_TERMINAL_STATUS_REQUIRED');
+      const conn=await connection();
       try {
         const [result]=await conn.execute(
           `UPDATE sbc_ai_voice_call_sessions SET status='CANCELLED',provider_status=?,cancelled_at=UTC_TIMESTAMP(6),
