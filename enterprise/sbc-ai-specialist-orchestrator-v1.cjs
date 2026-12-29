@@ -42,13 +42,15 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
   if(!Number.isSafeInteger(tenantId)||tenantId<1||!subjectId)throw new TypeError('A valid tenantId and subjectId are required');
   const baseKey=typeof input.idempotencyKey==='string'?input.idempotencyKey.trim():'';
   if(!baseKey||baseKey.length>150)throw new TypeError('A stable idempotencyKey of 1-150 characters is required');
+  const requestedCorrelation=typeof input.correlationId==='string'&&input.correlationId.trim()?input.correlationId.trim().slice(0,120):
+   'sbc-journey:'+crypto.createHash('sha256').update([tenantId,subjectId,baseKey].join('|')).digest('hex').slice(0,48);
   const initialPlan=buildSpecialistPlan({
    taskType:input.taskType,specialistIds:input.specialistIds,customerControl:input.customerControl===undefined?'normal':input.customerControl,
-   correlationId:input.correlationId
+   correlationId:requestedCorrelation
   });
   if(initialPlan.state==='blocked'){
    return Object.freeze({version:VERSION,plan:initialPlan,state:'blocked',
-    results:Object.freeze(initialPlan.steps.map(step=>Object.freeze({specialistId:step.specialistId,state:'blocked_by_customer_control'}))),
+    results:Object.freeze(initialPlan.steps.map(step=>Object.freeze({specialistId:step.specialistId,state:'blocked_by_customer_control',executionEnabled:false,externalActionsAuthorized:false}))),
     executionEnabled:false,externalActionsAuthorized:false});
   }
   const resolvedById=Object.create(null),availableInputsBySpecialist=Object.create(null);
