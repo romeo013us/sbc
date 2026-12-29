@@ -72,6 +72,35 @@ function createSpecialistAnalysisRuntime(config={}){
   let contextJson;
   try{contextJson=JSON.stringify(verifiedContext);}catch{throw fail('SBC_SPECIALIST_CONTEXT_INVALID','Verified specialist context is not serializable.');}
   if(Buffer.byteLength(contextJson)>MAX_CONTEXT_BYTES)throw fail('SBC_SPECIALIST_CONTEXT_TOO_LARGE','Verified specialist context exceeds the bounded analysis input size.');
+  const knowledgeEvidence=[],knowledgeConflicts=[],unavailableKnowledgeDomains=[];
+  const knowledgeBase=config.knowledgeBase;
+  const domainMap=config.knowledgeDomainMap&&typeof config.knowledgeDomainMap==='object'?config.knowledgeDomainMap:{};
+  let knownDomains=[];
+  if(knowledgeBase&&typeof knowledgeBase.retrieve==='function'&&typeof knowledgeBase.listDomains==='function'){
+   try{knownDomains=knowledgeBase.listDomains();}catch{knownDomains=[];}
+  }
+  for(const logicalDomain of agent.knowledgeDomains){
+   const mappedDomain=typeof domainMap[logicalDomain]==='string'&&domainMap[logicalDomain].trim()?domainMap[logicalDomain].trim():logicalDomain;
+   if(!knowledgeBase||typeof knowledgeBase.retrieve!=='function'||!knownDomains.includes(mappedDomain)){
+    unavailableKnowledgeDomains.push(logicalDomain);continue;
+   }
+   let retrieved;
+   try{retrieved=knowledgeBase.retrieve({query:'',domain:mappedDomain,now:input.now});}
+   catch{unavailableKnowledgeDomains.push(logicalDomain);continue;}
+   if(!retrieved||!Array.isArray(retrieved.facts)||!Array.isArray(retrieved.conflicts)){
+    unavailableKnowledgeDomains.push(logicalDomain);continue;
+   }
+   for(const fact of retrieved.facts){
+    if(!fact||fact.status!=='approved'||typeof fact.content!=='string'||!fact.content.trim()||
+       typeof fact.source!=='string'||!fact.source.trim()||typeof fact.verifiedAt!=='string'||
+       !Number.isFinite(Date.parse(fact.verifiedAt))||!Number.isFinite(fact.confidence)||
+       !Number.isInteger(fact.version)||fact.version<1)continue;
+    knowledgeEvidence.push(Object.freeze({logicalDomain,domain:fact.domain,claimKey:fact.claimKey,content:fact.content,source:fact.source,sourceType:fact.sourceType,owner:fact.owner,verifiedAt:fact.verifiedAt,confidence:fact.confidence,version:fact.version}));
+   }
+   for(const conflict of retrieved.conflicts){
+    if(conflict&&typeof conflict.claimKey==='string'&&typeof conflict.domain==='string')knowledgeConflicts.push(Object.freeze({logicalDomain,domain:conflict.domain,claimKey:conflict.claimKey}));
+   }
+  }
   const correlationId=normalizeCorrelation(input.correlationId);
   const language=input.language==='es'?'es':'en';
   const system=[
@@ -85,6 +114,7 @@ function createSpecialistAnalysisRuntime(config={}){
    'Declared inputs: '+agent.inputs.join(', ')+'. Declared outputs: '+agent.outputs.join(', ')+'.',
    'Allowed analysis capabilities: '+agent.allowedActions.join(', ')+'. Prohibited actions: '+agent.prohibitedActions.join(', ')+'.',
    'Knowledge domains declared for this specialist: '+agent.knowledgeDomains.join(', ')+'. Do not claim retrieval from a knowledge domain unless the evidence is included in context.',
+   'Use only VERIFIED_KNOWLEDGE_JSON as current approved knowledge. Conflicting claims are listed separately and must not be asserted. Unavailable domains were not retrieved.',
    'Write customer-facing narrative in '+(language==='es'?'Spanish':'English')+'. Return JSON only.'
   ].join(' ');
   const request={
@@ -95,7 +125,7 @@ function createSpecialistAnalysisRuntime(config={}){
    providers:config.providers,
    idempotencyKey:'sbc-specialist:'+crypto.createHash('sha256').update([scope.tenantId,scope.subjectId,agent.id,idempotencyKey].join('|')).digest('hex'),
    now:input.now,
-   request:{system,messages:[{role:'user',content:'SPECIALIST_ID: '+agent.id+'\nCORRELATION_ID: '+correlationId+'\nVERIFIED_CONTEXT_JSON:\n'+contextJson}]}
+   request:{system,messages:[{role:'user',content:'SPECIALIST_ID: '+agent.id+'\nCORRELATION_ID: '+correlationId+'\nVERIFIED_CONTEXT_JSON:\n'+contextJson+'\nVERIFIED_KNOWLEDGE_JSON:\n'+JSON.stringify({facts:knowledgeEvidence,conflicts:knowledgeConflicts,unavailableDomains:unavailableKnowledgeDomains})}]}
   };
   const generated=await executeRoutedTask(request);
   const output=parseOutput(generated?.output?.text,agent);
@@ -103,6 +133,8 @@ function createSpecialistAnalysisRuntime(config={}){
    version:VERSION,specialistId:agent.id,specialistVersion:agent.version,correlationId,
    state:'draft_for_human_review',output,sourceRefs:Object.freeze(sourceRefs),
    model:generated.route?.model||model,usage:generated.usage||null,
+   knowledgeEvidence:Object.freeze(knowledgeEvidence),knowledgeConflicts:Object.freeze(knowledgeConflicts),
+   unavailableKnowledgeDomains:Object.freeze(unavailableKnowledgeDomains),
    executionEnabled:false,externalActionsAuthorized:false,
    provenance:'Model-generated draft based only on signed context. Output is not independently verified and requires human review.'
   });
