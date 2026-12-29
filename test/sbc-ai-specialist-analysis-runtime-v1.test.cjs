@@ -192,3 +192,17 @@ test('excludes stale and pending knowledge facts from specialist evidence',async
  assert.equal(result.knowledgeEvidence.some(fact=>fact.claimKey==='stale-claim'),false);
  assert.equal(result.knowledgeEvidence.some(fact=>fact.claimKey==='pending-claim'),false);
 });
+
+test('bounds retrieved knowledge before any model execution',async()=>{
+ const knowledgeBase=createKnowledgeBase({facts:[
+  {id:'oversized-fact',domain:'vendor-godaddy-hosting',claimKey:'oversized',content:'x'.repeat(33000),source:'https://vendor.example/oversized',sourceType:'official_vendor_documentation',owner:'Vendor',verifiedAt:'2026-12-29T11:00:00.000Z',confidence:0.9,status:'approved',reviewIntervalDays:14,version:1}
+ ]});
+ let calls=0;
+ const runtime=createSpecialistAnalysisRuntime({
+  contextAuthority:authority,model:'gpt-6.1-terra',knowledgeBase,
+  knowledgeDomainMap:{godaddy_docs:'vendor-godaddy-hosting'},
+  executeRoutedTask:async()=>{calls++;return {output:{text:responseFor('SOLUTION_ARCHITECT')}};}
+ });
+ await assert.rejects(()=>runtime.execute({specialistId:'SOLUTION_ARCHITECT',context:signedContext('SOLUTION_ARCHITECT'),contextScope:scope,idempotencyKey:'knowledge-too-large-1',now:'2026-12-29T12:00:00.000Z'}),error=>error.code==='SBC_SPECIALIST_KNOWLEDGE_TOO_LARGE');
+ assert.equal(calls,0);
+});
