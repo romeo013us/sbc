@@ -49,3 +49,95 @@ test('creates a correlation ID when callers omit one and preserves supplied IDs'
  const supplied=buildSpecialistPlan({taskType:'first_contact',correlationId:'customer-journey-77'});
  assert.equal(supplied.correlationId,'customer-journey-77');
 });
+
+
+test('analysis runner invokes only plan-ready specialists with tenant-scoped signed context',async()=>{
+ const {createSpecialistPlanAnalysisRunner}=require('../enterprise/sbc-ai-specialist-orchestrator-v1.cjs');
+ const calls=[],resolved=[];
+ const runner=createSpecialistPlanAnalysisRunner({
+  analysisRuntime:{async execute(input){calls.push(input);return {state:'draft_for_human_review',specialistId:input.specialistId,executionEnabled:false,externalActionsAuthorized:false};}},
+  resolveSignedContext:async input=>{
+   resolved.push(input);
+   const all={
+    FIRST_CONTACT:['contact_brief','consent_decision','language_preference'],
+    ENGAGEMENT_MANAGER:['conversation_context','customer_messages'],
+    NEEDS_DISCOVERY:['conversation_context','business_profile'],
+    QUALIFICATION:['discovery_record','lead_score'],
+    PROBLEM_DIAGNOSIS:['discovery_record','business_profile']
+   };
+   return {context:Object.fromEntries(all[input.specialistId].map(key=>[key,{signed:true}])),contextScope:{tenantId:12,subjectId:'customer-12'}};
+  }
+ });
+ const result=await runner.analyze({taskType:'first_contact',tenantId:12,subjectId:'customer-12',
+  idempotencyKey:'journey-12-first-contact',correlationId:'journey-12'});
+ assert.equal(result.plan.steps.length,5);
+ assert.equal(calls.length,5);
+ assert.equal(resolved.length,5);
+ assert.ok(calls.every(call=>call.contextScope.tenantId===12&&call.contextScope.subjectId==='customer-12'));
+ assert.ok(calls.every(call=>call.correlationId==='journey-12'));
+ assert.ok(calls.every(call=>call.idempotencyKey.startsWith('journey-12-first-contact:')));
+ assert.equal(result.executionEnabled,false);
+ assert.equal(result.externalActionsAuthorized,false);
+ assert.ok(result.results.every(item=>item.state==='draft_for_human_review'));
+});
+
+test('analysis runner skips specialists with missing declared inputs and never invents context',async()=>{
+ const {createSpecialistPlanAnalysisRunner}=require('../enterprise/sbc-ai-specialist-orchestrator-v1.cjs');
+ let calls=0;
+ const runner=createSpecialistPlanAnalysisRunner({
+  analysisRuntime:{async execute(){calls++;return {state:'draft_for_human_review'};}},
+  resolveSignedContext:async ({specialistId})=>({context:{lead_record:{signed:true}},contextScope:{tenantId:12,subjectId:'customer-12'}})
+ });
+ const result=await runner.analyze({taskType:'prospect_research',tenantId:12,subjectId:'customer-12',
+  idempotencyKey:'journey-12-research',correlationId:'journey-12'});
+ assert.equal(calls,0);
+ assert.ok(result.results.every(item=>item.state==='needs_context'));
+ assert.equal(result.plan.state,'needs_context');
+});
+
+test('analysis runner blocks all specialist invocation on customer control restrictions',async()=>{
+ const {createSpecialistPlanAnalysisRunner}=require('../enterprise/sbc-ai-specialist-orchestrator-v1.cjs');
+ let calls=0,resolutions=0;
+ const runner=createSpecialistPlanAnalysisRunner({
+  analysisRuntime:{async execute(){calls++;return {state:'draft_for_human_review'};}},
+  resolveSignedContext:async()=>{resolutions++;return {context:{},contextScope:{tenantId:12,subjectId:'customer-12'}};}
+ });
+ const result=await runner.analyze({taskType:'first_contact',tenantId:12,subjectId:'customer-12',
+  idempotencyKey:'journey-12-optout',customerControl:'suppress_outreach'});
+ assert.equal(result.plan.state,'blocked');
+ assert.equal(calls,0);
+ assert.equal(resolutions,0);
+ assert.ok(result.results.every(item=>item.state==='blocked_by_customer_control'));
+});
+
+test('analysis runner rejects a resolver result for a different tenant or subject before runtime invocation',async()=>{
+ const {createSpecialistPlanAnalysisRunner}=require('../enterprise/sbc-ai-specialist-orchestrator-v1.cjs');
+ let calls=0;
+ const runner=createSpecialistPlanAnalysisRunner({
+  analysisRuntime:{async execute(){calls++;return {state:'draft_for_human_review'};}},
+  resolveSignedContext:async()=>({context:{lead_record:{signed:true}},contextScope:{tenantId:99,subjectId:'someone-else'}})
+ });
+ const result=await runner.analyze({taskType:'prospect_research',specialistIds:['BUSINESS_DISCOVERY'],
+  tenantId:12,subjectId:'customer-12',idempotencyKey:'journey-12-scope'});
+ assert.equal(calls,0);
+ assert.equal(result.results[0].state,'context_unavailable');
+ assert.equal(result.results[0].reason,'context_scope_mismatch');
+});
+
+test('analysis runner keeps planner pure and returns only review-only analysis results',async()=>{
+ const {createSpecialistPlanAnalysisRunner,buildSpecialistPlan}=require('../enterprise/sbc-ai-specialist-orchestrator-v1.cjs');
+ let calls=0;
+ const runner=createSpecialistPlanAnalysisRunner({
+  analysisRuntime:{async execute(){calls++;return {state:'draft_for_human_review',executionEnabled:false,externalActionsAuthorized:false};}},
+  resolveSignedContext:async()=>({context:{lead_record:{signed:true},public_evidence:{signed:true}},contextScope:{tenantId:12,subjectId:'customer-12'}})
+ });
+ const before=buildSpecialistPlan({taskType:'prospect_research',availableInputs:['lead_record']});
+ const result=await runner.analyze({taskType:'prospect_research',specialistIds:['BUSINESS_DISCOVERY'],
+  tenantId:12,subjectId:'customer-12',idempotencyKey:'journey-12-business-discovery'});
+ const after=buildSpecialistPlan({taskType:'prospect_research',availableInputs:['lead_record']});
+ assert.deepEqual(after,before);
+ assert.equal(calls,1);
+ assert.equal(result.plan.executionEnabled,false);
+ assert.equal(result.executionEnabled,false);
+ assert.ok(result.results.every(item=>item.executionEnabled===false&&item.externalActionsAuthorized===false));
+});
