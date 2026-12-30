@@ -55,6 +55,8 @@ test('blocks missing signed context before provider execution',async()=>{
  delete context.conversation_context;
  const result=await runtime.execute({specialistId,context,contextScope:scope,idempotencyKey:'missing-context'});
  assert.equal(result.state,'needs_context');
+ assert.equal(result.tenantId,scope.tenantId);
+ assert.equal(result.subjectId,scope.subjectId);
  assert.ok(result.missingInputs.includes('conversation_context'));
  assert.equal(calls.length,0);
 });
