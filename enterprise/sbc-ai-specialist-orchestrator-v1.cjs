@@ -145,11 +145,19 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
     continue;
    }
    const verifiedAgent=registry.getAgent(step.specialistId);
+   const validSourceRefs=Array.isArray(analysis?.sourceRefs)&&
+    analysis.sourceRefs.every(ref=>typeof ref==='string'&&ref.trim());
+   const completeDraftProvenance=analysis?.state==='draft_for_human_review'&&
+    validSourceRefs&&analysis.sourceRefs.length===verifiedAgent.inputs.length;
+   const validMissingInputs=Array.isArray(analysis?.missingInputs)&&analysis.missingInputs.length>0&&
+    analysis.missingInputs.every(key=>verifiedAgent.inputs.includes(key))&&
+    new Set(analysis.missingInputs).size===analysis.missingInputs.length;
+   const partialContextProvenance=analysis?.state==='needs_context'&&validSourceRefs&&validMissingInputs&&
+    analysis.sourceRefs.length+analysis.missingInputs.length===verifiedAgent.inputs.length;
    const journeyProvenanceValid=!journeyStore||Boolean(analysis&&
     analysis.specialistId===step.specialistId&&analysis.tenantId===tenantId&&
     analysis.subjectId===subjectId&&analysis.correlationId===plan.correlationId&&
-    Array.isArray(analysis.sourceRefs)&&analysis.sourceRefs.length===verifiedAgent.inputs.length&&
-    analysis.sourceRefs.every(ref=>typeof ref==='string'&&ref.trim()));
+    (completeDraftProvenance||partialContextProvenance));
    if(!analysis||!['draft_for_human_review','needs_context'].includes(analysis.state)||
       analysis.executionEnabled!==false||analysis.externalActionsAuthorized!==false||!journeyProvenanceValid){
     await recordJourney({tenantId,customerId:journeyCustomerId,correlationId:plan.correlationId,baseKey,eventType:'analysis_failed',
