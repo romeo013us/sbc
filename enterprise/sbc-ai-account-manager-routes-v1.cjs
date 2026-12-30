@@ -20,7 +20,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    spendLedgerSchemaVerified:env.SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED==='true',
    maxOutputTokens:Number(env.SBC_AI_MAX_OUTPUT_TOKENS||1200),
    specialistRecommendationsEnabled:env.SBC_AI_SPECIALIST_RECOMMENDATIONS_ENABLED==='true',
-   humanReviewStore:context.humanReviewStore,
+   humanReviewStore:context.humanReviewStore,journeyStore:context.journeyStore,
    crmScopeAuthorizer:context.crmScopeAuthorizer,
    crmContextResolver:context.crmContextResolver
   });

@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - 'enterprise/sbc-ai-specialist-*-v1.cjs'
+      - 'enterprise/sbc-ai-knowledge-base-v1.cjs'
+      - 'test/sbc-ai-knowledge-base-v1.test.cjs'
+      - 'enterprise/sbc-ai-human-review-bridge-v1.cjs'
       - 'enterprise/sbc-ai-account-manager-runtime-v1.cjs'
       - 'test/sbc-ai-account-manager-conversation-v1.test.cjs'
       - 'enterprise/sbc-ai-context-evidence-v1.cjs'
@@ -14,6 +17,9 @@ on:
       - 'enterprise/sbc-square-order-provider-v1.cjs'
       - 'enterprise/sbc-am-fulfillment-review-v1.cjs'
       - 'test/sbc-ai-specialist-*-v1.test.cjs'
+      - 'migrations/*sbc_ai_specialist_journey_events*'
+      - 'scripts/sbc-ai-specialist-journey-schema-verify.cjs'
+      - 'test/sbc-ai-human-review-bridge-v1.test.cjs'
       - 'test/sbc-am-square-readback-v1.test.cjs'
       - 'test/sbc-am-square-order-coverage-v1.test.cjs'
       - 'test/sbc-square-order-provider-v1.test.cjs'
@@ -25,6 +31,8 @@ on:
       - 'feat/specialist-execution-contracts-v1'
     paths:
       - 'enterprise/sbc-ai-specialist-*-v1.cjs'
+      - 'enterprise/sbc-ai-knowledge-base-v1.cjs'
+      - 'test/sbc-ai-knowledge-base-v1.test.cjs'
       - 'enterprise/sbc-ai-account-manager-runtime-v1.cjs'
       - 'enterprise/sbc-ai-context-evidence-v1.cjs'
       - 'enterprise/sbc-am-square-readback-v1.cjs'
@@ -52,4 +60,4 @@ jobs:
         with:
           node-version: '22'
       - name: Run 30 specialist scenario contracts
-        run: node --test test/sbc-ai-specialist-execution-contract-v1.test.cjs test/sbc-ai-context-evidence-v1.test.cjs test/sbc-ai-specialist-scenario-matrix-v1.test.cjs test/sbc-ai-specialist-registry-v1.test.cjs test/sbc-ai-specialist-orchestrator-v1.test.cjs test/sbc-ai-account-manager-evaluation-v1.test.cjs test/sbc-ai-account-manager-conversation-v1.test.cjs test/sbc-am-square-readback-v1.test.cjs test/sbc-am-square-order-coverage-v1.test.cjs test/sbc-square-order-provider-v1.test.cjs test/sbc-am-fulfillment-review-v1.test.cjs
+        run: node --test test/sbc-ai-specialist-execution-contract-v1.test.cjs test/sbc-ai-context-evidence-v1.test.cjs test/sbc-ai-specialist-scenario-matrix-v1.test.cjs test/sbc-ai-specialist-registry-v1.test.cjs test/sbc-ai-specialist-orchestrator-v1.test.cjs test/sbc-ai-specialist-analysis-runtime-v1.test.cjs test/sbc-ai-specialist-knowledge-domain-map-v1.test.cjs test/sbc-ai-specialist-handoff-v1.test.cjs test/sbc-ai-specialist-journey-store-v1.test.cjs test/sbc-ai-specialist-journey-schema-verify.test.cjs test/sbc-ai-knowledge-base-v1.test.cjs test/sbc-ai-human-review-bridge-v1.test.cjs test/sbc-ai-account-manager-evaluation-v1.test.cjs test/sbc-ai-account-manager-conversation-v1.test.cjs test/sbc-am-square-readback-v1.test.cjs test/sbc-am-square-order-coverage-v1.test.cjs test/sbc-square-order-provider-v1.test.cjs test/sbc-am-fulfillment-review-v1.test.cjs

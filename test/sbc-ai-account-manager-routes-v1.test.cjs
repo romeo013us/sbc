@@ -143,6 +143,9 @@ test('specialist recommendation endpoint uses server CRM context and queues a va
  assert.equal(res.statusCode,200);assert.equal(res.body.status,'queued_for_human_review');
  assert.equal(res.body.reviewId,'review-7');assert.equal(res.body.executionEnabled,false);
  assert.equal(submissions.length,1);assert.equal(submissions[0].proposedPlan.recommendation.options[0].price,199);
+ assert.equal(submissions[0].proposedPlan.recommendation.status,'manual_review');
+ assert.ok(submissions[0].proposedPlan.recommendation.missingInformation.some(value=>value.includes('card inclusion is unresolved')));
+ assert.equal(submissions[0].risk,'high');
 });
 
 test('specialist recommendation endpoint refuses caller tenant spoofing when authenticated tenant is absent',async()=>{
