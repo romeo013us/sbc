@@ -86,7 +86,7 @@ test('specialist review decisions append a journey event inside the same MySQL t
    return[{affectedRows:1,insertId:91}];
   }};
  let sameConnection=false;
- const journeyStore={enabled:true,appendInTransaction:async({connection,event})=>{sameConnection=connection===db;assert.equal(event.eventType,'review_decided');assert.equal(event.reviewId,71);assert.equal(event.trustLevel,'human_decision');}};
+ const journeyStore={enabled:true,appendInTransaction:async({connection,event})=>{sameConnection=connection===db;assert.equal(event.eventType,'review_approved');assert.equal(event.reviewId,71);assert.equal(event.trustLevel,'human_decision');}};
  const store=createSbcAiHumanReviewStore({pool:{getConnection:async()=>db},journeyStore,enabled:true,schemaVerified:true,authorize:async()=>true});
  const result=await store.decide({...base,reviewId:'71',decision:'approved'});
  assert.equal(result.decisionRecorded,true);
