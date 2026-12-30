@@ -70,20 +70,31 @@ function validateRecommendation({ candidate, evidence, confirmedNeeds = [], know
     });
   });
   if (fit.status !== 'candidate_matches_found' && options.length) throw Object.assign(new Error('solution-fit engine did not authorize offer candidates'), { code: 'AI_OFFER_NOT_SUPPORTED' });
-  const knowledge = [];
+  const knowledge = [],knowledgeConflicts=[];
   if (knowledgeBase && typeof knowledgeBase.retrieve === 'function') {
     const retrieved = knowledgeBase.retrieve({ query: 'SBC offer price features', domain: 'sbc-offers', now });
     for (const fact of retrieved.facts || []) knowledge.push(Object.freeze({ id: fact.id, claimKey: fact.claimKey, source: fact.source }));
-    if ((retrieved.conflicts || []).length) throw Object.assign(new Error('knowledge base contains conflicting current offer facts'), { code: 'AI_KNOWLEDGE_CONFLICT' });
+    for (const conflict of retrieved.conflicts || []) {
+      if(conflict&&typeof conflict.claimKey==='string'&&typeof conflict.domain==='string')
+        knowledgeConflicts.push(Object.freeze({domain:conflict.domain,claimKey:conflict.claimKey,
+          factIds:Object.freeze(Array.isArray(conflict.factIds)?conflict.factIds.slice(0,20):[])}));
+    }
   }
-  const finalStatus = fit.status === 'candidate_matches_found' ? candidate.status : fit.status;
+  const resolvedMissingInformation=[...missingInformation],resolvedRisks=[...risks];
+  let finalStatus = fit.status === 'candidate_matches_found' ? candidate.status : fit.status;
+  const starterCardConflict=knowledgeConflicts.some(conflict=>conflict.domain==='sbc-offers'&&conflict.claimKey==='sbc-starter-card-inclusion');
+  if(starterCardConflict&&options.some(option=>option.offerId==='starter')){
+    resolvedMissingInformation.push('Starter business-card inclusion is unresolved between owner-approved policy and package-renewals code; do not promise cards until the owner resolves the conflict.');
+    resolvedRisks.push('Do not promise or include printed business cards in Starter until the source conflict is reconciled.');
+    finalStatus='manual_review';
+  }
   return Object.freeze({
     version: VERSION, status: finalStatus,
     customerSituation: situation, diagnosis, evidence: Object.freeze(refs.map(id => evidenceById.get(id))),
     options: Object.freeze(options), alternatives: Object.freeze(alternatives),
-    likelyObjections: Object.freeze(objections), risks: Object.freeze(risks),
-    missingInformation: Object.freeze(missingInformation), confidence: candidate.confidence,
-    suggestedNextStep: nextStep, knowledgeSources: Object.freeze(knowledge),
+    likelyObjections: Object.freeze(objections), risks: Object.freeze(resolvedRisks),
+    missingInformation: Object.freeze([...new Set(resolvedMissingInformation)]), confidence: candidate.confidence,
+    suggestedNextStep: nextStep, knowledgeSources: Object.freeze(knowledge),knowledgeConflicts:Object.freeze(knowledgeConflicts),
     reviewRequired: true, executionEnabled: false, externalActionsAuthorized: false,
     customerContactAuthorized: false, checkoutAuthorized: false,
     policy: 'Model output is an untrusted draft. Only verified evidence and the current SBC offer matcher establish facts and offer eligibility. Human review is required.'
