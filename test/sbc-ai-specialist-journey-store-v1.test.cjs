@@ -103,3 +103,15 @@ test('appendInTransaction writes the decision event through the caller transacti
  assert.equal(pool.rows[0].eventType,'review_decided');
  assert.equal(pool.rows[0].trustLevel,'human_decision');
 });
+
+
+test('journey history preserves the exact approved, rejected, and needs-information decision type',async()=>{
+ const pool=fakePool(),store=createSbcAiSpecialistJourneyStore({pool,enabled:true,schemaVerified:true,authorize});
+ for(const decision of ['approved','rejected','needs_information']){
+  await store.append({...base,idempotencyKey:'decision:'+decision,eventType:'review_'+decision,
+   specialistId:'NEEDS_DISCOVERY',sourceSpecialistId:'FIRST_CONTACT',targetSpecialistId:'NEEDS_DISCOVERY',
+   reviewId:91,trustLevel:'human_decision'});
+ }
+ assert.deepEqual(pool.rows.map(row=>row.eventType),['review_approved','review_rejected','review_needs_information']);
+ assert.ok(pool.rows.every(row=>row.trustLevel==='human_decision'));
+});
