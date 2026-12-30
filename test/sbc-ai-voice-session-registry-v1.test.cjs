@@ -111,7 +111,7 @@ test('Twilio status reconciliation is tenant, session, and Call SID scoped',asyn
  const out=await r.reconcileProviderStatus({id:'session-1',tenantId:9,twilioCallSid:'CA123',status:'in-progress'});
  assert.equal(out.updated,true);
  assert.equal(out.terminal,false);
- assert.match(f.calls[0].sql,/WHERE id=\? AND tenant_id=\? AND twilio_call_sid=\?/);
+ assert.match(f.calls[0].sql,/WHERE id=\\? AND tenant_id=\\? AND \\(twilio_call_sid IS NULL OR twilio_call_sid=\\?\\)/);
  assert.deepEqual(f.calls[0].args.slice(-3),['session-1',9,'CA123']);
  assert.match(f.calls[0].sql,/status NOT IN \('FAILED','CANCELLED','ENDED'\)/);
 });
@@ -157,7 +157,7 @@ test('Twilio SID attachment is idempotent when a signed status callback arrived 
  const r=registry.createSessionRegistry({pool:f.pool});
  const out=await r.attachTwilioSid({id:'session-1',tenantId:9,twilioCallSid:'CA123'});
  assert.equal(out.attached,true);
- assert.match(f.calls[0].sql,/status IN \('PENDING','ORIGINATION_UNKNOWN','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS'\)/);
+ assert.match(f.calls[0].sql,/status IN \\('PENDING','ORIGINATION_UNKNOWN','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS','ENDED','CANCELLED'\\)/);
  assert.match(f.calls[0].sql,/IF\(status='PENDING','INITIATED',status\)/);
 });
 
