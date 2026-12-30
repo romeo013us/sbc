@@ -331,7 +331,7 @@ test('approved specialist handoff is journaled as unverified draft input, not ve
 test('disabled optional journey storage does not block specialist draft submission',async()=>{
  const store=fakeStore();
  const sourceResult={specialistId:'NEEDS_DISCOVERY',state:'draft_for_human_review',tenantId:7,subjectId:'crm-subject-9',
-  correlationId:'journey-disabled-specialist',sourceRefs:['crm:discovery:disabled'],output:{discovery_record:{summary:'Draft'}},
+  correlationId:'journey-disabled-specialist',sourceRefs:['crm:discovery:disabled'],output:{discovery_record:{summary:'Draft'},customer_priorities:{summary:'Customer priorities draft'}},
   executionEnabled:false,externalActionsAuthorized:false};
  const result=await bridge.queueSpecialistDraftForHumanReview({
   reviewStore:store,journeyStore:{enabled:false,append(){throw new Error('must not write');}},
