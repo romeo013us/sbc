@@ -76,8 +76,8 @@ function createSpecialistAnalysisRuntime(config={}){
    sourceRefs.push(verified.sourceRef);
   }
   if(missingInputs.length)return Object.freeze({
-   version:VERSION,specialistId:agent.id,correlationId:normalizeCorrelation(input.correlationId),
-   state:'needs_context',missingInputs:Object.freeze(missingInputs),sourceRefs:Object.freeze(sourceRefs),
+   version:VERSION,specialistId:agent.id,tenantId:scope.tenantId,subjectId:scope.subjectId,
+   correlationId:normalizeCorrelation(input.correlationId),state:'needs_context',missingInputs:Object.freeze(missingInputs),sourceRefs:Object.freeze(sourceRefs),
    executionEnabled:false,externalActionsAuthorized:false
   });
   const correlationId=normalizeCorrelation(input.correlationId);
