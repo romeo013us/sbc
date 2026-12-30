@@ -147,7 +147,7 @@ function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,au
     if(typeof journeyStore.appendInTransaction!=='function')throw fail('REVIEW_JOURNEY_TRANSACTION_UNAVAILABLE','Atomic specialist journey audit is unavailable');
     await journeyStore.appendInTransaction({connection:db,actor:input.actor,event:{
      tenantId:scope.tenantId,customerId:scope.customerId,correlationId:handoff.correlationId,
-     idempotencyKey:'review-decided:'+reviewId+':'+decision,eventType:'review_decided',
+     idempotencyKey:'review-decided:'+reviewId+':'+decision,eventType:'review_'+decision,
      specialistId:handoff.targetSpecialistId||handoff.sourceSpecialistId||null,
      sourceSpecialistId:handoff.sourceSpecialistId||null,targetSpecialistId:handoff.targetSpecialistId||null,
      reviewId:Number(reviewId),trustLevel:'human_decision',sourceRefs:Array.isArray(handoff.sourceRefs)?handoff.sourceRefs:[],
