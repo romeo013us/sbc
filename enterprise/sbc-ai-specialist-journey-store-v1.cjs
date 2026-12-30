@@ -11,6 +11,9 @@ const EVENT_TRUST=Object.freeze({
  analysis_failed:'system_metadata',
  review_submitted:'unverified_model_draft',
  review_decided:'human_decision',
+ review_approved:'human_decision',
+ review_rejected:'human_decision',
+ review_needs_information:'human_decision',
  review_approval_verified:'human_decision',
  handoff_available:'unverified_model_draft',
  handoff_blocked:'system_metadata'
@@ -43,7 +46,7 @@ function normalize(input={}){
  for(const value of [specialistId,sourceSpecialistId,targetSpecialistId])if(value&&!AGENT_IDS.has(value))throw fail('SPECIALIST_JOURNEY_SPECIALIST_INVALID','Unknown specialist ID');
  const reviewId=input.reviewId===null||input.reviewId===undefined?null:Number(input.reviewId);
  if(reviewId!==null&&(!Number.isSafeInteger(reviewId)||reviewId<=0))throw fail('SPECIALIST_JOURNEY_REVIEW_ID_INVALID','Review ID must be a positive integer');
- if(['review_submitted','review_decided','review_approval_verified'].includes(eventType)&&reviewId===null)
+ if(['review_submitted','review_decided','review_approved','review_rejected','review_needs_information','review_approval_verified'].includes(eventType)&&reviewId===null)
   throw fail('SPECIALIST_JOURNEY_REVIEW_ID_REQUIRED','A persisted review ID is required for review events');
  if(eventType==='handoff_available'&&(reviewId===null||!sourceSpecialistId||!targetSpecialistId))
   throw fail('SPECIALIST_JOURNEY_HANDOFF_LINEAGE_REQUIRED','An approved review ID and both specialist identities are required for a handoff event');
