@@ -106,9 +106,11 @@ The following are the next implementation and certification gates:
 
 ## Current isolated changes and dependencies
 
-- PR #865, **Fix Account Manager research handoff output completeness**, is open and unmerged. Its specialist-contract workflow and the other returned PR workflows completed successfully on its head commit. This PR contains the test-clock correction for the signed context fixture, which otherwise expires after 24 hours.
-- PR #866, **Fix first-conversation specialist route alias**, is open and unmerged. Its current CI run includes failures caused by the stale fixture clock still present on the base branch; the same failure class is addressed by PR #865. Do not interpret those 65 context failures as evidence that the route-alias change caused 65 regressions. Revalidate #866 after the prerequisite test-clock fix is available on its base.
-- Gate 3 downstream fencing remains isolated. No production schema migration or runtime wiring is included in this scorecard.
+- PR #865, **Fix Account Manager research handoff output completeness**, was merged into `a-sbc-master` as part of commit `33735b6c7d09e0b4a35bd16674dc2dba14204abe` on 2026-12-29. Its test-clock correction is present in the baseline.
+- PR #866, **Fix first-conversation specialist route alias**, was merged into `a-sbc-master` as part of commit `619e49abe8e612da281324ddc5bbf069c8f0d81e` on 2026-12-29. Its route correction is present in the baseline.
+- PR #867, the scorecard documentation update, was merged as commit `765d8d8e2e729646ffbab8e399bb859ee3aca759`.
+- PR #868, **Add guarded specialist analysis execution runtime**, remains an open draft on `feat/specialist-analysis-execution-runtime`; it is not part of `a-sbc-master` and is not production enabled. Its current head is `ec0b43f3943287cbd225c17eeb649d433d09fcef`.
+- Gate 3 downstream fencing remains isolated. No production schema migration or runtime wiring is included in the baseline scorecard.
 
 ## Acceptance rule
 
@@ -131,7 +133,7 @@ The following work exists on the separate draft branch `feat/specialist-analysis
 - **Knowledge coverage remains a material gap:** 7 of 30 specialists have at least one declared logical domain mapped to an existing knowledge domain, and only 1 of 30 has every declared knowledge domain mapped. Missing domains remain explicitly unavailable; the map does not claim complete knowledge readiness.
 - The shared analysis and journey components remain isolated from production routes. No CRM writes, outreach, payment, fulfillment, live provider calls, schema application, or deployment wiring is included.
 
-**Latest verified CI snapshot:** PR #868 head `54bcb4b89fbadfb91ee081e8c56fd3a8108b4e3d` passed:
+**Latest verified CI snapshot:** PR #868 head `ec0b43f3943287cbd225c17eeb649d433d09fcef` passed:
 - `SBC Specialist Execution Contracts`: **256 tests passed, 0 failed**.
 - `SBC AI Specialist Recommendation and Human Review`: passed.
 - `SBC Production Gate 360`: passed.
