@@ -141,14 +141,31 @@ function createSbcInitialKnowledgeBase({ verifiedAt = new Date().toISOString() }
   return createKnowledgeBase({ facts: createSbcInitialKnowledgeFacts({ verifiedAt }) });
 }
 
-function createInitialKnowledgeBase({ verifiedAt = new Date().toISOString() } = {}) {
-  const { createVendorKnowledgeFacts } = require('./sbc-ai-vendor-source-catalog-v1.cjs');
-  return createKnowledgeBase({
-    facts: [
-      ...createSbcInitialKnowledgeFacts({ verifiedAt }),
-      ...createVendorKnowledgeFacts({ verifiedAt })
-    ]
-  });
+function createSbcPolicyKnowledgeFacts({verifiedAt='2026-12-29T12:00:00.000Z'}={}){
+ const common={domain:'sbc-offers',claimKey:'sbc-starter-card-inclusion',owner:'SBC',verifiedAt,
+  effectiveFrom:null,effectiveTo:null,confidence:1,status:'approved',reviewIntervalDays:14,version:1};
+ return [
+  Object.freeze({...common,id:'sbc-starter-cards-owner-policy-v1',
+   content:'The owner-approved October 30, 2026 SBC $199 Business Starter commercial policy states that the package includes 100 standard business cards, one initial design/proof, and one consolidated correction round. This source conflicts with the November 15 package-renewals module; do not assert this inclusion until the owner reconciles the source of truth.',
+   source:'docs/SBC-STARTER-199-COMMERCIAL-LAUNCH-POLICY.md',sourceType:'internal-owner-approved-policy',
+   sourceNote:'Verified against the document text on 2026-12-29. This fact records what the document says, not which conflicting source controls the current public offer.'}),
+  Object.freeze({...common,id:'sbc-starter-cards-renewals-module-v1',
+   content:'The owner-approved November 15, 2026 package-renewals module defines the starter offer with cards: 0. This source conflicts with the October 30 owner-approved $199 Business Starter commercial policy that states 100 cards; do not assert an inclusion until the owner reconciles the source of truth.',
+   source:'enterprise/sbc-package-renewals-v20261115.cjs',sourceType:'internal-owner-approved-code',
+   sourceNote:'Verified against OFFERS.starter.cards on 2026-12-29. This fact records what the code says, not which conflicting source controls the current public offer.'})
+ ];
 }
 
-module.exports = { createKnowledgeBase, createSbcInitialKnowledgeBase, createSbcInitialKnowledgeFacts, createInitialKnowledgeBase, validateFact };
+function createInitialKnowledgeBase({verifiedAt}={}){
+ const {createVendorKnowledgeFacts}=require('./sbc-ai-vendor-source-catalog-v1.cjs');
+ const verificationOverride=typeof verifiedAt==='string'&&verifiedAt.trim()?{verifiedAt}:undefined;
+ return createKnowledgeBase({
+  facts:[
+   ...createSbcInitialKnowledgeFacts(verificationOverride||{}),
+   ...createVendorKnowledgeFacts(verificationOverride||{}),
+   ...createSbcPolicyKnowledgeFacts(verificationOverride||{})
+  ]
+ });
+}
+
+module.exports = { createKnowledgeBase, createSbcInitialKnowledgeBase, createSbcInitialKnowledgeFacts, createSbcPolicyKnowledgeFacts, createInitialKnowledgeBase, validateFact };

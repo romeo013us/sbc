@@ -85,6 +85,26 @@ test('returns conflict rather than selecting one version arbitrarily', () => {
   assert.equal(kb.verifyClaim({ claimKey: base.claimKey, now }).status, 'conflict');
 });
 
+test('combined SBC knowledge library surfaces the unresolved Starter card-inclusion conflict',()=>{
+  const {createInitialKnowledgeBase}=require('../enterprise/sbc-ai-knowledge-base-v1.cjs');
+  const kb=createInitialKnowledgeBase({verifiedAt:now});
+  const result=kb.retrieve({query:'cards',domain:'sbc-offers',now});
+  assert.equal(result.facts.some(fact=>fact.claimKey==='sbc-starter-card-inclusion'),false);
+  assert.ok(result.conflicts.some(conflict=>conflict.claimKey==='sbc-starter-card-inclusion'));
+  assert.equal(kb.verifyClaim({claimKey:'sbc-starter-card-inclusion',now}).status,'conflict');
+});
+
+test('combined knowledge library preserves source verification timestamps unless explicitly reverified',()=>{
+  const {createInitialKnowledgeBase,createSbcPolicyKnowledgeFacts}=require('../enterprise/sbc-ai-knowledge-base-v1.cjs');
+  const kb=createInitialKnowledgeBase();
+  const vendor=kb.verifyClaim({claimKey:'godaddy-web-hosting-nodejs',now:'2026-12-29T19:00:00.000Z'});
+  assert.equal(vendor.status,'verified');
+  assert.equal(vendor.evidence[0].verifiedAt,'2026-12-27T12:00:00.000Z');
+  assert.equal(createSbcPolicyKnowledgeFacts()[0].verifiedAt,'2026-12-29T12:00:00.000Z');
+  const refreshed=createInitialKnowledgeBase({verifiedAt:'2026-12-29T18:00:00.000Z'});
+  assert.equal(refreshed.verifyClaim({claimKey:'godaddy-web-hosting-nodejs',now:'2026-12-29T19:00:00.000Z'}).evidence[0].verifiedAt,'2026-12-29T18:00:00.000Z');
+});
+
 test('rejects malformed facts without source or verification metadata', () => {
   assert.throws(() => createKnowledgeBase({ facts: [{ ...base, source: '' }] }), /source/i);
   assert.throws(() => createKnowledgeBase({ facts: [{ ...base, verifiedAt: null }] }), /verifiedAt/i);
