@@ -257,6 +257,27 @@ test('journey audit never records verified context when runtime provenance is in
  assert.ok(!events.some(event=>event.eventType==='context_verified'));
 });
 
+test('journey audit preserves a valid needs_context result when some signed inputs fail verification',async()=>{
+ const events=[];
+ const runner=createSpecialistPlanAnalysisRunner({
+  analysisRuntime:{async execute(input){return {state:'needs_context',specialistId:'BUSINESS_DISCOVERY',
+   tenantId:12,subjectId:'customer-12',correlationId:input.correlationId,
+   missingInputs:['public_evidence'],sourceRefs:['verified:lead-record'],
+   executionEnabled:false,externalActionsAuthorized:false};}},
+  resolveSignedContext:async()=>({context:{lead_record:{signed:true},public_evidence:{signed:true}},
+   contextScope:{tenantId:12,subjectId:'customer-12'},sourceRefs:['resolver:untrusted:reference']}),
+  journeyStore:{enabled:true,async append(event){events.push(event);return {status:'recorded'};}},
+  journeyActor:{id:'owner-1',role:'owner'},
+  resolveJourneyCustomerId:async()=> 'crm-customer-12'
+ });
+ const result=await runner.analyze({taskType:'prospect_research',specialistIds:['BUSINESS_DISCOVERY'],
+  tenantId:12,subjectId:'customer-12',idempotencyKey:'journey-partial-context'});
+ assert.equal(result.results[0].state,'needs_context');
+ assert.deepEqual(result.results[0].missingInputs,['public_evidence']);
+ assert.deepEqual(events.map(event=>event.eventType),['plan_created','context_resolved','context_missing']);
+ assert.ok(!events.some(event=>event.eventType==='context_verified'));
+});
+
 test('journey audit failure before analysis prevents provider execution',async()=>{
  let runtimeCalls=0;
  const runner=createSpecialistPlanAnalysisRunner({
