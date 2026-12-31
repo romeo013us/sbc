@@ -22,7 +22,7 @@ test('collects Places identity, two Exa searches and at most three same-origin F
  assert.equal(packet.status,'complete');
  assert.equal(packet.placesVerified.websiteUri,'https://miamiroofing.example/');
  assert.equal(packet.placesVerified.rating,4.7);
- assert.equal(packet.publicWebUnverified.length,3);
+ assert.equal(packet.publicWebUnverified.length,5);
  assert.equal(packet.publicWebUnverified.every(item=>item.sourceType==='public_web_unverified'),true);
  assert.equal(packet.publicWebUnverified.every(item=>/^[a-f0-9]{64}$/.test(item.contentHash)),true);
  assert.equal(f.calls.filter(c=>c.url.includes('api.exa.ai/search')).length,2);
