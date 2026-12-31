@@ -30,7 +30,7 @@ function createSbcAiSpecialistContextResolver(config={}){
  }
  function businessProfile(crm){
   return {
-   customerId:cleanText(crm.customerId,100),businessName:cleanText(crm.businessName,160),
+   customerId:cleanText(String(crm.customerId||''),100),businessName:cleanText(crm.businessName,160),
    serviceSlug:cleanText(crm.serviceSlug,80),packageId:cleanText(crm.packageId,80),
    intent:cleanText(crm.intent,40),pendingInquiries:Number.isSafeInteger(crm.pendingInquiries)?crm.pendingInquiries:0,
    paidOrders:Number.isSafeInteger(crm.paidOrders)?crm.paidOrders:0,openOrders:Number.isSafeInteger(crm.openOrders)?crm.openOrders:0,
@@ -50,10 +50,15 @@ function createSbcAiSpecialistContextResolver(config={}){
    .map(item=>({turnId:cleanText(item.turnId,128),role:item.role,content:cleanText(item.content,4000)}));
  }
  async function resolveCustomerId({tenantId:requestedTenantId,subjectId}={}){
-  try{return getCustomer(requestedTenantId,subjectId).customerId;}catch{return null;}
+  try{return String(getCustomer(requestedTenantId,subjectId).customerId);}catch{return null;}
  }
  async function resolveCustomerControl({tenantId:requestedTenantId,customerId,subjectId}={}){
   const crm=getCustomer(requestedTenantId,subjectId||customerId);
+  const control=cleanText(crm.customerControl,40);
+  if(['normal','suppress_outreach','wrong_party_stop','human_handoff','hold_for_consent'].includes(control))return control;
+  if(crm.wrongPartyStop===true)return 'wrong_party_stop';
+  if(crm.humanHandoff===true)return 'human_handoff';
+  if(crm.holdForConsent===true)return 'hold_for_consent';
   return crm.contactSuppressed===true?'suppress_outreach':'normal';
  }
  async function verifySavedConversationTurn({tenantId:requestedTenantId,customerId,subjectId,conversationId,turnId}={}){
