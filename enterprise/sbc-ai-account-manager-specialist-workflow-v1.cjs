@@ -83,20 +83,22 @@ function createSbcAiAccountManagerSpecialistWorkflow(config={}){
    executionEnabled:false,externalActionsAuthorized:false,customerContactAuthorized:false,
    checkoutAuthorized:false,paymentAuthorized:false,fulfillmentReleaseAuthorized:false});
  }
- async function runBusinessResearch(input={}){
-  const scope=validateBase(input);
+ async function runResearchDraft(scope){
   const result=await analyzeOne(scope,'BUSINESS_RESEARCH','business-research');
   const draft=validateDraft(result,'BUSINESS_RESEARCH',scope);
-  if(!draft)return Object.freeze({status:result.state==='blocked'?'blocked':'needs_context',analysisResult:result,
-   executionEnabled:false,externalActionsAuthorized:false});
-  return Object.freeze({status:'research_draft_ready',researchDraft:draft,correlationId:scope.correlationId,
-   executionEnabled:false,externalActionsAuthorized:false});
+  return draft?{status:'research_draft_ready',researchDraft:draft}:{status:result.state==='blocked'?'blocked':'needs_context',analysisResult:result};
+ }
+ async function runBusinessResearch(input={}){
+  const scope=validateBase(input);
+  const result=await runResearchDraft(scope);
+  return Object.freeze({...result,correlationId:scope.correlationId,executionEnabled:false,externalActionsAuthorized:false});
  }
  async function runAccountManager(input={}){
   const scope=validateBase(input);
-  const researchDraft=input.researchDraft;
-  if(!validateDraft({results:[{specialistId:'BUSINESS_RESEARCH',analysis:researchDraft}]},'BUSINESS_RESEARCH',scope))
-   throw fail('SPECIALIST_RESEARCH_DRAFT_SCOPE_MISMATCH','A matching, complete, bounded review-only Business Research draft is required');
+  const research=await runResearchDraft(scope);
+  if(research.status!=='research_draft_ready')return Object.freeze({status:research.status==='blocked'?'blocked':'needs_research_context',analysisResult:research.analysisResult,
+   executionEnabled:false,externalActionsAuthorized:false});
+  const researchDraft=research.researchDraft;
   const control=await customerControl(scope);
   if(control!=='normal')return Object.freeze({status:'blocked',customerControl:control,executionEnabled:false,externalActionsAuthorized:false});
   const conversationId=required(input.conversationId,'conversationId',120);
@@ -111,17 +113,13 @@ function createSbcAiAccountManagerSpecialistWorkflow(config={}){
   if(!response||response.status!=='shadow_only'||response.deliveryAuthorized!==false||typeof response.response!=='string')
    throw fail('SPECIALIST_ACCOUNT_MANAGER_RESPONSE_INVALID','The Account Manager must return a shadow-only response with delivery disabled');
   return Object.freeze({status:'account_manager_completed',correlationId:scope.correlationId,conversationId,turnId,
-   conversationMemory:response.conversationMemory||'not_configured',response,
+   conversationMemory:response.conversationMemory||'not_configured',researchDraft,response,
    executionEnabled:false,externalActionsAuthorized:false});
  }
  async function runNeedsDiscovery(input={}){
-  const scope=validateBase(input),account=input.accountManagerResult;
-  if(!account||account.status!=='account_manager_completed'||account.correlationId!==scope.correlationId||
-     account.response?.status!=='shadow_only'||account.response?.deliveryAuthorized!==false)
-   throw fail('SPECIALIST_ACCOUNT_MANAGER_TURN_REQUIRED','A matching shadow-only Account Manager turn is required before Needs Discovery');
-  if(account.conversationMemory!=='saved')throw fail('SPECIALIST_CONVERSATION_MEMORY_REQUIRED','The Account Manager turn must be durably saved before Needs Discovery');
-  const conversationId=required(account.conversationId,'conversationId',120);
-  const conversationTurnId=required(account.turnId,'Account Manager turnId',128);
+  const scope=validateBase(input);
+  const conversationId=required(input.conversationId,'conversationId',120);
+  const conversationTurnId=required(input.accountManagerTurnId,'Account Manager turnId',128);
   let saved=false;
   try{saved=await verifySavedConversationTurn({tenantId:scope.tenantId,customerId:scope.customerId,subjectId:scope.subjectId,conversationId,turnId:conversationTurnId,correlationId:scope.correlationId,actor:scope.actor})===true;}catch{}
   if(!saved)throw fail('SPECIALIST_CONVERSATION_TURN_UNVERIFIED','The saved Account Manager turn could not be verified for this customer journey');
