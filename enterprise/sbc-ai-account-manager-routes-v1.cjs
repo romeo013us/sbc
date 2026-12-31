@@ -308,7 +308,8 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
   let workflow;
   try{workflow=createSpecialistWorkflowForRequest(req,context,service);}
   catch(error){
-   const code=String(error?.code||'AI_SPECIALIST_WORKFLOW_NOT_READY').slice(0,80);
+   const fallback=typeof error?.message==='string'&&/^[A-Z0-9_]+$/.test(error.message)?error.message:'AI_SPECIALIST_WORKFLOW_NOT_READY';
+   const code=String(error?.code||fallback).slice(0,80);
    console.error('[SBC_AI_SPECIALIST_WORKFLOW] initialization failed:',code);
    return res.status(503).json({ok:false,error:'AI_SPECIALIST_WORKFLOW_NOT_READY',code});
   }
