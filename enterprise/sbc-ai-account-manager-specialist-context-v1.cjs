@@ -32,6 +32,7 @@ function createSbcAiSpecialistContextResolver(config={}){
  function businessProfile(crm){
   return {
    customerId:cleanText(String(crm.customerId||''),100),businessName:cleanText(crm.businessName,160),
+   city:cleanText(crm.city,80),state:cleanText(crm.state,40),industry:cleanText(crm.industry,100),
    serviceSlug:cleanText(crm.serviceSlug,80),packageId:cleanText(crm.packageId,80),
    intent:cleanText(crm.intent,40),pendingInquiries:Number.isSafeInteger(crm.pendingInquiries)?crm.pendingInquiries:0,
    paidOrders:Number.isSafeInteger(crm.paidOrders)?crm.paidOrders:0,openOrders:Number.isSafeInteger(crm.openOrders)?crm.openOrders:0,
@@ -83,11 +84,11 @@ function createSbcAiSpecialistContextResolver(config={}){
     ...profile.inquiries.map(item=>[item.intent,item.serviceSlug,item.message].filter(Boolean).join(' '))
    ].filter(value=>value.trim()).slice(0,12);
    if(externalResearchAdapter&&typeof externalResearchAdapter.researchBusiness==='function'&&profile.businessName){
-    const city=[cleanText(crm.city,80),cleanText(crm.state,40)].filter(Boolean).join(', ');
+    const city=[profile.city,profile.state].filter(Boolean).join(', ');
     if(city){
      let packet;
      try{packet=await externalResearchAdapter.researchBusiness({tenantId:scope.tenantId,subjectId:scope.subjectId,
-      businessName:profile.businessName,city,category:cleanText(crm.industry||crm.serviceSlug,100)});}catch{packet={status:'unavailable',reason:'EXTERNAL_RESEARCH_FETCH_FAILED'};}
+      businessName:profile.businessName,city,category:cleanText(profile.industry||profile.serviceSlug,100)});}catch{packet={status:'unavailable',reason:'EXTERNAL_RESEARCH_FETCH_FAILED'};}
      if(packet&&packet.status==='complete'){
       if(packet.placesVerified)queries.push('GOOGLE_PLACES_VERIFIED_FACTS_JSON '+JSON.stringify(packet.placesVerified).slice(0,6000));
       if(Array.isArray(packet.publicWebUnverified)&&packet.publicWebUnverified.length){
