@@ -39,7 +39,7 @@ test('rejects private, loopback and non-HTTPS Places website URLs before Firecra
   const original=f.adapter;
   const badFetch=async(url,options={})=>{
    if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',websiteUri});
-   return original.__fetch?original.__fetch(url,options):response({places:[{id:'places/abc123'}]});
+   return original.__fetch?original.__fetch(url,options):response({places:[{id:'places/abc123',displayName:{text:'Test'}}]});
   };
   const adapter=createSbcAiExternalResearchAdapter({fetchImpl:badFetch,env:{GOOGLE_PLACES_API_KEY:'p',EXA_API_KEY:'e',FIRECRAWL_API_KEY:'f'}});
   await assert.rejects(()=>adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Test',city:'Miami'}),/WEBSITE_URL_NOT_ALLOWED/);
