@@ -18,6 +18,7 @@ function safeWebsiteUrl(value){
  url.hash='';return url;
 }
 function hash(value){return crypto.createHash('sha256').update(value).digest('hex');}
+function normalizeBusinessName(value){return text(value,160).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().replace(/\\s+/g,' ');}
 function boundedText(value,max){return text(value,max).replace(/\u0000/g,'');}
 function createSbcAiExternalResearchAdapter({fetchImpl=global.fetch,env=process.env,now=()=>new Date().toISOString(),maxText=MAX_TEXT}={}){
  if(typeof fetchImpl!=='function')throw new TypeError('fetchImpl is required');
@@ -37,14 +38,15 @@ function createSbcAiExternalResearchAdapter({fetchImpl=global.fetch,env=process.
   if(cached)cache.delete(cacheKey);
   const placesKey=text(env.GOOGLE_PLACES_API_KEY,300),exaKey=text(env.EXA_API_KEY,300),firecrawlKey=text(env.FIRECRAWL_API_KEY,300);
   if(!placesKey||!exaKey||!firecrawlKey)return Object.freeze({schema:'SBC_EXTERNAL_RESEARCH_PACKET_V1',status:'unavailable',reason:'EXTERNAL_RESEARCH_PROVIDER_NOT_CONFIGURED',tenantId,subjectId,fetchedAt:now(),placesVerified:null,publicWebUnverified:[]});
-  const search=await request('https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':placesKey,'X-Goog-FieldMask':'places.id,places.displayName'},body:JSON.stringify({textQuery:[businessName,city].join(' ').slice(0,300),maxResultCount:1})});
+  const search=await request('https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':placesKey,'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress'},body:JSON.stringify({textQuery:[businessName,city].join(' ').slice(0,300),maxResultCount:5})});
   const placeId=text(search?.places?.[0]?.id,180);
   if(!placeId||!/^places\/[A-Za-z0-9_-]+$/.test(placeId))throw fail('RESEARCH_PLACES_MATCH_NOT_FOUND');
-  const details=await request('https://places.googleapis.com/v1/'+placeId+'?languageCode=en',{method:'GET',headers:{'X-Goog-Api-Key':placesKey,'X-Goog-FieldMask':'id,displayName,websiteUri,nationalPhoneNumber,rating,userRatingCount,regularOpeningHours'}});
+  const details=await request('https://places.googleapis.com/v1/'+placeId+'?languageCode=en',{method:'GET',headers:{'X-Goog-Api-Key':placesKey,'X-Goog-FieldMask':'id,displayName,formattedAddress,businessStatus,websiteUri,nationalPhoneNumber,rating,userRatingCount,regularOpeningHours'}});
   const website=safeWebsiteUrl(details?.websiteUri);
   const fetchedAt=now();
   const placesVerified=Object.freeze({
    placeId, businessName:text(details?.displayName?.text,160)||businessName,
+   formattedAddress:text(details?.formattedAddress,240),businessStatus:text(details?.businessStatus,40),
    websiteUri:website.toString(),nationalPhoneNumber:text(details?.nationalPhoneNumber,40),
    rating:Number.isFinite(details?.rating)?Math.max(0,Math.min(5,details.rating)):null,
    userRatingCount:Number.isSafeInteger(details?.userRatingCount)?Math.max(0,details.userRatingCount):null,
