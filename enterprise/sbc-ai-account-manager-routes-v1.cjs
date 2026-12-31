@@ -10,6 +10,7 @@ const externalResearch=require('./sbc-ai-external-research-adapter-v1.cjs');
 const VERSION='1.0.0';
 function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,fetchImpl=global.fetch}={}){
  if(typeof getRuntimeContext!=='function')throw new TypeError('getRuntimeContext is required');
+ const externalResearchAdapter=externalResearch.createSbcAiExternalResearchAdapter({fetchImpl,env});
  function createServiceForRequest(req){
   const context=getRuntimeContext(req)||{};
   const executionEnabled=env.SBC_AI_PROVIDER_EXECUTION_ENABLED==='true';
@@ -52,7 +53,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    },
    conversationStore:context.conversationStore,customerNeedEvidenceStore:context.customerNeedEvidenceStore,
    knowledgeBase,resolveApprovedDraft,
-   externalResearchAdapter:externalResearch.createSbcAiExternalResearchAdapter({fetchImpl,env})
+   externalResearchAdapter
   });
   return service.createSpecialistWorkflow({
    actor:req.user,contextAuthority:authority,
