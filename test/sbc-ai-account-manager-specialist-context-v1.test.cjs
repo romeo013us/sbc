@@ -31,6 +31,9 @@ test('signs CRM business profile and CRM-derived research queries for Business R
  assert.deepEqual(Object.keys(result.context).sort(),['business_profile','research_queries']);
  for(const envelope of Object.values(result.context))assert.equal(f.authority.verify(envelope,{tenantId:7,subjectId:'cust-7'}).valid,true);
  assert.match(result.context.business_profile.payload.value.businessName,/Miami Roofing/);
+ assert.equal(result.context.business_profile.payload.value.city,'Miami');
+ assert.equal(result.context.business_profile.payload.value.state,'FL');
+ assert.equal(result.context.business_profile.payload.value.industry,'roofing');
  assert.ok(result.context.research_queries.payload.value.length>0);
  assert.equal(result.contextScope.tenantId,7);
 });
