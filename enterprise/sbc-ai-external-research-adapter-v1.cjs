@@ -1,5 +1,6 @@
 'use strict';
 const crypto=require('node:crypto');
+const net=require('node:net');
 const VERSION='1.0.0';
 const MAX_TEXT=24000;
 const MAX_RESULTS=10;
@@ -21,6 +22,7 @@ function boundedText(value,max){return text(value,max).replace(/\u0000/g,'');}
 function createSbcAiExternalResearchAdapter({fetchImpl=global.fetch,env=process.env,now=()=>new Date().toISOString(),maxText=MAX_TEXT}={}){
  if(typeof fetchImpl!=='function')throw new TypeError('fetchImpl is required');
  const maxTotal=Math.max(1000,Math.min(MAX_TEXT,Number(maxText)||MAX_TEXT));
+ const cache=new Map(),cacheTtlMs=86400000;
  async function request(url,options){
   let response;try{response=await fetchImpl(url,{...options,signal:AbortSignal.timeout(12000)});}catch(error){throw fail('RESEARCH_PROVIDER_REQUEST_FAILED',error?.message||'Provider request failed');}
   if(!response||response.ok!==true)throw fail('RESEARCH_PROVIDER_RESPONSE_FAILED','Research provider returned a non-success response');
@@ -29,6 +31,10 @@ function createSbcAiExternalResearchAdapter({fetchImpl=global.fetch,env=process.
  async function researchBusiness(input={}){
   const tenantId=Number(input.tenantId),subjectId=text(input.subjectId,100),businessName=text(input.businessName,160),city=text(input.city,100),category=text(input.category,100);
   if(!Number.isSafeInteger(tenantId)||tenantId<1||!subjectId||!businessName||!city)throw fail('RESEARCH_SCOPE_AND_BUSINESS_REQUIRED');
+  const cacheKey=hash([tenantId,subjectId,businessName.toLowerCase(),city.toLowerCase(),category.toLowerCase()].join('|'));
+  const cached=cache.get(cacheKey);
+  if(cached&&Date.now()-cached.savedAt<cacheTtlMs)return Object.freeze({...cached.packet,cacheStatus:'hit'});
+  if(cached)cache.delete(cacheKey);
   const placesKey=text(env.GOOGLE_PLACES_API_KEY,300),exaKey=text(env.EXA_API_KEY,300),firecrawlKey=text(env.FIRECRAWL_API_KEY,300);
   if(!placesKey||!exaKey||!firecrawlKey)return Object.freeze({schema:'SBC_EXTERNAL_RESEARCH_PACKET_V1',status:'unavailable',reason:'EXTERNAL_RESEARCH_PROVIDER_NOT_CONFIGURED',tenantId,subjectId,fetchedAt:now(),placesVerified:null,publicWebUnverified:[]});
   const search=await request('https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':placesKey,'X-Goog-FieldMask':'places.id,places.displayName'},body:JSON.stringify({textQuery:[businessName,city].join(' ').slice(0,300),maxResultCount:1})});
