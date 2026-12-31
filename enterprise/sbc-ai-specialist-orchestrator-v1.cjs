@@ -66,7 +66,7 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
   if(!baseKey||baseKey.length>150)throw new TypeError('A stable idempotencyKey of 1-150 characters is required');
   const requestedApprovedDraftReviewId=typeof input.approvedDraftReviewId==='string'?input.approvedDraftReviewId.trim():'';
   const approvedDraftTargetSpecialistId=typeof input.approvedDraftTargetSpecialistId==='string'?input.approvedDraftTargetSpecialistId.trim():'';
-  if(requestedApprovedDraftReviewId&&!/^\\d{1,32}$/.test(requestedApprovedDraftReviewId))throw new TypeError('A numeric approvedDraftReviewId of 1-32 digits is required');
+  if(requestedApprovedDraftReviewId&&!/^[0-9]{1,32}$/.test(requestedApprovedDraftReviewId))throw new TypeError('A numeric approvedDraftReviewId of 1-32 digits is required');
   let journeyCustomerId=null;
   if(journeyStore){
    try{journeyCustomerId=await resolveJourneyCustomerId({tenantId,subjectId});}
