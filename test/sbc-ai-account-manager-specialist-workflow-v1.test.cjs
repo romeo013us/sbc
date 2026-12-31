@@ -26,6 +26,7 @@ function makeWorkflow(overrides={}){
   reviewStore:{enabled:true},
   resolveCustomerId:async({tenantId,subjectId})=>tenantId===12&&subjectId==='crm-subject-12'?'crm-customer-12':null,
   resolveCustomerControl:async()=> 'normal',
+  verifySavedConversationTurn:async()=>true,
   ...overrides
  });
  return {workflow,analysisCalls,accountManagerCalls,reviewCalls};
@@ -72,6 +73,13 @@ test('runs Solution Architect only with a targeted approved discovery review and
  assert.equal(f.analysisCalls[0].approvedDraftTargetSpecialistId,'SOLUTION_ARCHITECT');
  assert.equal(f.reviewCalls[0].targetSpecialistId,'VALUE_CONSULTANT');
  assert.equal(f.reviewCalls[0].taskType,'solution_consulting');
+});
+test('rejects a forged saved-turn claim when the server-side conversation verifier cannot find the turn',async()=>{
+ const f=makeWorkflow({verifySavedConversationTurn:async()=>false});
+ const account={status:'account_manager_completed',correlationId:'journey-12',conversationId:'conversation-12',turnId:'turn-12',conversationMemory:'saved',response:{status:'shadow_only',deliveryAuthorized:false}};
+ await assert.rejects(()=>f.workflow.runNeedsDiscovery({...base,accountManagerResult:account}),error=>error.code==='SPECIALIST_CONVERSATION_TURN_UNVERIFIED');
+ assert.equal(f.analysisCalls.length,0);
+ assert.equal(f.reviewCalls.length,0);
 });
 test('does not run Needs Discovery until the Account Manager turn is durably saved',async()=>{
  const f=makeWorkflow();
