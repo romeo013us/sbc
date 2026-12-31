@@ -183,6 +183,19 @@ test('analysis runner rejects malformed or untargeted approved review IDs before
  assert.equal(calls,0);
  assert.equal(resolutions,0);
 });
+test('analysis runner supplies saved conversation identity to the trusted context resolver',async()=>{
+ let resolverInput=null;
+ const runner=createSpecialistPlanAnalysisRunner({
+  analysisRuntime:{async execute(input){return {state:'draft_for_human_review',specialistId:input.specialistId,
+   tenantId:12,subjectId:'customer-12',correlationId:input.correlationId,sourceRefs:['conversation:12','profile:12'],
+   output:{discovery_record:{summary:'draft'},customer_priorities:{items:['draft']}},executionEnabled:false,externalActionsAuthorized:false};}},
+  resolveSignedContext:async input=>{resolverInput=input;return {context:{conversation_context:{signed:true},business_profile:{signed:true}},contextScope:{tenantId:12,subjectId:'customer-12'}};}
+ });
+ await runner.analyze({specialistIds:['NEEDS_DISCOVERY'],tenantId:12,subjectId:'customer-12',idempotencyKey:'journey-12-discovery',
+  correlationId:'journey-12',conversationId:'conversation-12',conversationTurnId:'turn-12'});
+ assert.equal(resolverInput.conversationId,'conversation-12');
+ assert.equal(resolverInput.conversationTurnId,'turn-12');
+});
 test('analysis runner asks its trusted context resolver to revalidate a requested approved draft ID',async()=>{
  let resolverInput=null,runtimeInput=null;
  const runner=createSpecialistPlanAnalysisRunner({
