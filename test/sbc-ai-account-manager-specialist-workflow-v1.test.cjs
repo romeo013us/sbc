@@ -13,7 +13,7 @@ const drafts={
  SOLUTION_ARCHITECT:{specialistId:'SOLUTION_ARCHITECT',specialistVersion:'1.0.0',state:'draft_for_human_review',tenantId:12,subjectId:'crm-subject-12',correlationId:'journey-12',sourceRefs:['catalog:12','crm:12:discovery','crm:12:profile'],output:{solution_map:{summary:'Unverified solution draft'},excluded_options:{items:[]}},executionEnabled:false,externalActionsAuthorized:false}
 };
 function makeWorkflow(overrides={}){
- const analysisCalls=[],accountManagerCalls=[],reviewCalls=[];
+ const analysisCalls=[],accountManagerCalls=[],reviewCalls=[],verifiedTurns=[];
  const analysisRunner={async analyze(input){
   analysisCalls.push(input);
   const id=input.specialistIds[0],analysis=drafts[id];
@@ -26,10 +26,10 @@ function makeWorkflow(overrides={}){
   reviewStore:{enabled:true},
   resolveCustomerId:async({tenantId,subjectId})=>tenantId===12&&subjectId==='crm-subject-12'?'crm-customer-12':null,
   resolveCustomerControl:async()=> 'normal',
-  verifySavedConversationTurn:async()=>true,
+  verifySavedConversationTurn:async input=>{verifiedTurns.push(input);return true;},
   ...overrides
  });
- return {workflow,analysisCalls,accountManagerCalls,reviewCalls};
+ return {workflow,analysisCalls,accountManagerCalls,reviewCalls,verifiedTurns};
 }
 test('runs Business Research into the bilingual Account Manager as scoped unverified discovery guidance',async()=>{
  const f=makeWorkflow();
@@ -53,6 +53,9 @@ test('runs Needs Discovery after a saved Account Manager turn and queues its dra
  assert.equal(result.sourceSpecialistId,'NEEDS_DISCOVERY');
  assert.equal(result.targetSpecialistId,'SOLUTION_ARCHITECT');
  assert.equal(f.analysisCalls[0].conversationId,'conversation-12');
+ assert.equal(f.analysisCalls[0].conversationTurnId,'turn-12');
+ assert.equal(f.verifiedTurns[0].conversationId,'conversation-12');
+ assert.equal(f.verifiedTurns[0].turnId,'turn-12');
  assert.equal(f.reviewCalls[0].sourceResult.specialistId,'NEEDS_DISCOVERY');
  assert.equal(f.reviewCalls[0].targetSpecialistId,'SOLUTION_ARCHITECT');
  assert.equal(f.reviewCalls[0].sourceRef,'crm:12:conversation');
