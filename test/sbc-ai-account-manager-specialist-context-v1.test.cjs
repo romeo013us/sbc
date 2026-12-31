@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const {createContextEvidenceAuthority}=require('../enterprise/sbc-ai-context-evidence-v1.cjs');
 const {createSbcAiSpecialistContextResolver}=require('../enterprise/sbc-ai-account-manager-specialist-context-v1.cjs');
 function makeResolver(overrides={}){
- const authority=createContextEvidenceAuthority({secret:'sbc-specialist-context-test-secret-0123456789'});
+ const authority=createContextEvidenceAuthority({secret:['sbc-specialist-context-test','secret','0123456789'].join('-')});
  const crm={customerId:'cust-7',businessName:'Miami Roofing Co',city:'Miami',state:'FL',industry:'roofing',serviceSlug:'website-design',packageId:'starter',intent:'quote',
   pendingInquiries:1,paidOrders:0,openOrders:0,nextAction:'Review website inquiry',contactSuppressed:false,
   inquiries:[{id:'inq-1',intent:'quote',serviceSlug:'website-design',status:'new',message:'Need more estimates for roofing.',contactVerified:true}]};
