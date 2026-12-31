@@ -38,9 +38,10 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    if(Number(requestedTenant)!==tenantId||typeof subjectId!=='string'||!subjectId.trim())return null;
    try{const crm=loadCustomerContext(req,subjectId.trim());return crm&&String(crm.customerId||'')===subjectId.trim()?String(crm.customerId):null;}catch{return null;}
   };
+  const journeyStore=context.journeyStore?.enabled===true?context.journeyStore:null;
   const resolveApprovedDraft=specialistReviewBridge.createApprovedSpecialistDraftResolver({
    reviewStore:context.humanReviewStore,actor:req.user,resolveCustomerId,
-   journeyStore:context.journeyStore,journeyActor:req.user
+   journeyStore,journeyActor:journeyStore?req.user:null
   });
   const resolver=specialistContext.createSbcAiSpecialistContextResolver({
    contextAuthority:authority,tenantId,actor:req.user,
