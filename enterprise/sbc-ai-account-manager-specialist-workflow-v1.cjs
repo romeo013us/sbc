@@ -47,12 +47,14 @@ function createSbcAiAccountManagerSpecialistWorkflow(config={}){
  const journeyStore=config.journeyStore;
  const resolveCustomerId=config.resolveCustomerId;
  const resolveCustomerControl=config.resolveCustomerControl;
+ const verifySavedConversationTurn=config.verifySavedConversationTurn;
  if(!analysisRunner||typeof analysisRunner.analyze!=='function')throw new TypeError('A guarded specialist analysis runner is required');
  if(typeof accountManagerRespond!=='function')throw new TypeError('The Account Manager response service is required');
  if(!reviewBridge||typeof reviewBridge.queueSpecialistDraftForHumanReview!=='function')throw new TypeError('The specialist Human Review bridge is required');
  if(!reviewStore||reviewStore.enabled!==true)throw fail('REVIEW_BRIDGE_DISABLED','An enabled Human Review store is required');
  if(typeof resolveCustomerId!=='function')throw new TypeError('A trusted subject-to-CRM customer resolver is required');
  if(typeof resolveCustomerControl!=='function')throw new TypeError('A trusted customer-control resolver is required');
+ if(typeof verifySavedConversationTurn!=='function')throw new TypeError('A trusted saved-conversation verifier is required');
  async function customerControl(scope){
   const value=await resolveCustomerControl({tenantId:scope.tenantId,customerId:scope.customerId,subjectId:scope.subjectId,actor:scope.actor});
   if(!CONTROLS.has(value))throw fail('SPECIALIST_CUSTOMER_CONTROL_UNVERIFIED','Customer contact and handoff controls could not be verified');
@@ -119,7 +121,11 @@ function createSbcAiAccountManagerSpecialistWorkflow(config={}){
    throw fail('SPECIALIST_ACCOUNT_MANAGER_TURN_REQUIRED','A matching shadow-only Account Manager turn is required before Needs Discovery');
   if(account.conversationMemory!=='saved')throw fail('SPECIALIST_CONVERSATION_MEMORY_REQUIRED','The Account Manager turn must be durably saved before Needs Discovery');
   const conversationId=required(account.conversationId,'conversationId',120);
-  const result=await analyzeOne(scope,'NEEDS_DISCOVERY','needs-discovery',{conversationId,conversationTurnId:account.turnId});
+  const conversationTurnId=required(account.turnId,'Account Manager turnId',128);
+  let saved=false;
+  try{saved=await verifySavedConversationTurn({tenantId:scope.tenantId,customerId:scope.customerId,subjectId:scope.subjectId,conversationId,turnId:conversationTurnId,correlationId:scope.correlationId,actor:scope.actor})===true;}catch{}
+  if(!saved)throw fail('SPECIALIST_CONVERSATION_TURN_UNVERIFIED','The saved Account Manager turn could not be verified for this customer journey');
+  const result=await analyzeOne(scope,'NEEDS_DISCOVERY','needs-discovery',{conversationId,conversationTurnId});
   const draft=validateDraft(result,'NEEDS_DISCOVERY',scope);
   if(!draft)return Object.freeze({status:result.state==='blocked'?'blocked':'needs_context',analysisResult:result,
    executionEnabled:false,externalActionsAuthorized:false});
