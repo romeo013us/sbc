@@ -7,6 +7,16 @@ const assert=require('node:assert/strict');
 process.env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET ||= 'sbc-test-only-context-evidence-secret-32-bytes-minimum';
 const runtime=require('../enterprise/sbc-ai-account-manager-runtime-v1.cjs');
 
+function dependencies(overrides={}) {
+ const calls=[];
+ return {
+  calls,
+  knowledgeBase:{retrieve:()=>({facts:[{id:'price-99',claimKey:'offer.quickstart.price',content:'Business Visibility is $99.',source:'SBC published pricebook',sourceType:'internal',owner:'SBC',verifiedAt:'2026-12-27',confidence:1,version:1}],conflicts:[]})},
+  executeRoutedTask:async input=>{calls.push(input);return {route:{provider:'openai',model:'gpt-6.1-terra'},output:{text:'Thanks for explaining your business. What is your biggest priority right now?'},usage:{inputTokens:100,outputTokens:30}};},
+  ...overrides
+ };
+}
+
 test('creates a bilingual customer turn using customer language and conversation context',()=>{
  const turn=runtime.prepareTurn({message:'Necesito email profesional para mi negocio',conversationId:'c-1',businessName:'Sol Cleaning',preferredLanguage:'es'});
  assert.equal(turn.language,'es');assert.equal(turn.conversationId,'c-1');assert.equal(turn.customerBusiness,'Sol Cleaning');assert.ok(turn.systemPolicy.includes('Spanish'));
