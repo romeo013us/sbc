@@ -157,7 +157,7 @@ test('Twilio SID attachment is idempotent when a signed status callback arrived 
  const r=registry.createSessionRegistry({pool:f.pool});
  const out=await r.attachTwilioSid({id:'session-1',tenantId:9,twilioCallSid:'CA123'});
  assert.equal(out.attached,true);
- assert.match(f.calls[0].sql,/status IN \\('PENDING','ORIGINATION_UNKNOWN','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS','ENDED','CANCELLED'\\)/);
+ assert.ok(f.calls[0].sql.includes("status IN ('PENDING','ORIGINATION_UNKNOWN','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS','ENDED','CANCELLED')"));
  assert.ok(f.calls[0].sql.includes("status=CASE WHEN status IN ('ENDED','CANCELLED','FAILED') THEN status WHEN cancellation_requested=1 THEN 'CANCEL_REQUESTED' WHEN status='PENDING' THEN 'INITIATED' ELSE status END"));
 });
 
