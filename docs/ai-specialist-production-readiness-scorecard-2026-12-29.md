@@ -1,6 +1,6 @@
 # SBC 30-Agent Production Readiness Scorecard
 
-**Snapshot:** 2026-12-29  
+**Snapshot:** 2026-12-31  
 **Repository:** `romeo013us/sbc`  
 **Baseline branch:** `a-sbc-master`  
 **Purpose:** Separate specialist definitions and simulated contract coverage from callable, integrated, safely executable, end-to-end certified agents.
@@ -106,18 +106,19 @@ The following are the next implementation and certification gates:
 
 ## Current isolated changes and dependencies
 
-- PR #865, **Fix Account Manager research handoff output completeness**, is open and unmerged. Its specialist-contract workflow and the other returned PR workflows completed successfully on its head commit. This PR contains the test-clock correction for the signed context fixture, which otherwise expires after 24 hours.
-- PR #866, **Fix first-conversation specialist route alias**, is open and unmerged. Its current CI run includes failures caused by the stale fixture clock still present on the base branch; the same failure class is addressed by PR #865. Do not interpret those 65 context failures as evidence that the route-alias change caused 65 regressions. Revalidate #866 after the prerequisite test-clock fix is available on its base.
-- Gate 3 downstream fencing remains isolated. No production schema migration or runtime wiring is included in this scorecard.
+- PR #865, **Fix Account Manager research handoff output completeness**, merged on 2026-12-29 as `33735b6c7d09e0b4a35bd16674dc2dba14204abe`.
+- PR #866, **Fix first-conversation specialist route alias**, merged on 2026-12-29 as `619e49abe8e612da281324ddc5bbf069c8f0d81e`.
+- PR #867, the scorecard documentation update, merged on 2026-12-29 as `765d8d8e2e729646ffbab8e399bb859ee3aca759`.
+- PR #868, **Add guarded specialist analysis execution runtime**, merged on 2026-12-30 as `95e6551a41acdf2f89fa46a0e84ff52fc942895b`. The shared runtime is in the baseline; Account Manager conversation-path integration, schema application, Gate 3 downstream fencing, and production enablement remain separate gates.
 
 ## Acceptance rule
 
 Do not raise a specialist's callable, integrated, executable, or production-certified status based on registry presence, a generated plan, a prompt, a mock, or a synthetic test alone. Promote a row only when the corresponding implementation and test evidence are linked and the required safety gates pass.
 
 
-## Post-baseline progress — PR #868 (unmerged)
+## Merged runtime progress — PR #868
 
-The following work exists on the separate draft branch `feat/specialist-analysis-execution-runtime`; it is **not present on `a-sbc-master`, no new migration has been applied to a live database, and no production execution is enabled**.
+The following shared-runtime implementation was merged into `a-sbc-master` on 2026-12-30 in commit `95e6551a41acdf2f89fa46a0e84ff52fc942895b`. It is **present in the baseline, but no new migration has been applied to a live database and no production execution is enabled**.
 
 - A shared callable analysis runtime can address each of the 30 registered specialist IDs through one guarded executor contract. It requires signed tenant/customer-scoped context, uses the existing model router and spend/provider controls, validates each specialist's declared output schema, and returns review-only drafts. This is not 30 independently implemented executors.
 - A planner-to-runtime orchestration runner resolves signed context separately for each specialist, computes per-specialist input availability, preserves lifecycle routing and stable correlation/idempotency, and skips specialists whose declared inputs are missing.
@@ -129,11 +130,11 @@ The following work exists on the separate draft branch `feat/specialist-analysis
 - The Human Review bridge links specialist drafts to journey events after submission and records verified approval and handoff availability. It requires a server-side subject-to-CRM customer mapping before writing or exposing the next-specialist draft.
 - A verified default knowledge map now covers the existing six real SBC/vendor knowledge domains, including multi-domain GoDaddy retrieval. It maps only catalog/vendor logical domains with matching source facts; it does not invent mappings for industry research, customer history, consent, wholesale costs, SBC terms, fulfillment, or support.
 - **Knowledge coverage remains a material gap:** 7 of 30 specialists have at least one declared logical domain mapped to an existing knowledge domain, and only 1 of 30 has every declared knowledge domain mapped. Missing domains remain explicitly unavailable; the map does not claim complete knowledge readiness.
-- The shared analysis and journey components remain isolated from production routes. No CRM writes, outreach, payment, fulfillment, live provider calls, schema application, or deployment wiring is included.
+- The shared analysis and journey components remain isolated from the live Account Manager conversation path. No CRM writes, outreach, payment, fulfillment, live provider calls, schema application, or deployment wiring is enabled by this runtime.
 
-**Latest verified CI snapshot:** PR #868 head `54bcb4b89fbadfb91ee081e8c56fd3a8108b4e3d` passed:
+**Latest verified CI snapshot:** PR #868 head `ec0b43f3943287cbd225c17eeb649d433d09fcef` passed:
 - `SBC Specialist Execution Contracts`: **256 tests passed, 0 failed**.
 - `SBC AI Specialist Recommendation and Human Review`: passed.
 - `SBC Production Gate 360`: passed.
 
-PR #868 remains open and draft. The 0/30 independently production-certified count remains unchanged. The shared callable analysis path and its passing CI are implementation progress, not staging/live certification or authorization to enable production execution.
+PR #868 is merged. The 0/30 independently production-certified count remains unchanged. The shared callable analysis path and its passing CI are implementation progress, not staging/live certification or authorization to enable production execution.
