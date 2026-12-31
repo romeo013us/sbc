@@ -36,7 +36,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
   const knowledgeBase=createInitialKnowledgeBase();
   const resolveCustomerId=async({tenantId:requestedTenant,subjectId}={})=>{
    if(Number(requestedTenant)!==tenantId||typeof subjectId!=='string'||!subjectId.trim())return null;
-   try{const crm=loadCustomerContext(req,subjectId.trim());return crm&&String(crm.customerId||'')===subjectId.trim()?crm.customerId:null;}catch{return null;}
+   try{const crm=loadCustomerContext(req,subjectId.trim());return crm&&String(crm.customerId||'')===subjectId.trim()?String(crm.customerId):null;}catch{return null;}
   };
   const resolveApprovedDraft=specialistReviewBridge.createApprovedSpecialistDraftResolver({
    reviewStore:context.humanReviewStore,actor:req.user,resolveCustomerId,
