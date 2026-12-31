@@ -87,14 +87,17 @@ function createSbcAiSpecialistContextResolver(config={}){
    }else{
     let confirmedNeeds=[];
     if(customerNeedEvidenceStore?.enabled===true&&typeof customerNeedEvidenceStore.listActive==='function'){
-     confirmedNeeds=await customerNeedEvidenceStore.listActive({tenantId:scope.tenantId,customerId:scope.subjectId,actor});
+     const active=await customerNeedEvidenceStore.listActive({tenantId:scope.tenantId,customerId:scope.subjectId,actor});
+     confirmedNeeds=(Array.isArray(active)?active:[]).map(item=>({id:cleanText(item?.id,80),needCode:cleanText(item?.needCode,80),
+      evidenceSummary:cleanText(item?.evidenceSummary,1000),sourceRef:cleanText(item?.sourceRef,190),confirmedAt:cleanText(item?.confirmedAt,40)}))
+      .filter(item=>item.needCode&&item.evidenceSummary&&item.sourceRef);
     }
     if(userMessages.length||confirmedNeeds.length)context.discovery_record=issue(scope,correlation,specialistId,'discovery-record','customer_discovery_context',{confirmedNeeds,customerStatements:userMessages});
     if(userMessages.length)context.problem_statement=issue(scope,correlation,specialistId,'problem-statement','customer_problem_statements',{customerStatements:userMessages,assistantQuestions:assistantMessages});
     if(knowledgeBase&&typeof knowledgeBase.retrieve==='function'){
      const catalog=knowledgeBase.retrieve({query:'',domain:'sbc-offers',now:new Date().toISOString()});
      const facts=(Array.isArray(catalog?.facts)?catalog.facts:[]).filter(item=>item&&item.status==='approved'&&typeof item.content==='string'&&item.content.trim()&&typeof item.source==='string'&&item.source.trim())
-      .map(item=>({claimKey:item.claimKey,content:item.content,source:item.source,verifiedAt:item.verifiedAt,confidence:item.confidence,version:item.version}));
+      .map(item=>({claimKey:cleanText(item.claimKey,120),content:cleanText(item.content,2000),source:cleanText(item.source,300),verifiedAt:cleanText(item.verifiedAt,40),confidence:Number.isFinite(item.confidence)?item.confidence:0,version:Number.isInteger(item.version)?item.version:1}));
      if(facts.length)context.approved_catalog=issue(scope,correlation,specialistId,'approved-catalog','approved_sbc_catalog',facts);
     }
    }
