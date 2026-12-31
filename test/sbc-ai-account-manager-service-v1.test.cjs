@@ -84,6 +84,25 @@ test('specialist recommendation orchestration remains disabled unless separately
  assert.equal(result.executionEnabled,false);
 });
 
+test('creates a guarded staged specialist workflow only with server-resolved context and review dependencies',()=>{
+ const service=createSbcAiAccountManagerService({
+  env:{OPENAI_API_KEY:'test-openai'},ledger:ledger(),knowledgeBase:knowledgeBase(),
+  ownerExecutionGate:async()=>({enabled:true,approved:true}),providerExecutionEnabled:true,spendLedgerSchemaVerified:true,
+  humanReviewStore:{enabled:true},fetchImpl:async()=>({ok:true,status:200,json:async()=>({input_tokens:1})})
+ });
+ const workflow=service.createSpecialistWorkflow({
+  actor:{id:'owner-1',role:'owner'},contextAuthority:{verify:()=>({valid:true})},
+  resolveSignedContext:async()=>({context:{},contextScope:{tenantId:7,subjectId:'cust-7'}}),
+  resolveApprovedDraft:async()=>({status:'approved_draft_available'}),
+  resolveCustomerId:async()=> 'cust-7',resolveCustomerControl:async()=> 'normal',
+  verifySavedConversationTurn:async()=>true
+ });
+ assert.equal(workflow.enabled,true);
+ assert.equal(typeof workflow.runBusinessResearch,'function');
+ assert.equal(typeof workflow.runAccountManager,'function');
+ assert.equal(typeof workflow.runNeedsDiscovery,'function');
+ assert.equal(typeof workflow.runSolutionArchitect,'function');
+});
 test('does not repeat a persisted user turn when a retry is still awaiting its assistant response',async()=>{
  let requestBody='',providerCalls=0;
  const conversationStore={enabled:true,async append(){return{status:'already_stored'};},async history(){return[{turnId:'retry-turn',role:'user',content:'I need more estimates.'}];}};
