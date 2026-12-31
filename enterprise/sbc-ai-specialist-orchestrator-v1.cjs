@@ -93,7 +93,7 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
   for(const step of initialPlan.steps){
    let resolved;
    try{
-    resolved=await resolveSignedContext({tenantId,subjectId,specialistId:step.specialistId,correlationId:initialPlan.correlationId,...(requestedApprovedDraftReviewId&&step.specialistId===approvedDraftTargetSpecialistId?{requestedApprovedDraftReviewId}:{})});
+    resolved=await resolveSignedContext({tenantId,subjectId,specialistId:step.specialistId,correlationId:initialPlan.correlationId,...(typeof input.conversationId==='string'&&input.conversationId.trim()?{conversationId:input.conversationId.trim().slice(0,120)}:{}),...(typeof input.conversationTurnId==='string'&&input.conversationTurnId.trim()?{conversationTurnId:input.conversationTurnId.trim().slice(0,128)}:{}),...(requestedApprovedDraftReviewId&&step.specialistId===approvedDraftTargetSpecialistId?{requestedApprovedDraftReviewId}:{})});
    }catch{
     resolvedById[step.specialistId]={state:'context_unavailable',reason:'context_resolution_failed'};
     availableInputsBySpecialist[step.specialistId]=[];
