@@ -35,7 +35,7 @@ test('runs Business Research into the bilingual Account Manager as scoped unveri
  const f=makeWorkflow();
  const account=await f.workflow.runAccountManager({...base,conversationId:'conversation-12',conversationInput:{message:'I run a roofing company.',channel:'inbound_chat',turnId:'turn-12'}});
  assert.equal(account.researchDraft.specialistId,'BUSINESS_RESEARCH');
- assert.equal(account.researchSourceScope,'tenant_scoped_crm_and_approved_internal_knowledge');
+ assert.equal(account.researchSourceScope,'tenant_scoped_crm_context_only');
  assert.equal(account.externalWebResearch,false);
  assert.equal(account.status,'account_manager_completed');
  assert.equal(account.response.status,'shadow_only');
