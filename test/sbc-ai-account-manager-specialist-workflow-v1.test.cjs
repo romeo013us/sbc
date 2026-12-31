@@ -33,10 +33,8 @@ function makeWorkflow(overrides={}){
 }
 test('runs Business Research into the bilingual Account Manager as scoped unverified discovery guidance',async()=>{
  const f=makeWorkflow();
- const research=await f.workflow.runBusinessResearch(base);
- assert.equal(research.status,'research_draft_ready');
- assert.equal(research.researchDraft.specialistId,'BUSINESS_RESEARCH');
- const account=await f.workflow.runAccountManager({...base,conversationId:'conversation-12',conversationInput:{message:'I run a roofing company.',channel:'inbound_chat',turnId:'turn-12'},researchDraft:research.researchDraft});
+ const account=await f.workflow.runAccountManager({...base,conversationId:'conversation-12',conversationInput:{message:'I run a roofing company.',channel:'inbound_chat',turnId:'turn-12'}});
+ assert.equal(account.researchDraft.specialistId,'BUSINESS_RESEARCH');
  assert.equal(account.status,'account_manager_completed');
  assert.equal(account.response.status,'shadow_only');
  assert.equal(account.response.deliveryAuthorized,false);
@@ -44,11 +42,12 @@ test('runs Business Research into the bilingual Account Manager as scoped unveri
  assert.equal(f.accountManagerCalls[0].specialistResearchDraft.specialistId,'BUSINESS_RESEARCH');
  assert.equal(f.accountManagerCalls[0].journeyCorrelationId,'journey-12');
  assert.equal(f.analysisCalls[0].specialistIds[0],'BUSINESS_RESEARCH');
+ assert.equal(f.analysisCalls[1].specialistIds[0],'BUSINESS_RESEARCH');
 });
 test('runs Needs Discovery after a saved Account Manager turn and queues its draft for Solution Architect review',async()=>{
  const f=makeWorkflow();
  const account={status:'account_manager_completed',correlationId:'journey-12',conversationId:'conversation-12',turnId:'turn-12',conversationMemory:'saved',response:{status:'shadow_only',deliveryAuthorized:false}};
- const result=await f.workflow.runNeedsDiscovery({...base,accountManagerResult:account});
+ const result=await f.workflow.runNeedsDiscovery({...base,conversationId:'conversation-12',accountManagerTurnId:'turn-12'});
  assert.equal(result.status,'queued_for_human_review');
  assert.equal(result.sourceSpecialistId,'NEEDS_DISCOVERY');
  assert.equal(result.targetSpecialistId,'SOLUTION_ARCHITECT');
@@ -79,21 +78,19 @@ test('runs Solution Architect only with a targeted approved discovery review and
 });
 test('rejects a forged saved-turn claim when the server-side conversation verifier cannot find the turn',async()=>{
  const f=makeWorkflow({verifySavedConversationTurn:async()=>false});
- const account={status:'account_manager_completed',correlationId:'journey-12',conversationId:'conversation-12',turnId:'turn-12',conversationMemory:'saved',response:{status:'shadow_only',deliveryAuthorized:false}};
- await assert.rejects(()=>f.workflow.runNeedsDiscovery({...base,accountManagerResult:account}),error=>error.code==='SPECIALIST_CONVERSATION_TURN_UNVERIFIED');
+ await assert.rejects(()=>f.workflow.runNeedsDiscovery({...base,conversationId:'conversation-12',accountManagerTurnId:'turn-12'}),error=>error.code==='SPECIALIST_CONVERSATION_TURN_UNVERIFIED');
  assert.equal(f.analysisCalls.length,0);
  assert.equal(f.reviewCalls.length,0);
 });
 test('does not run Needs Discovery until the Account Manager turn is durably saved',async()=>{
  const f=makeWorkflow();
- await assert.rejects(()=>f.workflow.runNeedsDiscovery({...base,accountManagerResult:{status:'account_manager_completed',correlationId:'journey-12',conversationId:'conversation-12',turnId:'turn-12',conversationMemory:'not_configured',response:{status:'shadow_only',deliveryAuthorized:false}}}),error=>error.code==='SPECIALIST_CONVERSATION_MEMORY_REQUIRED');
+ await assert.rejects(()=>f.workflow.runNeedsDiscovery({...base,conversationId:'conversation-12',accountManagerTurnId:'turn-12'}),error=>error.code==='SPECIALIST_CONVERSATION_TURN_UNVERIFIED');
  assert.equal(f.analysisCalls.length,0);
  assert.equal(f.reviewCalls.length,0);
 });
 test('does not queue incomplete specialist outputs or blocked customer-control plans',async()=>{
  const f=makeWorkflow({analysisRunner:{async analyze(input){return {state:'needs_context',results:[{specialistId:input.specialistIds[0],state:'needs_context',missingInputs:['conversation_context']}],executionEnabled:false,externalActionsAuthorized:false};}}});
- const account={status:'account_manager_completed',correlationId:'journey-12',conversationId:'conversation-12',turnId:'turn-12',conversationMemory:'saved',response:{status:'shadow_only',deliveryAuthorized:false}};
- const result=await f.workflow.runNeedsDiscovery({...base,accountManagerResult:account});
+ const result=await f.workflow.runNeedsDiscovery({...base,conversationId:'conversation-12',accountManagerTurnId:'turn-12'});
  assert.equal(result.status,'needs_context');
  assert.equal(f.reviewCalls.length,0);
 });
@@ -110,7 +107,7 @@ test('all stages remain review-only and never authorize outbound, CRM, checkout,
  assert.equal(research.externalActionsAuthorized,false);
  const account=await f.workflow.runAccountManager({...base,conversationId:'conversation-12',conversationInput:{message:'hello',channel:'inbound_chat',turnId:'turn-12'},researchDraft:research.researchDraft});
  assert.equal(account.response.deliveryAuthorized,false);
- const discovery=await f.workflow.runNeedsDiscovery({...base,accountManagerResult:{status:'account_manager_completed',correlationId:'journey-12',conversationId:'conversation-12',turnId:'turn-12',conversationMemory:'saved',response:{status:'shadow_only',deliveryAuthorized:false}}});
+ const discovery=await f.workflow.runNeedsDiscovery({...base,conversationId:'conversation-12',accountManagerTurnId:'turn-12'});
  assert.equal(discovery.executionEnabled,false);
  assert.equal(discovery.externalActionsAuthorized,false);
 });
