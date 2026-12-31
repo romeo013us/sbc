@@ -64,6 +64,9 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
   if(!Number.isSafeInteger(tenantId)||tenantId<1||!subjectId)throw new TypeError('A valid tenantId and subjectId are required');
   const baseKey=typeof input.idempotencyKey==='string'?input.idempotencyKey.trim():'';
   if(!baseKey||baseKey.length>150)throw new TypeError('A stable idempotencyKey of 1-150 characters is required');
+  const requestedApprovedDraftReviewId=typeof input.approvedDraftReviewId==='string'?input.approvedDraftReviewId.trim():'';
+  const approvedDraftTargetSpecialistId=typeof input.approvedDraftTargetSpecialistId==='string'?input.approvedDraftTargetSpecialistId.trim():'';
+  if(requestedApprovedDraftReviewId&&!/^\\d{1,32}$/.test(requestedApprovedDraftReviewId))throw new TypeError('A numeric approvedDraftReviewId of 1-32 digits is required');
   let journeyCustomerId=null;
   if(journeyStore){
    try{journeyCustomerId=await resolveJourneyCustomerId({tenantId,subjectId});}
@@ -79,6 +82,7 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
    taskType:input.taskType,specialistIds:input.specialistIds,customerControl:input.customerControl===undefined?'normal':input.customerControl,
    correlationId:requestedCorrelation
   });
+  if(requestedApprovedDraftReviewId&&(!approvedDraftTargetSpecialistId||!initialPlan.steps.some(step=>step.specialistId===approvedDraftTargetSpecialistId)))throw new TypeError('approvedDraftTargetSpecialistId must identify a specialist in the requested plan');
   await recordJourney({tenantId,customerId:journeyCustomerId,correlationId:initialPlan.correlationId,baseKey,eventType:'plan_created'});
   if(initialPlan.state==='blocked'){
    return Object.freeze({version:VERSION,plan:initialPlan,state:'blocked',
@@ -89,7 +93,7 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
   for(const step of initialPlan.steps){
    let resolved;
    try{
-    resolved=await resolveSignedContext({tenantId,subjectId,specialistId:step.specialistId,correlationId:initialPlan.correlationId,...(typeof input.approvedDraftReviewId==='string'&&input.approvedDraftReviewId.trim()?{requestedApprovedDraftReviewId:input.approvedDraftReviewId.trim()}:{})});
+    resolved=await resolveSignedContext({tenantId,subjectId,specialistId:step.specialistId,correlationId:initialPlan.correlationId,...(requestedApprovedDraftReviewId&&step.specialistId===approvedDraftTargetSpecialistId?{requestedApprovedDraftReviewId}:{})});
    }catch{
     resolvedById[step.specialistId]={state:'context_unavailable',reason:'context_resolution_failed'};
     availableInputsBySpecialist[step.specialistId]=[];
