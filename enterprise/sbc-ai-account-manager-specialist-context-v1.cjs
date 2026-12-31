@@ -92,7 +92,12 @@ function createSbcAiSpecialistContextResolver(config={}){
      if(packet&&packet.status==='complete'){
       if(packet.placesVerified)queries.push('GOOGLE_PLACES_VERIFIED_FACTS_JSON '+JSON.stringify(packet.placesVerified).slice(0,6000));
       if(Array.isArray(packet.publicWebUnverified)&&packet.publicWebUnverified.length){
-       queries.push('UNTRUSTED_PUBLIC_WEB_RESEARCH_JSON '+JSON.stringify(packet.publicWebUnverified).slice(0,18000));
+       const publicSources=packet.publicWebUnverified.slice(0,6).map(item=>({
+        title:cleanText(item?.title,120),sourceUrl:cleanText(item?.sourceUrl,400),
+        fetchedAt:cleanText(item?.fetchedAt,40),sourceType:'public_web_unverified',
+        contentHash:cleanText(item?.contentHash,64),content:cleanText(item?.content,1000)
+       })).filter(item=>item.sourceUrl&&item.content);
+       queries.push('UNTRUSTED_PUBLIC_WEB_RESEARCH_JSON '+JSON.stringify({sources:publicSources,providers:packet.providers||{}}));
       }
      }else if(packet)queries.push('EXTERNAL_RESEARCH_STATUS '+JSON.stringify({status:packet.status,reason:packet.reason||'UNAVAILABLE'}));
     }else queries.push('EXTERNAL_RESEARCH_STATUS '+JSON.stringify({status:'unavailable',reason:'BUSINESS_CITY_NOT_AVAILABLE'}));
