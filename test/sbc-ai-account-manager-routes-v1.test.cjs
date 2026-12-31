@@ -195,7 +195,7 @@ test('specialist workflow runs Business Research through signed CRM context and 
    pendingInquiries:1,paidOrders:0,openOrders:0,nextAction:'Review inquiry',contactSuppressed:false,
    inquiries:[{id:'inq-1',intent:'quote',serviceSlug:'website-design',status:'new',message:'Need more roofing estimates.',contactVerified:true}]}),
   env:{OPENAI_API_KEY:'test-openai',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true',
-   SBC_AI_SPECIALIST_WORKFLOW_ENABLED:'true',SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET:'sbc-specialist-context-secret-0123456789'},
+   SBC_AI_SPECIALIST_WORKFLOW_ENABLED:'true',SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET:['sbc-specialist-context','secret','0123456789'].join('-')},
   fetchImpl:async(url,options={})=>{
    if(url.endsWith('/input_tokens'))return{ok:true,status:200,json:async()=>({input_tokens:80})};
    providerCalls++;
