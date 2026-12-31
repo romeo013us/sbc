@@ -158,7 +158,7 @@ test('Twilio SID attachment is idempotent when a signed status callback arrived 
  const out=await r.attachTwilioSid({id:'session-1',tenantId:9,twilioCallSid:'CA123'});
  assert.equal(out.attached,true);
  assert.match(f.calls[0].sql,/status IN \('PENDING','ORIGINATION_UNKNOWN','INITIATED','RINGING','IN_PROGRESS','CANCEL_REQUESTED','CANCEL_IN_PROGRESS','ENDED','CANCELLED'\)/);
- assert.match(f.calls[0].sql,/IF\(status='PENDING','INITIATED',status\)/);
+ assert.match(f.calls[0].sql,/status=CASE WHEN status IN \\('ENDED','CANCELLED','FAILED'\\) THEN status WHEN cancellation_requested=1 THEN 'CANCEL_REQUESTED' WHEN status='PENDING' THEN 'INITIATED' ELSE status END/);
 });
 
 test('terminal status callback before SID attach is preserved and does not request a second cancel',async()=>{
