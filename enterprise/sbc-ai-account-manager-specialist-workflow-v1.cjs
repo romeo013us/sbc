@@ -34,8 +34,9 @@ function validateDraft(result,specialistId,scope){
   draft.tenantId===scope.tenantId&&draft.subjectId===scope.subjectId&&draft.correlationId===scope.correlationId&&
   draft.executionEnabled===false&&draft.externalActionsAuthorized===false&&
   Array.isArray(draft.sourceRefs)&&draft.sourceRefs.length>0&&draft.sourceRefs.length<=20&&
-  draft.sourceRefs.every(ref=>typeof ref==='string'&&ref.trim())&&
-  actual.length===expected.length&&actual.every((key,index)=>key===expected[index]);
+  draft.sourceRefs.every(ref=>typeof ref==='string'&&ref.trim()&&ref.length<=500)&&
+  actual.length===expected.length&&actual.every((key,index)=>key===expected[index])&&
+  Buffer.byteLength(JSON.stringify(draft))<=12000;
  return valid?draft:null;
 }
 function createSbcAiAccountManagerSpecialistWorkflow(config={}){
@@ -92,11 +93,8 @@ function createSbcAiAccountManagerSpecialistWorkflow(config={}){
  async function runAccountManager(input={}){
   const scope=validateBase(input);
   const researchDraft=input.researchDraft;
-  if(!researchDraft||researchDraft.specialistId!=='BUSINESS_RESEARCH'||researchDraft.state!=='draft_for_human_review'||
-     researchDraft.tenantId!==scope.tenantId||researchDraft.subjectId!==scope.subjectId||
-     researchDraft.correlationId!==scope.correlationId||researchDraft.executionEnabled!==false||
-     researchDraft.externalActionsAuthorized!==false||!Array.isArray(researchDraft.sourceRefs)||!researchDraft.sourceRefs.length)
-   throw fail('SPECIALIST_RESEARCH_DRAFT_SCOPE_MISMATCH','A matching review-only Business Research draft is required');
+  if(!validateDraft({results:[{specialistId:'BUSINESS_RESEARCH',analysis:researchDraft}]},'BUSINESS_RESEARCH',scope))
+   throw fail('SPECIALIST_RESEARCH_DRAFT_SCOPE_MISMATCH','A matching, complete, bounded review-only Business Research draft is required');
   const control=await customerControl(scope);
   if(control!=='normal')return Object.freeze({status:'blocked',customerControl:control,executionEnabled:false,externalActionsAuthorized:false});
   const conversationId=required(input.conversationId,'conversationId',120);
