@@ -3,7 +3,6 @@ const crypto=require('node:crypto');
 const net=require('node:net');
 const VERSION='1.0.0';
 const MAX_TEXT=24000;
-const MAX_RESULTS=10;
 const MAX_PAGE_TEXT=8000;
 function fail(code,message){return Object.assign(new Error(message||code),{code});}
 function text(value,max=500){return typeof value==='string'?value.trim().slice(0,max):'';}
