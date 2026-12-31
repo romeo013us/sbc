@@ -57,14 +57,14 @@ function createSbcAiAccountManagerSpecialistWorkflow(config={}){
   if(!CONTROLS.has(value))throw fail('SPECIALIST_CUSTOMER_CONTROL_UNVERIFIED','Customer contact and handoff controls could not be verified');
   return value;
  }
- async function analyzeOne(scope,specialistId,stage,{conversationId,approvedReviewId}={}){
+ async function analyzeOne(scope,specialistId,stage,{conversationId,conversationTurnId,approvedReviewId}={}){
   const control=await customerControl(scope);
   if(control!=='normal')return {state:'blocked',customerControl:control,executionEnabled:false,externalActionsAuthorized:false};
   return analysisRunner.analyze({
    tenantId:scope.tenantId,subjectId:scope.subjectId,correlationId:scope.correlationId,
    idempotencyKey:stageKey(scope.idempotencyKey,stage),specialistIds:[specialistId],
    customerControl:control,language:scope.language,
-   ...(conversationId?{conversationId}:{}),
+   ...(conversationId?{conversationId}:{}),...(conversationTurnId?{conversationTurnId}:{}),
    ...(approvedReviewId?{approvedDraftReviewId:approvedReviewId,approvedDraftTargetSpecialistId:specialistId}:{})
   });
  }
@@ -121,7 +121,7 @@ function createSbcAiAccountManagerSpecialistWorkflow(config={}){
    throw fail('SPECIALIST_ACCOUNT_MANAGER_TURN_REQUIRED','A matching shadow-only Account Manager turn is required before Needs Discovery');
   if(account.conversationMemory!=='saved')throw fail('SPECIALIST_CONVERSATION_MEMORY_REQUIRED','The Account Manager turn must be durably saved before Needs Discovery');
   const conversationId=required(account.conversationId,'conversationId',120);
-  const result=await analyzeOne(scope,'NEEDS_DISCOVERY','needs-discovery',{conversationId});
+  const result=await analyzeOne(scope,'NEEDS_DISCOVERY','needs-discovery',{conversationId,conversationTurnId:account.turnId});
   const draft=validateDraft(result,'NEEDS_DISCOVERY',scope);
   if(!draft)return Object.freeze({status:result.state==='blocked'?'blocked':'needs_context',analysisResult:result,
    executionEnabled:false,externalActionsAuthorized:false});
