@@ -170,6 +170,17 @@ test('analysis runner refuses a runtime result that claims external execution au
 });
 
 
+test('analysis runner rejects malformed or untargeted approved review IDs before resolving context',async()=>{
+ let calls=0;
+ const runner=createSpecialistPlanAnalysisRunner({
+  analysisRuntime:{async execute(){calls++;return {state:'draft_for_human_review'};}},
+  resolveSignedContext:async()=>({context:{discovery_record:{signed:true},problem_statement:{signed:true},approved_catalog:{signed:true}},contextScope:{tenantId:12,subjectId:'customer-12'}})
+ });
+ const base={specialistIds:['SOLUTION_ARCHITECT'],tenantId:12,subjectId:'customer-12',idempotencyKey:'journey-12-review',correlationId:'journey-12'};
+ await assert.rejects(()=>runner.analyze({...base,approvedDraftReviewId:'not-numeric',approvedDraftTargetSpecialistId:'SOLUTION_ARCHITECT'}),/numeric approvedDraftReviewId/);
+ await assert.rejects(()=>runner.analyze({...base,approvedDraftReviewId:'456'}),/approvedDraftTargetSpecialistId/);
+ assert.equal(calls,0);
+});
 test('analysis runner asks its trusted context resolver to revalidate a requested approved draft ID',async()=>{
  let resolverInput=null,runtimeInput=null;
  const runner=createSpecialistPlanAnalysisRunner({
@@ -185,7 +196,7 @@ test('analysis runner asks its trusted context resolver to revalidate a requeste
   }
  });
  const result=await runner.analyze({specialistIds:['SOLUTION_ARCHITECT'],tenantId:12,subjectId:'customer-12',
-  idempotencyKey:'journey-12-solution',correlationId:'journey-12',approvedDraftReviewId:'456'});
+  idempotencyKey:'journey-12-solution',correlationId:'journey-12',approvedDraftReviewId:'456',approvedDraftTargetSpecialistId:'SOLUTION_ARCHITECT'});
  assert.equal(resolverInput.requestedApprovedDraftReviewId,'456');
  assert.equal(runtimeInput.approvedDraftReviewId,'456');
  assert.equal(result.results[0].state,'draft_for_human_review');
