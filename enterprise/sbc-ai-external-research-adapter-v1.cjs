@@ -13,7 +13,7 @@ function safeWebsiteUrl(value){
  const blocked=host==='localhost'||host.endsWith('.localhost')||host.endsWith('.local')||
   host==='0.0.0.0'||host==='::1'||/^127\./.test(host)||/^10\./.test(host)||
   /^192\.168\./.test(host)||/^169\.254\./.test(host)||/^172\.(1[6-9]|2\d|3[01])\./.test(host)||
-  host.includes(':')||!host.includes('.');
+  net.isIP(host)!==0||host.includes(':')||!host.includes('.');
  if(url.protocol!=='https:'||url.username||url.password||url.port||blocked)throw fail('RESEARCH_WEBSITE_URL_NOT_ALLOWED');
  url.hash='';return url;
 }
@@ -82,8 +82,11 @@ function createSbcAiExternalResearchAdapter({fetchImpl=global.fetch,env=process.
    if(!content)continue;
    publicWebUnverified.push(Object.freeze({...item,content,contentHash:hash(content)}));
   }
-  return Object.freeze({schema:'SBC_EXTERNAL_RESEARCH_PACKET_V1',status:'complete',tenantId,subjectId,fetchedAt,placesVerified,
-   publicWebUnverified:Object.freeze(publicWebUnverified),limits:Object.freeze({maxPages:3,maxResultsPerSearch:5,maxTotalTextCharacters:maxTotal})});
+  const packet=Object.freeze({schema:'SBC_EXTERNAL_RESEARCH_PACKET_V1',status:'complete',tenantId,subjectId,fetchedAt,placesVerified,
+   publicWebUnverified:Object.freeze(publicWebUnverified),limits:Object.freeze({maxPages:3,maxResultsPerSearch:5,maxTotalTextCharacters:maxTotal}),cacheStatus:'miss'});
+  if(cache.size>=1000)cache.delete(cache.keys().next().value);
+  cache.set(cacheKey,{savedAt:Date.now(),packet});
+  return packet;
  }
  return Object.freeze({version:VERSION,researchBusiness});
 }
