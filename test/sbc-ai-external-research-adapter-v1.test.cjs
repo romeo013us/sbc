@@ -45,9 +45,20 @@ test('rejects private, loopback and non-HTTPS Places website URLs before Firecra
   await assert.rejects(()=>adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Test',city:'Miami'}),/WEBSITE_URL_NOT_ALLOWED/);
  }
 });
+
+test('does not select a different Google Places business when the identity does not match',async()=>{
+ const f=fixture();
+ const badFetch=async(url,options={})=>{
+  if(String(url).includes('places:searchText'))return response({places:[{id:'places/wrong',displayName:{text:'Different Roofing LLC'}}]});
+  return f.calls.length?response({}):response({});
+ };
+ const adapter=createSbcAiExternalResearchAdapter({fetchImpl:badFetch,env:{GOOGLE_PLACES_API_KEY:'p',EXA_API_KEY:'e',FIRECRAWL_API_KEY:'f'}});
+ await assert.rejects(()=>adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami'}),/RESEARCH_PLACES_MATCH_NOT_CONFIRMED/);
+});
+
 test('does not use a caller-supplied website URL and caps provider response text',async()=>{
  const f=fixture();
- const packet=await f.adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Test',city:'Miami',websiteUrl:'https://attacker.example/'});
+ const packet=await f.adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami',websiteUrl:'https://attacker.example/'});
  assert.equal(packet.placesVerified.websiteUri,'https://miamiroofing.example/');
  assert.equal(f.calls.some(c=>c.url.includes('attacker.example')),false);
 });
