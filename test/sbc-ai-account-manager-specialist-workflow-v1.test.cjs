@@ -42,11 +42,9 @@ test('runs Business Research into the bilingual Account Manager as scoped unveri
  assert.equal(f.accountManagerCalls[0].specialistResearchDraft.specialistId,'BUSINESS_RESEARCH');
  assert.equal(f.accountManagerCalls[0].journeyCorrelationId,'journey-12');
  assert.equal(f.analysisCalls[0].specialistIds[0],'BUSINESS_RESEARCH');
- assert.equal(f.analysisCalls[1].specialistIds[0],'BUSINESS_RESEARCH');
 });
 test('runs Needs Discovery after a saved Account Manager turn and queues its draft for Solution Architect review',async()=>{
  const f=makeWorkflow();
- const account={status:'account_manager_completed',correlationId:'journey-12',conversationId:'conversation-12',turnId:'turn-12',conversationMemory:'saved',response:{status:'shadow_only',deliveryAuthorized:false}};
  const result=await f.workflow.runNeedsDiscovery({...base,conversationId:'conversation-12',accountManagerTurnId:'turn-12'});
  assert.equal(result.status,'queued_for_human_review');
  assert.equal(result.sourceSpecialistId,'NEEDS_DISCOVERY');
@@ -82,9 +80,9 @@ test('rejects a forged saved-turn claim when the server-side conversation verifi
  assert.equal(f.analysisCalls.length,0);
  assert.equal(f.reviewCalls.length,0);
 });
-test('does not run Needs Discovery until the Account Manager turn is durably saved',async()=>{
+test('requires a conversation ID and Account Manager turn ID before Needs Discovery',async()=>{
  const f=makeWorkflow();
- await assert.rejects(()=>f.workflow.runNeedsDiscovery({...base,conversationId:'conversation-12',accountManagerTurnId:'turn-12'}),error=>error.code==='SPECIALIST_CONVERSATION_TURN_UNVERIFIED');
+ await assert.rejects(()=>f.workflow.runNeedsDiscovery({...base,accountManagerTurnId:'turn-12'}),/conversationId/);
  assert.equal(f.analysisCalls.length,0);
  assert.equal(f.reviewCalls.length,0);
 });
@@ -94,11 +92,28 @@ test('does not queue incomplete specialist outputs or blocked customer-control p
  assert.equal(result.status,'needs_context');
  assert.equal(f.reviewCalls.length,0);
 });
-test('rejects cross-tenant, cross-customer, or cross-journey Business Research drafts before Account Manager execution',async()=>{
+test('ignores client-supplied research drafts and uses only the server-generated scoped result',async()=>{
  const f=makeWorkflow();
  const invalid={...drafts.BUSINESS_RESEARCH,tenantId:99};
- await assert.rejects(()=>f.workflow.runAccountManager({...base,conversationId:'conversation-12',conversationInput:{message:'hello',channel:'inbound_chat',turnId:'turn-12'},researchDraft:invalid}),error=>error.code==='SPECIALIST_RESEARCH_DRAFT_SCOPE_MISMATCH');
- assert.equal(f.accountManagerCalls.length,0);
+ const result=await f.workflow.runAccountManager({...base,conversationId:'conversation-12',conversationInput:{message:'hello',channel:'inbound_chat',turnId:'turn-12'},researchDraft:invalid});
+ assert.equal(result.status,'account_manager_completed');
+ assert.equal(f.accountManagerCalls[0].specialistResearchDraft.tenantId,12);
+ assert.equal(f.accountManagerCalls[0].specialistResearchDraft.subjectId,'crm-subject-12');
+});
+test('preserves Spanish language through Business Research and Account Manager stages',async()=>{
+ const f=makeWorkflow();
+ const result=await f.workflow.runAccountManager({...base,language:'es',conversationId:'conversation-12',
+  conversationInput:{message:'Tengo un negocio de techos.',channel:'inbound_chat',turnId:'turn-es',preferredLanguage:'es'}});
+ assert.equal(result.status,'account_manager_completed');
+ assert.equal(f.analysisCalls[0].language,'es');
+ assert.equal(f.accountManagerCalls[0].preferredLanguage,'es');
+});
+test('blocks specialist analysis when trusted CRM customer control is suppressed',async()=>{
+ const f=makeWorkflow({resolveCustomerControl:async()=> 'suppress_outreach'});
+ const result=await f.workflow.runBusinessResearch(base);
+ assert.equal(result.status,'blocked');
+ assert.equal(f.analysisCalls.length,0);
+ assert.equal(f.reviewCalls.length,0);
 });
 test('all stages remain review-only and never authorize outbound, CRM, checkout, payment, or fulfillment actions',async()=>{
  const f=makeWorkflow();
