@@ -88,7 +88,7 @@ test('creates a guarded staged specialist workflow only with server-resolved con
  const service=createSbcAiAccountManagerService({
   env:{OPENAI_API_KEY:'test-openai'},ledger:ledger(),knowledgeBase:knowledgeBase(),
   ownerExecutionGate:async()=>({enabled:true,approved:true}),providerExecutionEnabled:true,spendLedgerSchemaVerified:true,
-  humanReviewStore:{enabled:true},fetchImpl:async()=>({ok:true,status:200,json:async()=>({input_tokens:1})})
+  humanReviewStore:{enabled:true},journeyStore:{enabled:false},fetchImpl:async()=>({ok:true,status:200,json:async()=>({input_tokens:1})})
  });
  const workflow=service.createSpecialistWorkflow({
   actor:{id:'owner-1',role:'owner'},contextAuthority:{verify:()=>({valid:true})},
