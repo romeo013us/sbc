@@ -17,7 +17,7 @@ function safeWebsiteUrl(value){
  url.hash='';return url;
 }
 function hash(value){return crypto.createHash('sha256').update(value).digest('hex');}
-function normalizeBusinessName(value){return text(value,160).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().replace(/\\s+/g,' ');}
+function normalizeBusinessName(value){return text(value,160).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');}
 function boundedText(value,max){return text(value,max).replace(/\u0000/g,'');}
 function createSbcAiExternalResearchAdapter({fetchImpl=global.fetch,env=process.env,now=()=>new Date().toISOString(),maxText=MAX_TEXT}={}){
  if(typeof fetchImpl!=='function')throw new TypeError('fetchImpl is required');
