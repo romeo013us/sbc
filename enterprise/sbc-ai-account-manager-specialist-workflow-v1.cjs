@@ -91,7 +91,7 @@ function createSbcAiAccountManagerSpecialistWorkflow(config={}){
  async function runBusinessResearch(input={}){
   const scope=validateBase(input);
   const result=await runResearchDraft(scope);
-  return Object.freeze({...result,correlationId:scope.correlationId,executionEnabled:false,externalActionsAuthorized:false});
+  return Object.freeze({...result,correlationId:scope.correlationId,researchSourceScope:'tenant_scoped_crm_and_approved_internal_knowledge',externalWebResearch:false,executionEnabled:false,externalActionsAuthorized:false});
  }
  async function runAccountManager(input={}){
   const scope=validateBase(input);
@@ -113,7 +113,7 @@ function createSbcAiAccountManagerSpecialistWorkflow(config={}){
   if(!response||response.status!=='shadow_only'||response.deliveryAuthorized!==false||typeof response.response!=='string')
    throw fail('SPECIALIST_ACCOUNT_MANAGER_RESPONSE_INVALID','The Account Manager must return a shadow-only response with delivery disabled');
   return Object.freeze({status:'account_manager_completed',correlationId:scope.correlationId,conversationId,turnId,
-   conversationMemory:response.conversationMemory||'not_configured',researchDraft,response,
+   conversationMemory:response.conversationMemory||'not_configured',researchDraft,researchSourceScope:'tenant_scoped_crm_and_approved_internal_knowledge',externalWebResearch:false,response,
    executionEnabled:false,externalActionsAuthorized:false});
  }
  async function runNeedsDiscovery(input={}){
