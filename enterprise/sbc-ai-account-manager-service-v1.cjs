@@ -94,6 +94,7 @@ function createSbcAiAccountManagerService(config={}){
  function createSpecialistWorkflow(dependencies={}){
   if(!enabled)throw Object.assign(new Error('AI_ACCOUNT_MANAGER_NOT_READY'),{code:'AI_ACCOUNT_MANAGER_NOT_READY'});
   const model=config.specialistPreferredModel||selectedRoute.model;
+  const journeyStore=config.journeyStore?.enabled===true?config.journeyStore:null;
   const analysisRuntime=specialistAnalysis.createSpecialistAnalysisRuntime({
    contextAuthority:dependencies.contextAuthority,knowledgeBase,model,ledger,providers,
    executionGate:ownerExecutionGate,resolveApprovedDraft:dependencies.resolveApprovedDraft,
@@ -101,12 +102,12 @@ function createSbcAiAccountManagerService(config={}){
   });
   const analysisRunner=specialistOrchestrator.createSpecialistPlanAnalysisRunner({
    analysisRuntime,resolveSignedContext:dependencies.resolveSignedContext,
-   journeyStore:config.journeyStore,journeyActor:dependencies.actor,
-   resolveJourneyCustomerId:dependencies.resolveCustomerId
+   journeyStore,journeyActor:journeyStore?dependencies.actor:null,
+   resolveJourneyCustomerId:journeyStore?dependencies.resolveCustomerId:undefined
   });
   return specialistWorkflowModule.createSbcAiAccountManagerSpecialistWorkflow({
    analysisRunner,accountManagerRespond:respond,reviewBridge:specialistReviewBridge,
-   reviewStore:config.humanReviewStore,journeyStore:config.journeyStore,
+   reviewStore:config.humanReviewStore,journeyStore,
    resolveCustomerId:dependencies.resolveCustomerId,
    resolveCustomerControl:dependencies.resolveCustomerControl,
    verifySavedConversationTurn:dependencies.verifySavedConversationTurn
