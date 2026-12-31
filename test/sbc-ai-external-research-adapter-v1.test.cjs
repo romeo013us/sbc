@@ -20,6 +20,7 @@ test('collects Places identity, two Exa searches and at most three same-origin F
  const f=fixture();
  const packet=await f.adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami, FL',category:'roofing'});
  assert.equal(packet.status,'complete');
+ assert.equal(packet.cacheStatus,'miss');
  assert.equal(packet.placesVerified.websiteUri,'https://miamiroofing.example/');
  assert.equal(packet.placesVerified.rating,4.7);
  assert.equal(packet.publicWebUnverified.length,5);
@@ -28,9 +29,12 @@ test('collects Places identity, two Exa searches and at most three same-origin F
  assert.equal(f.calls.filter(c=>c.url.includes('api.exa.ai/search')).length,2);
  assert.equal(f.calls.filter(c=>c.url.includes('api.firecrawl.dev/v1/scrape')).length,3);
  assert.equal(packet.publicWebUnverified.reduce((n,item)=>n+item.content.length,0)<=24000,true);
+ const cached=await f.adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami, FL',category:'roofing'});
+ assert.equal(cached.cacheStatus,'hit');
+ assert.equal(f.calls.length,7);
 });
 test('rejects private, loopback and non-HTTPS Places website URLs before Firecrawl',async()=>{
- for(const websiteUri of ['http://miamiroofing.example','https://127.0.0.1/admin','https://localhost/','https://10.0.0.8/']){
+ for(const websiteUri of ['http://miamiroofing.example','https://127.0.0.1/admin','https://localhost/','https://10.0.0.8/','https://8.8.8.8/']){
   const f=fixture();
   const original=f.adapter;
   const badFetch=async(url,options={})=>{
