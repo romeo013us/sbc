@@ -59,22 +59,26 @@ function createSbcAiExternalResearchAdapter({fetchImpl=global.fetch,env=process.
    'top '+(category||'local business')+' competitors in '+city
   ];
   const exaResults=await Promise.all(queries.map(async query=>{
-   const result=await request('https://api.exa.ai/search',{method:'POST',headers:{'Content-Type':'application/json','x-api-key':exaKey},body:JSON.stringify({query,numResults:5,type:'auto',contents:{text:{maxCharacters:3000}}})});
-   return (Array.isArray(result?.results)?result.results:[]).slice(0,5).map(item=>({
-    title:text(item?.title,200),sourceUrl:text(item?.url,1000),content:boundedText(item?.text||item?.snippet,3000),
-    fetchedAt,sourceType:'public_web_unverified'
-   })).filter(item=>item.sourceUrl&&item.content);
+   try{
+    const result=await request('https://api.exa.ai/search',{method:'POST',headers:{'Content-Type':'application/json','x-api-key':exaKey},body:JSON.stringify({query,numResults:5,type:'auto',contents:{text:{maxCharacters:3000}}})});
+    return (Array.isArray(result?.results)?result.results:[]).slice(0,5).map(item=>({
+     title:text(item?.title,200),sourceUrl:text(item?.url,1000),content:boundedText(item?.text||item?.snippet,3000),
+     fetchedAt,sourceType:'public_web_unverified'
+    })).filter(item=>item.sourceUrl&&item.content);
+   }catch{return [];}
   }));
   const pages=[website];
-  for(const path of ['/services','/about','/contact']){
+  for(const path of ['/services','/contact']){
    if(pages.length>=3)break;
    const candidate=new URL(path,website);
    if(candidate.origin===website.origin)pages.push(candidate);
   }
   const scraped=await Promise.all(pages.map(async page=>{
-   const result=await request('https://api.firecrawl.dev/v1/scrape',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+firecrawlKey},body:JSON.stringify({url:page.toString(),formats:['markdown'],onlyMainContent:true,removeBase64Images:true})});
-   const markdown=boundedText(result?.data?.markdown,MAX_PAGE_TEXT);
-   return markdown?{title:text(result?.data?.metadata?.title,200)||page.pathname||'Website page',sourceUrl:page.toString(),content:markdown,fetchedAt,sourceType:'public_web_unverified'}:null;
+   try{
+    const result=await request('https://api.firecrawl.dev/v1/scrape',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+firecrawlKey},body:JSON.stringify({url:page.toString(),formats:['markdown'],onlyMainContent:true,removeBase64Images:true})});
+    const markdown=boundedText(result?.data?.markdown,MAX_PAGE_TEXT);
+    return markdown?{title:text(result?.data?.metadata?.title,200)||page.pathname||'Website page',sourceUrl:page.toString(),content:markdown,fetchedAt,sourceType:'public_web_unverified'}:null;
+   }catch{return null;}
   }));
   let remaining=maxTotal;
   const publicWebUnverified=[];
@@ -85,7 +89,8 @@ function createSbcAiExternalResearchAdapter({fetchImpl=global.fetch,env=process.
    publicWebUnverified.push(Object.freeze({...item,content,contentHash:hash(content)}));
   }
   const packet=Object.freeze({schema:'SBC_EXTERNAL_RESEARCH_PACKET_V1',status:'complete',tenantId,subjectId,fetchedAt,placesVerified,
-   publicWebUnverified:Object.freeze(publicWebUnverified),limits:Object.freeze({maxPages:3,maxResultsPerSearch:5,maxTotalTextCharacters:maxTotal}),cacheStatus:'miss'});
+   publicWebUnverified:Object.freeze(publicWebUnverified),providers:Object.freeze({places:'complete',exa:exaResults.some(items=>items.length)?'complete':'unavailable',firecrawl:scraped.some(Boolean)?'complete':'unavailable'}),
+   limits:Object.freeze({maxPages:3,maxResultsPerSearch:5,maxTotalTextCharacters:maxTotal}),cacheStatus:'miss'});
   if(cache.size>=1000)cache.delete(cache.keys().next().value);
   cache.set(cacheKey,{savedAt:Date.now(),packet});
   return packet;
