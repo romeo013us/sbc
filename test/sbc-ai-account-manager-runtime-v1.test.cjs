@@ -135,6 +135,7 @@ test('uses a scoped Business Research draft as unverified Account Manager discov
  assert.match(system,/Do not present draft claims as verified facts/);
  assert.match(system,/Ask the customer to confirm relevant observations/);
  assert.equal(result.researchDraftIncluded,true);
+ assert.equal(result.knowledgeEvidenceCount,1);
  assert.equal(result.deliveryAuthorized,false);
  assert.equal(result.status,'shadow_only');
 });
