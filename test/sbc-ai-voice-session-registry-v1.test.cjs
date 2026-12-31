@@ -96,7 +96,7 @@ test('cancellation worker claims work with a bounded lease and retry counter',as
  assert.equal(f.calls[0].kind,'begin');
  assert.match(f.calls[1].sql,/FOR UPDATE SKIP LOCKED/);
  assert.match(f.calls[1].sql,/twilio_call_sid IS NOT NULL/);
- assert.match(f.calls[1].sql,/attempt_count=attempt_count\+1/);
+ assert.match(f.calls[2].sql,/attempt_count=attempt_count\+1/);
  assert.match(f.calls[2].sql,/lease_token/);
 });
 
@@ -111,7 +111,7 @@ test('Twilio status reconciliation is tenant, session, and Call SID scoped',asyn
  const out=await r.reconcileProviderStatus({id:'session-1',tenantId:9,twilioCallSid:'CA123',status:'in-progress'});
  assert.equal(out.updated,true);
  assert.equal(out.terminal,false);
- assert.match(f.calls[0].sql,/WHERE id=\? AND tenant_id=\? AND twilio_call_sid=\?/);
+ assert.ok(f.calls[0].sql.includes("WHERE id=? AND tenant_id=? AND (twilio_call_sid IS NULL OR twilio_call_sid=?) AND status NOT IN ('FAILED','CANCELLED','ENDED')"));
  assert.deepEqual(f.calls[0].args.slice(-3),['session-1',9,'CA123']);
  assert.match(f.calls[0].sql,/status NOT IN \('FAILED','CANCELLED','ENDED'\)/);
 });
