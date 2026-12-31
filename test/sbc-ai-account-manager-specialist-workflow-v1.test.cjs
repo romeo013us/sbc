@@ -35,6 +35,8 @@ test('runs Business Research into the bilingual Account Manager as scoped unveri
  const f=makeWorkflow();
  const account=await f.workflow.runAccountManager({...base,conversationId:'conversation-12',conversationInput:{message:'I run a roofing company.',channel:'inbound_chat',turnId:'turn-12'}});
  assert.equal(account.researchDraft.specialistId,'BUSINESS_RESEARCH');
+ assert.equal(account.researchSourceScope,'tenant_scoped_crm_and_approved_internal_knowledge');
+ assert.equal(account.externalWebResearch,false);
  assert.equal(account.status,'account_manager_completed');
  assert.equal(account.response.status,'shadow_only');
  assert.equal(account.response.deliveryAuthorized,false);
@@ -120,6 +122,7 @@ test('all stages remain review-only and never authorize outbound, CRM, checkout,
  const research=await f.workflow.runBusinessResearch(base);
  assert.equal(research.executionEnabled,false);
  assert.equal(research.externalActionsAuthorized,false);
+ assert.equal(research.externalWebResearch,false);
  const account=await f.workflow.runAccountManager({...base,conversationId:'conversation-12',conversationInput:{message:'hello',channel:'inbound_chat',turnId:'turn-12'},researchDraft:research.researchDraft});
  assert.equal(account.response.deliveryAuthorized,false);
  const discovery=await f.workflow.runNeedsDiscovery({...base,conversationId:'conversation-12',accountManagerTurnId:'turn-12'});
