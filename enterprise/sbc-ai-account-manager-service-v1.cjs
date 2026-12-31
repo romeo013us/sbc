@@ -4,6 +4,10 @@ const conversationStoreHelpers=require('./sbc-ai-conversation-store-v1.cjs');
 const router=require('./sbc-ai-model-router-v1.cjs');
 const adapters=require('./sbc-ai-provider-adapters-v1.cjs');
 const specialistRecommendation=require('./sbc-ai-specialist-recommendation-service-v1.cjs');
+const specialistAnalysis=require('./sbc-ai-specialist-analysis-runtime-v1.cjs');
+const specialistOrchestrator=require('./sbc-ai-specialist-orchestrator-v1.cjs');
+const specialistWorkflowModule=require('./sbc-ai-account-manager-specialist-workflow-v1.cjs');
+const specialistReviewBridge=require('./sbc-ai-human-review-bridge-v1.cjs');
 const VERSION='1.0.0';
 const REQUIRED_LEDGER_METHODS=['reserve','commitUsage','release','freezeReservation'];
 function validLedger(ledger){return Boolean(ledger&&REQUIRED_LEDGER_METHODS.every(name=>typeof ledger[name]==='function'));}
@@ -87,6 +91,27 @@ function createSbcAiAccountManagerService(config={}){
   }
   return Object.freeze({...result,conversationMemory:memoryState});
  }
- return Object.freeze({enabled,status,respond,recommendSpecialists:specialistRecommendations.generateAndQueue});
+ function createSpecialistWorkflow(dependencies={}){
+  if(!enabled)throw Object.assign(new Error('AI_ACCOUNT_MANAGER_NOT_READY'),{code:'AI_ACCOUNT_MANAGER_NOT_READY'});
+  const model=config.specialistPreferredModel||selectedRoute.model;
+  const analysisRuntime=specialistAnalysis.createSpecialistAnalysisRuntime({
+   contextAuthority:dependencies.contextAuthority,knowledgeBase,model,ledger,providers,
+   executionGate:ownerExecutionGate,resolveApprovedDraft:dependencies.resolveApprovedDraft,
+   maxOutputTokens
+  });
+  const analysisRunner=specialistOrchestrator.createSpecialistPlanAnalysisRunner({
+   analysisRuntime,resolveSignedContext:dependencies.resolveSignedContext,
+   journeyStore:config.journeyStore,journeyActor:dependencies.actor,
+   resolveJourneyCustomerId:dependencies.resolveCustomerId
+  });
+  return specialistWorkflowModule.createSbcAiAccountManagerSpecialistWorkflow({
+   analysisRunner,accountManagerRespond:respond,reviewBridge:specialistReviewBridge,
+   reviewStore:config.humanReviewStore,journeyStore:config.journeyStore,
+   resolveCustomerId:dependencies.resolveCustomerId,
+   resolveCustomerControl:dependencies.resolveCustomerControl,
+   verifySavedConversationTurn:dependencies.verifySavedConversationTurn
+  });
+ }
+ return Object.freeze({enabled,status,respond,recommendSpecialists:specialistRecommendations.generateAndQueue,createSpecialistWorkflow});
 }
 module.exports=Object.freeze({VERSION,createSbcAiAccountManagerService});
