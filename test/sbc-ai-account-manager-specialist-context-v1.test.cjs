@@ -39,6 +39,14 @@ test('signs CRM business profile and CRM-derived research queries for Business R
  assert.equal(result.contextScope.tenantId,7);
 });
 
+test('does not send a contact-name fallback to external business research providers',async()=>{
+ let calls=0;
+ const f=makeResolver({externalResearchAdapter:{async researchBusiness(){calls++;return{status:'complete',placesVerified:{}};}}});
+ f.crm.businessName='Jane Doe';f.crm.businessIdentitySource='contact_name_fallback';
+ const result=await f.resolver.resolveSignedContext({tenantId:7,subjectId:'cust-7',specialistId:'BUSINESS_RESEARCH',correlationId:'journey-contact-fallback'});
+ assert.equal(calls,0);
+ assert.equal(result.researchProvenance,undefined);
+});
 test('external research metadata requires source-tagged evidence and recognizes public-web-only packets',async()=>{
  const empty=makeResolver({externalResearchAdapter:{async researchBusiness(){return{schema:'SBC_EXTERNAL_RESEARCH_PACKET_V1',status:'complete',tenantId:7,subjectId:'cust-7',placesVerified:{},publicWebUnverified:[]};}}});
  const emptyResult=await empty.resolver.resolveSignedContext({tenantId:7,subjectId:'cust-7',specialistId:'BUSINESS_RESEARCH',correlationId:'journey-empty'});
