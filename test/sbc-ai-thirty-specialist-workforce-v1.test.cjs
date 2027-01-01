@@ -134,6 +134,7 @@ test('all 30 specialists execute in English and Spanish with signed context and 
         language,
       });
       assert.equal(result.state, 'draft_for_human_review');
+      assert.equal(result.instructionVersion, '1.0.0+default');
       assert.equal(result.executionEnabled, false);
       assert.equal(result.externalActionsAuthorized, false);
       assert.deepEqual(Object.keys(result.output), agent.outputs);
@@ -166,13 +167,16 @@ test('runtime applies one specialist override without changing a neighboring spe
       return { output: { text: responseFor(agent) } };
     },
   });
+  const results = [];
   for (const specialistId of ['PROPOSAL_BUILDER', 'CLOSING']) {
     const agent = registry.getAgent(specialistId);
-    await runtime.execute({
+    results.push(await runtime.execute({
       specialistId, context: signedContext(agent), contextScope: scope,
       idempotencyKey: 'override-' + specialistId,
-    });
+    }));
   }
+  assert.equal(results[0].instructionVersion, '1.1.0-margin-review');
+  assert.equal(results[1].instructionVersion, '1.0.0+default');
   assert.equal(routed[0].specialistInstruction.promptVersion, '1.1.0-margin-review');
   assert.match(routed[0].request.system, /Use approved vendor costs/);
   assert.equal(routed[1].specialistInstruction.promptVersion, '1.0.0+default');
