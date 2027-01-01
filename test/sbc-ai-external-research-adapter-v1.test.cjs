@@ -12,7 +12,7 @@ function fixture(overrides={}){
  };
  const fetchImpl=async(url,options={})=>{
   calls.push({url:String(url),options});
-  if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Miami Roofing Co'}}]});
+  if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Miami Roofing Co'},formattedAddress:'123 Main St, Miami, FL 33101, USA'}]});
   if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',websiteUri:'https://miamiroofing.example/',nationalPhoneNumber:'+1 305 555 0100',rating:4.7,userRatingCount:83,regularOpeningHours:{weekdayDescriptions:['Monday: 8 AM – 5 PM']}});
   if(String(url).includes('api.exa.ai/search'))return response({results:[{title:'Competitor overview',url:'https://news.example/story',text:'Unverified market information.'}]});
   if(String(url).includes('api.firecrawl.dev/v1/scrape'))return response({success:true,data:{markdown:'# Roofing services\nResidential roof repair and replacement.'}});
@@ -23,7 +23,7 @@ function fixture(overrides={}){
 }
 test('collects Places identity, two Exa searches and at most three same-origin Firecrawl Markdown pages',async()=>{
  const f=fixture();
- const packet=await f.adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami, FL',category:'roofing'});
+ const packet=await f.adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami',state:'FL',category:'roofing'});
  assert.equal(packet.status,'complete');assert.equal(packet.cacheStatus,'miss');
  assert.equal(packet.placesVerified.websiteUri,'https://miamiroofing.example/');assert.equal(packet.placesVerified.rating,4.7);
  assert.equal(packet.publicWebUnverified.length,5);
@@ -39,14 +39,14 @@ test('blocks private, loopback and non-HTTPS Places website URLs before Firecraw
   const calls=[];
   const fetchImpl=async(url)=>{
    calls.push(String(url));
-   if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Test'}}]});
+   if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Test'},formattedAddress:'123 Main St, Miami, FL 33101, USA'}]});
    if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',websiteUri});
    if(String(url).includes('api.exa.ai/search'))return response({results:[{title:'Market',url:'https://news.example/',text:'Market context.'}]});
    throw new Error('blocked website must not reach Firecrawl');
   };
   const cacheStore={async getCache(){return null;},async putCache(){},async reserveQuota(){return {allowed:true};}};
   const adapter=createSbcAiExternalResearchAdapter({fetchImpl,cacheStore,dnsLookup:async()=>[{address:'93.184.216.34',family:4}],env:{GOOGLE_PLACES_API_KEY:'p',EXA_API_KEY:'e',FIRECRAWL_API_KEY:'f'}});
-  const packet=await adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Test',city:'Miami'});
+  const packet=await adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Test',city:'Miami',state:'FL'});
   assert.equal(packet.status,'complete');assert.equal(packet.providers.firecrawl,'blocked');
   assert.equal(calls.some(url=>url.includes('api.firecrawl.dev')),false);
  }
@@ -58,11 +58,11 @@ test('does not select a different Google Places business when the identity does 
   throw new Error('Unexpected provider call');
  };
  const adapter=createSbcAiExternalResearchAdapter({fetchImpl:badFetch,cacheStore:f.cacheStore,dnsLookup:async()=>[{address:'93.184.216.34',family:4}],env:{GOOGLE_PLACES_API_KEY:'p',EXA_API_KEY:'e',FIRECRAWL_API_KEY:'f'}});
- await assert.rejects(()=>adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami'}),/RESEARCH_PLACES_MATCH_NOT_CONFIRMED/);
+ await assert.rejects(()=>adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami',state:'FL'}),/RESEARCH_PLACES_MATCH_NOT_CONFIRMED/);
 });
 test('does not use a caller-supplied website URL and caps provider response text',async()=>{
  const f=fixture();
- const packet=await f.adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami',websiteUrl:'https://attacker.example/'});
+ const packet=await f.adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami',state:'FL',websiteUrl:'https://attacker.example/'});
  assert.equal(packet.placesVerified.websiteUri,'https://miamiroofing.example/');
  assert.equal(f.calls.some(c=>c.url.includes('attacker.example')),false);
 });
@@ -110,7 +110,7 @@ test('rejects a cached packet whose tenant or customer identity does not match t
  let providerCalls=0;
  const cacheStore={async getCache(){return{schema:'SBC_EXTERNAL_RESEARCH_PACKET_V1',status:'complete',tenantId:8,subjectId:'other-customer',placesVerified:{},publicWebUnverified:[]};},async putCache(){},async reserveQuota(){return{allowed:true};}};
  const adapter=createSbcAiExternalResearchAdapter({fetchImpl:async()=>{providerCalls++;throw Error('must not fetch');},cacheStore,env:{GOOGLE_PLACES_API_KEY:'p',EXA_API_KEY:'e'}});
- await assert.rejects(()=>adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami'}),error=>error.code==='RESEARCH_CACHE_SCOPE_INVALID');
+ await assert.rejects(()=>adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami',state:'FL'}),error=>error.code==='RESEARCH_CACHE_SCOPE_INVALID');
  assert.equal(providerCalls,0);
 });
 // Every Firecrawl page must pass a fresh DNS preflight immediately before the remote scrape.
