@@ -3,6 +3,13 @@
 function unwrap(result) {
   return Array.isArray(result) ? result[0] : result;
 }
+function codedError(ErrorCtor, code, message = code) {
+  const err = new ErrorCtor(message);
+  err.code = code;
+  err.error = code;
+  return err;
+}
+
 function createMysqlCredentialStore({ pool } = {}) {
   if (!pool || typeof pool.execute !== 'function') {
     throw new TypeError('SBC_CREDENTIAL_MYSQL_POOL_REQUIRED');
@@ -63,7 +70,7 @@ function createMysqlCredentialStore({ pool } = {}) {
 
   async function setStatus({ tenantId, credentialId, credentialVersion, status }) {
     if (!['active', 'disabled', 'revoked'].includes(status)) {
-      throw new TypeError('SBC_CREDENTIAL_STATUS_INVALID');
+      throw codedError(TypeError, 'SBC_CREDENTIAL_STATUS_INVALID');
     }
     const [result] = await pool.execute(
       'UPDATE provider_credentials SET status=?, revoked_at_utc=' +
