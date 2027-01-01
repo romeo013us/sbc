@@ -54,5 +54,4 @@ jobs:
       - name: Run Account Manager and external research integration suite
         run: npm run test:ai-account-manager-integration
       - name: Verify real MySQL cache and concurrent quota reservation
-        if: hashFiles('test/sbc-ai-external-research-mysql-acceptance.test.cjs') != ''
         run: node --test test/sbc-ai-external-research-mysql-acceptance.test.cjs
