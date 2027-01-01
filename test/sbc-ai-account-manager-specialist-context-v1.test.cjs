@@ -45,7 +45,8 @@ test('does not send a contact-name fallback to external business research provid
  f.crm.businessName='Jane Doe';f.crm.businessIdentitySource='contact_name_fallback';
  const result=await f.resolver.resolveSignedContext({tenantId:7,subjectId:'cust-7',specialistId:'BUSINESS_RESEARCH',correlationId:'journey-contact-fallback'});
  assert.equal(calls,0);
- assert.equal(result.researchProvenance,undefined);\n assert.equal(result.context.business_profile.payload.value.businessName,'');
+ assert.equal(result.researchProvenance,undefined);
+ assert.equal(result.context.business_profile.payload.value.businessName,'');
 });
 test('external research metadata requires source-tagged evidence and recognizes public-web-only packets',async()=>{
  const empty=makeResolver({externalResearchAdapter:{async researchBusiness(){return{schema:'SBC_EXTERNAL_RESEARCH_PACKET_V1',status:'complete',tenantId:7,subjectId:'cust-7',placesVerified:{},publicWebUnverified:[]};}}});
