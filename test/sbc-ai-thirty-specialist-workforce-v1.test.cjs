@@ -154,6 +154,12 @@ test('runtime applies one specialist override without changing a neighboring spe
   const runtime = createSpecialistAnalysisRuntime({
     contextAuthority: authority,
     model: 'gpt-6.1-terra',
+    instructionOverrides: {
+      PROPOSAL_BUILDER: {
+        promptVersion: '1.1.0-margin-review',
+        systemInstructions: 'Use approved vendor costs for every margin calculation.',
+      },
+    },
     executeRoutedTask: async request => {
       routed.push(request);
       const agent = registry.getAgent(request.telemetryContext.agentId);
@@ -170,7 +176,7 @@ test('runtime applies one specialist override without changing a neighboring spe
     const agent = registry.getAgent(specialistId);
     await runtime.execute({
       specialistId, context: signedContext(agent), contextScope: scope,
-      idempotencyKey: 'override-' + specialistId, instructionOverrides: overrides,
+      idempotencyKey: 'override-' + specialistId,
     });
   }
   assert.equal(routed[0].specialistInstruction.promptVersion, '1.1.0-margin-review');
