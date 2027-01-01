@@ -64,8 +64,8 @@ function createSbcAiExternalResearchAdapter({fetchImpl=global.fetch,env=process.
   try{return await response.json();}catch{throw fail('RESEARCH_PROVIDER_RESPONSE_INVALID');}
  }
  function providerLimit(provider){
-  const names={places:'SBC_RESEARCH_PLACES_DAILY_LIMIT',exa:'SBC_RESEARCH_EXA_DAILY_LIMIT',firecrawl:'SBC_RESEARCH_FIRECRAWL_DAILY_LIMIT'};
-  const fallback={places:32,exa:100,firecrawl:100}[provider];
+  const names={places_search:'SBC_RESEARCH_PLACES_SEARCH_DAILY_LIMIT',places_details:'SBC_RESEARCH_PLACES_DETAILS_DAILY_LIMIT',exa:'SBC_RESEARCH_EXA_DAILY_LIMIT',firecrawl:'SBC_RESEARCH_FIRECRAWL_DAILY_LIMIT'};
+  const fallback={places_search:32,places_details:32,exa:100,firecrawl:100}[provider];
   const configured=Number(env[names[provider]]||fallback);
   return Number.isSafeInteger(configured)&&configured>0&&configured<=100000?configured:fallback;
  }
@@ -89,14 +89,14 @@ function createSbcAiExternalResearchAdapter({fetchImpl=global.fetch,env=process.
   }
   const placesKey=text(env.GOOGLE_PLACES_API_KEY,300),exaKey=text(env.EXA_API_KEY,300),firecrawlKey=text(env.FIRECRAWL_API_KEY,300);
   if(!placesKey||!exaKey)return Object.freeze({schema:'SBC_EXTERNAL_RESEARCH_PACKET_V1',status:'unavailable',reason:'EXTERNAL_RESEARCH_PROVIDER_NOT_CONFIGURED',tenantId,subjectId,fetchedAt:now(),placesVerified:null,publicWebUnverified:[]});
-  const searchAt=now();await reserve(tenantId,'places',searchAt);
+  const searchAt=now();await reserve(tenantId,'places_search',searchAt);
   const search=await request('https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':placesKey,'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress'},body:JSON.stringify({textQuery:[businessName,city].join(' ').slice(0,300),maxResultCount:5})});
   const place=Array.isArray(search?.places)?search.places.find(item=>{
    const candidate=normalizeBusinessName(item?.displayName?.text);return candidate&&candidate===normalizedName;
   }):null;
   const placeId=text(place?.id,180);
   if(!placeId||!/^places\/[A-Za-z0-9_-]+$/.test(placeId))throw fail('RESEARCH_PLACES_MATCH_NOT_CONFIRMED');
-  await reserve(tenantId,'places',now());
+  await reserve(tenantId,'places_details',now());
   const details=await request('https://places.googleapis.com/v1/'+placeId+'?languageCode=en',{method:'GET',headers:{'X-Goog-Api-Key':placesKey,'X-Goog-FieldMask':'id,displayName,formattedAddress,businessStatus,websiteUri,nationalPhoneNumber,rating,userRatingCount,regularOpeningHours'}});
   let website=null,websiteDnsStatus='not_listed',websiteDnsAddresses=[];
   if(details?.websiteUri){
