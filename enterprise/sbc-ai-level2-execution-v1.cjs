@@ -54,6 +54,7 @@ function createMysqlLevel2ExecutionRepository({
   pool,
   resolveLevel2Preconditions,
   verifySupervisorApproval,
+  verifyExternalReconciliation,
   allowedActionTypes = DEFAULT_LEVEL2_ACTIONS,
 } = {}) {
   if (!pool || typeof pool.getConnection !== 'function' || typeof pool.execute !== 'function') {
@@ -64,6 +65,9 @@ function createMysqlLevel2ExecutionRepository({
   }
   if (typeof verifySupervisorApproval !== 'function') {
     throw new TypeError('SBC_L2_SUPERVISOR_VERIFIER_REQUIRED');
+  }
+  if (typeof verifyExternalReconciliation !== 'function') {
+    throw new TypeError('SBC_L2_SQUARE_RECONCILIATION_VERIFIER_REQUIRED');
   }
   if (!Array.isArray(allowedActionTypes) || !allowedActionTypes.length) {
     throw new TypeError('SBC_L2_ACTION_ALLOWLIST_REQUIRED');
@@ -293,7 +297,7 @@ function createMysqlLevel2ExecutionRepository({
   }
   async function markFailed(input) {
     const errorCode = String(input && input.errorCode || 'EXTERNAL_ACTION_FAILED').slice(0, 64);
-    return transition(input, ['CLAIMED', 'EXECUTING'], 'FAILED',
+    return transition(input, ['CLAIMED'], 'FAILED',
       ',reconciliation_required=0,last_error_code=?', [errorCode]);
   }
   async function markUnknown(input) {
@@ -302,18 +306,43 @@ function createMysqlLevel2ExecutionRepository({
       ',reconciliation_required=1,last_error_code=?', [errorCode]);
   }
   async function reconcileUnknown(input) {
-    if (!['SUCCEEDED', 'FAILED'].includes(input && input.outcome)) {
-      throw new TypeError('SBC_L2_RECONCILIATION_OUTCOME_INVALID');
+    requireString(input && input.tenantId, 'SBC_L2_TENANT_REQUIRED');
+    requireString(input && input.executionId, 'SBC_L2_EXECUTION_ID_REQUIRED');
+    requireString(input && input.externalIdempotencyKey, 'SBC_L2_EXTERNAL_IDEMPOTENCY_REQUIRED');
+    const current = await getExecution({
+      tenantId: input.tenantId,
+      executionId: input.executionId,
+    });
+    if (!current || current.state !== 'UNKNOWN' ||
+        current.external_idempotency_key !== input.externalIdempotencyKey ||
+        Number(current.reconciliation_required) !== 1) {
+      throw fail('SBC_L2_RECONCILIATION_NOT_REQUIRED');
     }
-    const params = input.outcome === 'SUCCEEDED'
-      ? [input.externalRef || null]
-      : [String(input.errorCode || 'SQUARE_CONFIRMED_NOT_CREATED').slice(0, 64)];
-    if (input.outcome === 'SUCCEEDED') requireString(input.externalRef, 'SBC_L2_EXTERNAL_REF_REQUIRED');
-    return transition(input, ['UNKNOWN'], input.outcome,
-      input.outcome === 'SUCCEEDED'
-        ? ',external_ref=?,reconciliation_required=0,last_error_code=NULL'
-        : ',reconciliation_required=0,last_error_code=?',
-      params);
+    let evidence;
+    try {
+      evidence = await verifyExternalReconciliation(Object.freeze({
+        tenantId: input.tenantId,
+        executionId: input.executionId,
+        externalIdempotencyKey: input.externalIdempotencyKey,
+      }));
+    } catch (_) {
+      throw fail('SBC_L2_RECONCILIATION_UNVERIFIED');
+    }
+    if (!evidence || evidence.confirmed !== true) {
+      return Object.freeze({ executionId: input.executionId, state: 'UNKNOWN', reconciliationRequired: true });
+    }
+    if (evidence.outcome === 'SUCCEEDED') {
+      requireString(evidence.externalRef, 'SBC_L2_RECONCILIATION_EXTERNAL_REF_REQUIRED');
+      return transition(input, ['UNKNOWN'], 'SUCCEEDED',
+        ',external_ref=?,reconciliation_required=0,last_error_code=NULL',
+        [evidence.externalRef]);
+    }
+    if (evidence.outcome === 'FAILED') {
+      return transition(input, ['UNKNOWN'], 'FAILED',
+        ',reconciliation_required=0,last_error_code=?',
+        [String(evidence.errorCode || 'SQUARE_CONFIRMED_NOT_CREATED').slice(0, 64)]);
+    }
+    throw fail('SBC_L2_RECONCILIATION_OUTCOME_INVALID');
   }
   async function getExecution({ tenantId, executionId }) {
     const rows = unwrap(await pool.execute(
