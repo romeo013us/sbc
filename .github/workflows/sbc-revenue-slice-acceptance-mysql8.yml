@@ -1,0 +1,51 @@
+name: SBC Revenue Slice Canonical MySQL 8 Acceptance
+
+on:
+  push:
+    branches:
+      - feat/sbc-revenue-slice-disposable-acceptance-v1
+  pull_request:
+    branches:
+      - a-sbc-master
+    paths:
+      - 'test/sbc-revenue-slice-acceptance-mysql8.test.cjs'
+      - '.github/workflows/sbc-revenue-slice-acceptance-mysql8.yml'
+
+jobs:
+  canonical-mysql8-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: sbc_disposable
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=24
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Run canonical MySQL 8 acceptance proof
+        env:
+          MYSQL_TEST_URL: mysql://root:root@127.0.0.1:3306/sbc_disposable
+          SQUARE_SANDBOX_MERCHANT_ID: merch_sandbox
+          SQUARE_SANDBOX_NOTIFICATION_URL: https://sbcmia.com
+          SQUARE_SANDBOX_SIGNATURE_KEY: sandbox-sig-key
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          KEY_FILE="$(mktemp)"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          openssl rand 32 > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+          SBC_MASTER_KEY_FILE_K1="$KEY_FILE" node --test test/sbc-revenue-slice-acceptance-mysql8.test.cjs
