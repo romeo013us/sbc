@@ -128,85 +128,162 @@ test('the Account Manager runtime receives the Business Research draft in the sa
   }
 });
 
-test('signed specialist contexts retain tenant, subject, conversation and correlation scope in both languages', async () => {
+test('one bilingual journey carries prior-stage context through research, Account Manager, discovery, architecture and value', async () => {
   const authority = makeAuthority();
 
   for (const language of ['en', 'es']) {
+    const priorStages = [];
     const resolved = [];
     const executed = [];
-    const runner = createSpecialistPlanAnalysisRunner({
-      analysisRuntime: {
-        async execute(input) {
-          executed.push(input);
+    for (const specialistId of SPECIALIST_SEQUENCE) {
+      const runner = createSpecialistPlanAnalysisRunner({
+        analysisRuntime: {
+          async execute(input) {
+            executed.push({ specialistId: input.specialistId, context: input.context });
+            return {
+              specialistId: input.specialistId,
+              specialistVersion: registry.getAgent(input.specialistId).version,
+              tenantId: TENANT_ID,
+              subjectId: SUBJECT_ID,
+              correlationId: input.correlationId,
+              sourceRefs: Object.values(input.context).map(item => item.payload.sourceRef),
+              output: draftOutput(input.specialistId),
+              missingInputs: [],
+              state: 'draft_for_human_review',
+              executionEnabled: false,
+              externalActionsAuthorized: false
+            };
+          }
+        },
+        resolveSignedContext: async input => {
+          resolved.push(input);
+          const agent = registry.getAgent(input.specialistId);
+          const context = Object.fromEntries(agent.inputs.map(key => [
+            key,
+            authority.issue({
+              tenantId: TENANT_ID,
+              subjectId: SUBJECT_ID,
+              sourceRef: 'fixture:' + language + ':' + input.specialistId + ':' + key,
+              sourceType: 'synthetic_test_fixture',
+              value: {
+                field: key,
+                language,
+                conversationId: input.conversationId,
+                priorStages: priorStages.map(stage => stage.specialistId),
+                priorStageEvidence: priorStages.map(stage => ({ specialistId: stage.specialistId, output: stage.output })),
+                businessName: 'Synthetic Demo Co',
+                website: null,
+                websiteVerified: false
+              }
+            })
+          ]));
           return {
-            specialistId: input.specialistId,
-            specialistVersion: registry.getAgent(input.specialistId).version,
-            tenantId: TENANT_ID,
-            subjectId: SUBJECT_ID,
-            correlationId: input.correlationId,
-            sourceRefs: input.sourceRefs,
-            output: draftOutput(input.specialistId),
-            state: 'draft_for_human_review',
-            executionEnabled: false,
-            externalActionsAuthorized: false
+            context,
+            contextScope: { tenantId: TENANT_ID, subjectId: SUBJECT_ID },
+            sourceRefs: Object.values(context).map(item => item.payload.sourceRef)
           };
         }
-      },
-      resolveSignedContext: async input => {
-        resolved.push(input);
-        const agent = registry.getAgent(input.specialistId);
-        const context = Object.fromEntries(agent.inputs.map(key => [
-          key,
-          authority.issue({
+      });
+
+      const result = await runner.analyze({
+        tenantId: TENANT_ID,
+        subjectId: SUBJECT_ID,
+        taskType: 'solution_consulting',
+        specialistIds: [specialistId],
+        conversationId: CONVERSATION_ID,
+        conversationTurnId: CONVERSATION_ID,
+        correlationId: CORRELATION_ID,
+        language,
+        idempotencyKey: 'synthetic-five-stage-' + language + ':' + specialistId,
+        customerControl: 'normal'
+      });
+
+      assert.equal(result.completedCount, 1);
+      assert.equal(result.results[0].state, 'draft_for_human_review');
+      assert.equal(result.results[0].executionEnabled, false);
+      assert.equal(result.executionEnabled, false);
+      assert.equal(result.externalActionsAuthorized, false);
+      assert.equal(resolved.at(-1).conversationId, CONVERSATION_ID);
+      assert.equal(resolved.at(-1).correlationId, CORRELATION_ID);
+
+      const verifiedInput = executed.at(-1);
+      for (const envelope of Object.values(verifiedInput.context)) {
+        assert.equal(envelope.payload.tenantId, TENANT_ID);
+        assert.equal(envelope.payload.subjectId, SUBJECT_ID);
+        assert.equal(envelope.payload.value.conversationId, CONVERSATION_ID);
+        assert.equal(envelope.payload.value.language, language);
+        assert.equal(envelope.payload.value.website, null);
+        assert.deepEqual(envelope.payload.value.priorStages, priorStages.map(stage => stage.specialistId));
+      }
+
+      priorStages.push({
+        specialistId,
+        output: result.results[0].analysis.output
+      });
+
+      if (specialistId === 'BUSINESS_RESEARCH') {
+        const research = result.results[0].analysis;
+        const accountManager = await createConversationResponse({
+          message: language === 'es'
+            ? 'Quiero entender cómo conseguir más clientes.'
+            : 'I want to understand how to get more customers.',
+          preferredLanguage: language,
+          channel: 'inbound_chat',
+          conversationId: CONVERSATION_ID,
+          turnId: CONVERSATION_ID,
+          journeyCorrelationId: CORRELATION_ID,
+          idempotencyKey: 'account-manager-middle-stage-' + language,
+          tenantId: TENANT_ID,
+          customerId: SUBJECT_ID,
+          conversationScope: { tenantId: TENANT_ID, customerId: SUBJECT_ID },
+          conversationHistory: [{
+            role: 'user',
+            content: language === 'es' ? 'Quiero entender cómo conseguir más clientes.' : 'I want to understand how to get more customers.'
+          }],
+          specialistResearchDraft: {
+            specialistId: 'BUSINESS_RESEARCH',
+            state: 'draft_for_human_review',
             tenantId: TENANT_ID,
             subjectId: SUBJECT_ID,
-            sourceRef: 'fixture:' + language + ':' + input.specialistId + ':' + key,
-            sourceType: 'synthetic_test_fixture',
-            value: {
-              field: key,
-              language,
-              conversationId: input.conversationId,
-              businessName: 'Synthetic Demo Co',
-              website: null,
-              websiteVerified: false
-            }
+            correlationId: CORRELATION_ID,
+            sourceRefs: research.sourceRefs,
+            output: research.output,
+            executionEnabled: false,
+            externalActionsAuthorized: false
+          }
+        }, {
+          knowledgeBase: { retrieve: () => ({ facts: [], conflicts: [] }) },
+          executeRoutedTask: async () => ({
+            output: { text: language === 'es' ? '¿Qué tipo de clientes desea alcanzar?' : 'What kind of customers are you trying to reach?' },
+            route: { provider: 'synthetic-test', model: 'synthetic-test' },
+            usage: {}
           })
-        ]));
-        return {
-          context,
-          contextScope: { tenantId: TENANT_ID, subjectId: SUBJECT_ID },
-          sourceRefs: Object.values(context).map(item => item.payload.sourceRef)
-        };
+        });
+        assert.equal(accountManager.status, 'shadow_only');
+        assert.equal(accountManager.language, language);
+        assert.equal(accountManager.specialistHandoff.correlationId, CONVERSATION_ID);
+        assert.equal(accountManager.researchDraftIncluded, true);
+        assert.equal(accountManager.deliveryAuthorized, false);
+        priorStages.push({
+          specialistId: 'ACCOUNT_MANAGER',
+          output: { response: accountManager.response, researchDraftIncluded: accountManager.researchDraftIncluded }
+        });
       }
-    });
+    }
 
-    const result = await runner.analyze({
-      tenantId: TENANT_ID,
-      subjectId: SUBJECT_ID,
-      taskType: 'solution_consulting',
-      specialistIds: SPECIALIST_SEQUENCE,
-      conversationId: CONVERSATION_ID,
-      correlationId: CORRELATION_ID,
-      idempotencyKey: 'synthetic-five-stage-' + language,
-      customerControl: 'normal'
-    });
-
-    assert.deepEqual(result.plan.steps.map(step => step.specialistId), SPECIALIST_SEQUENCE);
+    assert.deepEqual(priorStages.map(stage => stage.specialistId), [
+      'BUSINESS_RESEARCH',
+      'ACCOUNT_MANAGER',
+      'NEEDS_DISCOVERY',
+      'SOLUTION_ARCHITECT',
+      'VALUE_CONSULTANT'
+    ]);
     assert.equal(resolved.length, SPECIALIST_SEQUENCE.length);
     assert.equal(executed.length, SPECIALIST_SEQUENCE.length);
-    assert.ok(resolved.every(item => item.conversationId === CONVERSATION_ID));
-    assert.ok(resolved.every(item => item.correlationId === CORRELATION_ID));
-    assert.ok(executed.every(item => item.correlationId === CORRELATION_ID));
-    assert.ok(result.results.every(item => item.state === 'draft_for_human_review'));
-    assert.ok(result.results.every(item => item.executionEnabled === false));
-    assert.equal(result.executionEnabled, false);
-    assert.equal(result.externalActionsAuthorized, false);
-    assert.ok(result.results.every(item => item.analysis && item.analysis.output));
-    assert.equal(result.results[0].analysis.output.research_brief.website, null,
+    assert.equal(priorStages[0].output.research_brief.website, null,
       'research must not invent a website when the synthetic CRM context has none');
   }
 });
-
 test('a specialist handoff remains a Human Review draft and exposes missing downstream context', () => {
   const contextScope = { tenantId: TENANT_ID, subjectId: SUBJECT_ID };
   const sourceResult = {
