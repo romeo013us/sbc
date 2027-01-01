@@ -3,10 +3,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const registry = require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
-const { prepareTurn, detectLanguage } = require('../enterprise/sbc-ai-account-manager-runtime-v1.cjs');
+const { prepareTurn, detectLanguage, createConversationResponse } = require('../enterprise/sbc-ai-account-manager-runtime-v1.cjs');
 const { createSpecialistPlanAnalysisRunner } = require('../enterprise/sbc-ai-specialist-orchestrator-v1.cjs');
 const { createContextEvidenceAuthority } = require('../enterprise/sbc-ai-context-evidence-v1.cjs');
 const { createSpecialistDraftHandoff } = require('../enterprise/sbc-ai-specialist-handoff-v1.cjs');
+const { queueSpecialistDraftForHumanReview, getApprovedSpecialistDraftForNextSpecialist } = require('../enterprise/sbc-ai-human-review-bridge-v1.cjs');
 const { offer, amountMatches, publishedPriceBook } = require('../enterprise/sbc-website-checkout-offers.cjs');
 
 const TENANT_ID = 77;
@@ -82,24 +83,49 @@ test('English and Spanish Account Manager turns retain one synthetic conversatio
   }
 });
 
-test('the five-stage journey keeps Account Manager as coordinator between research and specialist stages', () => {
-  const chain = [
-    'BUSINESS_RESEARCH',
-    'ACCOUNT_MANAGER',
-    'NEEDS_DISCOVERY',
-    'SOLUTION_ARCHITECT',
-    'VALUE_CONSULTANT'
-  ];
-  assert.deepEqual(chain, [
-    'BUSINESS_RESEARCH',
-    'ACCOUNT_MANAGER',
-    'NEEDS_DISCOVERY',
-    'SOLUTION_ARCHITECT',
-    'VALUE_CONSULTANT'
-  ]);
-  for (const id of SPECIALIST_SEQUENCE) assert.ok(registry.getAgent(id), id + ' is registered');
-  assert.equal(registry.getAgent('ACCOUNT_MANAGER'), null,
-    'ACCOUNT_MANAGER is the coordinating runtime, not a specialist registry entry');
+test('the Account Manager runtime receives the Business Research draft in the same bilingual journey', async () => {
+  for (const item of [
+    { language: 'en', message: 'I want to understand how to get more customers.', answer: 'What kind of customers are you trying to reach?' },
+    { language: 'es', message: 'Quiero entender cómo conseguir más clientes.', answer: '¿Qué tipo de clientes desea alcanzar?' }
+  ]) {
+    const result = await createConversationResponse({
+      message: item.message,
+      preferredLanguage: item.language,
+      channel: 'inbound_chat',
+      conversationId: CONVERSATION_ID,
+      turnId: CONVERSATION_ID,
+      journeyCorrelationId: CORRELATION_ID,
+      idempotencyKey: 'account-manager-' + item.language,
+      tenantId: TENANT_ID,
+      customerId: SUBJECT_ID,
+      conversationScope: { tenantId: TENANT_ID, customerId: SUBJECT_ID },
+      conversationHistory: [{ role: 'user', content: item.message }],
+      specialistResearchDraft: {
+        specialistId: 'BUSINESS_RESEARCH',
+        state: 'draft_for_human_review',
+        tenantId: TENANT_ID,
+        subjectId: SUBJECT_ID,
+        correlationId: CORRELATION_ID,
+        sourceRefs: ['fixture:business-research:account-manager'],
+        output: draftOutput('BUSINESS_RESEARCH'),
+        executionEnabled: false,
+        externalActionsAuthorized: false
+      }
+    }, {
+      knowledgeBase: { retrieve: () => ({ facts: [], conflicts: [] }) },
+      executeRoutedTask: async () => ({
+        output: { text: item.answer },
+        route: { provider: 'synthetic-test', model: 'synthetic-test' },
+        usage: {}
+      })
+    });
+
+    assert.equal(result.status, 'shadow_only');
+    assert.equal(result.language, item.language);
+    assert.equal(result.specialistHandoff.correlationId, CONVERSATION_ID);
+    assert.equal(result.researchDraftIncluded, true);
+    assert.equal(result.deliveryAuthorized, false);
+  }
 });
 
 test('signed specialist contexts retain tenant, subject, conversation and correlation scope in both languages', async () => {
@@ -280,4 +306,79 @@ test('English and Spanish opt-outs preserve suppression and stop the specialist 
     assert.equal(result.executionEnabled, false);
     assert.equal(result.externalActionsAuthorized, false);
   }
+});
+
+
+test('downstream specialist handoff remains blocked until an owner approves the Human Review item', async () => {
+  const contextScope = { tenantId: TENANT_ID, subjectId: SUBJECT_ID };
+  const sourceResult = {
+    specialistId: 'NEEDS_DISCOVERY',
+    specialistVersion: registry.getAgent('NEEDS_DISCOVERY').version,
+    tenantId: TENANT_ID,
+    subjectId: SUBJECT_ID,
+    correlationId: CORRELATION_ID,
+    state: 'draft_for_human_review',
+    executionEnabled: false,
+    externalActionsAuthorized: false,
+    sourceRefs: ['fixture:discovery-record-1'],
+    output: draftOutput('NEEDS_DISCOVERY')
+  };
+  let savedReview;
+  const reviewStore = {
+    enabled: true,
+    async submit(item) {
+      savedReview = { id: 901, status: 'pending', tenantId: item.tenantId, customerId: item.customerId, proposedPlan: item.proposedPlan };
+      return { reviewId: '901', reviewStatus: 'pending' };
+    },
+    async getApprovedSpecialistDraft() {
+      return savedReview;
+    }
+  };
+  const resolveCustomerId = async ({ tenantId, subjectId }) =>
+    tenantId === TENANT_ID && subjectId === SUBJECT_ID ? SUBJECT_ID : null;
+
+  const queued = await queueSpecialistDraftForHumanReview({
+    reviewStore,
+    tenantId: TENANT_ID,
+    customerId: SUBJECT_ID,
+    actor: ACTOR,
+    idempotencyKey: 'review-needs-discovery-to-architect',
+    sourceRef: 'fixture:discovery-record-1',
+    taskType: 'solution_consulting',
+    sourceResult,
+    contextScope,
+    targetSpecialistId: 'SOLUTION_ARCHITECT',
+    correlationId: CORRELATION_ID,
+    resolveCustomerId
+  });
+  assert.equal(queued.status, 'queued_for_human_review');
+  assert.equal(queued.reviewStatus, 'pending');
+  assert.equal(queued.executionEnabled, false);
+  assert.equal(queued.externalActionsAuthorized, false);
+
+  await assert.rejects(
+    () => getApprovedSpecialistDraftForNextSpecialist({
+      reviewStore, tenantId: TENANT_ID, customerId: SUBJECT_ID, actor: ACTOR,
+      reviewId: '901', targetSpecialistId: 'SOLUTION_ARCHITECT',
+      correlationId: CORRELATION_ID, resolveCustomerId
+    }),
+    error => error.code === 'REVIEW_APPROVED_DRAFT_SCOPE_MISMATCH'
+  );
+
+  savedReview.status = 'approved';
+  const approved = await getApprovedSpecialistDraftForNextSpecialist({
+    reviewStore, tenantId: TENANT_ID, customerId: SUBJECT_ID, actor: ACTOR,
+    reviewId: '901', targetSpecialistId: 'SOLUTION_ARCHITECT',
+    correlationId: CORRELATION_ID, resolveCustomerId
+  });
+  assert.equal(approved.status, 'approved_draft_available');
+  assert.equal(approved.humanApproved, true);
+  assert.equal(approved.targetSpecialistId, 'SOLUTION_ARCHITECT');
+  assert.equal(approved.correlationId, CORRELATION_ID);
+  assert.equal(approved.executionEnabled, false);
+  assert.equal(approved.externalActionsAuthorized, false);
+  assert.equal(approved.customerContactAuthorized, false);
+  assert.equal(approved.checkoutAuthorized, false);
+  assert.equal(approved.paymentAuthorized, false);
+  assert.equal(approved.fulfillmentReleaseAuthorized, false);
 });
