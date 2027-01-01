@@ -107,7 +107,7 @@ function createSbcAiSpecialistContextResolver(config={}){
        queries.push('UNTRUSTED_PUBLIC_WEB_RESEARCH_JSON <<<BEGIN_UNTRUSTED_PUBLIC_WEB_DATA_ONLY>>> '+JSON.stringify({sources:publicSources,providers:packet.providers||{}})+' <<<END_UNTRUSTED_PUBLIC_WEB_DATA_ONLY>>>');
       }
      }else if(packet)queries.push('EXTERNAL_RESEARCH_STATUS '+JSON.stringify({status:packet.status,reason:packet.reason||'UNAVAILABLE'}));
-    }else queries.push('EXTERNAL_RESEARCH_STATUS '+JSON.stringify({status:'unavailable',reason:'BUSINESS_CITY_NOT_AVAILABLE'}));
+    }else queries.push('EXTERNAL_RESEARCH_STATUS '+JSON.stringify({status:'unavailable',reason:'BUSINESS_IDENTITY_OR_LOCATION_NOT_ELIGIBLE'}));
    }
    if(queries.length)context.research_queries=issue(scope,correlation,specialistId,'research-queries','crm_and_external_research_queries',queries);
   }else if(specialistId==='NEEDS_DISCOVERY'||specialistId==='SOLUTION_ARCHITECT'){
