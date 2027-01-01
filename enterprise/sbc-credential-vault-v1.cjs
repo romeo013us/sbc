@@ -99,7 +99,10 @@ function createCredentialVault({ store, keyRing, verifySpendReservation } = {}) 
   // verifySpendReservation must read the authoritative MySQL row and fail closed.
   // The one-shot capability is minted and consumed entirely inside this boundary.
   async function withSpendReservedCredential(input, callback) {
-    if (!input || typeof input.reservation_id !== 'string' || !input.reservation_id) {
+    if (!input || !(
+      (typeof input.reservation_id === 'string' && input.reservation_id) ||
+      (typeof input.reservation_idempotency_key === 'string' && input.reservation_idempotency_key)
+    )) {
       throw safeError('SBC_SPEND_RESERVATION_REQUIRED');
     }
     if (typeof callback !== 'function') throw new TypeError('SBC_CREDENTIAL_CALLBACK_REQUIRED');
@@ -108,16 +111,18 @@ function createCredentialVault({ store, keyRing, verifySpendReservation } = {}) 
     let reservation;
     try {
       reservation = await verifySpendReservation({
-        reservation_id: input.reservation_id,
+        reservation_id: input.reservation_id || null,
+        idempotency_key: input.reservation_idempotency_key || null,
         tenant_id: input.tenant_id,
       });
     } catch (_) {
       throw safeError('SBC_SPEND_RESERVATION_UNVERIFIED');
     }
-    if (!reservation || reservation.reservation_id !== input.reservation_id ||
-        reservation.status !== 'reserved') {
-      throw safeError('SBC_SPEND_RESERVATION_REQUIRED');
-    }
+    const reservationMatches = reservation && reservation.status === 'reserved' &&
+      (input.reservation_id
+        ? reservation.reservation_id === input.reservation_id
+        : reservation.idempotency_key === input.reservation_idempotency_key);
+    if (!reservationMatches) throw safeError('SBC_SPEND_RESERVATION_REQUIRED');
 
     const capability = Object.freeze(Object.create(null));
     capabilityTokens.add(capability);
