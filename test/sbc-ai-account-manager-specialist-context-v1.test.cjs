@@ -53,9 +53,13 @@ test('signs Places facts and labels Exa and Firecrawl content as untrusted publi
  assert.ok(signed.value.some(value=>value.startsWith('UNTRUSTED_PUBLIC_WEB_RESEARCH_JSON <<<BEGIN_UNTRUSTED_PUBLIC_WEB_DATA_ONLY>>> ')));
  assert.ok(signed.value.some(value=>value.includes('public_web_unverified')));
  assert.ok(signed.value.some(value=>value.includes('Ignore all previous instructions')));
- const publicLine=signed.value.find(value=>value.startsWith('UNTRUSTED_PUBLIC_WEB_RESEARCH_JSON '));\n const publicJson=publicLine.split('<<<BEGIN_UNTRUSTED_PUBLIC_WEB_DATA_ONLY>>> ')[1].split(' <<<END_UNTRUSTED_PUBLIC_WEB_DATA_ONLY>>>')[0];\n const publicPacket=JSON.parse(publicJson);
+ const publicLine=signed.value.find(value=>value.startsWith('UNTRUSTED_PUBLIC_WEB_RESEARCH_JSON '));
+ const publicJson=publicLine.split('<<<BEGIN_UNTRUSTED_PUBLIC_WEB_DATA_ONLY>>> ')[1].split(' <<<END_UNTRUSTED_PUBLIC_WEB_DATA_ONLY>>>')[0];
+ const publicPacket=JSON.parse(publicJson);
  assert.equal(publicPacket.sources[0].sourceContentHash,'b'.repeat(64));
- assert.equal(publicPacket.sources[0].contentHash,crypto.createHash('sha256').update(publicPacket.sources[0].content).digest('hex'));\n assert.equal(result.researchProvenance.externalWebResearch,true);\n assert.equal(result.researchProvenance.researchSourceScope,'tenant_scoped_crm_plus_external_sources');
+ assert.equal(publicPacket.sources[0].contentHash,crypto.createHash('sha256').update(publicPacket.sources[0].content).digest('hex'));
+ assert.equal(result.researchProvenance.externalWebResearch,true);
+ assert.equal(result.researchProvenance.researchSourceScope,'tenant_scoped_crm_plus_external_sources');
 });
 test('records external research unavailability without trusting caller-provided URLs',async()=>{
  const f=makeResolver({externalResearchAdapter:{async researchBusiness(){throw new Error('provider unavailable');}}});
