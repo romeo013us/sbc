@@ -41,6 +41,8 @@ function route(vault,status='owner_clearance_required'){
   assert.ok(start>0&&end>start);
   vm.runInNewContext(patched.slice(start,end),{
     app:{post(url,a,b,cb){handler=cb}},auth(){},ownerOnly(){},
+    // The source slice now includes an unrelated route-registration call; stub it so this VM stays focused on the delivery-approval route.
+    registerStagingReadinessDiagnosticRoute(){},
     __sbcRequireTenantId:v=>Number(v),megaData:()=>({fulfillmentJobs:[job]}),
     mysqlPool:db,V569_PRODUCTION_EXPANSION:finance,
     now:()=>new Date().toISOString(),megaSave:async()=>{saves++},
