@@ -25,9 +25,12 @@ function safeError(code) {
   error.code = code;
   return error;
 }
-function validateMeta(meta) {
+function validateCredentialRef(meta, includeKeyVersion) {
   if (!meta || typeof meta !== 'object') throw new TypeError('SBC_CREDENTIAL_METADATA_REQUIRED');
-  for (const key of ['tenant_id', 'credential_id', 'encryption_key_version']) {
+  const fields = includeKeyVersion === true
+    ? ['tenant_id', 'credential_id', 'encryption_key_version']
+    : ['tenant_id', 'credential_id'];
+  for (const key of fields) {
     if (typeof meta[key] !== 'string' || !meta[key].trim()) {
       throw new TypeError('SBC_CREDENTIAL_METADATA_INVALID:' + key);
     }
@@ -56,7 +59,7 @@ function createCredentialVault({ store, keyRing, verifySpendReservation } = {}) 
   }
 
   async function putEncryptedCredential(meta, plaintext) {
-    validateMeta(meta);
+    validateCredentialRef(meta, true);
     if (typeof plaintext !== 'string' || plaintext.length === 0) {
       throw new TypeError('SBC_CREDENTIAL_EMPTY_SECRET');
     }
@@ -100,7 +103,7 @@ function createCredentialVault({ store, keyRing, verifySpendReservation } = {}) 
       throw safeError('SBC_SPEND_RESERVATION_REQUIRED');
     }
     if (typeof callback !== 'function') throw new TypeError('SBC_CREDENTIAL_CALLBACK_REQUIRED');
-    validateMeta(input);
+    validateCredentialRef(input, false);
 
     let reservation;
     try {
@@ -112,7 +115,7 @@ function createCredentialVault({ store, keyRing, verifySpendReservation } = {}) 
       throw safeError('SBC_SPEND_RESERVATION_UNVERIFIED');
     }
     if (!reservation || reservation.reservation_id !== input.reservation_id ||
-        reservation.status !== 'reserved' || reservation.tenant_id !== input.tenant_id) {
+        reservation.status !== 'reserved') {
       throw safeError('SBC_SPEND_RESERVATION_REQUIRED');
     }
 
