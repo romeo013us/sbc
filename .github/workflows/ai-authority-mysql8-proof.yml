@@ -1,0 +1,61 @@
+name: SBC AI Authority MySQL 8 Integration Proof
+
+on:
+  pull_request:
+    branches:
+      - a-sbc-master
+    paths:
+      - 'enterprise/sbc-canonical-v1.cjs'
+      - 'enterprise/sbc-ai-level2-execution-v1.cjs'
+      - 'migrations/20270101_001_sbc_authority_and_credentials_v1.sql'
+      - 'test/ai-authority-mysql8-constraints.test.cjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/ai-authority-mysql8-proof.yml'
+  push:
+    branches:
+      - 'feat/sbc-ai-workforce-authority-credential-gate-v1'
+    paths:
+      - 'enterprise/sbc-canonical-v1.cjs'
+      - 'enterprise/sbc-ai-level2-execution-v1.cjs'
+      - 'migrations/20270101_001_sbc_authority_and_credentials_v1.sql'
+      - 'test/ai-authority-mysql8-constraints.test.cjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/ai-authority-mysql8-proof.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  mysql8-authority-integration:
+    name: MySQL 8 — authority constraints and reconciliation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: sbc_test_root_password
+          MYSQL_DATABASE: sbc_authority_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -psbc_test_root_password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      MYSQL_TEST_URL: mysql://root:sbc_test_root_password@127.0.0.1:3306/sbc_authority_test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Set up Node 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Apply additive migration and run real MySQL 8 constraints proof
+        run: npm run test:ai:authority-mysql8
