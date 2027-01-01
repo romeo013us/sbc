@@ -49,11 +49,15 @@ function createMysqlExternalResearchStore(pool){
   if(!PROVIDERS.has(provider))throw fail('SBC_EXTERNAL_RESEARCH_PROVIDER_INVALID');
   if(!Number.isSafeInteger(limit)||limit<1||limit>100000)throw fail('SBC_EXTERNAL_RESEARCH_QUOTA_LIMIT_INVALID');
   const inputHash=crypto.createHash('sha256').update('provider-quota:'+provider).digest('hex');
-  const [result]=await pool.execute(
-   'INSERT INTO sbc_external_research_cache_quota (tenant_id,customer_id,input_hash,provider_key,quota_date,request_count,packet_json,expires_at,created_at,updated_at) VALUES (?,\'\',?,?,?,1,NULL,NULL,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE request_count = IF(request_count < ?, request_count + 1, request_count),updated_at=UTC_TIMESTAMP(3)',
-   [tenantId,inputHash,provider,quotaDate,limit]
-  );
-  return Object.freeze({allowed:Number(result?.affectedRows)>0,provider,limit,quotaDate});
+  const connection=typeof pool.getConnection==='function'?await pool.getConnection():pool;
+  try{
+   await connection.execute(
+    'INSERT INTO sbc_external_research_cache_quota (tenant_id,customer_id,input_hash,provider_key,quota_date,request_count,packet_json,expires_at,created_at,updated_at) VALUES (?,\\'\\',?,?,?,LAST_INSERT_ID(1),NULL,NULL,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE request_count = IF(request_count < ?, LAST_INSERT_ID(request_count + 1), LAST_INSERT_ID(0)),updated_at=UTC_TIMESTAMP(3)',
+    [tenantId,inputHash,provider,quotaDate,limit]
+   );
+   const [rows]=await connection.execute('SELECT LAST_INSERT_ID() AS reservedCount');
+   return Object.freeze({allowed:Number(rows?.[0]?.reservedCount)>0,provider,limit,quotaDate});
+  }finally{connection.release?.();}
  }
  return Object.freeze({version:VERSION,getCache,putCache,reserveQuota});
 }
