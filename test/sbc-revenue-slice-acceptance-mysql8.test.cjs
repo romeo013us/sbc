@@ -127,7 +127,7 @@ test('canonical MySQL 8 ledger reserve/release, tenant-bound vault, 30x$4 cap, a
       reservation_id: row.reservation_id,
       idempotency_key: row.idempotency_key,
       tenant_id: boundTenantId,
-      provider_name: row.provider,
+      provider: row.provider,
       category: row.category,
       status: 'reserved',
     };
