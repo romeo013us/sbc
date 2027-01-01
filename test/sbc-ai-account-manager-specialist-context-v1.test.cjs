@@ -39,6 +39,16 @@ test('signs CRM business profile and CRM-derived research queries for Business R
  assert.equal(result.contextScope.tenantId,7);
 });
 
+test('external research metadata requires source-tagged evidence and recognizes public-web-only packets',async()=>{
+ const empty=makeResolver({externalResearchAdapter:{async researchBusiness(){return{schema:'SBC_EXTERNAL_RESEARCH_PACKET_V1',status:'complete',tenantId:7,subjectId:'cust-7',placesVerified:{},publicWebUnverified:[]};}}});
+ const emptyResult=await empty.resolver.resolveSignedContext({tenantId:7,subjectId:'cust-7',specialistId:'BUSINESS_RESEARCH',correlationId:'journey-empty'});
+ assert.equal(emptyResult.researchProvenance.externalWebResearch,false);
+ assert.equal(emptyResult.researchProvenance.researchSourceScope,'tenant_scoped_crm_context_only');
+ const publicOnly=makeResolver({externalResearchAdapter:{async researchBusiness(){return{schema:'SBC_EXTERNAL_RESEARCH_PACKET_V1',status:'complete',tenantId:7,subjectId:'cust-7',placesVerified:null,publicWebUnverified:[{sourceType:'public_web_unverified',sourceUrl:'https://news.example/',content:'Industry context.'}]};}}});
+ const publicResult=await publicOnly.resolver.resolveSignedContext({tenantId:7,subjectId:'cust-7',specialistId:'BUSINESS_RESEARCH',correlationId:'journey-public'});
+ assert.equal(publicResult.researchProvenance.externalWebResearch,true);
+ assert.equal(publicResult.researchProvenance.researchSourceScope,'tenant_scoped_crm_plus_external_sources');
+});
 test('signs Places facts and labels Exa and Firecrawl content as untrusted public research',async()=>{
  const packet={schema:'SBC_EXTERNAL_RESEARCH_PACKET_V1',status:'complete',tenantId:7,subjectId:'cust-7',
   placesVerified:{placeId:'places/abc123',businessName:'Miami Roofing Co',websiteUri:'https://miamiroofing.example/',nationalPhoneNumber:'+1 305 555 0100',rating:4.7,userRatingCount:83,sourceType:'places_verified',sourceUrl:'https://maps.google.com/?q=place',fetchedAt:'2026-12-31T12:00:00.000Z',contentHash:'a'.repeat(64)},
