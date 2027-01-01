@@ -51,13 +51,33 @@ function createMysqlExternalResearchStore(pool){
   // Provider credentials are application-wide, so quota rows use reserved tenant_id=0 across all SBC tenants.
   const inputHash=crypto.createHash('sha256').update('provider-quota:'+provider).digest('hex');
   const connection=typeof pool.getConnection==='function'?await pool.getConnection():pool;
+  let transactionStarted=false;
   try{
+   if(typeof connection.beginTransaction==='function'){await connection.beginTransaction();transactionStarted=true;}
    await connection.execute(
-    'INSERT INTO sbc_external_research_cache_quota (tenant_id,customer_id,input_hash,provider_key,quota_date,request_count,packet_json,expires_at,created_at,updated_at) VALUES (?,\'\',?,?,?,LAST_INSERT_ID(1),NULL,NULL,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE request_count = IF(request_count < ?, LAST_INSERT_ID(request_count + 1), LAST_INSERT_ID(0)),updated_at=UTC_TIMESTAMP(3)',
-    [0,inputHash,provider,quotaDate,limit]
+    "INSERT IGNORE INTO sbc_external_research_cache_quota (tenant_id,customer_id,input_hash,provider_key,quota_date,request_count) VALUES (0,'',?,?,?,0)",
+    [inputHash,provider,quotaDate]
    );
-   const [rows]=await connection.execute('SELECT LAST_INSERT_ID() AS reservedCount');
-   return Object.freeze({allowed:Number(rows?.[0]?.reservedCount)>0,provider,limit,quotaDate});
+   const [rows]=await connection.execute(
+    "SELECT request_count FROM sbc_external_research_cache_quota WHERE tenant_id=0 AND customer_id='' AND input_hash=? AND provider_key=? AND quota_date=? FOR UPDATE",
+    [inputHash,provider,quotaDate]
+   );
+   const current=Number(rows?.[0]?.request_count);
+   if(!Number.isSafeInteger(current)||current<0)throw fail('SBC_EXTERNAL_RESEARCH_QUOTA_ROW_INVALID');
+   if(current>=limit){
+    if(transactionStarted)await connection.commit();
+    return Object.freeze({allowed:false,provider,limit,quotaDate});
+   }
+   const [updated]=await connection.execute(
+    "UPDATE sbc_external_research_cache_quota SET request_count=request_count+1,updated_at=UTC_TIMESTAMP(3) WHERE tenant_id=0 AND customer_id='' AND input_hash=? AND provider_key=? AND quota_date=? AND request_count < ?",
+    [inputHash,provider,quotaDate,limit]
+   );
+   if(Number(updated?.affectedRows)!==1)throw fail('SBC_EXTERNAL_RESEARCH_QUOTA_RESERVATION_FAILED');
+   if(transactionStarted)await connection.commit();
+   return Object.freeze({allowed:true,provider,limit,quotaDate});
+  }catch(error){
+   if(transactionStarted)try{await connection.rollback();}catch{}
+   throw error;
   }finally{connection.release?.();}
  }
  return Object.freeze({version:VERSION,getCache,putCache,reserveQuota});
