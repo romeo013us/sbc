@@ -16,6 +16,14 @@ function resolveEvalMode() {
   return mode;
 }
 
+function unpackLedgerArgs(first, second) {
+  if (first && typeof first === 'object' && !Array.isArray(first)) {
+    const reservationId = first.reservationId || first.id;
+    return { reservationId, payload: first };
+  }
+  return { reservationId: first, payload: second };
+}
+
 function buildSyntheticLedger() {
   const records = new Map();
   let seq = 0;
@@ -26,27 +34,30 @@ function buildSyntheticLedger() {
       seq += 1;
       const reservationId = `eval-res-${seq}`;
       records.set(reservationId, { reservationId, state: 'reserved', input, usage: null });
-      return { ok: true, allowed: true, reservationId };
+      return { ok: true, allowed: true, id: reservationId, reservationId };
     },
-    async commitUsage(reservationId, usage = {}) {
+    async commitUsage(first, second = {}) {
+      const { reservationId, payload } = unpackLedgerArgs(first, second);
       const record = records.get(reservationId);
       if (!record) return { ok: false, error: 'RESERVATION_NOT_FOUND' };
       record.state = 'committed';
-      record.usage = usage;
+      record.usage = payload && payload.usage ? payload.usage : payload || {};
       return { ok: true, reservationId, state: 'committed' };
     },
-    async release(reservationId, reason = 'released') {
+    async release(first, second = 'released') {
+      const { reservationId, payload } = unpackLedgerArgs(first, second);
       const record = records.get(reservationId);
       if (!record) return { ok: false, error: 'RESERVATION_NOT_FOUND' };
       record.state = 'released';
-      record.reason = reason;
+      record.reason = typeof payload === 'string' ? payload : (payload && payload.reason) || 'released';
       return { ok: true, reservationId, state: 'released' };
     },
-    async freezeReservation(reservationId, reason = 'frozen') {
+    async freezeReservation(first, second = 'frozen') {
+      const { reservationId, payload } = unpackLedgerArgs(first, second);
       const record = records.get(reservationId);
       if (!record) return { ok: false, error: 'RESERVATION_NOT_FOUND' };
       record.state = 'frozen';
-      record.reason = reason;
+      record.reason = typeof payload === 'string' ? payload : (payload && payload.reason) || 'frozen';
       return { ok: true, reservationId, state: 'frozen' };
     },
   };
