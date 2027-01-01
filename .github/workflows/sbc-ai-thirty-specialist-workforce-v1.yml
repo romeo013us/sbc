@@ -1,0 +1,39 @@
+name: SBC 30-Specialist Bilingual Runtime and Shared Budget
+on:
+  pull_request:
+    branches:
+      - a-sbc-master
+    paths:
+      - 'enterprise/sbc-ai-specialist-*.cjs'
+      - 'enterprise/sbc-ai-context-evidence-v1.cjs'
+      - 'enterprise/sbc-ai-model-router-v1.cjs'
+      - 'enterprise/sbc-ai-industry-playbooks-v1.cjs'
+      - 'enterprise/sbc-ai-spend-ledger-v1.cjs'
+      - 'enterprise/sbc-ai-specialist-orchestrator-v1.cjs'
+      - 'test/sbc-ai-thirty-specialist-workforce-v1.test.cjs'
+      - 'test/sbc-ai-specialist-analysis-runtime-v1.test.cjs'
+      - 'test/sbc-ai-specialist-orchestrator-v1.test.cjs'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  thirty-specialist-runtime:
+    name: Node 22 — 60 bilingual runs and shared $100 cap
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run specialist workforce TAP suite
+        run: node --test test/sbc-ai-thirty-specialist-workforce-v1.test.cjs
+      - name: Run specialist runtime and orchestrator regression suites
+        run: node --test test/sbc-ai-specialist-analysis-runtime-v1.test.cjs test/sbc-ai-specialist-orchestrator-v1.test.cjs
