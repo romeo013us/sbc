@@ -23,10 +23,13 @@ function normalizeLocation(value){
  return text(value,120).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu,' ').trim().replace(/\s+/g,' ');
 }
 function addressMatchesLocation(address,city,state){
- const addressKey=' '+normalizeLocation(address)+' ';
  const cityKey=normalizeLocation(city),stateKey=normalizeLocation(state);
- if(!cityKey||!addressKey.trim())return false;
- return addressKey.includes(' '+cityKey+' ')&&(!stateKey||addressKey.includes(' '+stateKey+' '));
+ if(!cityKey||!stateKey)return false;
+ const segments=text(address,240).split(',').map(segment=>
+  normalizeLocation(segment.replace(/\\s+\\d{5}(?:-\\d{4})?\\s*$/,''))
+ );
+ const stateIndex=segments.findIndex(segment=>segment===stateKey);
+ return stateIndex>0&&segments[stateIndex-1]===cityKey;
 }
 function isPrivateAddress(address){
  const version=net.isIP(address);
@@ -89,7 +92,7 @@ function createSbcAiExternalResearchAdapter({fetchImpl=global.fetch,env=process.
  async function researchBusiness(input={}){
   const tenantId=Number(input.tenantId),subjectId=text(input.subjectId,100),businessName=text(input.businessName,160),city=text(input.city,100),state=text(input.state,60),category=text(input.category,100);
   const locationText=[city,state].filter(Boolean).join(', ');
-  if(!Number.isSafeInteger(tenantId)||tenantId<1||!subjectId||!businessName||!city)throw fail('RESEARCH_SCOPE_AND_BUSINESS_REQUIRED');
+  if(!Number.isSafeInteger(tenantId)||tenantId<1||!subjectId||!businessName||!city||!state)throw fail('RESEARCH_SCOPE_AND_BUSINESS_REQUIRED');
   const normalizedName=normalizeBusinessName(businessName);
   if(!normalizedName)throw fail('RESEARCH_BUSINESS_NAME_INVALID');
   if(!cacheStore||typeof cacheStore.getCache!=='function'||typeof cacheStore.putCache!=='function'||typeof cacheStore.reserveQuota!=='function')
@@ -154,7 +157,7 @@ function createSbcAiExternalResearchAdapter({fetchImpl=global.fetch,env=process.
     const currentDnsAddresses=await resolvePublicWebsite(page,dnsLookup);
     if(currentDnsAddresses.join('|')!==websiteDnsAddresses.join('|'))throw fail('RESEARCH_WEBSITE_DNS_CHANGED');
     await reserve(tenantId,'firecrawl',now());
-    const result=await request('https://api.firecrawl.dev/v1/scrape',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+firecrawlKey},body:JSON.stringify({url:page.toString(),formats:['markdown'],onlyMainContent:true,removeBase64Images:true})});
+    const result=await request('https://api.firecrawl.dev/v2/scrape',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+firecrawlKey},body:JSON.stringify({url:page.toString(),formats:['markdown'],onlyMainContent:true,removeBase64Images:true})});
     const markdown=boundedText(result?.data?.markdown,MAX_PAGE_TEXT);
     return markdown?{title:text(result?.data?.metadata?.title,200)||page.pathname||'Website page',sourceUrl:page.toString(),content:markdown,fetchedAt,sourceType:'public_web_unverified'}:null;
    }catch(error){if(String(error?.code||'').startsWith('RESEARCH_WEBSITE_DNS'))firecrawlBlocked=true;return null;}
