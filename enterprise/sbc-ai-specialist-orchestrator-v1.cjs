@@ -139,6 +139,8 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
      specialistId:step.specialistId,context:resolved.context,contextScope:resolved.contextScope,
      idempotencyKey:baseKey+':'+step.specialistId,correlationId:plan.correlationId,
      language:input.language,now:input.now,
+     ...(typeof input.conversationId==='string'&&input.conversationId.trim()?{conversationId:input.conversationId.trim().slice(0,120)}:{}),
+     ...(input.instructionOverrides&&typeof input.instructionOverrides==='object'&&!Array.isArray(input.instructionOverrides)?{instructionOverrides:input.instructionOverrides}:{}),
      ...(resolved.approvedDraftReviewId?{approvedDraftReviewId:resolved.approvedDraftReviewId}:{})
     });
    }catch(error){
