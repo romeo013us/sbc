@@ -105,10 +105,11 @@ function createSbcAiExternalResearchAdapter({fetchImpl=global.fetch,env=process.
   if(!placesKey||!exaKey)return Object.freeze({schema:'SBC_EXTERNAL_RESEARCH_PACKET_V1',status:'unavailable',reason:'EXTERNAL_RESEARCH_PROVIDER_NOT_CONFIGURED',tenantId,subjectId,fetchedAt:now(),placesVerified:null,publicWebUnverified:[]});
   const searchAt=now();await reserve(tenantId,'places_search',searchAt);
   const search=await request('https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':placesKey,'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress'},body:JSON.stringify({textQuery:[businessName,locationText].join(' ').slice(0,300),maxResultCount:5})});
-  const place=Array.isArray(search?.places)?search.places.find(item=>{
+  const placeCandidates=Array.isArray(search?.places)?search.places.filter(item=>{
    const candidate=normalizeBusinessName(item?.displayName?.text);
    return candidate&&candidate===normalizedName&&addressMatchesLocation(item?.formattedAddress,city,state);
-  }):null;
+  }):[];
+  const place=placeCandidates.length===1?placeCandidates[0]:null;
   const placeId=text(place?.id,180);
   if(!placeId||!/^places\/[A-Za-z0-9_-]+$/.test(placeId))throw fail('RESEARCH_PLACES_MATCH_NOT_CONFIRMED');
   await reserve(tenantId,'places_details',now());
