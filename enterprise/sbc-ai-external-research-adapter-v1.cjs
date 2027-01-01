@@ -30,7 +30,7 @@ function isPrivateAddress(address){
  }
  if(version!==6)return true;
  const value=address.toLowerCase().split('%')[0];
- const mapped=value.match(/^::ffff:(\\d{1,3}(?:\\.\\d{1,3}){3})$/);
+ const mapped=value.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
  if(mapped)return isPrivateAddress(mapped[1]);
  const hexMapped=value.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
  if(hexMapped){
