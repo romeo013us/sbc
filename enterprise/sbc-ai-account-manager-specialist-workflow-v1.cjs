@@ -120,7 +120,8 @@ function createSbcAiAccountManagerSpecialistWorkflow(config={}){
   if(!response||response.status!=='shadow_only'||response.deliveryAuthorized!==false||typeof response.response!=='string')
    throw fail('SPECIALIST_ACCOUNT_MANAGER_RESPONSE_INVALID','The Account Manager must return a shadow-only response with delivery disabled');
   return Object.freeze({status:'account_manager_completed',correlationId:scope.correlationId,conversationId,turnId,
-   conversationMemory:response.conversationMemory||'not_configured',researchDraft,researchSourceScope:research.researchProvenance?.researchSourceScope||'tenant_scoped_crm_context_only',\n   externalWebResearch:research.researchProvenance?.externalWebResearch===true,researchProvenance:research.researchProvenance,response,
+   conversationMemory:response.conversationMemory||'not_configured',researchDraft,researchSourceScope:research.researchProvenance?.researchSourceScope||'tenant_scoped_crm_context_only',
+   externalWebResearch:research.researchProvenance?.externalWebResearch===true,researchProvenance:research.researchProvenance,response,
    executionEnabled:false,externalActionsAuthorized:false});
  }
  async function runNeedsDiscovery(input={}){
