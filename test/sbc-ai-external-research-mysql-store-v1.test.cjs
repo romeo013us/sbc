@@ -41,7 +41,7 @@ test('does not return expired or cross-customer cache entries',async()=>{
 });
 test('atomically reserves daily provider quota and refuses the first request over the cap',async()=>{
  const {pool,state}=poolFixture(),store=createMysqlExternalResearchStore(pool);
- const input={tenantId:7,provider:'places',limit:2,now:'2026-12-31T12:00:00.000Z'};
+ const input={tenantId:7,provider:'places_details',limit:2,now:'2026-12-31T12:00:00.000Z'};
  assert.equal((await store.reserveQuota(input)).allowed,true);
  assert.equal((await store.reserveQuota(input)).allowed,true);
  assert.equal((await store.reserveQuota(input)).allowed,false);
