@@ -72,6 +72,7 @@ const {createOvermind: createExecutiveOvermind, VERSION: EXECUTIVE_OVERMIND_VERS
 require('./enterprise/secure-env-loader').boot();
 require('./enterprise/secret-consolidator');
 const express = require('express');
+const { registerStagingReadinessDiagnosticRoute } = require('./enterprise/sbc-staging-readiness-diagnostic-v1.cjs');
 const {createRecoveryWriteGuard, isExpectedRecoveryRejection} = require('./enterprise/recovery/recovery-write-guard.cjs');
 const PRODUCTION_HARDENING = require('./enterprise/production-hardening-v56-25-3');
 const RUNTIME_GATE = PRODUCTION_HARDENING.createRuntimeGate({get pool(){return mysqlPool},logger:console});
@@ -11781,6 +11782,56 @@ app.post('/api/v566/delivery/approve/:jobId',auth,ownerOnly,async(req,res)=>{
     res.status(202).json({ok:true,version:BUILD_VERSION,job,status:'CLEARED',clearancePersisted:true});
   }catch(e){res.status(400).json({ok:false,error:e.message});}
 });
+
+// SBC_STAGING_READINESS_METADATA_ONLY_V1_START
+// This diagnostic deliberately checks row presence only. It never reads ciphertext,
+// invokes the vault decryptor, consults the process secret cache, or accesses GoDaddy Secrets.
+const PROVIDER_VAULT_META = Object.freeze({
+  google_places: Object.freeze({
+    secretName: 'GOOGLE_PLACES_API_KEY',
+    enabled: true,
+  }),
+  exa: Object.freeze({
+    secretName: 'EXA_API_KEY',
+    enabled: true,
+  }),
+  firecrawl: Object.freeze({
+    secretName: 'FIRECRAWL_API_KEY',
+    enabled: false,
+  }),
+});
+
+async function readVaultMetadataOnly(providerKey) {
+  const spec = PROVIDER_VAULT_META[providerKey];
+  if (!spec) throw new Error('Unsupported diagnostic provider key');
+  if (!mysqlPool || typeof mysqlPool.execute !== 'function') {
+    throw new Error('mysqlPool unavailable for metadata-only vault lookup');
+  }
+  const [rows] = await mysqlPool.execute(
+    'SELECT 1 AS present FROM sbc_secret_vault WHERE tenant_id=? AND secret_name=? LIMIT 1',
+    [TENANT_DEFAULT_ID, spec.secretName]
+  );
+  return {
+    configured: Array.isArray(rows) && rows.length > 0,
+    enabled: spec.enabled === true,
+  };
+}
+
+registerStagingReadinessDiagnosticRoute(app, {
+  auth,
+  ownerOnly,
+  getMysqlPool: () => mysqlPool,
+  readCredentialMetadata: readVaultMetadataOnly,
+  getQuotaConfig: () => ({
+    googlePlacesSearch: 32,
+    googlePlacesDetails: 32,
+    exa: 100,
+    firecrawl: 100,
+  }),
+  isSpecialistWorkflowEnabled: () =>
+    process.env.SBC_AI_SPECIALIST_WORKFLOW_ENABLED === 'true',
+});
+// SBC_STAGING_READINESS_METADATA_ONLY_V1_END
 
 registerAgentOSRoutes(app,{auth,ownerOnly,getOS:()=>SBC_AGENT_OS});
 registerV580MoneyIntelligence(app,{auth,ownerOnly,getContext:()=>({db,mysqlPool,audit,saveData,user:null})});

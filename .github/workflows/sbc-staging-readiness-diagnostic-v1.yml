@@ -1,0 +1,33 @@
+name: SBC Staging Readiness Diagnostic
+
+on:
+  pull_request:
+    paths:
+      - 'enterprise/sbc-staging-readiness-diagnostic-v1.cjs'
+      - 'test/sbc-staging-readiness-diagnostic-v1.test.cjs'
+      - 'test/sbc-staging-readiness-server-wiring-v1.test.cjs'
+      - 'server.js'
+      - '.github/workflows/sbc-staging-readiness-diagnostic-v1.yml'
+  push:
+    branches:
+      - 'feat/sbc-staging-readiness-diagnostic-v1'
+    paths:
+      - 'enterprise/sbc-staging-readiness-diagnostic-v1.cjs'
+      - 'test/sbc-staging-readiness-diagnostic-v1.test.cjs'
+      - 'test/sbc-staging-readiness-server-wiring-v1.test.cjs'
+      - 'server.js'
+      - '.github/workflows/sbc-staging-readiness-diagnostic-v1.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run staging readiness diagnostic regression suite
+        run: node --check server.js && node --test test/sbc-staging-readiness-diagnostic-v1.test.cjs test/sbc-staging-readiness-server-wiring-v1.test.cjs
