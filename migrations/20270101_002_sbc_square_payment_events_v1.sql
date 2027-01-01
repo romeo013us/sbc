@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS square_payment_records (
   event_created_at_utc DATETIME(3) NOT NULL,
   updated_at_utc DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (tenant_id, square_payment_id),
+  UNIQUE KEY uq_sq_payment_id_global (square_payment_id),
   KEY idx_sq_payment_records_order (tenant_id, square_order_id, payment_status),
   CONSTRAINT fk_sq_payment_record_order
     FOREIGN KEY (tenant_id, square_order_id)
