@@ -169,7 +169,8 @@
     "test:ai-voice-session-mysql": "node --test test/sbc-ai-voice-session-mysql-concurrency.test.cjs",
     "test:ai-voice-lifecycle-e2e-mysql": "node --test test/sbc-ai-voice-lifecycle-e2e-mysql.test.cjs",
     "test:ai:authority-credential-gate": "node --test test/sbc-ai-authority-credential-gate-v1.test.cjs test/sbc-ai-credential-mysql-v1.test.cjs test/sbc-ai-credential-provider-boundary-v1.test.cjs test/sbc-ai-level2-execution-v1.test.cjs",
-    "test:ai:authority-mysql8": "node --test test/ai-authority-mysql8-constraints.test.cjs"
+    "test:ai:authority-mysql8": "node --test test/ai-authority-mysql8-constraints.test.cjs",
+    "test:square:payment-verifier": "node --test test/sbc-square-payment-verifier-v1.test.cjs"
   },
   "dependencies": {
     "amqplib": "^0.10.9",
