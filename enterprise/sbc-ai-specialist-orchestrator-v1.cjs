@@ -110,7 +110,8 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
    }
    resolvedById[step.specialistId]={state:'resolved',context,contextScope:scope,
     approvedDraftReviewId:typeof resolved.approvedDraftReviewId==='string'?resolved.approvedDraftReviewId:null,
-    sourceRefs:Array.isArray(resolved.sourceRefs)?resolved.sourceRefs:[]};
+    sourceRefs:Array.isArray(resolved.sourceRefs)?resolved.sourceRefs:[],
+    ...(resolved.researchProvenance&&typeof resolved.researchProvenance==='object'?{researchProvenance:resolved.researchProvenance}:{})};
    availableInputsBySpecialist[step.specialistId]=Object.keys(context);
    await recordJourney({tenantId,customerId:journeyCustomerId,correlationId:initialPlan.correlationId,baseKey,eventType:'context_resolved',
     specialistId:step.specialistId,sourceRefs:resolvedById[step.specialistId].sourceRefs});
@@ -184,6 +185,7 @@ function createSpecialistPlanAnalysisRunner({analysisRuntime,resolveSignedContex
    }
    results.push(Object.freeze({specialistId:step.specialistId,state:analysis.state,
     missingInputs:analysis.missingInputs||Object.freeze([]),analysis,
+    ...(resolved.researchProvenance?{researchProvenance:resolved.researchProvenance}:{}),
     executionEnabled:false,externalActionsAuthorized:false}));
   }
   const completed=results.filter(result=>result.state==='draft_for_human_review').length;
