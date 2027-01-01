@@ -155,7 +155,6 @@ test('MySQL 8 Square payment reconciliation is idempotent, tenant-bound, aggrega
       data: { object: { refund: {
         id: 'refund-1',
         payment_id: 'payment-b',
-        order_id: 'order-1',
         status: 'COMPLETED',
         amount_money: { amount: 1000, currency: 'USD' },
       } } },
@@ -170,6 +169,11 @@ test('MySQL 8 Square payment reconciliation is idempotent, tenant-bound, aggrega
       ['tenant-a', 'order-1'],
     );
     assert.equal(orderRows[0].payment_state, 'REFUND_REVIEW');
+    const [heldRows] = await pool.execute(
+      'SELECT status FROM square_fulfillment_outbox WHERE tenant_id = ? AND square_order_id = ?',
+      ['tenant-a', 'order-1'],
+    );
+    assert.equal(heldRows[0].status, 'HELD');
 
     // The same Square order ID under a different tenant remains isolated.
     const tenantBPayment = paymentEvent({
