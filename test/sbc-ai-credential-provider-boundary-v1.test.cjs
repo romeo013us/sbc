@@ -26,6 +26,7 @@ function fakeLedger(order, deny) {
 test('provider credential is decrypted only after shared spend reservation and wiped after provider execution', async () => {
   const order = [];
   const rows = new Map();
+  const masterKey = crypto.randomBytes(32);
   const store = {
     async insert(row) { rows.set('sbc:openai:1', { ...row }); },
     async findVersion(tenantId, credentialId, version) {
@@ -35,7 +36,7 @@ test('provider credential is decrypted only after shared spend reservation and w
   };
   const vault = createCredentialVault({
     store,
-    keyRing: () => crypto.randomBytes(32),
+    keyRing: () => masterKey,
     verifySpendReservation: async ({ idempotency_key }) => {
       order.push('reservation-verified');
       return idempotency_key === 'provider-call-1'
