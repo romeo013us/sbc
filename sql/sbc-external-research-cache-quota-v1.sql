@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS sbc_external_research_cache_quota (
   PRIMARY KEY (tenant_id, customer_id, input_hash, provider_key, quota_date),
   KEY idx_sbc_external_research_cache_expiry (tenant_id, customer_id, input_hash, provider_key, expires_at),
   KEY idx_sbc_external_research_quota_day (tenant_id, provider_key, quota_date),
-  CONSTRAINT chk_sbc_external_research_provider CHECK (provider_key IN ('cache','places','exa','firecrawl')),
+  CONSTRAINT chk_sbc_external_research_provider CHECK (provider_key IN ('cache','places_search','places_details','exa','firecrawl')),
   CONSTRAINT chk_sbc_external_research_request_count CHECK (request_count >= 0),
   CONSTRAINT chk_sbc_external_research_cache_shape CHECK (
     (provider_key='cache' AND customer_id<>'' AND packet_json IS NOT NULL AND expires_at IS NOT NULL) OR
