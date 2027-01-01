@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS square_payment_records (
 CREATE TABLE IF NOT EXISTS square_fulfillment_outbox (
   tenant_id VARCHAR(64) NOT NULL,
   square_order_id VARCHAR(128) NOT NULL,
-  status ENUM('PENDING', 'DISPATCHED') NOT NULL DEFAULT 'PENDING',
+  status ENUM('PENDING', 'DISPATCHED', 'HELD') NOT NULL DEFAULT 'PENDING',
   created_at_utc DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   dispatched_at_utc DATETIME(3) NULL,
   PRIMARY KEY (tenant_id, square_order_id),
