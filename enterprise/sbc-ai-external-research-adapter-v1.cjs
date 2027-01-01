@@ -17,7 +17,7 @@ function safeWebsiteUrl(value){
 }
 function hash(value){return crypto.createHash('sha256').update(value).digest('hex');}
 function normalizeBusinessName(value){
- return text(value,160).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim().replace(/\s+/g,' ');
+ return text(value,160).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu,' ').trim().replace(/\s+/g,' ');
 }
 function isPrivateAddress(address){
  const version=net.isIP(address);
@@ -31,7 +31,7 @@ function isPrivateAddress(address){
  if(version!==6)return true;
  const value=address.toLowerCase().split('%')[0];
  if(value==='::'||value==='::1'||value.startsWith('fc')||value.startsWith('fd')||
-    /^fe[89ab]/.test(value)||value.startsWith('ff')||value.startsWith('2001:db8'))return true;
+    /^fe[89ab]/.test(value)||value.startsWith('ff')||value.startsWith('2002:')||/^fec[0-9a-f]/.test(value)||/^fed[0-9a-f]/.test(value)||/^fee[0-9a-f]/.test(value)||/^fef[0-9a-f]/.test(value)||value.startsWith('2001:db8'))return true;
  const mapped=value.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
  if(mapped)return isPrivateAddress(mapped[1]);
  const hexMapped=value.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
