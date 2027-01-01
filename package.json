@@ -168,7 +168,7 @@
     "test:ai-voice-session-registry": "node --test test/sbc-ai-voice-session-registry-v1.test.cjs",
     "test:ai-voice-session-mysql": "node --test test/sbc-ai-voice-session-mysql-concurrency.test.cjs",
     "test:ai-voice-lifecycle-e2e-mysql": "node --test test/sbc-ai-voice-lifecycle-e2e-mysql.test.cjs",
-    "test:ai:authority-credential-gate": "node --test test/sbc-ai-authority-credential-gate-v1.test.cjs"
+    "test:ai:authority-credential-gate": "node --test test/sbc-ai-authority-credential-gate-v1.test.cjs test/sbc-ai-credential-mysql-v1.test.cjs"
   },
   "dependencies": {
     "amqplib": "^0.10.9",
