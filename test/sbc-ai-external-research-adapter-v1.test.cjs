@@ -40,7 +40,7 @@ test('blocks private, loopback and non-HTTPS Places website URLs before Firecraw
   const fetchImpl=async(url)=>{
    calls.push(String(url));
    if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Test'},formattedAddress:'123 Main St, Miami, FL 33101, USA'}]});
-   if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',websiteUri});
+   if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',formattedAddress:'123 Main St, Miami, FL 33101, USA',websiteUri});
    if(String(url).includes('api.exa.ai/search'))return response({results:[{title:'Market',url:'https://news.example/',text:'Market context.'}]});
    throw new Error('blocked website must not reach Firecrawl');
   };
@@ -126,7 +126,7 @@ test('rejects special-use IPv6 ranges while permitting global-unicast IPv6',()=>
 });
 test('rejects DNS answers containing private or link-local addresses before Firecrawl',async()=>{
  const calls=[];
- const fetchImpl=async(url)=>{calls.push(String(url));if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Miami Roofing Co'},formattedAddress:'123 Main St, Miami, FL 33101, USA'}]});if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',websiteUri:'https://miamiroofing.example/'});if(String(url).includes('api.exa.ai/search'))return response({results:[]});throw new Error('Firecrawl must be blocked');};
+ const fetchImpl=async(url)=>{calls.push(String(url));if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Miami Roofing Co'},formattedAddress:'123 Main St, Miami, FL 33101, USA'}]});if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',formattedAddress:'123 Main St, Miami, FL 33101, USA',websiteUri:'https://miamiroofing.example/'});if(String(url).includes('api.exa.ai/search'))return response({results:[]});throw new Error('Firecrawl must be blocked');};
  const cacheStore={async getCache(){return null;},async putCache(){},async reserveQuota(){return {allowed:true};}};
  const adapter=createSbcAiExternalResearchAdapter({fetchImpl,cacheStore,dnsLookup:async()=>[{address:'93.184.216.34',family:4},{address:'169.254.169.254',family:4}],env:{GOOGLE_PLACES_API_KEY:'p',EXA_API_KEY:'e',FIRECRAWL_API_KEY:'f'}});
  const packet=await adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami'});
@@ -143,7 +143,7 @@ test('rejects a cached packet whose tenant or customer identity does not match t
 // Every Firecrawl page must pass a fresh DNS preflight immediately before the remote scrape.
 test('rechecks DNS immediately before each Firecrawl page to detect address rebinding',async()=>{
  let lookups=0,firecrawlCalls=0;
- const fetchImpl=async(url)=>{if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Miami Roofing Co'},formattedAddress:'123 Main St, Miami, FL 33101, USA'}]});if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',websiteUri:'https://miamiroofing.example/'});if(String(url).includes('api.exa.ai/search'))return response({results:[]});if(String(url).includes('api.firecrawl.dev')){firecrawlCalls++;return response({data:{markdown:'Website text.'}});}throw Error('unexpected request');};
+ const fetchImpl=async(url)=>{if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Miami Roofing Co'},formattedAddress:'123 Main St, Miami, FL 33101, USA'}]});if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',formattedAddress:'123 Main St, Miami, FL 33101, USA',websiteUri:'https://miamiroofing.example/'});if(String(url).includes('api.exa.ai/search'))return response({results:[]});if(String(url).includes('api.firecrawl.dev')){firecrawlCalls++;return response({data:{markdown:'Website text.'}});}throw Error('unexpected request');};
  const cacheStore={async getCache(){return null;},async putCache(){},async reserveQuota(){return{allowed:true};}};
  const dnsLookup=async()=>{lookups++;return[{address:lookups<=2?'93.184.216.34':'10.0.0.9',family:4}];};
  const adapter=createSbcAiExternalResearchAdapter({fetchImpl,cacheStore,dnsLookup,env:{GOOGLE_PLACES_API_KEY:'p',EXA_API_KEY:'e',FIRECRAWL_API_KEY:'f'}});
