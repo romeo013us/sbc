@@ -34,16 +34,16 @@ test('MySQL external research cache is tenant-scoped and provider quota is atomi
   const expiredAt=new Date(Date.parse(now)+25*60*60*1000).toISOString();
   assert.equal(await storeB.getCache({tenantId,customerId,inputHash,now:expiredAt}),null);
   const reservations=await Promise.all(Array.from({length:20},(_,index)=>
-   (index%2?storeA:storeB).reserveQuota({tenantId,provider:'places_details',limit:5,now})
+   (index%2?storeA:storeB).reserveQuota({tenantId:index%2?tenantId:tenantId+1,provider:'places_details',limit:5,now})
   ));
   assert.equal(reservations.filter(item=>item.allowed).length,5);
   const [rows]=await pool.execute(
    "SELECT request_count FROM sbc_external_research_cache_quota WHERE tenant_id=? AND customer_id='' AND provider_key='places_details' AND quota_date=?",
-   [tenantId,now.slice(0,10)]
+   [0,now.slice(0,10)]
   );
   assert.equal(Number(rows[0]?.request_count),5);
   const searchReservations=await Promise.all(Array.from({length:8},(_,index)=>
-   (index%2?storeA:storeB).reserveQuota({tenantId,provider:'places_search',limit:2,now})
+   (index%2?storeA:storeB).reserveQuota({tenantId:index%2?tenantId:tenantId+1,provider:'places_search',limit:2,now})
   ));
   assert.equal(searchReservations.filter(item=>item.allowed).length,2);
   const [searchRows]=await pool.execute(
