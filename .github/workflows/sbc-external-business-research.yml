@@ -53,5 +53,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run Account Manager and external research integration suite
         run: npm run test:ai-account-manager-integration
+      - name: Run staged specialist English and Spanish provider evaluation
+        run: node --test test/sbc-ai-eval-provider.test.cjs
       - name: Verify real MySQL cache and concurrent quota reservation
         run: node --test test/sbc-ai-external-research-mysql-acceptance.test.cjs
