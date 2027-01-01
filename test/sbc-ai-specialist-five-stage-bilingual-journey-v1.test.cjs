@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const registry = require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
 const { prepareTurn, detectLanguage, createConversationResponse } = require('../enterprise/sbc-ai-account-manager-runtime-v1.cjs');
 const { createSpecialistPlanAnalysisRunner } = require('../enterprise/sbc-ai-specialist-orchestrator-v1.cjs');
@@ -24,7 +25,7 @@ const SPECIALIST_SEQUENCE = [
 
 function makeAuthority() {
   return createContextEvidenceAuthority({
-    secret: 'synthetic-test-only-secret-with-at-least-32-characters',
+    secret: crypto.randomBytes(32).toString('hex'),
     now: () => Date.parse('2027-01-01T12:00:00.000Z')
   });
 }
