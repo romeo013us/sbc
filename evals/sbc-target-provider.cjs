@@ -330,7 +330,7 @@ class SbcSpecialistWorkflowProvider {
       SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED: 'true',
     };
     if (evalMode === 'deterministic_mock') {
-      env.OPENAI_API_KEY = 'sk-local-mock-preflight-only';
+      env.OPENAI_API_KEY = crypto.randomBytes(24).toString('hex');
       env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET = crypto.randomBytes(32).toString('hex');
     }
 
