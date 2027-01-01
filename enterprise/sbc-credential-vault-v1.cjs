@@ -126,8 +126,6 @@ function createCredentialVault({ store, keyRing, verifySpendReservation } = {}) 
 
     const capability = Object.freeze(Object.create(null));
     capabilityTokens.add(capability);
-    if (!capabilityTokens.has(capability)) throw safeError('SBC_CREDENTIAL_BYPASS_BLOCKED');
-    capabilityTokens.delete(capability);
 
     let row;
     try {
@@ -139,6 +137,9 @@ function createCredentialVault({ store, keyRing, verifySpendReservation } = {}) 
     if (row.status !== 'active') {
       throw safeError(row.status === 'revoked' ? 'SBC_CREDENTIAL_REVOKED' : 'SBC_CREDENTIAL_DISABLED');
     }
+
+    if (!capabilityTokens.has(capability)) throw safeError('SBC_CREDENTIAL_BYPASS_BLOCKED');
+    capabilityTokens.delete(capability);
 
     const key = copyMasterKey(row.encryption_key_version);
     let plaintext;
