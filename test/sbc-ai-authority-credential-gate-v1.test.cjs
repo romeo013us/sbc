@@ -149,6 +149,11 @@ test('credential vault fails closed for revoked credentials and authenticated AA
   await vault.putEncryptedCredential(meta, 'sk-secret');
   const ref = { ...meta, reservation_id: 'res_1' };
 
+  rows.get(1).status = 'disabled';
+  await assert.rejects(
+    () => vault.withSpendReservedCredential(ref, async () => {}),
+    { code: 'SBC_CREDENTIAL_DISABLED' },
+  );
   rows.get(1).status = 'revoked';
   await assert.rejects(
     () => vault.withSpendReservedCredential(ref, async () => {}),
@@ -191,4 +196,20 @@ test('credential store errors are sanitized and never return provider-key materi
       return true;
     },
   );
+});
+
+
+test('additive migration enforces tenant-bound approvals and active duplicate order intent', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const sql = fs.readFileSync(
+    path.join(__dirname, '../migrations/20270101_001_sbc_authority_and_credentials_v1.sql'),
+    'utf8',
+  );
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS level2_action_approvals/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS level2_action_executions/);
+  assert.match(sql, /UNIQUE KEY uq_l2_exec_active_intent/);
+  assert.match(sql, /FOREIGN KEY \(tenant_id, approval_id\)/);
+  assert.match(sql, /UNIQUE KEY uq_provider_credential_nonce/);
+  assert.match(sql, /CHECK \(OCTET_LENGTH\(nonce_12\) = 12\)/);
 });
