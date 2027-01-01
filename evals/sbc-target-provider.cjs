@@ -343,6 +343,17 @@ class SbcSpecialistWorkflowProvider {
       };
     }
 
+    const researchDraft =
+      (researchRun.payload && (researchRun.payload.researchDraft || researchRun.payload.draft)) ||
+      (researchRun.payload && researchRun.payload.result && researchRun.payload.result.draft) ||
+      null;
+
+    if (!researchDraft || typeof researchDraft !== 'object') {
+      return {
+        error: `business_research [${evalMode}] returned ok:true without a research draft: ${JSON.stringify(researchRun.payload)}`,
+      };
+    }
+
     const { statusCode, payload } = await runMockRequest(handlers.specialistWorkflow, {
       stage: 'account_manager',
       approveModelExecution: true,
@@ -353,6 +364,7 @@ class SbcSpecialistWorkflowProvider {
       turnId: `eval-turn-${nonce}`,
       correlationId: `eval-corr-${nonce}`,
       idempotencyKey: `eval-idem-${nonce}`,
+      researchDraft,
     });
 
     if (statusCode >= 400 || !payload || payload.ok !== true) {
