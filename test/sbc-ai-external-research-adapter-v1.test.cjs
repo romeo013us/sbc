@@ -98,7 +98,7 @@ test('rejects a cached packet whose tenant or customer identity does not match t
  let providerCalls=0;
  const cacheStore={async getCache(){return{schema:'SBC_EXTERNAL_RESEARCH_PACKET_V1',status:'complete',tenantId:8,subjectId:'other-customer',placesVerified:{},publicWebUnverified:[]};},async putCache(){},async reserveQuota(){return{allowed:true};}};
  const adapter=createSbcAiExternalResearchAdapter({fetchImpl:async()=>{providerCalls++;throw Error('must not fetch');},cacheStore,env:{GOOGLE_PLACES_API_KEY:'p',EXA_API_KEY:'e'}});
- await assert.rejects(()=>adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami'}),/RESEARCH_CACHE_SCOPE_INVALID/);
+ await assert.rejects(()=>adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami'}),error=>error.code==='RESEARCH_CACHE_SCOPE_INVALID');
  assert.equal(providerCalls,0);
 });
 // Every Firecrawl page must pass a fresh DNS preflight immediately before the remote scrape.
