@@ -90,10 +90,12 @@ function createSbcAiSpecialistContextResolver(config={}){
      try{packet=await externalResearchAdapter.researchBusiness({tenantId:scope.tenantId,subjectId:scope.subjectId,
       businessName:profile.businessName,city,category:cleanText(profile.industry||profile.serviceSlug,100)});}catch{packet={status:'unavailable',reason:'EXTERNAL_RESEARCH_FETCH_FAILED'};}
      if(packet&&packet.status==='complete'){
-      const hasExternalSources=Boolean(packet.placesVerified)||(Array.isArray(packet.publicWebUnverified)&&packet.publicWebUnverified.length>0);
+      const hasPlacesFacts=packet.placesVerified?.sourceType==='places_verified'&&Boolean(packet.placesVerified.sourceUrl)&&Boolean(packet.placesVerified.contentHash);
+      const hasPublicFacts=Array.isArray(packet.publicWebUnverified)&&packet.publicWebUnverified.some(item=>item?.sourceType==='public_web_unverified'&&Boolean(item.sourceUrl)&&Boolean(item.content));
+      const hasExternalSources=hasPlacesFacts||hasPublicFacts;
       researchProvenance=Object.freeze({externalWebResearch:hasExternalSources,researchSourceScope:hasExternalSources?'tenant_scoped_crm_plus_external_sources':'tenant_scoped_crm_context_only',providers:packet.providers||{}});
       queries.push('EXTERNAL_RESEARCH_PROVENANCE_JSON '+JSON.stringify(researchProvenance));
-      if(packet.placesVerified)queries.push('GOOGLE_PLACES_VERIFIED_FACTS_JSON '+JSON.stringify(packet.placesVerified).slice(0,6000));
+      if(hasPlacesFacts)queries.push('GOOGLE_PLACES_VERIFIED_FACTS_JSON '+JSON.stringify(packet.placesVerified).slice(0,6000));
       if(Array.isArray(packet.publicWebUnverified)&&packet.publicWebUnverified.length){
        const publicSources=packet.publicWebUnverified.slice(0,6).map(item=>{
         const content=cleanText(item?.content,1000);
