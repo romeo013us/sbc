@@ -30,10 +30,12 @@ function createSbcAiSpecialistContextResolver(config={}){
   return authority.issue({tenantId:scope.tenantId,subjectId:scope.subjectId,sourceRef:reference(scope.tenantId,scope.subjectId,correlation,specialist,key),sourceType,value});
  }
  function businessProfile(crm){
+  const businessIdentitySource=cleanText(crm.businessIdentitySource,40)||(cleanText(crm.businessName,160)?'crm_business_name':'unknown');
   return {
-   customerId:cleanText(String(crm.customerId||''),100),businessName:cleanText(crm.businessName,160),
+   customerId:cleanText(String(crm.customerId||''),100),
+   businessName:businessIdentitySource==='crm_business_name'?cleanText(crm.businessName,160):'',
    city:cleanText(crm.city,80),state:cleanText(crm.state,40),industry:cleanText(crm.industry,100),
-   businessIdentitySource:cleanText(crm.businessIdentitySource,40)||(cleanText(crm.businessName,160)?'crm_business_name':'unknown'),
+   businessIdentitySource,
    serviceSlug:cleanText(crm.serviceSlug,80),packageId:cleanText(crm.packageId,80),
    intent:cleanText(crm.intent,40),pendingInquiries:Number.isSafeInteger(crm.pendingInquiries)?crm.pendingInquiries:0,
    paidOrders:Number.isSafeInteger(crm.paidOrders)?crm.paidOrders:0,openOrders:Number.isSafeInteger(crm.openOrders)?crm.openOrders:0,
