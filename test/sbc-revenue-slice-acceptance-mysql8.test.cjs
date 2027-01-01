@@ -240,6 +240,20 @@ test('canonical MySQL 8 ledger reserve/release, tenant-bound vault, 30x$4 cap, a
     let remainingRows = null;
     let reservedUsdText = null;
     try {
+      if (accepted.length !== 25 || rejected.length !== 5) {
+        console.error(
+          'CONCURRENCY_DIAGNOSTIC',
+          JSON.stringify(
+            rejected.map((r) => ({
+              code: r.reason && r.reason.code,
+              errno: r.reason && r.reason.errno,
+              message: r.reason && r.reason.message,
+            })),
+            null,
+            2,
+          ),
+        );
+      }
       assert.equal(accepted.length, 25);
       assert.equal(rejected.length, 5);
       for (const fail of rejected) {
