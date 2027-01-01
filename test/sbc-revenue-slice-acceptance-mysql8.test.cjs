@@ -11,6 +11,7 @@ const { createMysqlSpendLedgerRepository } = require('../enterprise/sbc-ai-spend
 const { createSpendLedger } = require('../enterprise/sbc-ai-spend-ledger-v1.cjs');
 const { createCredentialVault } = require('../enterprise/sbc-credential-vault-v1.cjs');
 const { createTransactionalSquareVerifier } = require('../enterprise/sbc-square-payment-verifier-v1.cjs');
+const { createBoundReservationVerifier } = require('../enterprise/sbc-ai-reservation-tenant-binding-v1.cjs');
 
 const MIGRATIONS = Object.freeze([
   'migrations/20261227_sbc_ai_spend_ledger_v1.sql',
@@ -18,6 +19,7 @@ const MIGRATIONS = Object.freeze([
   'sql/sbc-ai-settlement-telemetry-v1.sql',
   'migrations/20270101_001_sbc_authority_and_credentials_v1.sql',
   'migrations/20270101_002_sbc_square_payment_events_v1.sql',
+  'migrations/20270101_003_sbc_ai_reservation_tenant_bindings_v1.sql',
 ]);
 
 test('canonical MySQL 8 ledger reserve/release, tenant-bound vault, 30x$4 cap, and Square outbox', async () => {
@@ -55,9 +57,6 @@ test('canonical MySQL 8 ledger reserve/release, tenant-bound vault, 30x$4 cap, a
   const category = 'model';
   const keyFile = process.env.SBC_MASTER_KEY_FILE_K1;
 
-  // Test-harness ownership registry: independent of the caller-supplied tenant_id.
-  const reservationTenantBindings = new Map();
-
   const store = {
     async insert(row) {
       await pool.execute(
@@ -90,48 +89,7 @@ test('canonical MySQL 8 ledger reserve/release, tenant-bound vault, 30x$4 cap, a
     },
   };
 
-  const verifySpendReservation = async (req) => {
-    if (
-      !req
-      || typeof req.reservation_id !== 'string'
-      || typeof req.idempotency_key !== 'string'
-      || typeof req.tenant_id !== 'string'
-      || typeof req.provider_name !== 'string'
-      || typeof req.category !== 'string'
-    ) {
-      return null;
-    }
-
-    const [rows] = await pool.execute(
-      `SELECT reservation_id, idempotency_key, provider, category, status
-         FROM sbc_ai_spend_reservations
-        WHERE reservation_id = ?
-        LIMIT 1`,
-      [req.reservation_id],
-    );
-    const row = rows[0];
-    if (!row || row.status !== 'reserved') return null;
-
-    const boundTenantId = reservationTenantBindings.get(row.reservation_id);
-    if (!boundTenantId || boundTenantId !== req.tenant_id) return null;
-
-    if (
-      row.idempotency_key !== req.idempotency_key
-      || row.provider !== req.provider_name
-      || row.category !== req.category
-    ) {
-      return null;
-    }
-
-    return {
-      reservation_id: row.reservation_id,
-      idempotency_key: row.idempotency_key,
-      tenant_id: boundTenantId,
-      provider: row.provider,
-      category: row.category,
-      status: 'reserved',
-    };
-  };
+  const verifySpendReservation = createBoundReservationVerifier(pool);
 
   const vault = createCredentialVault({
     store,
@@ -157,9 +115,9 @@ test('canonical MySQL 8 ledger reserve/release, tenant-bound vault, 30x$4 cap, a
       idempotencyKey: authIdem,
       provider,
       category,
+      tenantId,
     });
     assert.ok(reservation && reservation.id);
-    reservationTenantBindings.set(reservation.id, tenantId);
 
     const vaultInput = {
       reservation_id: reservation.id,
@@ -192,6 +150,58 @@ test('canonical MySQL 8 ledger reserve/release, tenant-bound vault, 30x$4 cap, a
       (err) => err && err.message !== 'WRONG_TENANT_MUST_NOT_DECRYPT',
     );
     assert.equal(wrongTenantInvoked, false);
+
+    // 3a. Ownership is durably persisted and immutable.
+    const [bindingRows] = await pool.execute(
+      'SELECT tenant_id FROM sbc_ai_reservation_tenant_bindings WHERE reservation_id = ?',
+      [reservation.id],
+    );
+    assert.equal(bindingRows.length, 1);
+    assert.equal(bindingRows[0].tenant_id, tenantId);
+    await assert.rejects(
+      () => repository.transaction((tx) => tx.bindReservationToTenant({
+        reservationId: reservation.id,
+        tenantId: wrongTenantId,
+      })),
+      (err) => err && err.code === 'SBC_RESERVATION_TENANT_IMMUTABLE',
+    );
+    const [bindingAfterConflict] = await pool.execute(
+      'SELECT tenant_id FROM sbc_ai_reservation_tenant_bindings WHERE reservation_id = ?',
+      [reservation.id],
+    );
+    assert.equal(bindingAfterConflict[0].tenant_id, tenantId);
+
+    // 3b. A failure after both inserts rolls both rows back.
+    const rollbackReservationId = crypto.randomUUID();
+    const rollbackIdempotencyKey = `rollback_${tenantId}`;
+    await assert.rejects(
+      () => repository.transaction(async (tx) => {
+        await tx.lockWeek(resolvedWeekStart);
+        await tx.insertReservation({
+          id: rollbackReservationId,
+          idempotencyKey: rollbackIdempotencyKey,
+          provider,
+          category,
+          weekStart: resolvedWeekStart,
+          maxChargeUsd: 1,
+          status: 'reserved',
+          createdAt: new Date().toISOString(),
+          tenantId,
+        });
+        throw new Error('FORCE_ATOMIC_ROLLBACK');
+      }),
+      /FORCE_ATOMIC_ROLLBACK/,
+    );
+    const [rollbackRows] = await pool.execute(
+      'SELECT COUNT(*) AS count FROM sbc_ai_spend_reservations WHERE reservation_id = ?',
+      [rollbackReservationId],
+    );
+    const [rollbackBindingRows] = await pool.execute(
+      'SELECT COUNT(*) AS count FROM sbc_ai_reservation_tenant_bindings WHERE reservation_id = ?',
+      [rollbackReservationId],
+    );
+    assert.equal(Number(rollbackRows[0].count), 0);
+    assert.equal(Number(rollbackBindingRows[0].count), 0);
 
     // 4. Release and verify the persisted reservation state.
     await ledger.release({ reservationId: reservation.id });
@@ -231,6 +241,7 @@ test('canonical MySQL 8 ledger reserve/release, tenant-bound vault, 30x$4 cap, a
           idempotencyKey: `${prefix}_${idx}`,
           provider,
           category,
+          tenantId,
         }),
       ),
     );
@@ -271,9 +282,11 @@ test('canonical MySQL 8 ledger reserve/release, tenant-bound vault, 30x$4 cap, a
       for (const item of accepted) {
         await ledger.release({ reservationId: item.id });
         await pool.execute('DELETE FROM sbc_ai_spend_events WHERE reservation_id = ?', [item.id]);
+        await pool.execute('DELETE FROM sbc_ai_reservation_tenant_bindings WHERE reservation_id = ?', [item.id]);
         await pool.execute('DELETE FROM sbc_ai_spend_reservations WHERE reservation_id = ?', [item.id]);
       }
       await pool.execute('DELETE FROM sbc_ai_spend_events WHERE reservation_id = ?', [reservation.id]);
+      await pool.execute('DELETE FROM sbc_ai_reservation_tenant_bindings WHERE reservation_id = ?', [reservation.id]);
       await pool.execute('DELETE FROM sbc_ai_spend_reservations WHERE reservation_id = ?', [reservation.id]);
       const [left] = await pool.execute(
         'SELECT COUNT(*) AS cnt FROM sbc_ai_spend_reservations WHERE idempotency_key LIKE ?',
