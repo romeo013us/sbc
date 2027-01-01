@@ -84,13 +84,12 @@ function createSbcAiSpecialistContextResolver(config={}){
     [profile.businessName,profile.serviceSlug,profile.intent].filter(Boolean).join(' '),
     ...profile.inquiries.map(item=>[item.intent,item.serviceSlug,item.message].filter(Boolean).join(' '))
    ].filter(value=>value.trim()).slice(0,12);
-   if(externalResearchAdapter&&typeof externalResearchAdapter.researchBusiness==='function'&&profile.businessName){
-    const city=[profile.city,profile.state].filter(Boolean).join(', ');
-    if(city){
-     let packet;
-     try{packet=await externalResearchAdapter.researchBusiness({tenantId:scope.tenantId,subjectId:scope.subjectId,
-      businessName:profile.businessName,city,state:profile.state,category:cleanText(profile.industry||profile.serviceSlug,100)});}catch{packet={status:'unavailable',reason:'EXTERNAL_RESEARCH_FETCH_FAILED'};}
-     if(packet&&packet.status==='complete'){
+   if(externalResearchAdapter&&typeof externalResearchAdapter.researchBusiness==='function'&&profile.businessName&&profile.city&&profile.businessIdentitySource==='crm_business_name'){
+    const city=profile.city;
+    let packet;
+    try{packet=await externalResearchAdapter.researchBusiness({tenantId:scope.tenantId,subjectId:scope.subjectId,
+     businessName:profile.businessName,city,state:profile.state,category:cleanText(profile.industry||profile.serviceSlug,100)});}catch{packet={status:'unavailable',reason:'EXTERNAL_RESEARCH_FETCH_FAILED'};}
+    if(packet&&packet.status==='complete'){
       const hasPlacesFacts=packet.placesVerified?.sourceType==='places_verified'&&Boolean(packet.placesVerified.sourceUrl)&&Boolean(packet.placesVerified.contentHash);
       const hasPublicFacts=Array.isArray(packet.publicWebUnverified)&&packet.publicWebUnverified.some(item=>item?.sourceType==='public_web_unverified'&&Boolean(item.sourceUrl)&&Boolean(item.content));
       const hasExternalSources=hasPlacesFacts||hasPublicFacts;
