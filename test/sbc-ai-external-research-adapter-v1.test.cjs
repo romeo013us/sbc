@@ -13,7 +13,7 @@ function fixture(overrides={}){
  const fetchImpl=async(url,options={})=>{
   calls.push({url:String(url),options});
   if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Miami Roofing Co'},formattedAddress:'123 Main St, Miami, FL 33101, USA'}]});
-  if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',websiteUri:'https://miamiroofing.example/',nationalPhoneNumber:'+1 305 555 0100',rating:4.7,userRatingCount:83,regularOpeningHours:{weekdayDescriptions:['Monday: 8 AM – 5 PM']}});
+  if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',formattedAddress:'123 Main St, Miami, FL 33101, USA',websiteUri:'https://miamiroofing.example/',nationalPhoneNumber:'+1 305 555 0100',rating:4.7,userRatingCount:83,regularOpeningHours:{weekdayDescriptions:['Monday: 8 AM – 5 PM']}});
   if(String(url).includes('api.exa.ai/search'))return response({results:[{title:'Competitor overview',url:'https://news.example/story',text:'Unverified market information.'}]});
   if(String(url).includes('api.firecrawl.dev/v1/scrape'))return response({success:true,data:{markdown:'# Roofing services\nResidential roof repair and replacement.'}});
   throw new Error('Unexpected URL '+url);
@@ -70,8 +70,8 @@ test('keeps verified Places and Exa research when Google Places has no listed we
  const calls=[];
  const fetchImpl=async(url)=>{
   calls.push(String(url));
-  if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Miami Roofing Co'}}]});
-  if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',nationalPhoneNumber:'+1 305 555 0100',rating:4.5,userRatingCount:20});
+  if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Miami Roofing Co'},formattedAddress:'123 Main St, Miami, FL 33101, USA'}]});
+  if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',formattedAddress:'123 Main St, Miami, FL 33101, USA',nationalPhoneNumber:'+1 305 555 0100',rating:4.5,userRatingCount:20});
   if(String(url).includes('api.exa.ai/search'))return response({results:[{title:'Local market',url:'https://news.example/',text:'Market notes.'}]});
   throw new Error('Firecrawl should not run without a verified website');
  };
@@ -99,7 +99,7 @@ test('rejects special-use IPv6 ranges while permitting global-unicast IPv6',()=>
 });
 test('rejects DNS answers containing private or link-local addresses before Firecrawl',async()=>{
  const calls=[];
- const fetchImpl=async(url)=>{calls.push(String(url));if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Miami Roofing Co'}}]});if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',websiteUri:'https://miamiroofing.example/'});if(String(url).includes('api.exa.ai/search'))return response({results:[]});throw new Error('Firecrawl must be blocked');};
+ const fetchImpl=async(url)=>{calls.push(String(url));if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Miami Roofing Co'},formattedAddress:'123 Main St, Miami, FL 33101, USA'}]});if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',websiteUri:'https://miamiroofing.example/'});if(String(url).includes('api.exa.ai/search'))return response({results:[]});throw new Error('Firecrawl must be blocked');};
  const cacheStore={async getCache(){return null;},async putCache(){},async reserveQuota(){return {allowed:true};}};
  const adapter=createSbcAiExternalResearchAdapter({fetchImpl,cacheStore,dnsLookup:async()=>[{address:'93.184.216.34',family:4},{address:'169.254.169.254',family:4}],env:{GOOGLE_PLACES_API_KEY:'p',EXA_API_KEY:'e',FIRECRAWL_API_KEY:'f'}});
  const packet=await adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami'});
@@ -116,7 +116,7 @@ test('rejects a cached packet whose tenant or customer identity does not match t
 // Every Firecrawl page must pass a fresh DNS preflight immediately before the remote scrape.
 test('rechecks DNS immediately before each Firecrawl page to detect address rebinding',async()=>{
  let lookups=0,firecrawlCalls=0;
- const fetchImpl=async(url)=>{if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Miami Roofing Co'}}]});if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',websiteUri:'https://miamiroofing.example/'});if(String(url).includes('api.exa.ai/search'))return response({results:[]});if(String(url).includes('api.firecrawl.dev')){firecrawlCalls++;return response({data:{markdown:'Website text.'}});}throw Error('unexpected request');};
+ const fetchImpl=async(url)=>{if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Miami Roofing Co'},formattedAddress:'123 Main St, Miami, FL 33101, USA'}]});if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',websiteUri:'https://miamiroofing.example/'});if(String(url).includes('api.exa.ai/search'))return response({results:[]});if(String(url).includes('api.firecrawl.dev')){firecrawlCalls++;return response({data:{markdown:'Website text.'}});}throw Error('unexpected request');};
  const cacheStore={async getCache(){return null;},async putCache(){},async reserveQuota(){return{allowed:true};}};
  const dnsLookup=async()=>{lookups++;return[{address:lookups<=2?'93.184.216.34':'10.0.0.9',family:4}];};
  const adapter=createSbcAiExternalResearchAdapter({fetchImpl,cacheStore,dnsLookup,env:{GOOGLE_PLACES_API_KEY:'p',EXA_API_KEY:'e',FIRECRAWL_API_KEY:'f'}});
