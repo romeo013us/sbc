@@ -30,7 +30,8 @@ function buildAiCrmContext({detail,customerId,actor,tenantId,now=()=>Date.now()}
  const capturedAt=new Date(now()).toISOString();
  return Object.freeze({
   version:VERSION,capturedAt,customerId:text(String(row.customerId),100),
-  businessName:text(row.businessName,160),serviceSlug:text(row.serviceSlug,80),packageId:text(row.packageId,80),
+  businessName:text(row.businessName,160),city:text(row.city,80),state:text(row.state,40),industry:text(row.industry,100),
+  serviceSlug:text(row.serviceSlug,80),packageId:text(row.packageId,80),
   intent:text(row.intent,40),pendingInquiries:Number.isSafeInteger(row.pendingInquiries)?row.pendingInquiries:0,
   paidOrders:Number.isSafeInteger(row.paidOrders)?row.paidOrders:0,openOrders:Number.isSafeInteger(row.openOrders)?row.openOrders:0,
   nextAction:text(row.nextAction,160),contactSuppressed:row.contactSuppressed===true,
