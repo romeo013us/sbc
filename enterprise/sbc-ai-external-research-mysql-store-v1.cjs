@@ -52,7 +52,7 @@ function createMysqlExternalResearchStore(pool){
   const connection=typeof pool.getConnection==='function'?await pool.getConnection():pool;
   try{
    await connection.execute(
-    'INSERT INTO sbc_external_research_cache_quota (tenant_id,customer_id,input_hash,provider_key,quota_date,request_count,packet_json,expires_at,created_at,updated_at) VALUES (?,\\'\\',?,?,?,LAST_INSERT_ID(1),NULL,NULL,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE request_count = IF(request_count < ?, LAST_INSERT_ID(request_count + 1), LAST_INSERT_ID(0)),updated_at=UTC_TIMESTAMP(3)',
+    'INSERT INTO sbc_external_research_cache_quota (tenant_id,customer_id,input_hash,provider_key,quota_date,request_count,packet_json,expires_at,created_at,updated_at) VALUES (?,\'\',?,?,?,LAST_INSERT_ID(1),NULL,NULL,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE request_count = IF(request_count < ?, LAST_INSERT_ID(request_count + 1), LAST_INSERT_ID(0)),updated_at=UTC_TIMESTAMP(3)',
     [tenantId,inputHash,provider,quotaDate,limit]
    );
    const [rows]=await connection.execute('SELECT LAST_INSERT_ID() AS reservedCount');
