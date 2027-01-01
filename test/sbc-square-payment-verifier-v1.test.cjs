@@ -147,6 +147,17 @@ test('MySQL 8 Square payment reconciliation is idempotent, tenant-bound, aggrega
     assert.equal(duplicate.duplicate, true);
     assert.equal(duplicate.unlockFulfillment, false);
 
+    const stalePaymentUpdate = paymentEvent({
+      eventId: 'evt-payment-a-stale',
+      paymentId: 'payment-a',
+      amount: 25000,
+      status: 'FAILED',
+      createdAt: '2027-01-01T11:59:00.000Z',
+    });
+    const staleResult = await process(stalePaymentUpdate);
+    assert.equal(staleResult.state, 'PAID');
+    assert.equal(staleResult.unlockFulfillment, false);
+
     const refundBody = JSON.stringify({
       event_id: 'evt-refund',
       type: 'refund.created',
