@@ -3110,7 +3110,7 @@ const sbcAiCrmContextResolver=async({tenantId,customerId,actor})=>{
 };
 require('./enterprise/sbc-ai-account-manager-routes-v1.cjs').registerSbcAiAccountManagerRoutes(app,{
   auth,ownerOnly,
-  getRuntimeContext:req=>({tenantId:requireRequestTenant(req),ledger:sbcAiSpendLedger,conversationStore:sbcAiConversationStore,humanReviewStore:sbcAiHumanReviewStore,journeyStore:sbcAiSpecialistJourneyStore,customerNeedEvidenceStore:sbcAiCustomerNeedEvidenceStore,
+  getRuntimeContext:req=>({tenantId:requireRequestTenant(req),ledger:sbcAiSpendLedger,conversationStore:sbcAiConversationStore,humanReviewStore:sbcAiHumanReviewStore,journeyStore:sbcAiSpecialistJourneyStore,customerNeedEvidenceStore:sbcAiCustomerNeedEvidenceStore,externalResearchCachePool:mysqlPool,
     crmScopeAuthorizer:async({tenantId,actor})=>{
       if(actor?.role!=='owner'||!actor?.id)return false;
       try{return Number(tenantIdForUser(actor))===Number(tenantId);}catch{return false;}
