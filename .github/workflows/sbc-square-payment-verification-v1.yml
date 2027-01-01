@@ -1,0 +1,57 @@
+name: SBC Square Payment Verification MySQL 8
+
+on:
+  pull_request:
+    branches:
+      - a-sbc-master
+    paths:
+      - 'enterprise/sbc-square-payment-verifier-v1.cjs'
+      - 'migrations/20270101_002_sbc_square_payment_events_v1.sql'
+      - 'test/sbc-square-payment-verifier-v1.test.cjs'
+      - 'package.json'
+      - '.github/workflows/sbc-square-payment-verification-v1.yml'
+  push:
+    branches:
+      - 'feat/sbc-square-payment-verification-v1'
+    paths:
+      - 'enterprise/sbc-square-payment-verifier-v1.cjs'
+      - 'migrations/20270101_002_sbc_square_payment_events_v1.sql'
+      - 'test/sbc-square-payment-verifier-v1.test.cjs'
+      - 'package.json'
+      - '.github/workflows/sbc-square-payment-verification-v1.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  square-payment-mysql8:
+    name: MySQL 8 — Square payment reconciliation and outbox
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: sbc_test_root_password
+          MYSQL_DATABASE: sbc_square_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -psbc_test_root_password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      MYSQL_TEST_URL: mysql://root:sbc_test_root_password@127.0.0.1:3306/sbc_square_test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Set up Node 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run Square payment verifier contracts on MySQL 8
+        run: npm run test:square:payment-verifier
