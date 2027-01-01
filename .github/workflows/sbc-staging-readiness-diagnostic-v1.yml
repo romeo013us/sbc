@@ -14,6 +14,8 @@ on:
     paths:
       - 'enterprise/sbc-staging-readiness-diagnostic-v1.cjs'
       - 'test/sbc-staging-readiness-diagnostic-v1.test.cjs'
+      - 'test/sbc-staging-readiness-server-wiring-v1.test.cjs'
+      - 'server.js'
       - '.github/workflows/sbc-staging-readiness-diagnostic-v1.yml'
 
 permissions:
