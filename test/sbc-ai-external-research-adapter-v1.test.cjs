@@ -94,6 +94,7 @@ test('rejects DNS answers containing private or link-local addresses before Fire
  const packet=await adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami'});
  assert.equal(packet.providers.firecrawl,'blocked');assert.equal(calls.some(url=>url.includes('api.firecrawl.dev')),false);
 });
+// Cache packets are revalidated against the request scope before reuse.
 test('rejects a cached packet whose tenant or customer identity does not match the cache key',async()=>{
  let providerCalls=0;
  const cacheStore={async getCache(){return{schema:'SBC_EXTERNAL_RESEARCH_PACKET_V1',status:'complete',tenantId:8,subjectId:'other-customer',placesVerified:{},publicWebUnverified:[]};},async putCache(){},async reserveQuota(){return{allowed:true};}};
