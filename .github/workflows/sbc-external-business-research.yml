@@ -1,0 +1,35 @@
+name: SBC External Business Research — Guarded Integration
+on:
+  pull_request:
+    branches: [a-sbc-master, feat/sbc-research-account-manager-handoff]
+    paths:
+      - 'enterprise/sbc-ai-account-manager-*.cjs'
+      - 'enterprise/sbc-ai-crm-context-v1.cjs'
+      - 'enterprise/sbc-ai-external-research-*.cjs'
+      - 'enterprise/sbc-ai-specialist-analysis-runtime-v1.cjs'
+      - 'enterprise/sbc-ai-specialist-orchestrator-v1.cjs'
+      - 'enterprise/sbc-connected-journey.cjs'
+      - 'server.js'
+      - 'sql/sbc-external-research-cache-quota-v1.sql'
+      - 'test/sbc-ai-account-manager-*.test.cjs'
+      - 'test/sbc-ai-external-research-*.test.cjs'
+      - 'test/sbc-connected-journey.test.cjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/sbc-external-business-research.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  guarded-external-research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run Account Manager and external research integration suite
+        run: npm run test:ai-account-manager-integration
