@@ -68,69 +68,14 @@ function createMysqlLevel2ExecutionRepository({
   if (!Array.isArray(allowedActionTypes) || !allowedActionTypes.length) {
     throw new TypeError('SBC_L2_ACTION_ALLOWLIST_REQUIRED');
   }
+  const preflightTokens = new WeakMap();
 
-  async function transaction(work) {
-    const connection = await pool.getConnection();
-    let open = false;
-    try {
-      await connection.execute("SET time_zone = '+00:00'");
-      await connection.beginTransaction();
-      open = true;
-      const tx = {
-        async queryOne(sql, params) {
-          const rows = unwrap(await connection.execute(sql, params || []));
-          return Array.isArray(rows) ? (rows[0] || null) : null;
-        },
-        async execute(sql, params) {
-          const result = await connection.execute(sql, params || []);
-          return unwrap(result);
-        },
-      };
-      const result = await work(tx);
-      await connection.commit();
-      open = false;
-      return result;
-    } catch (error) {
-      if (open) {
-        try { await connection.rollback(); } catch (_) {}
-      }
-      if (error && (error.code === 'ER_DUP_ENTRY' || error.errno === 1062)) {
-        throw fail('SBC_ORDER_INTENT_ALREADY_ACTIVE');
-      }
-      throw error;
-    } finally {
-      try { connection.release(); } catch (_) {}
-    }
-  }
-
-  async function createApprovedExecution(input) {
-    if (!input || typeof input !== 'object') throw new TypeError('SBC_L2_APPROVAL_INPUT_REQUIRED');
-    const payload = input.payload;
+  async function assertDeterministicPreconditions(payload) {
     validatePayload(payload);
     if (!allowedActionTypes.includes(payload.action_type)) {
       throw fail('SBC_L2_ACTION_NOT_AUTHORIZED');
     }
-    requireString(input.approvalId, 'SBC_L2_APPROVAL_ID_REQUIRED');
-    if (input.executionId !== payload.execution_id) {
-      throw fail('SBC_L2_EXECUTION_ID_MISMATCH');
-    }
-    requireString(input.supervisorReservationId, 'SBC_L2_SUPERVISOR_RESERVATION_REQUIRED');
-    if (!Number.isSafeInteger(input.runtimeTtlMs) || input.runtimeTtlMs < 1 || input.runtimeTtlMs > 900000) {
-      throw new TypeError('SBC_L2_RUNTIME_TTL_INVALID');
-    }
 
-    const preconditions = await resolveLevel2Preconditions(Object.freeze({ ...payload }));
-    if (!preconditions || preconditions.verifiedContact !== true ||
-        preconditions.packageActive !== true ||
-        preconditions.externalDestinationAllowed !== true ||
-        preconditions.packageId !== payload.package_id ||
-        preconditions.catalogVersion !== payload.catalog_version ||
-        preconditions.currency !== payload.currency ||
-        !Number.isSafeInteger(preconditions.priceFloorCents) ||
-        preconditions.priceFloorCents < 0 ||
-        (payload.amount_cents - payload.discount_cents) < preconditions.priceFloorCents) {
-      throw fail('SBC_L2_DETERMINISTIC_PRECONDITION_FAILED');
-    }
 
     const supervisor = await verifySupervisorApproval({
       payload: Object.freeze({ ...payload }),
@@ -307,6 +252,7 @@ function createMysqlLevel2ExecutionRepository({
   }
 
   return Object.freeze({
+    preflightLevel2Action,
     createApprovedExecution,
     claimExecution,
     markExecuting,
