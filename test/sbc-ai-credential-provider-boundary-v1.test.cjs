@@ -40,7 +40,7 @@ test('provider credential is decrypted only after shared spend reservation and w
     verifySpendReservation: async ({ idempotency_key }) => {
       order.push('reservation-verified');
       return idempotency_key === 'provider-call-1'
-        ? { reservation_id: 'reservation-1', idempotency_key, status: 'reserved' }
+        ? { reservation_id: 'reservation-1', idempotency_key, status: 'reserved', provider: 'openai', category: 'model' }
         : null;
     },
   });
