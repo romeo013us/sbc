@@ -11,6 +11,12 @@ test('projects authorized CRM history into bounded AI context without contact PI
  assert.equal(context.contactDetailsIncluded,false);assert.equal(context.writeAuthorized,false);assert.equal(context.outboundAuthorized,false);
  assert.equal(JSON.stringify(context).includes('email'),false);assert.equal(JSON.stringify(context).includes('phone'),false);
 });
+test('preserves contact-name fallback provenance so downstream research can exclude it',()=>{
+ const source=detailFixture();source.account.businessName='Jane Doe';source.account.businessIdentitySource='contact_name_fallback';
+ const context=buildAiCrmContext({detail:()=>source,customerId:'cust-9',actor,tenantId:7});
+ assert.equal(context.businessName,'Jane Doe');
+ assert.equal(context.businessIdentitySource,'contact_name_fallback');
+});
 test('requires owner role and server-derived tenant context',()=>{
  assert.throws(()=>buildAiCrmContext({detail:()=>detailFixture(),customerId:'cust-9',actor:{role:'account_manager'},tenantId:7}),e=>e.code==='OWNER_REQUIRED');
  assert.throws(()=>buildAiCrmContext({detail:()=>detailFixture(),customerId:'cust-9',actor,tenantId:0}),e=>e.code==='TENANT_CONTEXT_REQUIRED');
