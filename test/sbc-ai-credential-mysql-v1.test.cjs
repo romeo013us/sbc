@@ -26,6 +26,8 @@ test('MySQL credential store persists ciphertext, reads status on every access, 
           reservation_id: 'res_1',
           idempotency_key: 'ai-call-1',
           status: 'reserved',
+          provider: 'openai',
+          category: 'model',
         }], []];
       }
       if (sql.startsWith('UPDATE provider_credentials')) return [{ affectedRows: 1 }, []];
@@ -43,7 +45,7 @@ test('MySQL credential store persists ciphertext, reads status on every access, 
   const byId = await store.verifySpendReservation({ reservation_id: 'res_1' });
   assert.equal(byId.reservation_id, 'res_1');
   assert.equal(byId.status, 'reserved');
-  const byKey = await store.verifySpendReservation({ idempotency_key: 'ai-call-1' });
+  const byKey = await store.verifySpendReservation({ idempotency_key: 'ai-call-1', provider_name: 'openai', category: 'model' });
   assert.equal(byKey.idempotency_key, 'ai-call-1');
 
   const disabled = await store.disable({
