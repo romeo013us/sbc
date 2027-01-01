@@ -176,13 +176,13 @@ test('canonical MySQL 8 ledger reserve/release, tenant-bound vault, 30x$4 cap, a
     const rollbackIdempotencyKey = `rollback_${tenantId}`;
     await assert.rejects(
       () => repository.transaction(async (tx) => {
-        await tx.lockWeek(resolvedWeekStart);
+        await tx.lockWeek(reservation.weekStart);
         await tx.insertReservation({
           id: rollbackReservationId,
           idempotencyKey: rollbackIdempotencyKey,
           provider,
           category,
-          weekStart: resolvedWeekStart,
+          weekStart: reservation.weekStart,
           maxChargeUsd: 1,
           status: 'reserved',
           createdAt: new Date().toISOString(),
