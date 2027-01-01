@@ -105,6 +105,7 @@ function createSbcAiSpecialistRecommendationService(config={}){
   };
   const generated=await router.executeRoutedTask({
    taskType:'complex_solution_design',preferredModel:route.model,executionGate:ownerExecutionGate,
+   spendTelemetry:config.spendTelemetry,telemetryContext:{operationName:'complex_solution_design',agentId:null,agentName:null,agentVersion:null,conversationId:null},
    ledger,providers,idempotencyKey:'specialist-recommendation:'+require('node:crypto').createHash('sha256').update([tenantId,customerId,sourceRef,idempotencyKey].join('|')).digest('hex'),
    request:{system:SYSTEM_PROMPT,messages:[{role:'user',content:JSON.stringify(payload)}]}
   });

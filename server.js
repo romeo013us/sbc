@@ -4,6 +4,48 @@ function __sbcRequireTenantId(value){const n=Number(value);if(!Number.isSafeInte
 let mysqlPool = null;
 let sessionMysqlPool = null;
 let sbcAiSpendLedger = null;
+// SBC_AI_FLAT_TELEMETRY_V1: private, zero-dependency structured event recorder.
+const SBC_AI_TELEMETRY_AUTHORITY = Symbol('sbc-ai-telemetry-authority');
+const SBC_AI_FLAT_EVENT_KEYS = Object.freeze({
+ leaf_provider_usage:Object.freeze(['gen_ai.operation.name','gen_ai.agent.id','gen_ai.agent.name','gen_ai.agent.version','gen_ai.conversation.id','gen_ai.usage.input_tokens','gen_ai.usage.output_tokens','sbc.authoritative_cost_source','sbc.delivery_authorized']),
+ ledger_settlement:Object.freeze(['sbc.ledger_reservation_id','sbc.ledger_state','sbc.conversation_id','sbc.agent_id','sbc.authoritative_cost_source','sbc.delivery_authorized']),
+ human_review_decision:Object.freeze(['sbc.review_decision','sbc.delivery_authorized'])
+});
+function createFlatTelemetryEmitter({sink=record=>console.info(JSON.stringify(record))}={}){
+ if(typeof sink!=='function')throw new TypeError('flat telemetry sink must be a function');
+ return function emitFlatTelemetry(eventType,attributes){
+  const keys=SBC_AI_FLAT_EVENT_KEYS[eventType];
+  if(!keys)throw new TypeError('unsupported SBC AI telemetry event type');
+  if(!attributes||typeof attributes!=='object'||Array.isArray(attributes)||(Object.getPrototypeOf(attributes)!==Object.prototype&&Object.getPrototypeOf(attributes)!==null))
+   throw new TypeError('telemetry attributes must be a flat primitive object');
+  const actual=Object.keys(attributes);
+  if(actual.length!==keys.length||actual.some(key=>!keys.includes(key)))throw new TypeError('telemetry attributes do not match the fixed event schema');
+  for(const value of Object.values(attributes)){
+   if(value!==null&&!['string','boolean'].includes(typeof value)&&!(typeof value==='number'&&Number.isFinite(value)))
+    throw new TypeError('telemetry attributes must contain only flat primitives');
+  }
+  if(attributes['sbc.delivery_authorized']!==false)throw new TypeError('telemetry cannot authorize delivery');
+  if(eventType==='leaf_provider_usage'){
+   for(const key of ['gen_ai.operation.name','gen_ai.agent.id','gen_ai.agent.name','gen_ai.agent.version','gen_ai.conversation.id'])
+    if(attributes[key]!==null&&typeof attributes[key]!=='string')throw new TypeError(key+' must be a string or null');
+   for(const key of ['gen_ai.usage.input_tokens','gen_ai.usage.output_tokens'])
+    if(!Number.isSafeInteger(attributes[key])||attributes[key]<0)throw new TypeError(key+' must be a non-negative integer');
+   if(attributes['sbc.authoritative_cost_source']!=='spend_ledger')throw new TypeError('authoritative cost source must be spend_ledger');
+  }else if(eventType==='ledger_settlement'){
+   if(typeof attributes['sbc.ledger_reservation_id']!=='string'||!attributes['sbc.ledger_reservation_id'].trim())throw new TypeError('ledger reservation ID is required');
+   if(!['committed','released','frozen'].includes(attributes['sbc.ledger_state']))throw new TypeError('invalid ledger settlement state');
+   for(const key of ['sbc.conversation_id','sbc.agent_id'])if(attributes[key]!==null&&typeof attributes[key]!=='string')throw new TypeError(key+' must be a string or null');
+   if(attributes['sbc.authoritative_cost_source']!=='spend_ledger')throw new TypeError('authoritative cost source must be spend_ledger');
+  }else if(!['review_approved','review_rejected','review_needs_information'].includes(attributes['sbc.review_decision']))
+   throw new TypeError('invalid Human Review decision event');
+  sink(Object.freeze({schema:'SBC_AI_FLAT_TELEMETRY_V1',eventType,recordedAt:new Date().toISOString(),attributes:Object.freeze({...attributes})}));
+ };
+}
+const emitFlatTelemetry=createFlatTelemetryEmitter();
+function tagAuthoritativeRecord(record){
+ if(!record||typeof record!=='object'||Array.isArray(record))throw new TypeError('authoritative telemetry record must be an object');
+ return Object.freeze({...record,[SBC_AI_TELEMETRY_AUTHORITY]:true});
+}
 // SBC_V6528_RUNTIME_WRITER_LEASE: exclusive process-wide MySQL writer lease.
 const SBC_RUNTIME_WRITER_LOCK_NAME='sbc:runtime:writer:v1';
 let sbcWriterLeaseConn=null,sbcWriterLeaseConnectionId=null,sbcWriterLeaseReady=false,sbcWriterLeaseTimer=null;
@@ -3020,6 +3062,41 @@ if(e?.code==='SESSION_STORE_UNAVAILABLE'){
 }
 function ownerOnly(req,res,next){if(req.user?.role!=='owner')return res.status(403).json({error:'Owner access required.'});next()}
 
+// Three narrow, bootstrap-minted telemetry capabilities; none is exported or model-visible.
+const sbcAiSpendTelemetry=Object.freeze({
+ recordLeafProviderUsage(record){
+  const trusted=tagAuthoritativeRecord(record);
+  if(trusted[SBC_AI_TELEMETRY_AUTHORITY]!==true)throw new TypeError('untrusted provider usage record');
+  emitFlatTelemetry('leaf_provider_usage',{
+   'gen_ai.operation.name':trusted.operationName,'gen_ai.agent.id':trusted.agentId??null,
+   'gen_ai.agent.name':trusted.agentName??null,'gen_ai.agent.version':trusted.agentVersion??null,
+   'gen_ai.conversation.id':trusted.conversationId??null,'gen_ai.usage.input_tokens':trusted.inputTokens,
+   'gen_ai.usage.output_tokens':trusted.outputTokens,'sbc.authoritative_cost_source':'spend_ledger','sbc.delivery_authorized':false
+  });
+ },
+ async recordSettlement(record){
+  const trusted=tagAuthoritativeRecord(record);
+  if(trusted[SBC_AI_TELEMETRY_AUTHORITY]!==true)throw new TypeError('untrusted settlement record');
+  if(!mysqlPool||typeof mysqlPool.execute!=='function')throw new Error('settlement telemetry database writer unavailable');
+  try{
+   const [result]=await mysqlPool.execute('INSERT INTO sbc_ai_settlement_telemetry_v1 (reservation_id,ledger_state,conversation_id,agent_id,recorded_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP(3))',
+    [trusted.reservationId,trusted.ledgerState,trusted.conversationId??null,trusted.agentId??null]);
+   if(Number(result?.affectedRows)!==1)return false;
+  }catch(error){if(error?.code==='ER_DUP_ENTRY')return false;throw error;}
+  emitFlatTelemetry('ledger_settlement',{
+   'sbc.ledger_reservation_id':trusted.reservationId,'sbc.ledger_state':trusted.ledgerState,
+   'sbc.conversation_id':trusted.conversationId??null,'sbc.agent_id':trusted.agentId??null,
+   'sbc.authoritative_cost_source':'spend_ledger','sbc.delivery_authorized':false
+  });
+  return true;
+ }
+});
+const sbcAiReviewTelemetry=decision=>{
+ const trusted=tagAuthoritativeRecord({decision});
+ if(trusted[SBC_AI_TELEMETRY_AUTHORITY]!==true)throw new TypeError('untrusted Human Review telemetry record');
+ if(!['review_approved','review_rejected','review_needs_information'].includes(trusted.decision))throw new TypeError('invalid Human Review decision event');
+ emitFlatTelemetry('human_review_decision',{'sbc.review_decision':trusted.decision,'sbc.delivery_authorized':false});
+};
 // SBC AI Account Manager: owner-only, spend-gated, shadow-only conversation runtime.
 const sbcAiSpecialistJourneyStore=require('./enterprise/sbc-ai-specialist-journey-store-v1.cjs').createSbcAiSpecialistJourneyStore({
   pool:mysqlPool,
@@ -3035,7 +3112,7 @@ const sbcAiSpecialistJourneyStore=require('./enterprise/sbc-ai-specialist-journe
   }
 });
 const sbcAiHumanReviewStore=require('./enterprise/sbc-ai-human-review-store-v1.cjs').createSbcAiHumanReviewStore({
-  pool:mysqlPool,
+  pool:mysqlPool,reviewTelemetry:sbcAiReviewTelemetry,
   enabled:process.env.SBC_AI_HUMAN_REVIEW_ENABLED==='true',
   schemaVerified:process.env.SBC_AI_HUMAN_REVIEW_SCHEMA_VERIFIED==='true',
    journeyStore:sbcAiSpecialistJourneyStore,
@@ -3110,7 +3187,7 @@ const sbcAiCrmContextResolver=async({tenantId,customerId,actor})=>{
 };
 require('./enterprise/sbc-ai-account-manager-routes-v1.cjs').registerSbcAiAccountManagerRoutes(app,{
   auth,ownerOnly,
-  getRuntimeContext:req=>({tenantId:requireRequestTenant(req),ledger:sbcAiSpendLedger,conversationStore:sbcAiConversationStore,humanReviewStore:sbcAiHumanReviewStore,journeyStore:sbcAiSpecialistJourneyStore,customerNeedEvidenceStore:sbcAiCustomerNeedEvidenceStore,externalResearchCachePool:mysqlPool,
+  getRuntimeContext:req=>({tenantId:requireRequestTenant(req),ledger:sbcAiSpendLedger,spendTelemetry:sbcAiSpendTelemetry,conversationStore:sbcAiConversationStore,humanReviewStore:sbcAiHumanReviewStore,journeyStore:sbcAiSpecialistJourneyStore,customerNeedEvidenceStore:sbcAiCustomerNeedEvidenceStore,externalResearchCachePool:mysqlPool,
     crmScopeAuthorizer:async({tenantId,actor})=>{
       if(actor?.role!=='owner'||!actor?.id)return false;
       try{return Number(tenantIdForUser(actor))===Number(tenantId);}catch{return false;}

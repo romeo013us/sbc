@@ -20,7 +20,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    approved:executionEnabled&&req.user?.role==='owner'&&req.body?.approveModelExecution===true
   });
   return createSbcAiAccountManagerService({
-   env,fetchImpl,ledger:context.ledger,conversationStore:context.conversationStore,
+   env,fetchImpl,ledger:context.ledger,spendTelemetry:context.spendTelemetry,conversationStore:context.conversationStore,
    knowledgeBase:createInitialKnowledgeBase(),
    ownerExecutionGate,providerExecutionEnabled:executionEnabled,
    spendLedgerSchemaVerified:env.SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED==='true',

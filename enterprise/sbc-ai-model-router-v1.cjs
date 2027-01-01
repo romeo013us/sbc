@@ -63,7 +63,7 @@ async function executeRoutedTask(input){
  const preflight=await adapter.preflight(request);
  if(!preflight||preflight.model!==route.model||!Number.isFinite(preflight.maxChargeUsd)||preflight.maxChargeUsd<=0)throw new Error('provider token preflight did not return a valid maximum charge');
  const provider={execute:req=>adapter.execute(req,preflight)};
- const result=await executeWithSpendLedger({ledger:sharedLedger,providerName:route.provider+':'+route.model,category:'model',maxChargeUsd:preflight.maxChargeUsd,idempotencyKey:input.idempotencyKey,now:input.now,request,provider});
+ const result=await executeWithSpendLedger({ledger:sharedLedger,providerName:route.provider+':'+route.model,category:'model',maxChargeUsd:preflight.maxChargeUsd,idempotencyKey:input.idempotencyKey,now:input.now,request,provider,telemetry:input.spendTelemetry,telemetryContext:{operationName:route.taskType,...(input.telemetryContext||{})}});
  return Object.freeze({route,preflight:Object.freeze({inputTokens:preflight.inputTokens,reservedInputTokens:preflight.reservedInputTokens,maxOutputTokens:preflight.maxOutputTokens,maxChargeUsd:preflight.maxChargeUsd}),output:result.output,usage:result.usage});
 }
 module.exports=Object.freeze({VERSION,BUDGET,MODELS,CATALOG_META,PROVIDERS,ROUTES,EXECUTION,routeTask,estimateTextCost,checkBudget,executeRoutedTask});
