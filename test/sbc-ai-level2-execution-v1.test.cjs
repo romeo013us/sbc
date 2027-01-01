@@ -54,10 +54,10 @@ function makePool() {
     }
     if (sql.startsWith('UPDATE level2_action_executions SET state=')) {
       const toState = params[0];
-      const tenantId = params[params.length - 3];
-      const executionId = params[params.length - 2];
-      const idempotencyKey = params[params.length - 1 - (sql.match(/state IN \(([^)]+)\)/)?.[1]?.split(',').length || 0)];
       const fromCount = sql.match(/state IN \(([^)]+)\)/)?.[1]?.split(',').length || 0;
+      const tenantId = params[params.length - fromCount - 3];
+      const executionId = params[params.length - fromCount - 2];
+      const idempotencyKey = params[params.length - fromCount - 1];
       const fromStates = params.slice(-fromCount);
       if (!state.execution || state.execution.tenant_id !== tenantId ||
           state.execution.execution_id !== executionId ||
