@@ -124,6 +124,9 @@ function makeRepository(pool, calls, overrides = {}) {
       calls.push('supervisor');
       return { approved: true, reservationId };
     },
+    verifyExternalReconciliation: async () => ({
+      confirmed: true, outcome: 'SUCCEEDED', externalRef: 'square-order-123',
+    }),
     ...overrides,
   });
 }
@@ -227,13 +230,15 @@ test('execution state machine claims once, marks EXECUTING, and reconciles UNKNO
     externalIdempotencyKey: created.externalIdempotencyKey,
   };
   assert.equal((await repository.markExecuting(transitionInput)).state, 'EXECUTING');
+  await assert.rejects(
+    () => repository.markFailed({ ...transitionInput, errorCode: 'TIMEOUT' }),
+    { code: 'SBC_L2_INVALID_STATE_TRANSITION' },
+  );
   assert.equal((await repository.markUnknown({
     ...transitionInput, errorCode: 'SQUARE_TIMEOUT',
   })).state, 'UNKNOWN');
   assert.equal(pool.state.execution.reconciliation_required, 1);
-  assert.equal((await repository.reconcileUnknown({
-    ...transitionInput, outcome: 'SUCCEEDED', externalRef: 'square-order-123',
-  })).state, 'SUCCEEDED');
+  assert.equal((await repository.reconcileUnknown(transitionInput)).state, 'SUCCEEDED');
   assert.equal(pool.state.execution.external_ref, 'square-order-123');
   assert.equal(pool.state.execution.reconciliation_required, 0);
 });
