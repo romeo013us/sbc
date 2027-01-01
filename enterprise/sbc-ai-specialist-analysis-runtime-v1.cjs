@@ -219,6 +219,7 @@ function createSpecialistAnalysisRuntime(config={}){
   const output=parseOutput(generated?.output?.text,agent);
   return Object.freeze({
    version:VERSION,specialistId:agent.id,specialistVersion:agent.version,
+   instructionVersion:specialistInstruction.promptVersion,
    tenantId:scope.tenantId,subjectId:scope.subjectId,correlationId,
    state:'draft_for_human_review',output,sourceRefs:Object.freeze(sourceRefs),
    model:generated.route?.model||model,usage:generated.usage||null,
