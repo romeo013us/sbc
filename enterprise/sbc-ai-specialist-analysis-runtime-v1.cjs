@@ -45,6 +45,7 @@ function createSpecialistAnalysisRuntime(config={}){
  const contextAuthority=config.contextAuthority;
  const executeRoutedTask=config.executeRoutedTask||router.executeRoutedTask;
  const model=config.model||'gpt-6.1-terra';
+ const instructionOverrides=config.instructionOverrides||Object.freeze({});
  if(!contextAuthority||typeof contextAuthority.verify!=='function')throw new TypeError('A trusted server context evidence authority is required');
  if(typeof executeRoutedTask!=='function')throw new TypeError('executeRoutedTask is required');
  if(!Object.prototype.hasOwnProperty.call(router.MODELS,model)||!router.MODELS[model].approved)throw new Error('Specialist model is not in the approved model catalog');
@@ -168,7 +169,7 @@ function createSpecialistAnalysisRuntime(config={}){
   const knowledgeBytes=Buffer.byteLength(JSON.stringify({facts:knowledgeEvidence,conflicts:knowledgeConflicts,unavailableDomains:unavailableKnowledgeDomains}));
   if(knowledgeBytes>MAX_KNOWLEDGE_BYTES)throw fail('SBC_SPECIALIST_KNOWLEDGE_TOO_LARGE','Verified specialist knowledge exceeds the bounded analysis input size.');
   const language=input.language==='es'?'es':'en';
-  const specialistInstruction=resolveSpecialistInstruction(agent.id,input.instructionOverrides);
+  const specialistInstruction=resolveSpecialistInstruction(agent.id,instructionOverrides);
   const verifiedConversationId=typeof input.conversationId==='string'&&input.conversationId.trim()?input.conversationId.trim().slice(0,120):null;
   const industryId=typeof verifiedContext.business_profile?.industryId==='string'?verifiedContext.business_profile.industryId.trim():
    typeof verifiedContext.lead_record?.industryId==='string'?verifiedContext.lead_record.industryId.trim():'';
