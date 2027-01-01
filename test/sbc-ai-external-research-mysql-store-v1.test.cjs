@@ -50,7 +50,7 @@ test('atomically reserves daily provider quota and refuses the first request ove
 });
 test('validates tenant, customer, provider and hash bounds before SQL',async()=>{
  const {pool,state}=poolFixture(),store=createMysqlExternalResearchStore(pool);
- await assert.rejects(store.getCache({tenantId:0,customerId:'x',inputHash:'a'.repeat(64)}),/scope/i);
+ await assert.rejects(store.getCache({tenantId:0,customerId:'x',inputHash:'a'.repeat(64)}),error=>error.code==='SBC_EXTERNAL_RESEARCH_SCOPE_INVALID');
  await assert.rejects(store.reserveQuota({tenantId:7,provider:'unknown',limit:1}),/provider/i);
  assert.equal(state.calls.length,0);
 });
