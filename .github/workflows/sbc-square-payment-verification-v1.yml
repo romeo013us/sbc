@@ -8,7 +8,6 @@ on:
       - 'enterprise/sbc-square-payment-verifier-v1.cjs'
       - 'migrations/20270101_002_sbc_square_payment_events_v1.sql'
       - 'test/sbc-square-payment-verifier-v1.test.cjs'
-      - 'package.json'
       - '.github/workflows/sbc-square-payment-verification-v1.yml'
   push:
     branches:
@@ -54,4 +53,4 @@ jobs:
       - name: Install locked dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run Square payment verifier contracts on MySQL 8
-        run: npm run test:square:payment-verifier
+        run: node --test test/sbc-square-payment-verifier-v1.test.cjs
