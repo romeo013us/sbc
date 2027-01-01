@@ -56,7 +56,9 @@ test('atomically reserves daily provider quota and refuses the first request ove
  assert.equal((await store.reserveQuota(input)).allowed,true);
  assert.equal((await store.reserveQuota(input)).allowed,false);
  assert.equal([...state.quota.values()][0],2);
- assert.ok(state.calls.some(call=>call.sql.includes('INSERT IGNORE INTO sbc_external_research_cache_quota')));\n assert.ok(state.calls.some(call=>call.sql.includes('FOR UPDATE')));\n assert.ok(state.calls.some(call=>call.sql.includes('request_count=request_count+1')));
+ assert.ok(state.calls.some(call=>call.sql.includes('INSERT IGNORE INTO sbc_external_research_cache_quota')));
+ assert.ok(state.calls.some(call=>call.sql.includes('FOR UPDATE')));
+ assert.ok(state.calls.some(call=>call.sql.includes('request_count=request_count+1')));
 });
 test('validates tenant, customer, provider and hash bounds before SQL',async()=>{
  const {pool,state}=poolFixture(),store=createMysqlExternalResearchStore(pool);
