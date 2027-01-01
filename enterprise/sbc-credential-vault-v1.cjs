@@ -114,6 +114,8 @@ function createCredentialVault({ store, keyRing, verifySpendReservation } = {}) 
         reservation_id: input.reservation_id || null,
         idempotency_key: input.reservation_idempotency_key || null,
         tenant_id: input.tenant_id,
+        provider_name: input.provider_name || null,
+        category: input.category || null,
       });
     } catch (_) {
       throw safeError('SBC_SPEND_RESERVATION_UNVERIFIED');
@@ -121,7 +123,9 @@ function createCredentialVault({ store, keyRing, verifySpendReservation } = {}) 
     const reservationMatches = reservation && reservation.status === 'reserved' &&
       (input.reservation_id
         ? reservation.reservation_id === input.reservation_id
-        : reservation.idempotency_key === input.reservation_idempotency_key);
+        : reservation.idempotency_key === input.reservation_idempotency_key) &&
+      (!input.provider_name || reservation.provider === input.provider_name) &&
+      (!input.category || reservation.category === input.category);
     if (!reservationMatches) throw safeError('SBC_SPEND_RESERVATION_REQUIRED');
 
     const capability = Object.freeze(Object.create(null));
