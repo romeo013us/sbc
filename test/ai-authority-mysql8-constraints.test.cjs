@@ -238,14 +238,19 @@ test('MySQL 8: composite tenant/approval foreign key rejects a cross-tenant refe
   const tenantB = `sbc_b_${crypto.randomBytes(6).toString('hex')}`;
   const execA = `exec_a_${tenantA}`;
   const execB = `exec_b_${tenantB}`;
+  const crossTenantExec = `exec_cross_${tenantA}`;
   const approvalA = `app_a_${tenantA}`;
+  const approvalB = `app_b_${tenantB}`;
   const payloadA = buildPayload(tenantA, execA);
+  const payloadB = buildPayload(tenantB, execB);
   const repo = makeRepository(pool, async () => ({ confirmed: false }));
 
   try {
-    const created = await createApproved(repo, payloadA, approvalA);
-    const payloadB = buildPayload(tenantB, execB);
+    const createdA = await createApproved(repo, payloadA, approvalA);
+    const createdB = await createApproved(repo, payloadB, approvalB);
 
+    // Use a valid, distinct approval that belongs to tenantB, then reference
+    // it from tenantA. This avoids uq_l2_exec_approval masking the composite FK.
     await assert.rejects(
       () => pool.execute(
         'INSERT INTO level2_action_executions ' +
@@ -253,18 +258,19 @@ test('MySQL 8: composite tenant/approval foreign key rejects a cross-tenant refe
         'external_idempotency_key,state,created_at_utc,updated_at_utc) ' +
         "VALUES (?,?,?,?,?,?,'APPROVED',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",
         [
-          execB,
-          tenantB,
-          approvalA,
-          computeOrderIntentDigest(payloadB),
-          computeApprovalDigest(payloadB),
-          computeExternalIdempotencyKey(tenantB, execB),
+          crossTenantExec,
+          tenantA,
+          approvalB,
+          computeOrderIntentDigest(buildPayload(tenantA, crossTenantExec)),
+          computeApprovalDigest(buildPayload(tenantA, crossTenantExec)),
+          computeExternalIdempotencyKey(tenantA, crossTenantExec),
         ],
       ),
       { code: 'ER_NO_REFERENCED_ROW_2' },
     );
 
-    assert.equal(created.tenantId, tenantA);
+    assert.equal(createdA.tenantId, tenantA);
+    assert.equal(createdB.tenantId, tenantB);
   } finally {
     try {
       await cleanupTenants(pool, [tenantB, tenantA]);
