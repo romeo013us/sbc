@@ -85,13 +85,20 @@ function createSbcAiAccountManagerSpecialistWorkflow(config={}){
  }
  async function runResearchDraft(scope){
   const result=await analyzeOne(scope,'BUSINESS_RESEARCH','business-research');
+  const specialistResult=Array.isArray(result?.results)?result.results.find(item=>item?.specialistId==='BUSINESS_RESEARCH'):null;
+  const provenance=specialistResult?.researchProvenance&&typeof specialistResult.researchProvenance==='object'
+   ?specialistResult.researchProvenance:{externalWebResearch:false,researchSourceScope:'tenant_scoped_crm_context_only',providers:{}};
   const draft=validateDraft(result,'BUSINESS_RESEARCH',scope);
-  return draft?{status:'research_draft_ready',researchDraft:draft}:{status:result.state==='blocked'?'blocked':'needs_context',analysisResult:result};
+  return draft?{status:'research_draft_ready',researchDraft:draft,researchProvenance:provenance}:
+   {status:result.state==='blocked'?'blocked':'needs_context',analysisResult:result,researchProvenance:provenance};
  }
  async function runBusinessResearch(input={}){
   const scope=validateBase(input);
   const result=await runResearchDraft(scope);
-  return Object.freeze({...result,correlationId:scope.correlationId,researchSourceScope:'tenant_scoped_crm_context_only',externalWebResearch:false,executionEnabled:false,externalActionsAuthorized:false});
+  const provenance=result.researchProvenance||{externalWebResearch:false,researchSourceScope:'tenant_scoped_crm_context_only'};
+  return Object.freeze({...result,correlationId:scope.correlationId,researchSourceScope:provenance.researchSourceScope,
+   externalWebResearch:provenance.externalWebResearch===true,researchProvenance:provenance,
+   executionEnabled:false,externalActionsAuthorized:false});
  }
  async function runAccountManager(input={}){
   const scope=validateBase(input);
@@ -113,7 +120,8 @@ function createSbcAiAccountManagerSpecialistWorkflow(config={}){
   if(!response||response.status!=='shadow_only'||response.deliveryAuthorized!==false||typeof response.response!=='string')
    throw fail('SPECIALIST_ACCOUNT_MANAGER_RESPONSE_INVALID','The Account Manager must return a shadow-only response with delivery disabled');
   return Object.freeze({status:'account_manager_completed',correlationId:scope.correlationId,conversationId,turnId,
-   conversationMemory:response.conversationMemory||'not_configured',researchDraft,researchSourceScope:'tenant_scoped_crm_context_only',externalWebResearch:false,response,
+   conversationMemory:response.conversationMemory||'not_configured',researchDraft,researchSourceScope:research.researchProvenance?.researchSourceScope||'tenant_scoped_crm_context_only',
+   externalWebResearch:research.researchProvenance?.externalWebResearch===true,researchProvenance:research.researchProvenance,response,
    executionEnabled:false,externalActionsAuthorized:false});
  }
  async function runNeedsDiscovery(input={}){
