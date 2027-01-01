@@ -26,7 +26,7 @@ function addressMatchesLocation(address,city,state){
  const cityKey=normalizeLocation(city),stateKey=normalizeLocation(state);
  if(!cityKey||!stateKey)return false;
  const segments=text(address,240).split(',').map(segment=>
-  normalizeLocation(segment.replace(/\\s+\\d{5}(?:-\\d{4})?\\s*$/,''))
+  normalizeLocation(segment.replace(/\s+\d{5}(?:-\d{4})?\s*$/,''))
  );
  const stateIndex=segments.findIndex(segment=>segment===stateKey);
  return stateIndex>0&&segments[stateIndex-1]===cityKey;
