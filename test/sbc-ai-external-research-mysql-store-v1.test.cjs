@@ -7,8 +7,8 @@ function poolFixture(){
  const pool={async beginTransaction(){},async commit(){},async rollback(){},release(){},async getConnection(){return pool;},async execute(sql,args=[]){
   state.calls.push({sql,args});
   if(sql.includes('SELECT packet_json')){
-   const [tenant,customer,inputHash]=args;const row=state.cache.get([tenant,customer,inputHash].join('|'));
-   return [row&&Date.parse(row.expiresAt)>Date.now()?[{packetJson:row.packetJson}]:[],[]];
+   const [tenant,customer,inputHash,asOf]=args;const row=state.cache.get([tenant,customer,inputHash].join('|'));
+   return [row&&Date.parse(row.expiresAt)>Date.parse(asOf)?[{packetJson:row.packetJson}]:[],[]];
   }
   if(sql.includes('INSERT IGNORE INTO sbc_external_research_cache_quota')){
    const [inputHash,provider,day]=args;const key=[0,'',inputHash,provider,day].join('|');
