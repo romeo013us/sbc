@@ -26,10 +26,12 @@ CREATE TABLE IF NOT EXISTS level2_action_approvals (
   created_at_utc DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (approval_id),
   UNIQUE KEY uq_l2_approval_tenant_exec (tenant_id, execution_id),
+  UNIQUE KEY uq_l2_approval_tenant_id (tenant_id, approval_id),
   KEY idx_l2_approval_intent_exp (tenant_id, order_intent_sha256, expires_at_utc),
   KEY idx_l2_approval_supervisor_reservation (supervisor_reservation_id),
   CONSTRAINT chk_l2_approval_amount CHECK (amount_cents >= 0),
   CONSTRAINT chk_l2_approval_discount CHECK (discount_cents >= 0),
+  CONSTRAINT chk_l2_approval_net_nonnegative CHECK (discount_cents <= amount_cents),
   CONSTRAINT chk_l2_approval_ttl CHECK (runtime_ttl_ms > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
@@ -55,8 +57,8 @@ CREATE TABLE IF NOT EXISTS level2_action_executions (
   UNIQUE KEY uq_l2_exec_idempotency (tenant_id, external_idempotency_key),
   UNIQUE KEY uq_l2_exec_active_intent (tenant_id, active_order_intent_key),
   UNIQUE KEY uq_l2_exec_approval (approval_id),
-  CONSTRAINT fk_l2_exec_approval FOREIGN KEY (approval_id)
-    REFERENCES level2_action_approvals (approval_id),
+  CONSTRAINT fk_l2_exec_approval_tenant FOREIGN KEY (tenant_id, approval_id)
+    REFERENCES level2_action_approvals (tenant_id, approval_id),
   CONSTRAINT chk_l2_exec_reconciliation CHECK (reconciliation_required IN (0, 1))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
