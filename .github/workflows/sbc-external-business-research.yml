@@ -38,7 +38,11 @@ jobs:
           MYSQL_DATABASE: sbc_test
         ports:
           - 3306:3306
-
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -47,34 +51,9 @@ jobs:
           node-version: '22'
           cache: 'npm'
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Wait for MySQL service
-        run: |
-          node <<'NODE'
-          const mysql = require('mysql2/promise');
-          (async () => {
-            for (let attempt = 0; attempt < 60; attempt += 1) {
-              let connection;
-              try {
-                connection = await mysql.createConnection({
-                  host: process.env.SBC_MYSQL_HOST,
-                  port: Number(process.env.SBC_MYSQL_PORT),
-                  user: process.env.SBC_MYSQL_USER,
-                  password: process.env.SBC_MYSQL_PASSWORD,
-                  database: process.env.SBC_MYSQL_DATABASE
-                });
-                await connection.query('SELECT 1');
-                await connection.end();
-                process.exit(0);
-              } catch {
-                if (connection) await connection.end().catch(() => {});
-                await new Promise(resolve => setTimeout(resolve, 1000));
-              }
-            }
-            throw new Error('MySQL service did not become ready');
-          })().catch(error => { console.error(error); process.exit(1); });
-          NODE
       - name: Run Account Manager and external research integration suite
         run: npm run test:ai-account-manager-integration
+      - name: Run staged specialist English and Spanish provider evaluation
+        run: node --test test/sbc-ai-eval-provider.test.cjs
       - name: Verify real MySQL cache and concurrent quota reservation
-        if: hashFiles('test/sbc-ai-external-research-mysql-acceptance.test.cjs') != ''
         run: node --test test/sbc-ai-external-research-mysql-acceptance.test.cjs
