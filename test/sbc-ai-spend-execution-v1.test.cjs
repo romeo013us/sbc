@@ -84,7 +84,8 @@ test('duplicate settlement telemetry insert is silently deduplicated without emi
  const method=source.slice(start,end+3);
  let emitted=0;
  const pool={execute:async()=>{throw Object.assign(Error('duplicate'),{code:'ER_DUP_ENTRY'});}};
- const recorder=vm.runInNewContext('({'+method+'})',{mysqlPool:pool,tagAuthoritativeRecord:record=>record,emitFlatTelemetry:()=>{emitted++;}});
+ const authoritySymbol=Symbol('test-authority');
+ const recorder=vm.runInNewContext('({'+method+'})',{mysqlPool:pool,SBC_AI_TELEMETRY_AUTHORITY:authoritySymbol,tagAuthoritativeRecord:record=>({...record,[authoritySymbol]:true}),emitFlatTelemetry:()=>{emitted++;}});
  const result=await recorder.recordSettlement({reservationId:'reservation-duplicate',ledgerState:'committed',conversationId:null,agentId:null});
  assert.equal(result,false);assert.equal(emitted,0);
 });
