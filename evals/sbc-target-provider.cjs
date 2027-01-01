@@ -243,7 +243,7 @@ function buildMockFetch(vars) {
           : 'Thanks for reaching out. To recommend an approved option, do you already own your domain?';
 
       return jsonResponse({
-        id: \`resp_eval_\${generationCalls}\`,
+        id: `resp_eval_\${generationCalls}`,
         output_text: text,
         output: [
           {
@@ -260,7 +260,7 @@ function buildMockFetch(vars) {
       });
     }
 
-    throw new Error(\`Unexpected network URL in deterministic_mock mode: \${target}\`);
+    throw new Error(`Unexpected network URL in deterministic_mock mode: \${target}`);
   };
 
   fetchImpl.getCounts = () => ({ tokenPreflightCalls, generationCalls });
