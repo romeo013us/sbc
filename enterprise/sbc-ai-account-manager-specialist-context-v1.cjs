@@ -112,7 +112,7 @@ function createSbcAiSpecialistContextResolver(config={}){
     }else queries.push('EXTERNAL_RESEARCH_STATUS '+JSON.stringify({status:'unavailable',reason:'BUSINESS_IDENTITY_OR_LOCATION_NOT_ELIGIBLE'}));
    }
    if(queries.length)context.research_queries=issue(scope,correlation,specialistId,'research-queries','crm_and_external_research_queries',queries);
-  }else if(specialistId==='NEEDS_DISCOVERY'||specialistId==='SOLUTION_ARCHITECT'){
+  else if(specialistId==='NEEDS_DISCOVERY'||specialistId==='SOLUTION_ARCHITECT'){
    const messages=await readConversation({tenantId:scope.tenantId,subjectId:scope.subjectId,conversationId:input.conversationId});
    const userMessages=messages.filter(item=>item.role==='user').map(item=>({turnId:item.turnId,message:item.content}));
    const assistantMessages=messages.filter(item=>item.role==='assistant').map(item=>({turnId:item.turnId,message:item.content}));
