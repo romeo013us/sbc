@@ -24,6 +24,7 @@ on:
       - 'test/sbc-am-square-order-coverage-v1.test.cjs'
       - 'test/sbc-square-order-provider-v1.test.cjs'
       - 'test/sbc-am-fulfillment-review-v1.test.cjs'
+      - 'test/sbc-ai-thirty-specialist-workforce-v1.test.cjs'
       - '.github/workflows/sbc-specialist-contracts.yml'
   push:
     branches:
