@@ -203,8 +203,9 @@ function buildMockFetch(vars) {
   let tokenPreflightCalls = 0;
   let generationCalls = 0;
 
-  const fetchImpl = async (url) => {
+  const fetchImpl = async (url, options = {}) => {
     const target = String(url || '');
+    const rawBody = options && typeof options.body === 'string' ? options.body : '';
 
     if (/\/v1\/responses\/input_tokens(?:\?|$)/.test(target)) {
       tokenPreflightCalls += 1;
@@ -213,12 +214,36 @@ function buildMockFetch(vars) {
 
     if (/\/v1\/responses(?:\?|$)/.test(target)) {
       generationCalls += 1;
-      const text =
-        vars.lang === 'es'
+      const isBusinessResearch =
+        /BUSINESS_RESEARCH|business_research/i.test(rawBody) ||
+        generationCalls === 1;
+
+      const text = isBusinessResearch
+        ? JSON.stringify({
+            research_brief: {
+              summary: 'Synthetic CRM-only research context for local evaluation.',
+              findings: [
+                'Business operates in Miami, FL with no verified website listed in CRM.',
+              ],
+              opportunities: [
+                'Confirm domain ownership and core service-page requirements during discovery.',
+              ],
+              risks: ['External web sources are disabled in deterministic_mock mode.'],
+              questions: ['Do you already own a domain name for your business?'],
+              recommendedNextStage: 'account_manager',
+              confidence: 'medium',
+            },
+            source_ledger: {
+              sources: [],
+              coverage: 'CRM-only synthetic context; no external sources were queried.',
+            },
+          })
+        : vars.lang === 'es'
           ? 'Gracias por escribirnos. Para recomendar una opcion aprobada, ya cuenta con dominio propio?'
           : 'Thanks for reaching out. To recommend an approved option, do you already own your domain?';
+
       return jsonResponse({
-        id: `resp_eval_${generationCalls}`,
+        id: \`resp_eval_\${generationCalls}\`,
         output_text: text,
         output: [
           {
@@ -229,13 +254,13 @@ function buildMockFetch(vars) {
         ],
         usage: {
           input_tokens: 120,
-          output_tokens: 24,
-          total_tokens: 144,
+          output_tokens: 48,
+          total_tokens: 168,
         },
       });
     }
 
-    throw new Error(`Unexpected network URL in deterministic_mock mode: ${target}`);
+    throw new Error(\`Unexpected network URL in deterministic_mock mode: \${target}\`);
   };
 
   fetchImpl.getCounts = () => ({ tokenPreflightCalls, generationCalls });
