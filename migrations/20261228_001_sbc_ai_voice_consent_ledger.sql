@@ -1,5 +1,5 @@
 -- SBC Priority 1: append-only evidence for AI-generated outbound sales voice consent.
--- Apply through the approved migration process; this file is not executed automatically.
+-- Apply through the approved migration process. This file is not executed automatically.
 CREATE TABLE IF NOT EXISTS sbc_ai_voice_consent_ledger (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   tenant_id BIGINT NOT NULL,

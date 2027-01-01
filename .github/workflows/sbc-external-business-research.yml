@@ -1,0 +1,80 @@
+name: SBC External Business Research — Guarded Integration
+on:
+  pull_request:
+    branches: [a-sbc-master, feat/sbc-research-account-manager-handoff]
+    paths:
+      - 'enterprise/sbc-ai-account-manager-*.cjs'
+      - 'enterprise/sbc-ai-crm-context-v1.cjs'
+      - 'enterprise/sbc-ai-external-research-*.cjs'
+      - 'enterprise/sbc-ai-specialist-analysis-runtime-v1.cjs'
+      - 'enterprise/sbc-ai-specialist-orchestrator-v1.cjs'
+      - 'enterprise/sbc-connected-journey.cjs'
+      - 'server.js'
+      - 'sql/sbc-external-research-cache-quota-v1.sql'
+      - 'test/sbc-ai-account-manager-*.test.cjs'
+      - 'test/sbc-ai-external-research-*.test.cjs'
+      - 'test/sbc-connected-journey.test.cjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/sbc-external-business-research.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  guarded-external-research:
+    runs-on: ubuntu-latest
+    env:
+      SBC_EXTERNAL_RESEARCH_MYSQL_TEST: '1'
+      SBC_MYSQL_HOST: 127.0.0.1
+      SBC_MYSQL_PORT: '3306'
+      SBC_MYSQL_USER: root
+      SBC_MYSQL_PASSWORD: root
+      SBC_MYSQL_DATABASE: sbc_test
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: sbc_test
+        ports:
+          - 3306:3306
+
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Wait for MySQL service
+        run: |
+          node <<'NODE'
+          const mysql = require('mysql2/promise');
+          (async () => {
+            for (let attempt = 0; attempt < 60; attempt += 1) {
+              let connection;
+              try {
+                connection = await mysql.createConnection({
+                  host: process.env.SBC_MYSQL_HOST,
+                  port: Number(process.env.SBC_MYSQL_PORT),
+                  user: process.env.SBC_MYSQL_USER,
+                  password: process.env.SBC_MYSQL_PASSWORD,
+                  database: process.env.SBC_MYSQL_DATABASE
+                });
+                await connection.query('SELECT 1');
+                await connection.end();
+                process.exit(0);
+              } catch {
+                if (connection) await connection.end().catch(() => {});
+                await new Promise(resolve => setTimeout(resolve, 1000));
+              }
+            }
+            throw new Error('MySQL service did not become ready');
+          })().catch(error => { console.error(error); process.exit(1); });
+          NODE
+      - name: Run Account Manager and external research integration suite
+        run: npm run test:ai-account-manager-integration
+      - name: Verify real MySQL cache and concurrent quota reservation
+        if: hashFiles('test/sbc-ai-external-research-mysql-acceptance.test.cjs') != ''
+        run: node --test test/sbc-ai-external-research-mysql-acceptance.test.cjs

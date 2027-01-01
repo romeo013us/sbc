@@ -3,6 +3,9 @@ const {createSbcAiAccountManagerService}=require('./sbc-ai-account-manager-servi
 const {createInitialKnowledgeBase}=require('./sbc-ai-knowledge-base-v1.cjs');
 const specialistOrchestrator=require('./sbc-ai-specialist-orchestrator-v1.cjs');
 const solutionFit=require('./sbc-ai-solution-fit-v1.cjs');
+const contextEvidence=require('./sbc-ai-context-evidence-v1.cjs');
+const specialistContext=require('./sbc-ai-account-manager-specialist-context-v1.cjs');
+const specialistReviewBridge=require('./sbc-ai-human-review-bridge-v1.cjs');
 const VERSION='1.0.0';
 function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,fetchImpl=global.fetch}={}){
  if(typeof getRuntimeContext!=='function')throw new TypeError('getRuntimeContext is required');
@@ -23,6 +26,37 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    humanReviewStore:context.humanReviewStore,journeyStore:context.journeyStore,
    crmScopeAuthorizer:context.crmScopeAuthorizer,
    crmContextResolver:context.crmContextResolver
+  });
+ }
+ function createSpecialistWorkflowForRequest(req,context,service){
+  const tenantId=Number(context.tenantId);
+  if(!Number.isSafeInteger(tenantId)||tenantId<1)throw Object.assign(new Error('VERIFIED_TENANT_CONTEXT_REQUIRED'),{code:'VERIFIED_TENANT_CONTEXT_REQUIRED'});
+  if(typeof loadCustomerContext!=='function')throw Object.assign(new Error('CRM_CONTEXT_READER_UNAVAILABLE'),{code:'CRM_CONTEXT_READER_UNAVAILABLE'});
+  const authority=context.contextAuthority||contextEvidence.createContextEvidenceAuthority({secret:env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET});
+  const knowledgeBase=createInitialKnowledgeBase();
+  const resolveCustomerId=async({tenantId:requestedTenant,subjectId}={})=>{
+   if(Number(requestedTenant)!==tenantId||typeof subjectId!=='string'||!subjectId.trim())return null;
+   try{const crm=loadCustomerContext(req,subjectId.trim());return crm&&String(crm.customerId||'')===subjectId.trim()?String(crm.customerId):null;}catch{return null;}
+  };
+  const journeyStore=context.journeyStore?.enabled===true?context.journeyStore:null;
+  const resolveApprovedDraft=specialistReviewBridge.createApprovedSpecialistDraftResolver({
+   reviewStore:context.humanReviewStore,actor:req.user,resolveCustomerId,
+   journeyStore,journeyActor:journeyStore?req.user:null
+  });
+  const resolver=specialistContext.createSbcAiSpecialistContextResolver({
+   contextAuthority:authority,tenantId,actor:req.user,
+   loadCustomerContext:({tenantId:requestedTenant,customerId})=>{
+    if(Number(requestedTenant)!==tenantId)throw new Error('SPECIALIST_CONTEXT_SCOPE_INVALID');
+    return loadCustomerContext(req,customerId);
+   },
+   conversationStore:context.conversationStore,customerNeedEvidenceStore:context.customerNeedEvidenceStore,
+   knowledgeBase,resolveApprovedDraft
+  });
+  return service.createSpecialistWorkflow({
+   actor:req.user,contextAuthority:authority,
+   resolveSignedContext:resolver.resolveSignedContext,resolveApprovedDraft,
+   resolveCustomerId:resolver.resolveCustomerId,resolveCustomerControl:resolver.resolveCustomerControl,
+   verifySavedConversationTurn:resolver.verifySavedConversationTurn
   });
  }
  async function benchmark(req,res){
@@ -250,6 +284,74 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_EXECUTION_FAILED',code});
   }
  }
+ async function specialistWorkflow(req,res){
+  if(req.body?.approveModelExecution!==true)return res.status(403).json({ok:false,error:'EXPLICIT_OWNER_MODEL_APPROVAL_REQUIRED'});
+  if(env.SBC_AI_SPECIALIST_WORKFLOW_ENABLED!=='true')return res.status(503).json({ok:false,error:'AI_SPECIALIST_WORKFLOW_NOT_ENABLED'});
+  const context=getRuntimeContext(req)||{};
+  if(context.readOnly===true||context.writerLeaseReady!==true)return res.status(503).json({ok:false,error:'AI_WRITER_RUNTIME_UNAVAILABLE'});
+  const tenantId=Number(context.tenantId);
+  if(!Number.isSafeInteger(tenantId)||tenantId<1)return res.status(403).json({ok:false,error:'VERIFIED_TENANT_CONTEXT_REQUIRED'});
+  const customerId=typeof req.body?.customerId==='string'?req.body.customerId.trim():'';
+  const stage=typeof req.body?.stage==='string'?req.body.stage.trim():'';
+  const idempotencyKey=typeof req.body?.idempotencyKey==='string'?req.body.idempotencyKey.trim():'';
+  const correlationId=typeof req.body?.correlationId==='string'?req.body.correlationId.trim():'';
+  if(!customerId||customerId.length>100||!idempotencyKey||idempotencyKey.length>150||!correlationId||correlationId.length>120)
+   return res.status(400).json({ok:false,error:'CUSTOMER_CORRELATION_AND_IDEMPOTENCY_REQUIRED'});
+  if(!['business_research','account_manager','needs_discovery','solution_architect'].includes(stage))
+   return res.status(400).json({ok:false,error:'SPECIALIST_WORKFLOW_STAGE_INVALID'});
+  if(typeof loadCustomerContext!=='function')return res.status(503).json({ok:false,error:'CRM_CONTEXT_READER_UNAVAILABLE'});
+  let crm;
+  try{crm=loadCustomerContext(req,customerId);}
+  catch(error){const status=Number.isInteger(error?.status)?error.status:503;return res.status(status).json({ok:false,error:status===404?'CRM_ACCOUNT_NOT_FOUND':status===403?'CRM_ACCESS_DENIED':'CRM_CONTEXT_UNAVAILABLE'});}
+  if(!crm||String(crm.customerId||'')!==customerId)return res.status(404).json({ok:false,error:'VERIFIED_CRM_CUSTOMER_NOT_FOUND'});
+  const service=createServiceForRequest(req);
+  if(!service.enabled)return res.status(503).json({ok:false,error:'AI_ACCOUNT_MANAGER_NOT_READY',reason:service.status.reason});
+  let workflow;
+  try{workflow=createSpecialistWorkflowForRequest(req,context,service);}
+  catch(error){
+   const fallback=typeof error?.message==='string'&&/^[A-Z0-9_]+$/.test(error.message)?error.message:'AI_SPECIALIST_WORKFLOW_NOT_READY';
+   const code=String(error?.code||fallback).slice(0,80);
+   console.error('[SBC_AI_SPECIALIST_WORKFLOW] initialization failed:',code);
+   return res.status(503).json({ok:false,error:'AI_SPECIALIST_WORKFLOW_NOT_READY',code});
+  }
+  const base={tenantId,customerId,subjectId:customerId,actor:req.user,correlationId,idempotencyKey,
+   language:req.body?.preferredLanguage==='es'?'es':'en'};
+  try{
+   let result;
+   if(stage==='business_research')result=await workflow.runBusinessResearch(base);
+   else if(stage==='account_manager'){
+    const message=typeof req.body?.message==='string'?req.body.message.trim():'';
+    const conversationId=typeof req.body?.conversationId==='string'?req.body.conversationId.trim():'';
+    const turnId=typeof req.body?.turnId==='string'?req.body.turnId.trim():String(req.requestId||'').slice(0,128);
+    if(!message||message.length>4000||!conversationId||conversationId.length>120||!turnId||turnId.length>128)
+     return res.status(400).json({ok:false,error:'MESSAGE_CONVERSATION_AND_TURN_REQUIRED'});
+    result=await workflow.runAccountManager({...base,conversationId,conversationInput:{
+     message,channel:'inbound_chat',turnId,preferredLanguage:base.language,crmContext:crm,
+     industryId:['construction','restaurant','barber-salon','cleaning','real-estate'].includes(req.body?.industryId)?req.body.industryId:undefined
+    }});
+   }else if(stage==='needs_discovery'){
+    const conversationId=typeof req.body?.conversationId==='string'?req.body.conversationId.trim():'';
+    const accountManagerTurnId=typeof req.body?.accountManagerTurnId==='string'?req.body.accountManagerTurnId.trim():'';
+    if(!conversationId||conversationId.length>120||!accountManagerTurnId||accountManagerTurnId.length>128)
+     return res.status(400).json({ok:false,error:'SAVED_ACCOUNT_MANAGER_TURN_REQUIRED'});
+    result=await workflow.runNeedsDiscovery({...base,conversationId,accountManagerTurnId});
+   }else{
+    const conversationId=typeof req.body?.conversationId==='string'?req.body.conversationId.trim():'';
+    const approvedDiscoveryReviewId=typeof req.body?.approvedDiscoveryReviewId==='string'?req.body.approvedDiscoveryReviewId.trim():'';
+    if(!conversationId||conversationId.length>120||!approvedDiscoveryReviewId||approvedDiscoveryReviewId.length>32)
+     return res.status(400).json({ok:false,error:'APPROVED_DISCOVERY_REVIEW_AND_CONVERSATION_REQUIRED'});
+    result=await workflow.runSolutionArchitect({...base,conversationId,approvedDiscoveryReviewId});
+   }
+   res.setHeader('Cache-Control','no-store');
+   return res.json({ok:true,...result});
+  }catch(error){
+   const code=String(error?.code||'AI_SPECIALIST_WORKFLOW_FAILED').slice(0,80);
+   console.error('[SBC_AI_SPECIALIST_WORKFLOW] stage failed:',code);
+   const status=['REVIEW_ACCESS_DENIED','SPECIALIST_CONTEXT_SCOPE_INVALID'].includes(code)?403:
+    ['SPECIALIST_CONVERSATION_TURN_UNVERIFIED','SPECIALIST_APPROVED_DISCOVERY_REVIEW_REQUIRED'].includes(code)?409:503;
+   return res.status(status).json({ok:false,error:'AI_SPECIALIST_WORKFLOW_FAILED',code});
+  }
+ }
  async function conversationHistory(req,res){
   if(req.user?.role!=='owner')return res.status(403).json({ok:false,error:'OWNER_REQUIRED'});
   res.setHeader('Cache-Control','no-store');
@@ -287,7 +389,7 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
   if(typeof loadCustomerContext!=='function')return res.status(503).json({ok:false,error:'CRM_CONTEXT_READER_UNAVAILABLE'});
   return shadow(req,res);
  }
- return Object.freeze({status,shadow,conversationTurn,conversationHistory,benchmark,recommendSpecialists,previewSpecialists,confirmCustomerNeeds,listCustomerNeeds,revokeCustomerNeeds,listCustomerInquiries});
+ return Object.freeze({status,shadow,conversationTurn,conversationHistory,benchmark,recommendSpecialists,previewSpecialists,specialistWorkflow,confirmCustomerNeeds,listCustomerNeeds,revokeCustomerNeeds,listCustomerInquiries});
 }
 function registerSbcAiAccountManagerRoutes(app,dependencies){
  if(!app||typeof app.get!=='function'||typeof app.post!=='function')throw new TypeError('Express-compatible app is required');
@@ -297,6 +399,7 @@ function registerSbcAiAccountManagerRoutes(app,dependencies){
  app.post('/api/ai/account-manager/shadow',dependencies.auth,dependencies.ownerOnly,handlers.shadow);
  app.post('/api/ai/account-manager/benchmark',dependencies.auth,dependencies.ownerOnly,handlers.benchmark);
  app.post('/api/ai/account-manager/specialist-recommendation',dependencies.auth,dependencies.ownerOnly,handlers.recommendSpecialists);
+ app.post('/api/ai/account-manager/specialist-workflow',dependencies.auth,dependencies.ownerOnly,handlers.specialistWorkflow);
  app.post('/api/ai/account-manager/confirm-customer-needs',dependencies.auth,dependencies.ownerOnly,handlers.confirmCustomerNeeds);
  app.get('/api/ai/account-manager/customer-needs',dependencies.auth,dependencies.ownerOnly,handlers.listCustomerNeeds);
  app.get('/api/ai/account-manager/customer-inquiries',dependencies.auth,dependencies.ownerOnly,handlers.listCustomerInquiries);

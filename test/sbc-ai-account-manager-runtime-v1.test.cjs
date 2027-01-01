@@ -7,6 +7,16 @@ const assert=require('node:assert/strict');
 process.env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET ||= 'sbc-test-only-context-evidence-secret-32-bytes-minimum';
 const runtime=require('../enterprise/sbc-ai-account-manager-runtime-v1.cjs');
 
+function dependencies(overrides={}) {
+ const calls=[];
+ return {
+  calls,
+  knowledgeBase:{retrieve:()=>({facts:[{id:'price-99',claimKey:'offer.quickstart.price',content:'Business Visibility is $99.',source:'SBC published pricebook',sourceType:'internal',owner:'SBC',verifiedAt:'2026-12-27',confidence:1,version:1}],conflicts:[]})},
+  executeRoutedTask:async input=>{calls.push(input);return {route:{provider:'openai',model:'gpt-6.1-terra'},output:{text:'Thanks for explaining your business. What is your biggest priority right now?'},usage:{inputTokens:100,outputTokens:30}};},
+  ...overrides
+ };
+}
+
 test('creates a bilingual customer turn using customer language and conversation context',()=>{
  const turn=runtime.prepareTurn({message:'Necesito email profesional para mi negocio',conversationId:'c-1',businessName:'Sol Cleaning',preferredLanguage:'es'});
  assert.equal(turn.language,'es');assert.equal(turn.conversationId,'c-1');assert.equal(turn.customerBusiness,'Sol Cleaning');assert.ok(turn.systemPolicy.includes('Spanish'));
@@ -117,6 +127,48 @@ test('rejects research handoff when prospect identity is missing',()=>{
  assert.throws(()=>runtime.prepareResearchHandoff({researchInput:{prospect:{location:'Miami'}}}),/businessName is required/);
 });
 
+test('uses a scoped Business Research draft as unverified Account Manager discovery guidance',async()=>{
+ const deps=dependencies();
+ const result=await runtime.createConversationResponse({
+  message:'I run a roofing company. Can you help me grow?',
+  channel:'inbound_chat',turnId:'am-research-1',tenantId:12,customerId:'customer-12',
+  journeyCorrelationId:'journey-12',
+  specialistResearchDraft:{
+   specialistId:'BUSINESS_RESEARCH',state:'draft_for_human_review',tenantId:12,subjectId:'customer-12',
+   correlationId:'journey-12',sourceRefs:['research:source-1'],
+   output:{research_brief:{summary:'Unverified market observations'},source_ledger:[{source:'public source',claim:'Unverified claim'}]},
+   executionEnabled:false,externalActionsAuthorized:false
+  }
+ },deps);
+ const system=deps.calls[0].request.system;
+ assert.match(system,/UNVERIFIED BUSINESS RESEARCH DRAFT/);
+ assert.match(system,/Do not present draft claims as verified facts/);
+ assert.match(system,/Ask the customer to confirm relevant observations/);
+ assert.equal(result.researchDraftIncluded,true);
+ assert.equal(result.knowledgeEvidenceCount,1);
+ assert.equal(result.deliveryAuthorized,false);
+ assert.equal(result.status,'shadow_only');
+});
+test('rejects a Business Research draft with mismatched tenant, customer, correlation, or execution flags',async()=>{
+ const base={
+  specialistId:'BUSINESS_RESEARCH',state:'draft_for_human_review',tenantId:12,subjectId:'customer-12',
+  correlationId:'journey-12',sourceRefs:['research:source-1'],
+  output:{research_brief:{summary:'draft'},source_ledger:[{source:'source'}]},
+  executionEnabled:false,externalActionsAuthorized:false
+ };
+ for(const patch of [
+  {tenantId:99},{subjectId:'other-customer'},{correlationId:'other-journey'},
+  {executionEnabled:true},{externalActionsAuthorized:true}
+ ]){
+  const deps=dependencies();
+  await assert.rejects(()=>runtime.createConversationResponse({
+   message:'Help me grow my business.',channel:'inbound_chat',turnId:'am-research-invalid',
+   tenantId:12,customerId:'customer-12',journeyCorrelationId:'journey-12',
+   specialistResearchDraft:{...base,...patch}
+  },deps),error=>error.code==='SBC_SPECIALIST_RESEARCH_DRAFT_INVALID');
+  assert.equal(deps.calls.length,0);
+ }
+});
 test('stops on a wrong-party response before any model call',async()=>{
  const turn=runtime.prepareTurn({message:"You have the wrong person. I don't own that business.",channel:'inbound_chat'});
  assert.equal(turn.control,'wrong_party_stop');

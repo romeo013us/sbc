@@ -50,17 +50,18 @@ test('route registration attaches authentication and owner authorization to all 
  const routes=[];const app={get:(...args)=>routes.push(['GET',...args]),post:(...args)=>routes.push(['POST',...args])};
  const auth=()=>{},ownerOnly=()=>{};
  registerSbcAiAccountManagerRoutes(app,{auth,ownerOnly,getRuntimeContext:()=>({})});
- assert.equal(routes.length,11);assert.equal(routes[0][1],'/api/ai/account-manager/status');assert.equal(routes[0][2],auth);assert.equal(routes[0][3],ownerOnly);
+ assert.equal(routes.length,12);assert.equal(routes[0][1],'/api/ai/account-manager/status');assert.equal(routes[0][2],auth);assert.equal(routes[0][3],ownerOnly);
  assert.equal(routes[1][1],'/api/ai/account-manager/shadow');assert.equal(routes[1][2],auth);assert.equal(routes[1][3],ownerOnly);
  assert.equal(routes[2][1],'/api/ai/account-manager/benchmark');assert.equal(routes[2][2],auth);assert.equal(routes[2][3],ownerOnly);
  assert.equal(routes[3][1],'/api/ai/account-manager/specialist-recommendation');assert.equal(routes[3][2],auth);assert.equal(routes[3][3],ownerOnly);
- assert.equal(routes[4][1],'/api/ai/account-manager/confirm-customer-needs');assert.equal(routes[4][2],auth);assert.equal(routes[4][3],ownerOnly);
- assert.equal(routes[5][0],'GET');assert.equal(routes[5][1],'/api/ai/account-manager/customer-needs');assert.equal(routes[5][2],auth);assert.equal(routes[5][3],ownerOnly);
- assert.equal(routes[6][0],'GET');assert.equal(routes[6][1],'/api/ai/account-manager/customer-inquiries');assert.equal(routes[6][2],auth);assert.equal(routes[6][3],ownerOnly);
- assert.equal(routes[7][1],'/api/ai/account-manager/revoke-customer-needs');assert.equal(routes[7][2],auth);assert.equal(routes[7][3],ownerOnly);
- assert.equal(routes[8][0],'POST');assert.equal(routes[8][1],'/api/ai/account-manager/specialist-preview');assert.equal(routes[8][2],auth);assert.equal(routes[8][3],ownerOnly);
- assert.equal(routes[9][0],'POST');assert.equal(routes[9][1],'/api/ai/account-manager/conversation-turn');assert.equal(routes[9][2],auth);assert.equal(routes[9][3],ownerOnly);
- assert.equal(routes[10][0],'GET');assert.equal(routes[10][1],'/api/ai/account-manager/conversation-history');assert.equal(routes[10][2],auth);assert.equal(routes[10][3],ownerOnly);
+ assert.equal(routes[4][1],'/api/ai/account-manager/specialist-workflow');assert.equal(routes[4][2],auth);assert.equal(routes[4][3],ownerOnly);
+ assert.equal(routes[5][1],'/api/ai/account-manager/confirm-customer-needs');assert.equal(routes[5][2],auth);assert.equal(routes[5][3],ownerOnly);
+ assert.equal(routes[6][0],'GET');assert.equal(routes[6][1],'/api/ai/account-manager/customer-needs');assert.equal(routes[6][2],auth);assert.equal(routes[6][3],ownerOnly);
+ assert.equal(routes[7][0],'GET');assert.equal(routes[7][1],'/api/ai/account-manager/customer-inquiries');assert.equal(routes[7][2],auth);assert.equal(routes[7][3],ownerOnly);
+ assert.equal(routes[8][1],'/api/ai/account-manager/revoke-customer-needs');assert.equal(routes[8][2],auth);assert.equal(routes[8][3],ownerOnly);
+ assert.equal(routes[9][0],'POST');assert.equal(routes[9][1],'/api/ai/account-manager/specialist-preview');assert.equal(routes[9][2],auth);assert.equal(routes[9][3],ownerOnly);
+ assert.equal(routes[10][0],'POST');assert.equal(routes[10][1],'/api/ai/account-manager/conversation-turn');assert.equal(routes[10][2],auth);assert.equal(routes[10][3],ownerOnly);
+ assert.equal(routes[11][0],'GET');assert.equal(routes[11][1],'/api/ai/account-manager/conversation-history');assert.equal(routes[11][2],auth);assert.equal(routes[11][3],ownerOnly);
 });
 
 test('shadow route loads CRM context only through the injected server-side reader',async()=>{
@@ -158,6 +159,63 @@ test('specialist recommendation endpoint refuses caller tenant spoofing when aut
  assert.equal(calls,0);
 });
 
+test('specialist workflow endpoint requires explicit owner approval and the separate feature gate',async()=>{
+ let providerCalls=0;
+ const context={readOnly:false,writerLeaseReady:true,tenantId:7,ledger:makeLedger(),humanReviewStore:{enabled:true,getApprovedSpecialistDraft:async()=>null}};
+ const h=createHandlers({getRuntimeContext:()=>context,loadCustomerContext:()=>({customerId:'cust-7'}),env:{
+  OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true'
+ },fetchImpl:async()=>{providerCalls++;throw new Error('provider must not run');}});
+ const approval=makeRes();
+ await h.specialistWorkflow({user:{id:'owner-1',role:'owner'},body:{approveModelExecution:false,customerId:'cust-7',stage:'business_research',correlationId:'journey-7',idempotencyKey:'key-7'}},approval);
+ assert.equal(approval.statusCode,403);
+ const disabled=makeRes();
+ await h.specialistWorkflow({user:{id:'owner-1',role:'owner'},body:{approveModelExecution:true,customerId:'cust-7',stage:'business_research',correlationId:'journey-7',idempotencyKey:'key-7'}},disabled);
+ assert.equal(disabled.statusCode,503);
+ assert.equal(disabled.body.error,'AI_SPECIALIST_WORKFLOW_NOT_ENABLED');
+ assert.equal(providerCalls,0);
+});
+test('specialist workflow refuses to initialize without signed-context authority',async()=>{
+ const context={readOnly:false,writerLeaseReady:true,tenantId:7,ledger:makeLedger(),humanReviewStore:{enabled:true,getApprovedSpecialistDraft:async()=>null}};
+ const h=createHandlers({getRuntimeContext:()=>context,loadCustomerContext:(_req,id)=>({customerId:id,businessName:'Miami Roofing Co'}),
+  env:{OPENAI_API_KEY:'test',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true',SBC_AI_SPECIALIST_WORKFLOW_ENABLED:'true'}});
+ const res=makeRes();
+ await h.specialistWorkflow({user:{id:'owner-1',role:'owner'},tenantId:7,body:{approveModelExecution:true,customerId:'cust-7',stage:'business_research',correlationId:'journey-7',idempotencyKey:'key-7'}},res);
+ assert.equal(res.statusCode,503);
+ assert.equal(res.body.error,'AI_SPECIALIST_WORKFLOW_NOT_READY');
+ assert.equal(res.body.code,'CONTEXT_EVIDENCE_SECRET_REQUIRED');
+});
+test('specialist workflow runs Business Research through signed CRM context and returns a review-only draft',async()=>{
+ let providerCalls=0;
+ const context={readOnly:false,writerLeaseReady:true,tenantId:7,ledger:makeLedger(),
+  humanReviewStore:{enabled:true,async getApprovedSpecialistDraft(){return null;}},
+  conversationStore:{enabled:false}
+ };
+ const h=createHandlers({getRuntimeContext:()=>context,
+  loadCustomerContext:(_req,id)=>({customerId:id,businessName:'Miami Roofing Co',serviceSlug:'website-design',packageId:'starter',intent:'quote',
+   pendingInquiries:1,paidOrders:0,openOrders:0,nextAction:'Review inquiry',contactSuppressed:false,
+   inquiries:[{id:'inq-1',intent:'quote',serviceSlug:'website-design',status:'new',message:'Need more roofing estimates.',contactVerified:true}]}),
+  env:{OPENAI_API_KEY:'test-openai',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true',
+   SBC_AI_SPECIALIST_WORKFLOW_ENABLED:'true',SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET:['sbc-specialist-context','secret','0123456789'].join('-')},
+  fetchImpl:async(url,options={})=>{
+   if(url.endsWith('/input_tokens'))return{ok:true,status:200,json:async()=>({input_tokens:80})};
+   providerCalls++;
+   return{ok:true,status:200,json:async()=>({id:'research-response',output_text:JSON.stringify({
+    research_brief:{summary:'Preliminary CRM-based research draft; customer confirmation required.'},
+    source_ledger:[{source:'SBC CRM account record',claim:'Business profile supplied by CRM.'}]
+   }),usage:{input_tokens:80,output_tokens:70}})};
+  }
+ });
+ const res=makeRes();
+ await h.specialistWorkflow({user:{id:'owner-1',role:'owner'},tenantId:7,body:{
+  approveModelExecution:true,customerId:'cust-7',stage:'business_research',correlationId:'journey-7',idempotencyKey:'research-7'
+ }},res);
+ assert.equal(res.statusCode,200);
+ assert.equal(res.body.status,'research_draft_ready');
+ assert.equal(res.body.researchDraft.specialistId,'BUSINESS_RESEARCH');
+ assert.equal(res.body.executionEnabled,false);
+ assert.equal(res.body.externalActionsAuthorized,false);
+ assert.equal(providerCalls,1);
+});
 test('owner-confirmed need codes are tied to a verified CRM inquiry, never caller-supplied evidence text',async()=>{
  const confirmations=[];
  const store={enabled:true,async confirm(input){confirmations.push(input);return{status:'confirmed',items:[{needCode:'single_page_web_presence',status:'confirmed'}]};}};
