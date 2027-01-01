@@ -11,6 +11,23 @@ function fixture(){
  const service=createService({db,id:p=>p+'_'+(++seq),now:()=>stamp,writerReady:()=>writable,save:async()=>{if(fail)throw Error('synthetic storage failure');return {persisted:true}}});
  return {db,service,fail:()=>{fail=true},readOnly:()=>{writable=false}};
 }
+test('CRM detail projection retains trusted city, state, and industry for external research context',async()=>{
+ const f=fixture();await f.service.intake(1,lead());
+ Object.assign(f.db.customers[0],{city:'Miami',state:'FL',industry:'Roofing'});
+ const detail=f.service.detail(f.db.customers[0].id,owner,1);
+ assert.equal(detail.account.city,'Miami');
+ assert.equal(detail.account.state,'FL');
+ assert.equal(detail.account.industry,'Roofing');
+ assert.equal(detail.account.businessIdentitySource,'crm_business_name');
+});
+
+test('marks contact-name display fallbacks as ineligible for external business research',async()=>{
+ const f=fixture();const request=lead();delete request.businessName;request.contactName='Jane Doe';
+ await f.service.intake(1,request);
+ const detail=f.service.detail(f.db.customers[0].id,owner,1);
+ assert.equal(detail.account.businessName,'Jane Doe');
+ assert.equal(detail.account.businessIdentitySource,'contact_name_fallback');
+});
 test('signed website intake retains service context, returns an opaque receipt, and routes one task to owner',async()=>{
  const {db,service}=fixture();const receipt=await service.intake(1,lead());
  assert.equal(receipt.accepted,true);assert.notEqual(receipt.id,db.customers[0].id);
