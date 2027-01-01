@@ -48,11 +48,12 @@ test('MySQL external research cache is tenant-scoped and provider quota is atomi
   assert.equal(searchReservations.filter(item=>item.allowed).length,2);
   const [searchRows]=await pool.execute(
    "SELECT request_count FROM sbc_external_research_cache_quota WHERE tenant_id=? AND customer_id='' AND provider_key='places_search' AND quota_date=?",
-   [tenantId,now.slice(0,10)]
+   [0,now.slice(0,10)]
   );
   assert.equal(Number(searchRows[0]?.request_count),2);
  }finally{
   await pool.execute('DELETE FROM sbc_external_research_cache_quota WHERE tenant_id=?',[tenantId]).catch(()=>{});
+  await pool.execute('DELETE FROM sbc_external_research_cache_quota WHERE tenant_id=0 AND customer_id=\'\' AND quota_date=?',[now.slice(0,10)]).catch(()=>{});
   await pool.end();
  }
 });
