@@ -90,6 +90,7 @@ test('approved discovery review is revalidated for the exact tenant, subject, ta
  assert.equal(requested.targetSpecialistId,'SOLUTION_ARCHITECT');
  assert.equal(result.approvedDraftReviewId,'456');
 });
+// Regression: a configured resolver must reject a foreign tenant even when the backing fake store returns rows.
 test('saved conversation verifier requires both user and assistant messages for the exact turn',async()=>{
  const f=makeResolver();
  assert.equal(await f.resolver.verifySavedConversationTurn({tenantId:7,customerId:'cust-7',subjectId:'cust-7',conversationId:'conv-7',turnId:'turn-1'}),true);
