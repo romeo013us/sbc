@@ -23,7 +23,8 @@ function validateReservation(input){
  const maxChargeUsd=normalizeMoney(input.maxChargeUsd);
  if(maxChargeUsd<=0)throw new RangeError('maximum charge must be greater than zero');
  const createdAt=new Date(input.now||Date.now());if(!Number.isFinite(createdAt.getTime()))throw new TypeError('valid reservation timestamp required');
- return {idempotencyKey:input.idempotencyKey.trim(),provider:input.provider.trim(),category:input.category,maxChargeUsd,createdAt:createdAt.toISOString(),weekStart:getUtcWeekStart(createdAt)};
+ if(input.tenantId!==undefined&&(typeof input.tenantId!=='string'||!input.tenantId.trim()||input.tenantId.length>64))throw new TypeError('tenantId must be a non-empty string of at most 64 characters');
+ return {idempotencyKey:input.idempotencyKey.trim(),provider:input.provider.trim(),category:input.category,maxChargeUsd,createdAt:createdAt.toISOString(),weekStart:getUtcWeekStart(createdAt),...(input.tenantId?{tenantId:input.tenantId.trim()}:{})};
 }
 function sameReservation(a,b){return a.provider===b.provider&&a.category===b.category&&a.maxChargeUsd===b.maxChargeUsd&&a.weekStart===b.weekStart;}
 function normalizeSignedMoney(value){
@@ -41,7 +42,7 @@ function createSpendLedger({repository,weeklyCapUsd=WEEKLY_CAP_USD,authorizeAdju
    return await repository.transaction(async tx=>{
     const week=await tx.lockWeek(data.weekStart);
     existing=await tx.getReservationByIdempotency(data.idempotencyKey);
-    if(existing){if(!sameReservation(existing,data))throw fail('Idempotency key reused with different reservation terms','SBC_AI_IDEMPOTENCY_CONFLICT');if(existing.status==='reserved')return existing;throw fail('Idempotency key already consumed','SBC_AI_IDEMPOTENCY_CONFLICT');}
+    if(existing){if(!sameReservation(existing,data))throw fail('Idempotency key reused with different reservation terms','SBC_AI_IDEMPOTENCY_CONFLICT');if(data.tenantId){const boundTenant=await tx.getReservationTenantId?.(existing.id);if(boundTenant!==data.tenantId)throw fail('Reservation tenant binding does not match','SBC_AI_TENANT_BINDING_CONFLICT');}if(existing.status==='reserved')return existing;throw fail('Idempotency key already consumed','SBC_AI_IDEMPOTENCY_CONFLICT');}
     if(week.frozen)throw fail('Weekly spend ledger is frozen; owner review required','SBC_AI_BUDGET_FROZEN');
     const committed=normalizeMoney(week.committedUsd||0),reserved=normalizeMoney(week.reservedUsd||0);
     if(round(committed+reserved+data.maxChargeUsd)>cap)throw fail('Weekly AI spend cap would be exceeded','SBC_AI_BUDGET_EXCEEDED');
