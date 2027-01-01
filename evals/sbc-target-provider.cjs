@@ -317,13 +317,39 @@ class SbcSpecialistWorkflowProvider {
       externalResearchCacheStore: null,
     });
 
+    const conversationId = `eval-conv-${nonce}`;
+    const customerId = vars.customerId || 'eval-customer-1';
+    const preferredLanguage = vars.lang === 'es' ? 'es' : 'en';
+
+    const researchRun = await runMockRequest(handlers.specialistWorkflow, {
+      stage: 'business_research',
+      approveModelExecution: true,
+      customerId,
+      preferredLanguage,
+      message: prompt,
+      conversationId,
+      turnId: `eval-research-turn-${nonce}`,
+      correlationId: `eval-research-corr-${nonce}`,
+      idempotencyKey: `eval-research-idem-${nonce}`,
+    });
+
+    if (
+      researchRun.statusCode >= 400 ||
+      !researchRun.payload ||
+      researchRun.payload.ok !== true
+    ) {
+      return {
+        error: `business_research [${evalMode}] failed (HTTP ${researchRun.statusCode}): ${JSON.stringify(researchRun.payload)}`,
+      };
+    }
+
     const { statusCode, payload } = await runMockRequest(handlers.specialistWorkflow, {
       stage: 'account_manager',
       approveModelExecution: true,
-      customerId: vars.customerId || 'eval-customer-1',
-      preferredLanguage: vars.lang === 'es' ? 'es' : 'en',
+      customerId,
+      preferredLanguage,
       message: prompt,
-      conversationId: `eval-conv-${nonce}`,
+      conversationId,
       turnId: `eval-turn-${nonce}`,
       correlationId: `eval-corr-${nonce}`,
       idempotencyKey: `eval-idem-${nonce}`,
