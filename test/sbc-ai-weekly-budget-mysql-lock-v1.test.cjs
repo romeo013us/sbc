@@ -110,7 +110,19 @@ test('all 30 specialist IDs share one InnoDB FOR UPDATE $100/week ledger ceiling
 
     const fulfilled = settled.filter((item) => item.status === 'fulfilled');
     const rejected = settled.filter((item) => item.status === 'rejected');
-    assert.equal(fulfilled.length, 25);
+    const rejectionSummary = rejected.map((item) => ({
+      code: item.reason?.code || null,
+      errno: item.reason?.errno || null,
+      sqlState: item.reason?.sqlState || null,
+      message: item.reason?.message || String(item.reason),
+      stack: item.reason?.stack || null,
+    }));
+
+    assert.equal(
+      fulfilled.length,
+      25,
+      `Expected 25 fulfilled reservations, got ${fulfilled.length}. Rejections: ${JSON.stringify(rejectionSummary.slice(0, 3), null, 2)}`
+    );
     assert.equal(rejected.length, 5);
     for (const item of rejected) assert.equal(item.reason?.code, 'SBC_AI_BUDGET_EXCEEDED');
 
