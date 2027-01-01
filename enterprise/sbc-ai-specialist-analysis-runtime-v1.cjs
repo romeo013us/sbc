@@ -205,6 +205,8 @@ function createSpecialistAnalysisRuntime(config={}){
    providers:config.providers,
    idempotencyKey:'sbc-specialist:'+crypto.createHash('sha256').update([scope.tenantId,scope.subjectId,agent.id,idempotencyKey].join('|')).digest('hex'),
    now:input.now,
+   spendTelemetry:config.spendTelemetry,
+   telemetryContext:{operationName:'account_manager_conversation',agentId:agent.id,agentName:agent.name,agentVersion:agent.version,conversationId:null},
    request:{system,messages:[{role:'user',content:'SPECIALIST_ID: '+agent.id+'\nCORRELATION_ID: '+correlationId+'\nVERIFIED_CONTEXT_JSON:\n'+contextJson+'\nUNVERIFIED_APPROVED_DRAFT_JSON:\n'+JSON.stringify(approvedDraft||{})+'\nVERIFIED_KNOWLEDGE_JSON:\n'+JSON.stringify({facts:knowledgeEvidence,conflicts:knowledgeConflicts,unavailableDomains:unavailableKnowledgeDomains})+'\nPLAYBOOK_GUIDANCE_JSON:\n'+JSON.stringify(industryPlaybookGuidance)}]}
   };
   const generated=await executeRoutedTask(request);

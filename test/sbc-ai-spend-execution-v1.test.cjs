@@ -42,3 +42,26 @@ test('fails closed without ledger, provider adapter, or idempotency key',async()
  const incompleteLedger={reserve:async()=>({id:'r'}),commitUsage:async()=>({}),release:async()=>({})};
  await assert.rejects(()=>executeWithSpendLedger({ledger:incompleteLedger,provider:{execute:async()=>({})},idempotencyKey:'x',providerName:'openai',category:'model',maxChargeUsd:1}),/freezeReservation/);
 });
+
+test('records leaf provider token usage and committed settlement through narrow telemetry hooks',async()=>{
+ const ledger=fakeLedger(),events=[];
+ const telemetry={recordSettlement:async event=>events.push({type:'settlement',event}),recordLeafProviderUsage:async event=>events.push({type:'usage',event})};
+ const result=await executeWithSpendLedger({ledger,providerName:'openai:gpt-6.1-terra',category:'model',maxChargeUsd:1,idempotencyKey:'telemetry-1',
+  provider:{execute:async()=>({output:{answer:'ok'},actualCostUsd:0.2,providerEventId:'evt-telemetry',usage:{inputTokens:17,outputTokens:9}})},
+  telemetry,telemetryContext:{operationName:'account_manager_conversation',agentId:'FIRST_CONTACT',agentName:'First Contact',agentVersion:'1.0.0',conversationId:'conv-17'}});
+ assert.equal(result.output.answer,'ok');
+ assert.deepEqual(events.map(item=>item.type),['usage','settlement']);
+ assert.deepEqual(events[0].event,{operationName:'account_manager_conversation',agentId:'FIRST_CONTACT',agentName:'First Contact',agentVersion:'1.0.0',conversationId:'conv-17',inputTokens:17,outputTokens:9});
+ assert.deepEqual(events[1].event,{reservationId:'r-1',ledgerState:'committed',conversationId:'conv-17',agentId:'FIRST_CONTACT'});
+});
+test('records released and frozen settlement states only after the ledger transition succeeds',async()=>{
+ const released=[],frozen=[];
+ const telemetry={recordSettlement:async event=>released.push(event)};
+ await assert.rejects(()=>executeWithSpendLedger({ledger:fakeLedger(),providerName:'search',category:'search',maxChargeUsd:1,idempotencyKey:'released-1',
+  provider:{execute:async()=>{throw Object.assign(Error('not charged'),{definitelyNotCharged:true});}},telemetry}));
+ assert.equal(released[0].ledgerState,'released');
+ const telemetryFrozen={recordSettlement:async event=>frozen.push(event)};
+ await assert.rejects(()=>executeWithSpendLedger({ledger:fakeLedger(),providerName:'search',category:'search',maxChargeUsd:1,idempotencyKey:'frozen-1',
+  provider:{execute:async()=>{throw Error('ambiguous');}},telemetry:telemetryFrozen}));
+ assert.equal(frozen[0].ledgerState,'frozen');
+});

@@ -41,7 +41,7 @@ function createSbcAiAccountManagerService(config={}){
   enabled:config.specialistRecommendationsEnabled===true,
   providerExecutionEnabled:config.providerExecutionEnabled===true,
   spendLedgerSchemaVerified:config.spendLedgerSchemaVerified===true,
-  ledger,knowledgeBase,reviewStore:config.humanReviewStore,journeyStore:config.journeyStore,ownerExecutionGate,
+  ledger,spendTelemetry:config.spendTelemetry,knowledgeBase,reviewStore:config.humanReviewStore,journeyStore:config.journeyStore,ownerExecutionGate,
   authorizeScope:config.crmScopeAuthorizer,resolveCustomerContext:config.crmContextResolver,providers,preferredModel:config.specialistPreferredModel||(providers.openai.enabled?'gpt-6.1-terra':'claude-sonnet-5-6'),
   env,fetchImpl,maxOutputTokens
  });
@@ -58,7 +58,7 @@ function createSbcAiAccountManagerService(config={}){
  });
  async function respond(input){
   if(!enabled)return Object.freeze({status:'blocked',control:'ai_service_disabled',reason:status.reason,deliveryAuthorized:false,response:null});
-  const executeRoutedTask=task=>router.executeRoutedTask({...task,preferredModel:selectedRoute.model});
+  const executeRoutedTask=task=>router.executeRoutedTask({...task,preferredModel:selectedRoute.model,spendTelemetry:config.spendTelemetry,telemetryContext:{operationName:'account_manager_conversation',agentId:null,agentName:null,agentVersion:null,conversationId:input.conversationScope?.conversationId||null}});
   let effectiveInput=input;
   let memoryState='not_configured';
   const scope=input.conversationScope;
@@ -98,7 +98,7 @@ function createSbcAiAccountManagerService(config={}){
   const analysisRuntime=specialistAnalysis.createSpecialistAnalysisRuntime({
    contextAuthority:dependencies.contextAuthority,knowledgeBase,model,ledger,providers,
    executionGate:ownerExecutionGate,resolveApprovedDraft:dependencies.resolveApprovedDraft,
-   maxOutputTokens
+   spendTelemetry:config.spendTelemetry,maxOutputTokens
   });
   const analysisRunner=specialistOrchestrator.createSpecialistPlanAnalysisRunner({
    analysisRuntime,resolveSignedContext:dependencies.resolveSignedContext,

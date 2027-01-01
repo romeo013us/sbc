@@ -41,7 +41,7 @@ function normalizeSubmission(input={}){
  if(expiresAt&&!Number.isFinite(expiresAt.getTime()))throw fail('REVIEW_EXPIRY_INVALID','Review expiry must be a valid timestamp');
  return {idempotencyKey,taskType,sourceRef,title,recommendation,rationale,risk,missingInformation,evidence,proposedPlan,expiresAt:expiresAt?expiresAt.toISOString():null};
 }
-function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,authorize,journeyStore}={}){
+function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,authorize,journeyStore,reviewTelemetry}={}){
  const active=enabled===true&&schemaVerified===true&&pool&&typeof pool.getConnection==='function'&&typeof authorize==='function';
  async function access(input,action){
   if(!active)throw fail('REVIEW_STORE_DISABLED','Human Review Center storage is disabled');
@@ -128,7 +128,7 @@ function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,au
   if(!/^\d+$/.test(reviewId))throw fail('REVIEW_ID_INVALID','A valid review ID is required');
   const note=clean(input.note,2000);
   if(decision!=='approved'&&!note)throw fail('REVIEW_NOTE_REQUIRED','A reason is required for rejection or an information request');
-  return transaction(async db=>{
+  const result=await transaction(async db=>{
    const [rows]=await db.execute('SELECT id,status,task_type AS taskType,source_ref AS sourceRef,proposed_plan AS proposedPlan,CASE WHEN expires_at IS NOT NULL AND expires_at<=CURRENT_TIMESTAMP(3) THEN 1 ELSE 0 END AS isExpired FROM sbc_ai_human_reviews WHERE id=? AND tenant_id=? AND customer_id=? FOR UPDATE',[reviewId,scope.tenantId,scope.customerId]);
    const review=rows?.[0];if(!review)throw fail('REVIEW_NOT_FOUND','Review item was not found in this tenant and customer scope');
    if(review.status!=='pending')throw fail('REVIEW_NOT_PENDING','Only pending review items can receive a decision');
@@ -156,6 +156,12 @@ function createSbcAiHumanReviewStore({pool,enabled=false,schemaVerified=false,au
    }
    return Object.freeze({reviewId,status:decision,decisionRecorded:true,actionExecuted:false,requiresSeparateAuthorization:true});
   });
+  if(result?.decisionRecorded===true&&typeof reviewTelemetry==='function'){
+   const decisionEvent={approved:'review_approved',rejected:'review_rejected',needs_information:'review_needs_information'}[decision];
+   try{await reviewTelemetry(decisionEvent);}
+   catch(error){console.warn('[SBC_AI_FLAT_TELEMETRY] committed Human Review decision record failed:',String(error?.code||error?.message||error));}
+  }
+  return result;
  }
  return Object.freeze({enabled:Boolean(active),submit,list,listTenant,getApprovedSpecialistDraft,decide});
 }

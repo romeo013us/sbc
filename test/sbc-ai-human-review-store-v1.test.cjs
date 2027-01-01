@@ -104,3 +104,34 @@ test('specialist decision rolls back when its journey audit cannot be persisted'
  assert.equal(statements.includes('COMMIT'),false);
  assert.equal(statements.at(-1),'ROLLBACK');
 });
+
+test('emits the Human Review decision event strictly after transaction commit',async()=>{
+ const statements=[],events=[];
+ const db={beginTransaction:async()=>statements.push('BEGIN'),commit:async()=>statements.push('COMMIT'),rollback:async()=>statements.push('ROLLBACK'),release:()=>{},
+  async execute(sql){statements.push(sql);if(sql.startsWith('SELECT id,status'))return[[{id:81,status:'pending',taskType:'first_conversation',sourceRef:'lead-81',isExpired:0}]];return[{affectedRows:1}];}};
+ const store=createSbcAiHumanReviewStore({pool:{getConnection:async()=>db},enabled:true,schemaVerified:true,authorize:async()=>true,
+  reviewTelemetry:async event=>{assert.equal(statements.at(-1),'COMMIT');events.push(event);}});
+ const result=await store.decide({...base,reviewId:'81',decision:'needs_information',note:'Need current website URL'});
+ assert.equal(result.decisionRecorded,true);
+ assert.deepEqual(events,['review_needs_information']);
+});
+test('does not emit Human Review telemetry when the decision transaction rolls back',async()=>{
+ const statements=[],events=[];
+ const db={beginTransaction:async()=>statements.push('BEGIN'),commit:async()=>statements.push('COMMIT'),rollback:async()=>statements.push('ROLLBACK'),release:()=>{},
+  async execute(sql){statements.push(sql);if(sql.startsWith('SELECT id,status'))return[[{id:82,status:'pending',taskType:'first_conversation',sourceRef:'lead-82',isExpired:0,proposedPlan:JSON.stringify({specialistHandoff:{sourceSpecialistId:'FIRST_CONTACT',targetSpecialistId:'NEEDS_DISCOVERY',correlationId:'journey-82',sourceRefs:['crm:82'],missingTargetInputs:[]}})}]];return[{affectedRows:1}];}};
+ const journeyStore={enabled:true,appendInTransaction:async()=>{throw Object.assign(Error('audit failed'),{code:'DB_WRITE_FAILED'});}};
+ const store=createSbcAiHumanReviewStore({pool:{getConnection:async()=>db},journeyStore,enabled:true,schemaVerified:true,authorize:async()=>true,reviewTelemetry:async event=>events.push(event)});
+ await assert.rejects(()=>store.decide({...base,reviewId:'82',decision:'approved'}),{code:'DB_WRITE_FAILED'});
+ assert.deepEqual(events,[]);
+ assert.equal(statements.at(-1),'ROLLBACK');
+});
+test('telemetry sink failure cannot fail or alter a committed Human Review decision',async()=>{
+ const statements=[];
+ const db={beginTransaction:async()=>statements.push('BEGIN'),commit:async()=>statements.push('COMMIT'),rollback:async()=>statements.push('ROLLBACK'),release:()=>{},
+  async execute(sql){statements.push(sql);if(sql.startsWith('SELECT id,status'))return[[{id:83,status:'pending',taskType:'first_conversation',sourceRef:'lead-83',isExpired:0}]];return[{affectedRows:1}];}};
+ const store=createSbcAiHumanReviewStore({pool:{getConnection:async()=>db},enabled:true,schemaVerified:true,authorize:async()=>true,reviewTelemetry:async()=>{throw Error('sink unavailable');}});
+ const result=await store.decide({...base,reviewId:'83',decision:'rejected',note:'Insufficient evidence'});
+ assert.equal(result.status,'rejected');
+ assert.equal(result.decisionRecorded,true);
+ assert.equal(statements.at(-1),'COMMIT');
+});
