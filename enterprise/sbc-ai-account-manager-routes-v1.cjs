@@ -48,7 +48,8 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
   });
   const cacheStore=context.externalResearchCacheStore||externalResearchCacheStore||
    (context.externalResearchCachePool?externalResearchMysql.createMysqlExternalResearchStore(context.externalResearchCachePool):null);
-  const externalResearchAdapter=externalResearch.createSbcAiExternalResearchAdapter({fetchImpl,env,cacheStore});\n  const resolver=specialistContext.createSbcAiSpecialistContextResolver({
+  const externalResearchAdapter=externalResearch.createSbcAiExternalResearchAdapter({fetchImpl,env,cacheStore});
+  const resolver=specialistContext.createSbcAiSpecialistContextResolver({
    contextAuthority:authority,tenantId,actor:req.user,
    loadCustomerContext:({tenantId:requestedTenant,customerId})=>{
     if(Number(requestedTenant)!==tenantId)throw new Error('SPECIALIST_CONTEXT_SCOPE_INVALID');
