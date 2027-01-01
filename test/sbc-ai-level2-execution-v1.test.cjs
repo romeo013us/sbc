@@ -143,7 +143,7 @@ test('Level 2 preflight precedes supervisor and creates a canonical approval', a
     payload,
     preflightToken,
     supervisorReservationId: 'supervisor-reservation-1',
-    supervisorApprovalToken: 'opaque-supervisor-token',
+    supervisorApprovalToken: 'test-token',
     runtimeTtlMs: 900000,
     now: '2027-01-01T12:00:00.000Z',
   });
