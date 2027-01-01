@@ -249,8 +249,47 @@ test('MySQL 8: composite tenant/approval foreign key rejects a cross-tenant refe
     const createdA = await createApproved(repo, payloadA, approvalA);
     const createdB = await createApproved(repo, payloadB, approvalB);
 
-    // Use a valid, distinct approval that belongs to tenantB, then reference
-    // it from tenantA. This avoids uq_l2_exec_approval masking the composite FK.
+    // Create a tenantB parent approval with no execution row. This ensures
+    // uq_l2_exec_approval and the execution PRIMARY KEY cannot mask the
+    // composite (tenant_id, approval_id) foreign-key violation.
+    const unusedTenantBApprovalId = `app_b_unused_${crypto.randomBytes(4).toString('hex')}`;
+    const crossTenantPayload = buildPayload(tenantB, crossTenantExec);
+
+    await pool.execute(
+      `INSERT INTO level2_action_approvals (
+        approval_id, tenant_id, execution_id, order_intent_sha256,
+        customer_id, crm_record_id, action_type, external_destination,
+        package_id, catalog_version, approval_policy_version,
+        amount_cents, discount_cents, currency, payload_sha256,
+        supervisor_verdict, supervisor_reservation_id, runtime_ttl_ms, expires_at_utc
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'APPROVED', ?, 900000,
+        DATE_ADD(UTC_TIMESTAMP(3), INTERVAL 15 MINUTE))`,
+      [
+        unusedTenantBApprovalId,
+        tenantB,
+        crossTenantExec,
+        computeOrderIntentDigest(crossTenantPayload),
+        crossTenantPayload.customer_id,
+        crossTenantPayload.crm_record_id,
+        crossTenantPayload.action_type,
+        crossTenantPayload.external_destination,
+        crossTenantPayload.package_id,
+        crossTenantPayload.catalog_version,
+        crossTenantPayload.approval_policy_version,
+        crossTenantPayload.amount_cents,
+        crossTenantPayload.discount_cents,
+        crossTenantPayload.currency,
+        computeApprovalDigest(crossTenantPayload),
+        `res_${crossTenantExec}`,
+      ],
+    );
+
+    const [parentExecutions] = await pool.execute(
+      'SELECT COUNT(*) AS execution_count FROM level2_action_executions WHERE approval_id = ?',
+      [unusedTenantBApprovalId],
+    );
+    assert.equal(Number(parentExecutions[0].execution_count), 0);
+
     await assert.rejects(
       () => pool.execute(
         'INSERT INTO level2_action_executions ' +
@@ -260,13 +299,13 @@ test('MySQL 8: composite tenant/approval foreign key rejects a cross-tenant refe
         [
           crossTenantExec,
           tenantA,
-          approvalB,
+          unusedTenantBApprovalId,
           computeOrderIntentDigest(buildPayload(tenantA, crossTenantExec)),
           computeApprovalDigest(buildPayload(tenantA, crossTenantExec)),
           computeExternalIdempotencyKey(tenantA, crossTenantExec),
         ],
       ),
-      { code: 'ER_NO_REFERENCED_ROW_2' },
+      (err) => err.code === 'ER_NO_REFERENCED_ROW_2',
     );
 
     assert.equal(createdA.tenantId, tenantA);
