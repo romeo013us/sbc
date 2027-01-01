@@ -1,7 +1,7 @@
 'use strict';
 const crypto=require('node:crypto');
 const VERSION='1.0.0';
-const PROVIDERS=new Set(['places','exa','firecrawl']);
+const PROVIDERS=new Set(['places_search','places_details','exa','firecrawl']);
 function fail(code,message){return Object.assign(new Error(message||code),{code});}
 function scope(input){
  const tenantId=Number(input?.tenantId),customerId=typeof input?.customerId==='string'?input.customerId.trim():'';
