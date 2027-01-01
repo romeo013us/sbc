@@ -31,7 +31,7 @@ test('collects Places identity, two Exa searches and at most three same-origin F
  assert.equal(packet.publicWebUnverified.every(item=>/^[a-f0-9]{64}$/.test(item.contentHash)),true);
  assert.equal(f.calls.filter(c=>c.url.includes('api.exa.ai/search')).length,2);
  assert.equal(f.calls.filter(c=>c.url.includes('api.firecrawl.dev/v1/scrape')).length,3);
- const cached=await f.adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami, FL',category:'roofing'});
+ const cached=await f.adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami',state:'FL',category:'roofing'});
  assert.equal(cached.cacheStatus,'hit');assert.equal(f.calls.length,7);
 });
 test('blocks private, loopback and non-HTTPS Places website URLs before Firecrawl while retaining other sources',async()=>{
