@@ -166,12 +166,6 @@ test('runtime applies one specialist override without changing a neighboring spe
       return { output: { text: responseFor(agent) } };
     },
   });
-  const overrides = {
-    PROPOSAL_BUILDER: {
-      promptVersion: '1.1.0-margin-review',
-      systemInstructions: 'Use approved vendor costs for every margin calculation.',
-    },
-  };
   for (const specialistId of ['PROPOSAL_BUILDER', 'CLOSING']) {
     const agent = registry.getAgent(specialistId);
     await runtime.execute({
