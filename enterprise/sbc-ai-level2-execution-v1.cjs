@@ -75,7 +75,87 @@ function createMysqlLevel2ExecutionRepository({
     if (!allowedActionTypes.includes(payload.action_type)) {
       throw fail('SBC_L2_ACTION_NOT_AUTHORIZED');
     }
+    const preconditions = await resolveLevel2Preconditions(Object.freeze({ ...payload }));
+    if (!preconditions || preconditions.verifiedContact !== true ||
+        preconditions.packageActive !== true ||
+        preconditions.externalDestinationAllowed !== true ||
+        preconditions.packageId !== payload.package_id ||
+        preconditions.catalogVersion !== payload.catalog_version ||
+        preconditions.currency !== payload.currency ||
+        !Number.isSafeInteger(preconditions.priceFloorCents) ||
+        preconditions.priceFloorCents < 0 ||
+        (payload.amount_cents - payload.discount_cents) < preconditions.priceFloorCents) {
+      throw fail('SBC_L2_DETERMINISTIC_PRECONDITION_FAILED');
+    }
+    return preconditions;
+  }
 
+  async function preflightLevel2Action(payload) {
+    await assertDeterministicPreconditions(payload);
+    const token = Object.freeze(Object.create(null));
+    preflightTokens.set(token, {
+      payloadSha256: computeApprovalDigest(payload),
+      expiresAtMs: Date.now() + 60000,
+    });
+    return token;
+  }
+
+  async function transaction(work) {
+    const connection = await pool.getConnection();
+    let open = false;
+    try {
+      await connection.execute("SET time_zone = '+00:00'");
+      await connection.beginTransaction();
+      open = true;
+      const tx = {
+        async queryOne(sql, params) {
+          const rows = unwrap(await connection.execute(sql, params || []));
+          return Array.isArray(rows) ? (rows[0] || null) : null;
+        },
+        async execute(sql, params) {
+          return unwrap(await connection.execute(sql, params || []));
+        },
+      };
+      const result = await work(tx);
+      await connection.commit();
+      open = false;
+      return result;
+    } catch (error) {
+      if (open) {
+        try { await connection.rollback(); } catch (_) {}
+      }
+      if (error && (error.code === 'ER_DUP_ENTRY' || error.errno === 1062)) {
+        const message = String(error.message || '');
+        if (message.includes('uq_l2_exec_active_intent')) {
+          throw fail('SBC_ORDER_INTENT_ALREADY_ACTIVE');
+        }
+        throw fail('SBC_L2_DUPLICATE_RECORD');
+      }
+      throw error;
+    } finally {
+      try { connection.release(); } catch (_) {}
+    }
+  }
+
+  async function createApprovedExecution(input) {
+    if (!input || typeof input !== 'object') throw new TypeError('SBC_L2_APPROVAL_INPUT_REQUIRED');
+    const payload = input.payload;
+    validatePayload(payload);
+    const preflight = input.preflightToken && preflightTokens.get(input.preflightToken);
+    if (!preflight || preflight.expiresAtMs <= Date.now() ||
+        preflight.payloadSha256 !== computeApprovalDigest(payload)) {
+      throw fail('SBC_L2_DETERMINISTIC_PREFLIGHT_REQUIRED');
+    }
+    preflightTokens.delete(input.preflightToken);
+
+    requireString(input.approvalId, 'SBC_L2_APPROVAL_ID_REQUIRED');
+    if (input.executionId !== payload.execution_id) {
+      throw fail('SBC_L2_EXECUTION_ID_MISMATCH');
+    }
+    requireString(input.supervisorReservationId, 'SBC_L2_SUPERVISOR_RESERVATION_REQUIRED');
+    if (!Number.isSafeInteger(input.runtimeTtlMs) || input.runtimeTtlMs < 1 || input.runtimeTtlMs > 900000) {
+      throw new TypeError('SBC_L2_RUNTIME_TTL_INVALID');
+    }
 
     const supervisor = await verifySupervisorApproval({
       payload: Object.freeze({ ...payload }),
@@ -114,9 +194,9 @@ function createMysqlLevel2ExecutionRepository({
         ],
       );
       await tx.execute(
-        "INSERT INTO level2_action_executions " +
-        "(execution_id,tenant_id,approval_id,order_intent_sha256,payload_sha256," +
-        "external_idempotency_key,state,created_at_utc,updated_at_utc) " +
+        'INSERT INTO level2_action_executions ' +
+        '(execution_id,tenant_id,approval_id,order_intent_sha256,payload_sha256,' +
+        'external_idempotency_key,state,created_at_utc,updated_at_utc) ' +
         "VALUES (?,?,?,?,?,?,'APPROVED',?,?)",
         [
           payload.execution_id, payload.tenant_id, input.approvalId,
@@ -228,9 +308,7 @@ function createMysqlLevel2ExecutionRepository({
     const params = input.outcome === 'SUCCEEDED'
       ? [input.externalRef || null]
       : [String(input.errorCode || 'SQUARE_CONFIRMED_NOT_CREATED').slice(0, 64)];
-    if (input.outcome === 'SUCCEEDED') {
-      requireString(input.externalRef, 'SBC_L2_EXTERNAL_REF_REQUIRED');
-    }
+    if (input.outcome === 'SUCCEEDED') requireString(input.externalRef, 'SBC_L2_EXTERNAL_REF_REQUIRED');
     return transition(input, ['UNKNOWN'], input.outcome,
       input.outcome === 'SUCCEEDED'
         ? ',external_ref=?,reconciliation_required=0,last_error_code=NULL'
@@ -238,16 +316,14 @@ function createMysqlLevel2ExecutionRepository({
       params);
   }
   async function getExecution({ tenantId, executionId }) {
-    const row = await (async () => {
-      const rows = unwrap(await pool.execute(
-        'SELECT execution_id,tenant_id,approval_id,order_intent_sha256,payload_sha256,' +
-        'external_idempotency_key,state,external_ref,reconciliation_required,last_error_code,' +
-        'created_at_utc,updated_at_utc FROM level2_action_executions ' +
-        'WHERE tenant_id=? AND execution_id=? LIMIT 1',
-        [tenantId, executionId],
-      ));
-      return Array.isArray(rows) ? (rows[0] || null) : null;
-    })();
+    const rows = unwrap(await pool.execute(
+      'SELECT execution_id,tenant_id,approval_id,order_intent_sha256,payload_sha256,' +
+      'external_idempotency_key,state,external_ref,reconciliation_required,last_error_code,' +
+      'created_at_utc,updated_at_utc FROM level2_action_executions ' +
+      'WHERE tenant_id=? AND execution_id=? LIMIT 1',
+      [tenantId, executionId],
+    ));
+    const row = Array.isArray(rows) ? (rows[0] || null) : null;
     return row ? Object.freeze(row) : null;
   }
 
