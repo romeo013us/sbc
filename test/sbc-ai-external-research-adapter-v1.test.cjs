@@ -72,6 +72,21 @@ test('rejects an exact business-name match at the wrong city or state',async()=>
  await assert.rejects(()=>adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami',state:'FL'}),error=>error.code==='RESEARCH_PLACES_MATCH_NOT_CONFIRMED');
  assert.equal(detailsCalls,0);
 });
+test('fails closed when multiple same-name Places locations remain in the CRM city and state',async()=>{
+ let detailsCalls=0;
+ const fetchImpl=async(url)=>{
+  if(String(url).includes('places:searchText'))return response({places:[
+   {id:'places/one',displayName:{text:'Miami Roofing Co'},formattedAddress:'123 Main St, Miami, FL 33101, USA'},
+   {id:'places/two',displayName:{text:'Miami Roofing Co'},formattedAddress:'900 Biscayne Blvd, Miami, FL 33132, USA'}
+  ]});
+  if(String(url).includes('/places/')){detailsCalls++;return response({id:'places/one'});}
+  throw new Error('unexpected provider call');
+ };
+ const cacheStore={async getCache(){return null;},async putCache(){},async reserveQuota(){return{allowed:true};}};
+ const adapter=createSbcAiExternalResearchAdapter({fetchImpl,cacheStore,env:{GOOGLE_PLACES_API_KEY:'p',EXA_API_KEY:'e'}});
+ await assert.rejects(()=>adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami',state:'FL'}),error=>error.code==='RESEARCH_PLACES_MATCH_NOT_CONFIRMED');
+ assert.equal(detailsCalls,0);
+});
 test('does not use a caller-supplied website URL and caps provider response text',async()=>{
  const f=fixture();
  const packet=await f.adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami',state:'FL',websiteUrl:'https://attacker.example/'});
