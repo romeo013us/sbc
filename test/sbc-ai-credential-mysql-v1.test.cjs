@@ -59,9 +59,7 @@ test('MySQL credential store persists ciphertext, reads status on every access, 
 });
 
 test('MySQL credential store rejects an invalid pool and invalid status', async () => {
-  assert.throws(() => createMysqlCredentialStore({ pool: {} }), {
-    code: undefined,
-  });
+  assert.throws(() => createMysqlCredentialStore({ pool: {} }), /SBC_CREDENTIAL_MYSQL_POOL_REQUIRED/);
   const store = createMysqlCredentialStore({
     pool: { execute: async () => [{ affectedRows: 0 }, []] },
   });
