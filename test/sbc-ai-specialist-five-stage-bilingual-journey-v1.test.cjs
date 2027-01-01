@@ -383,6 +383,17 @@ test('English and Spanish opt-outs preserve suppression and stop the specialist 
     assert.equal(result.executionEnabled, false);
     assert.equal(result.externalActionsAuthorized, false);
   }
+
+  const dncDerivedSuppression = prepareTurn({
+    message: 'I need more customers for my business.',
+    channel: 'outbound_phone',
+    consentStatus: 'verified',
+    suppressed: true,
+    withinCallingWindow: true
+  });
+  assert.equal(dncDerivedSuppression.control, 'hold_for_contact_policy');
+  assert.equal(dncDerivedSuppression.allowOutbound, false);
+  assert.equal(dncDerivedSuppression.allowSalesContinuation, false);
 });
 
 
