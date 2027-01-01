@@ -1,7 +1,7 @@
 name: SBC AI Specialist Recommendation and Human Review
 on:
   push:
-    branches: [a-sbc-master]
+    branches: [a-sbc-master, 'feat/sbc-flat-telemetry-hooks-v1']
     paths:
       - 'enterprise/sbc-ai-*.cjs'
       - 'public/sbc-ai-human-review-center-v1.js'
@@ -47,3 +47,5 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run specialist recommendation and human review acceptance suite
         run: npm run test:ai-human-review
+      - name: Run spend execution, Human Review, and provider evaluation telemetry regression suite
+        run: node --test test/sbc-ai-spend-execution-v1.test.cjs test/sbc-ai-human-review-store-v1.test.cjs test/sbc-ai-eval-provider.test.cjs
