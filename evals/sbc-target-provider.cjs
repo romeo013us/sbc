@@ -295,6 +295,7 @@ class SbcSpecialistWorkflowProvider {
     };
     if (evalMode === 'deterministic_mock') {
       env.OPENAI_API_KEY = 'sk-local-mock-preflight-only';
+      env.SBC_AI_CONTEXT_EVIDENCE_HMAC_SECRET = crypto.randomBytes(32).toString('hex');
     }
 
     const handlers = createHandlers({
