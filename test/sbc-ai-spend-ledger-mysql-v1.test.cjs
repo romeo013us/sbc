@@ -43,3 +43,24 @@ test('supports owner-approved append-only adjustment persistence and category to
  assert.ok(state.calls.some(x=>x.sql.includes('committed_usd=committed_usd+?')));
  assert.ok(state.calls.some(x=>x.sql.includes('sbc_ai_spend_adjustments WHERE week_start=?')));
 });
+
+test('normalizes every persisted timestamp to UTC MySQL DATETIME values',async()=>{
+ const {pool,state}=poolFixture(),repo=createMysqlSpendLedgerRepository(pool);
+ const iso='2031-04-14T01:00:00.000Z',expected='2031-04-14 01:00:00.000';
+ await repo.transaction(async tx=>{
+  await tx.insertReservation({id:'reservation-1',idempotencyKey:'reserve-1',provider:'openai',category:'model',weekStart:'2031-04-14',maxChargeUsd:4,status:'reserved',createdAt:iso});
+  await tx.insertAdjustment({id:'adjustment-1',idempotencyKey:'adjust-1',provider:'openai',category:'model',weekStart:'2031-04-14',amountUsd:-1,reason:'credit',sourceReference:'invoice-1',actorId:'owner-1',approvalId:'approval-1',createdAt:iso,status:'recorded'});
+  await tx.insertUsageEvent({id:'event-1',idempotencyKey:'event-1',provider:'openai',category:'model',weekStart:'2031-04-14',reservationId:'reservation-1',providerEventId:'provider-event-1',actualCostUsd:1,occurredAt:iso,status:'committed'});
+  await tx.updateReservation('reservation-1',{status:'committed',actualCostUsd:1,providerEventId:'provider-event-1',releaseReason:null,completedAt:iso});
+ });
+ const timestampCalls=state.calls.filter(x=>x.sql.includes('INSERT INTO sbc_ai_spend_reservations')||x.sql.includes('INSERT INTO sbc_ai_spend_adjustments')||x.sql.includes('INSERT INTO sbc_ai_spend_events')||x.sql.includes('UPDATE sbc_ai_spend_reservations SET'));
+ assert.equal(timestampCalls.length,4);
+ assert.deepEqual(timestampCalls.map(x=>x.args[x.sql.includes('INSERT INTO sbc_ai_spend_reservations')?7:x.sql.includes('INSERT INTO sbc_ai_spend_adjustments')?10:x.sql.includes('INSERT INTO sbc_ai_spend_events')?8:4]),[expected,expected,expected,expected]);
+});
+test('preserves null completion timestamps and rejects invalid persisted timestamps',async()=>{
+ const {pool,state}=poolFixture(),repo=createMysqlSpendLedgerRepository(pool);
+ await repo.transaction(async tx=>{await tx.updateReservation('reservation-1',{status:'released',completedAt:null});});
+ const update=state.calls.find(x=>x.sql.includes('UPDATE sbc_ai_spend_reservations SET'));
+ assert.equal(update.args[4],null);
+ await assert.rejects(()=>repo.transaction(async tx=>{await tx.insertUsageEvent({id:'event-2',idempotencyKey:'event-2',provider:'openai',category:'model',weekStart:'2031-04-14',reservationId:'reservation-1',providerEventId:'provider-event-2',actualCostUsd:1,occurredAt:'not-a-date',status:'committed'});}),/valid UTC datetime required/);
+});
