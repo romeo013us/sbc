@@ -1,0 +1,33 @@
+name: SBC Five-Specialist Bilingual Journey
+
+on:
+  pull_request:
+    paths:
+      - 'enterprise/sbc-ai-account-manager-runtime-v1.cjs'
+      - 'enterprise/sbc-ai-specialist-*-v1.cjs'
+      - 'enterprise/sbc-website-checkout-offers.cjs'
+      - 'test/sbc-ai-specialist-five-stage-bilingual-journey-v1.test.cjs'
+      - '.github/workflows/sbc-five-specialist-bilingual-journey.yml'
+  push:
+    branches:
+      - 'test/sbc-five-specialist-en-es-journey-v1'
+    paths:
+      - 'enterprise/sbc-ai-account-manager-runtime-v1.cjs'
+      - 'enterprise/sbc-ai-specialist-*-v1.cjs'
+      - 'enterprise/sbc-website-checkout-offers.cjs'
+      - 'test/sbc-ai-specialist-five-stage-bilingual-journey-v1.test.cjs'
+      - '.github/workflows/sbc-five-specialist-bilingual-journey.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  bilingual-specialist-journey:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run five-specialist English/Spanish journey tests
+        run: node --test test/sbc-ai-specialist-five-stage-bilingual-journey-v1.test.cjs
