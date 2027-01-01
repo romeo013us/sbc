@@ -36,19 +36,26 @@ function createMysqlCredentialStore({ pool } = {}) {
     return row || null;
   }
 
-  async function verifySpendReservation({ reservation_id, idempotency_key }) {
+  async function verifySpendReservation({
+    reservation_id, idempotency_key, provider_name, category,
+  }) {
+    const providerFilter = provider_name ? ' AND provider=?' : '';
+    const categoryFilter = category ? ' AND category=?' : '';
+    const filters = [];
+    if (provider_name) filters.push(provider_name);
+    if (category) filters.push(category);
     if (reservation_id) {
       return queryOne(
-        "SELECT reservation_id,idempotency_key,status FROM sbc_ai_spend_reservations " +
-        "WHERE reservation_id=? AND status='reserved' LIMIT 1",
-        [reservation_id],
+        "SELECT reservation_id,idempotency_key,status,provider,category FROM sbc_ai_spend_reservations " +
+        "WHERE reservation_id=? AND status='reserved'" + providerFilter + categoryFilter + ' LIMIT 1',
+        [reservation_id, ...filters],
       );
     }
     if (idempotency_key) {
       return queryOne(
-        "SELECT reservation_id,idempotency_key,status FROM sbc_ai_spend_reservations " +
-        "WHERE idempotency_key=? AND status='reserved' LIMIT 1",
-        [idempotency_key],
+        "SELECT reservation_id,idempotency_key,status,provider,category FROM sbc_ai_spend_reservations " +
+        "WHERE idempotency_key=? AND status='reserved'" + providerFilter + categoryFilter + ' LIMIT 1',
+        [idempotency_key, ...filters],
       );
     }
     return null;
