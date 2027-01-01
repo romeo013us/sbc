@@ -6,9 +6,12 @@ const solutionFit=require('./sbc-ai-solution-fit-v1.cjs');
 const contextEvidence=require('./sbc-ai-context-evidence-v1.cjs');
 const specialistContext=require('./sbc-ai-account-manager-specialist-context-v1.cjs');
 const specialistReviewBridge=require('./sbc-ai-human-review-bridge-v1.cjs');
+const externalResearch=require('./sbc-ai-external-research-adapter-v1.cjs');
+const externalResearchMysql=require('./sbc-ai-external-research-mysql-store-v1.cjs');
 const VERSION='1.0.0';
-function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,fetchImpl=global.fetch}={}){
+function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,fetchImpl=global.fetch,externalResearchCacheStore}={}){
  if(typeof getRuntimeContext!=='function')throw new TypeError('getRuntimeContext is required');
+ const externalResearchAdapter=externalResearch.createSbcAiExternalResearchAdapter({fetchImpl,env});
  function createServiceForRequest(req){
   const context=getRuntimeContext(req)||{};
   const executionEnabled=env.SBC_AI_PROVIDER_EXECUTION_ENABLED==='true';
@@ -43,14 +46,17 @@ function createHandlers({getRuntimeContext,loadCustomerContext,env=process.env,f
    reviewStore:context.humanReviewStore,actor:req.user,resolveCustomerId,
    journeyStore,journeyActor:journeyStore?req.user:null
   });
-  const resolver=specialistContext.createSbcAiSpecialistContextResolver({
+  const cacheStore=context.externalResearchCacheStore||externalResearchCacheStore||
+   (context.externalResearchCachePool?externalResearchMysql.createMysqlExternalResearchStore(context.externalResearchCachePool):null);
+  const externalResearchAdapter=externalResearch.createSbcAiExternalResearchAdapter({fetchImpl,env,cacheStore});\n  const resolver=specialistContext.createSbcAiSpecialistContextResolver({
    contextAuthority:authority,tenantId,actor:req.user,
    loadCustomerContext:({tenantId:requestedTenant,customerId})=>{
     if(Number(requestedTenant)!==tenantId)throw new Error('SPECIALIST_CONTEXT_SCOPE_INVALID');
     return loadCustomerContext(req,customerId);
    },
    conversationStore:context.conversationStore,customerNeedEvidenceStore:context.customerNeedEvidenceStore,
-   knowledgeBase,resolveApprovedDraft
+   knowledgeBase,resolveApprovedDraft,
+   externalResearchAdapter
   });
   return service.createSpecialistWorkflow({
    actor:req.user,contextAuthority:authority,
