@@ -185,13 +185,14 @@ test('specialist workflow refuses to initialize without signed-context authority
  assert.equal(res.body.code,'CONTEXT_EVIDENCE_SECRET_REQUIRED');
 });
 test('specialist workflow runs Business Research through signed CRM context and returns a review-only draft',async()=>{
- let providerCalls=0;
+ let providerCalls=0,cacheReads=0;
  const context={readOnly:false,writerLeaseReady:true,tenantId:7,ledger:makeLedger(),
+  externalResearchCachePool:{async execute(sql){if(sql.includes('SELECT packet_json'))cacheReads++;return [[],[]];}},
   humanReviewStore:{enabled:true,async getApprovedSpecialistDraft(){return null;}},
   conversationStore:{enabled:false}
  };
  const h=createHandlers({getRuntimeContext:()=>context,
-  loadCustomerContext:(_req,id)=>({customerId:id,businessName:'Miami Roofing Co',serviceSlug:'website-design',packageId:'starter',intent:'quote',
+  loadCustomerContext:(_req,id)=>({customerId:id,businessName:'Miami Roofing Co',city:'Miami',state:'FL',industry:'roofing',serviceSlug:'website-design',packageId:'starter',intent:'quote',
    pendingInquiries:1,paidOrders:0,openOrders:0,nextAction:'Review inquiry',contactSuppressed:false,
    inquiries:[{id:'inq-1',intent:'quote',serviceSlug:'website-design',status:'new',message:'Need more roofing estimates.',contactVerified:true}]}),
   env:{OPENAI_API_KEY:'test-openai',SBC_AI_PROVIDER_EXECUTION_ENABLED:'true',SBC_AI_SPEND_LEDGER_SCHEMA_VERIFIED:'true',
@@ -214,7 +215,7 @@ test('specialist workflow runs Business Research through signed CRM context and 
  assert.equal(res.body.researchDraft.specialistId,'BUSINESS_RESEARCH');
  assert.equal(res.body.executionEnabled,false);
  assert.equal(res.body.externalActionsAuthorized,false);
- assert.equal(providerCalls,1);
+ assert.equal(providerCalls,1);assert.equal(cacheReads,1);
 });
 test('owner-confirmed need codes are tied to a verified CRM inquiry, never caller-supplied evidence text',async()=>{
  const confirmations=[];
