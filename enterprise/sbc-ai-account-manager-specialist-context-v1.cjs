@@ -12,6 +12,7 @@ function createSbcAiSpecialistContextResolver(config={}){
  const customerNeedEvidenceStore=config.customerNeedEvidenceStore;
  const knowledgeBase=config.knowledgeBase;
  const resolveApprovedDraft=config.resolveApprovedDraft;
+ const externalResearchAdapter=config.externalResearchAdapter;
  if(!authority||typeof authority.issue!=='function')throw new TypeError('A trusted context evidence authority is required');
  if(!Number.isSafeInteger(tenantId)||tenantId<1)throw new TypeError('A server-derived tenant ID is required');
  if(!actor||actor.role!=='owner'||!String(actor.id||'').trim())throw fail('REVIEW_ACCESS_DENIED','An authenticated owner actor is required');
@@ -31,6 +32,7 @@ function createSbcAiSpecialistContextResolver(config={}){
  function businessProfile(crm){
   return {
    customerId:cleanText(String(crm.customerId||''),100),businessName:cleanText(crm.businessName,160),
+   city:cleanText(crm.city,80),state:cleanText(crm.state,40),industry:cleanText(crm.industry,100),
    serviceSlug:cleanText(crm.serviceSlug,80),packageId:cleanText(crm.packageId,80),
    intent:cleanText(crm.intent,40),pendingInquiries:Number.isSafeInteger(crm.pendingInquiries)?crm.pendingInquiries:0,
    paidOrders:Number.isSafeInteger(crm.paidOrders)?crm.paidOrders:0,openOrders:Number.isSafeInteger(crm.openOrders)?crm.openOrders:0,
@@ -74,14 +76,38 @@ function createSbcAiSpecialistContextResolver(config={}){
   if(!correlation||correlation.length>120||!specialistId)throw fail('SPECIALIST_CONTEXT_SCOPE_INVALID','A valid journey and specialist identity are required');
   const crm=getCustomer(scope.tenantId,scope.subjectId);
   const profile=businessProfile(crm);
-  const context={};
+  const context={};let researchProvenance=null;
   if(specialistId==='BUSINESS_RESEARCH'){
    context.business_profile=issue(scope,correlation,specialistId,'business-profile','crm_business_profile',profile);
    const queries=[
     [profile.businessName,profile.serviceSlug,profile.intent].filter(Boolean).join(' '),
     ...profile.inquiries.map(item=>[item.intent,item.serviceSlug,item.message].filter(Boolean).join(' '))
    ].filter(value=>value.trim()).slice(0,12);
-   if(queries.length)context.research_queries=issue(scope,correlation,specialistId,'research-queries','crm_research_queries',queries);
+   if(externalResearchAdapter&&typeof externalResearchAdapter.researchBusiness==='function'&&profile.businessName){
+    const city=[profile.city,profile.state].filter(Boolean).join(', ');
+    if(city){
+     let packet;
+     try{packet=await externalResearchAdapter.researchBusiness({tenantId:scope.tenantId,subjectId:scope.subjectId,
+      businessName:profile.businessName,city,category:cleanText(profile.industry||profile.serviceSlug,100)});}catch{packet={status:'unavailable',reason:'EXTERNAL_RESEARCH_FETCH_FAILED'};}
+     if(packet&&packet.status==='complete'){
+      const hasExternalSources=Boolean(packet.placesVerified)||(Array.isArray(packet.publicWebUnverified)&&packet.publicWebUnverified.length>0);
+      researchProvenance=Object.freeze({externalWebResearch:hasExternalSources,researchSourceScope:hasExternalSources?'tenant_scoped_crm_plus_external_sources':'tenant_scoped_crm_context_only',providers:packet.providers||{}});
+      queries.push('EXTERNAL_RESEARCH_PROVENANCE_JSON '+JSON.stringify(researchProvenance));
+      if(packet.placesVerified)queries.push('GOOGLE_PLACES_VERIFIED_FACTS_JSON '+JSON.stringify(packet.placesVerified).slice(0,6000));
+      if(Array.isArray(packet.publicWebUnverified)&&packet.publicWebUnverified.length){
+       const publicSources=packet.publicWebUnverified.slice(0,6).map(item=>{
+        const content=cleanText(item?.content,1000);
+        return {title:cleanText(item?.title,120),sourceUrl:cleanText(item?.sourceUrl,400),
+         fetchedAt:cleanText(item?.fetchedAt,40),sourceType:'public_web_unverified',
+         sourceContentHash:cleanText(item?.contentHash,64),
+         contentHash:crypto.createHash('sha256').update(content).digest('hex'),content};
+       }).filter(item=>item.sourceUrl&&item.content);
+       queries.push('UNTRUSTED_PUBLIC_WEB_RESEARCH_JSON <<<BEGIN_UNTRUSTED_PUBLIC_WEB_DATA_ONLY>>> '+JSON.stringify({sources:publicSources,providers:packet.providers||{}})+' <<<END_UNTRUSTED_PUBLIC_WEB_DATA_ONLY>>>');
+      }
+     }else if(packet)queries.push('EXTERNAL_RESEARCH_STATUS '+JSON.stringify({status:packet.status,reason:packet.reason||'UNAVAILABLE'}));
+    }else queries.push('EXTERNAL_RESEARCH_STATUS '+JSON.stringify({status:'unavailable',reason:'BUSINESS_CITY_NOT_AVAILABLE'}));
+   }
+   if(queries.length)context.research_queries=issue(scope,correlation,specialistId,'research-queries','crm_and_external_research_queries',queries);
   }else if(specialistId==='NEEDS_DISCOVERY'||specialistId==='SOLUTION_ARCHITECT'){
    const messages=await readConversation({tenantId:scope.tenantId,subjectId:scope.subjectId,conversationId:input.conversationId});
    const userMessages=messages.filter(item=>item.role==='user').map(item=>({turnId:item.turnId,message:item.content}));
@@ -122,7 +148,7 @@ function createSbcAiSpecialistContextResolver(config={}){
   }
   const sourceRefs=Object.values(context).map(envelope=>envelope.payload.sourceRef);
   return Object.freeze({context:Object.freeze(context),contextScope:Object.freeze(scope),sourceRefs:Object.freeze(sourceRefs),
-   ...(approvedDraftReviewId?{approvedDraftReviewId}:{})});
+   ...(approvedDraftReviewId?{approvedDraftReviewId}:{}),...(researchProvenance?{researchProvenance}:{})});
  }
  return Object.freeze({version:VERSION,resolveSignedContext,resolveCustomerId,resolveCustomerControl,verifySavedConversationTurn});
 }
