@@ -19,6 +19,15 @@ function hash(value){return crypto.createHash('sha256').update(value).digest('he
 function normalizeBusinessName(value){
  return text(value,160).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu,' ').trim().replace(/\s+/g,' ');
 }
+function normalizeLocation(value){
+ return text(value,120).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu,' ').trim().replace(/\s+/g,' ');
+}
+function addressMatchesLocation(address,city,state){
+ const addressKey=' '+normalizeLocation(address)+' ';
+ const cityKey=normalizeLocation(city),stateKey=normalizeLocation(state);
+ if(!cityKey||!addressKey.trim())return false;
+ return addressKey.includes(' '+cityKey+' ')&&(!stateKey||addressKey.includes(' '+stateKey+' '));
+}
 function isPrivateAddress(address){
  const version=net.isIP(address);
  if(version===4){
@@ -78,13 +87,14 @@ function createSbcAiExternalResearchAdapter({fetchImpl=global.fetch,env=process.
   if(!result||result.allowed!==true)throw fail('RESEARCH_PROVIDER_DAILY_QUOTA_EXCEEDED',provider+' daily quota has been reached');
  }
  async function researchBusiness(input={}){
-  const tenantId=Number(input.tenantId),subjectId=text(input.subjectId,100),businessName=text(input.businessName,160),city=text(input.city,100),category=text(input.category,100);
+  const tenantId=Number(input.tenantId),subjectId=text(input.subjectId,100),businessName=text(input.businessName,160),city=text(input.city,100),state=text(input.state,60),category=text(input.category,100);
+  const locationText=[city,state].filter(Boolean).join(', ');
   if(!Number.isSafeInteger(tenantId)||tenantId<1||!subjectId||!businessName||!city)throw fail('RESEARCH_SCOPE_AND_BUSINESS_REQUIRED');
   const normalizedName=normalizeBusinessName(businessName);
   if(!normalizedName)throw fail('RESEARCH_BUSINESS_NAME_INVALID');
   if(!cacheStore||typeof cacheStore.getCache!=='function'||typeof cacheStore.putCache!=='function'||typeof cacheStore.reserveQuota!=='function')
    return Object.freeze({schema:'SBC_EXTERNAL_RESEARCH_PACKET_V1',status:'unavailable',reason:'SBC_EXTERNAL_RESEARCH_DURABLE_STORE_REQUIRED',tenantId,subjectId,fetchedAt:now(),placesVerified:null,publicWebUnverified:[]});
-  const cacheKey=hash([tenantId,subjectId,normalizedName,city.normalize('NFKC').toLowerCase(),category.normalize('NFKC').toLowerCase()].join('|'));
+  const cacheKey=hash([tenantId,subjectId,normalizedName,city.normalize('NFKC').toLowerCase(),state.normalize('NFKC').toLowerCase(),category.normalize('NFKC').toLowerCase()].join('|'));
   const cached=await cacheStore.getCache({tenantId,customerId:subjectId,inputHash:cacheKey,now:now()});
   if(cached){
    if(cached.schema!=='SBC_EXTERNAL_RESEARCH_PACKET_V1'||cached.status!=='complete'||Number(cached.tenantId)!==tenantId||String(cached.subjectId)!==subjectId)
@@ -94,14 +104,16 @@ function createSbcAiExternalResearchAdapter({fetchImpl=global.fetch,env=process.
   const placesKey=text(env.GOOGLE_PLACES_API_KEY,300),exaKey=text(env.EXA_API_KEY,300),firecrawlKey=text(env.FIRECRAWL_API_KEY,300);
   if(!placesKey||!exaKey)return Object.freeze({schema:'SBC_EXTERNAL_RESEARCH_PACKET_V1',status:'unavailable',reason:'EXTERNAL_RESEARCH_PROVIDER_NOT_CONFIGURED',tenantId,subjectId,fetchedAt:now(),placesVerified:null,publicWebUnverified:[]});
   const searchAt=now();await reserve(tenantId,'places_search',searchAt);
-  const search=await request('https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':placesKey,'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress'},body:JSON.stringify({textQuery:[businessName,city].join(' ').slice(0,300),maxResultCount:5})});
+  const search=await request('https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':placesKey,'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress'},body:JSON.stringify({textQuery:[businessName,locationText].join(' ').slice(0,300),maxResultCount:5})});
   const place=Array.isArray(search?.places)?search.places.find(item=>{
-   const candidate=normalizeBusinessName(item?.displayName?.text);return candidate&&candidate===normalizedName;
+   const candidate=normalizeBusinessName(item?.displayName?.text);
+   return candidate&&candidate===normalizedName&&addressMatchesLocation(item?.formattedAddress,city,state);
   }):null;
   const placeId=text(place?.id,180);
   if(!placeId||!/^places\/[A-Za-z0-9_-]+$/.test(placeId))throw fail('RESEARCH_PLACES_MATCH_NOT_CONFIRMED');
   await reserve(tenantId,'places_details',now());
   const details=await request('https://places.googleapis.com/v1/'+placeId+'?languageCode=en',{method:'GET',headers:{'X-Goog-Api-Key':placesKey,'X-Goog-FieldMask':'id,displayName,formattedAddress,businessStatus,websiteUri,nationalPhoneNumber,rating,userRatingCount,regularOpeningHours'}});
+  if(!addressMatchesLocation(details?.formattedAddress,city,state))throw fail('RESEARCH_PLACES_LOCATION_NOT_CONFIRMED');
   let website=null,websiteDnsStatus='not_listed',websiteDnsAddresses=[];
   if(details?.websiteUri){
    try{website=safeWebsiteUrl(details.websiteUri);websiteDnsAddresses=await resolvePublicWebsite(website,dnsLookup);websiteDnsStatus='verified_public';}
@@ -109,7 +121,7 @@ function createSbcAiExternalResearchAdapter({fetchImpl=global.fetch,env=process.
   }
   const fetchedAt=now();
   const placesVerified=Object.freeze({
-   placeId,businessName:text(details?.displayName?.text,160)||businessName,
+   placeId,businessName:text(details?.displayName?.text,160)||businessName,city,state,
    formattedAddress:text(details?.formattedAddress,240),businessStatus:text(details?.businessStatus,40),
    websiteUri:website?website.toString():'',nationalPhoneNumber:text(details?.nationalPhoneNumber,40),
    rating:Number.isFinite(details?.rating)?Math.max(0,Math.min(5,details.rating)):null,
