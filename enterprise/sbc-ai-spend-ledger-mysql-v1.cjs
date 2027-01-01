@@ -12,7 +12,10 @@ function createMysqlSpendLedgerRepository(pool){
    await conn.beginTransaction();began=true;
    const tx={
     async lockWeek(weekStart){
-     await conn.execute('INSERT IGNORE INTO sbc_ai_spend_weeks (week_start, committed_usd, reserved_usd, frozen) VALUES (?, 0, 0, 0)',[weekStart]);
+     await conn.execute(
+      'INSERT INTO sbc_ai_spend_weeks (week_start, committed_usd, reserved_usd, frozen) VALUES (?, 0, 0, 0) ON DUPLICATE KEY UPDATE week_start = week_start',
+      [weekStart],
+     );
      const row=await queryOne(conn,'SELECT DATE_FORMAT(week_start, \'%Y-%m-%d\') AS weekStart, committed_usd AS committedUsd, reserved_usd AS reservedUsd, frozen FROM sbc_ai_spend_weeks WHERE week_start = ? FOR UPDATE',[weekStart]);
      if(!row)throw makeRepositoryError('SBC_AI_LEDGER_ROW_MISSING','Weekly ledger row could not be locked');
      return {...row,frozen:Boolean(row.frozen),committedUsd:Number(row.committedUsd),reservedUsd:Number(row.reservedUsd)};
