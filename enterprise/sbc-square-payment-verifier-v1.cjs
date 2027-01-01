@@ -81,7 +81,7 @@ function parseEvent(rawBuf) {
   const status = typeof source.status === 'string' ? source.status : '';
   const eventCreatedAt = toMysqlUtcDatetime(event.created_at);
 
-  if (!orderId || orderId.length > 128 || !paymentId || paymentId.length > 128 ||
+  if ((!orderId && kind !== 'REFUND') || orderId.length > 128 || !paymentId || paymentId.length > 128 ||
       !Number.isSafeInteger(amountCents) || amountCents < 0 ||
       !/^[A-Z]{3}$/.test(currency) || !status || status.length > 32) {
     throw codedError('SBC_SQUARE_EVENT_REJECTED');
@@ -141,14 +141,30 @@ function createTransactionalSquareVerifier({
       await connection.beginTransaction();
       transactionOpen = true;
 
-      const [orders] = await connection.execute(
-        `SELECT tenant_id, square_order_id, merchant_id, expected_amount_cents,
-                currency, payment_state
-           FROM square_orders
-          WHERE merchant_id = ? AND square_order_id = ?
-          FOR UPDATE`,
-        [expectedMerchantId, event.orderId],
-      );
+      let orders;
+      if (event.kind === 'REFUND' && !event.orderId) {
+        const [mappedOrders] = await connection.execute(
+          `SELECT o.tenant_id, o.square_order_id, o.merchant_id, o.expected_amount_cents,
+                  o.currency, o.payment_state
+             FROM square_payment_records p
+             JOIN square_orders o
+               ON o.tenant_id = p.tenant_id AND o.square_order_id = p.square_order_id
+            WHERE p.square_payment_id = ? AND o.merchant_id = ?
+            FOR UPDATE`,
+          [event.paymentId, expectedMerchantId],
+        );
+        orders = mappedOrders;
+      } else {
+        const [foundOrders] = await connection.execute(
+          `SELECT tenant_id, square_order_id, merchant_id, expected_amount_cents,
+                  currency, payment_state
+             FROM square_orders
+            WHERE merchant_id = ? AND square_order_id = ?
+            FOR UPDATE`,
+          [expectedMerchantId, event.orderId],
+        );
+        orders = foundOrders;
+      }
       if (!Array.isArray(orders) || orders.length !== 1) {
         throw codedError('SBC_SQUARE_ORDER_NOT_FOUND');
       }
@@ -208,6 +224,12 @@ function createTransactionalSquareVerifier({
           `UPDATE square_orders
               SET payment_state = 'REFUND_REVIEW'
             WHERE tenant_id = ? AND square_order_id = ?`,
+          [order.tenant_id, order.square_order_id],
+        );
+        await connection.execute(
+          `UPDATE square_fulfillment_outbox
+              SET status = 'HELD'
+            WHERE tenant_id = ? AND square_order_id = ? AND status = 'PENDING'`,
           [order.tenant_id, order.square_order_id],
         );
         await connection.commit();
@@ -296,6 +318,14 @@ function createTransactionalSquareVerifier({
         'UPDATE square_orders SET payment_state = ? WHERE tenant_id = ? AND square_order_id = ?',
         [state, order.tenant_id, order.square_order_id],
       );
+      if (state !== 'PAID') {
+        await connection.execute(
+          `UPDATE square_fulfillment_outbox
+              SET status = 'HELD'
+            WHERE tenant_id = ? AND square_order_id = ? AND status = 'PENDING'`,
+          [order.tenant_id, order.square_order_id],
+        );
+      }
       await connection.commit();
       transactionOpen = false;
 
