@@ -86,6 +86,17 @@ test('normalizes accented business names without collapsing them to an empty ide
  assert.equal(normalizeBusinessName('München Électrique'),'münchen électrique');
  assert.notEqual(normalizeBusinessName('München Électrique'),'');
 });
+test('preserves meaningful Unicode combining marks in business identity keys',()=>{
+ const {normalizeBusinessName}=require('../enterprise/sbc-ai-external-research-adapter-v1.cjs');
+ assert.notEqual(normalizeBusinessName('कि'),normalizeBusinessName('कु'));
+ assert.equal(normalizeBusinessName('München Électrique'),'münchen électrique');
+});
+test('rejects special-use IPv6 ranges while permitting global-unicast IPv6',()=>{
+ const {isPrivateAddress}=require('../enterprise/sbc-ai-external-research-adapter-v1.cjs');
+ for(const address of ['2002:0808:0808::1','fec0::1','2001:0000::1','2001:0002::1','3fff::1','fc00::1','fe80::1','::1'])
+  assert.equal(isPrivateAddress(address),true,address);
+ assert.equal(isPrivateAddress('2606:4700:4700::1111'),false);
+});
 test('rejects DNS answers containing private or link-local addresses before Firecrawl',async()=>{
  const calls=[];
  const fetchImpl=async(url)=>{calls.push(String(url));if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Miami Roofing Co'}}]});if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',websiteUri:'https://miamiroofing.example/'});if(String(url).includes('api.exa.ai/search'))return response({results:[]});throw new Error('Firecrawl must be blocked');};
