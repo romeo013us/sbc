@@ -60,7 +60,6 @@ test('MySQL cancellation leases are exclusive across workers and recover after e
   assert.equal(allClaims.length,2,'both eligible sessions must be claimable after lock contention settles');
   assert.equal(new Set(allClaims.map(item=>item.id)).size,2);
   const claimedAFirst=claimedA[0]||claimedB[0]||retry[0];
-  const claimedASecond=claimedB[0]||claimedA[0]||retry[1];
   const [noSid]=await pool.query('SELECT status,lease_token FROM sbc_ai_voice_call_sessions WHERE id=? AND tenant_id=?',[ids[2],tenantId]);
   assert.equal(noSid[0].status,'CANCEL_REQUESTED');
   assert.equal(noSid[0].lease_token,null,'a pending call without provider SID is not claimable');
