@@ -51,9 +51,10 @@ function createMysqlExternalResearchStore(pool){
   // Provider credentials are application-wide, so quota rows use reserved tenant_id=0 across all SBC tenants.
   const inputHash=crypto.createHash('sha256').update('provider-quota:'+provider).digest('hex');
   const connection=typeof pool.getConnection==='function'?await pool.getConnection():pool;
+  if(typeof connection.beginTransaction!=='function'){connection.release?.();throw fail('SBC_EXTERNAL_RESEARCH_TRANSACTION_CONNECTION_REQUIRED');}
   let transactionStarted=false;
   try{
-   if(typeof connection.beginTransaction==='function'){await connection.beginTransaction();transactionStarted=true;}
+   await connection.beginTransaction();transactionStarted=true;
    await connection.execute(
     "INSERT IGNORE INTO sbc_external_research_cache_quota (tenant_id,customer_id,input_hash,provider_key,quota_date,request_count) VALUES (0,'',?,?,?,0)",
     [inputHash,provider,quotaDate]
