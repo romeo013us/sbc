@@ -97,7 +97,7 @@ function createSbcAiSpecialistContextResolver(config={}){
       queries.push('EXTERNAL_RESEARCH_PROVENANCE_JSON '+JSON.stringify(researchProvenance));
       if(hasPlacesFacts)queries.push('GOOGLE_PLACES_VERIFIED_FACTS_JSON '+JSON.stringify(packet.placesVerified).slice(0,6000));
       if(Array.isArray(packet.publicWebUnverified)&&packet.publicWebUnverified.length){
-       const publicSources=packet.publicWebUnverified.slice(0,6).map(item=>{
+       const publicSources=packet.publicWebUnverified.filter(item=>item?.sourceType==='public_web_unverified').slice(0,6).map(item=>{
         const content=cleanText(item?.content,1000);
         return {title:cleanText(item?.title,120),sourceUrl:cleanText(item?.sourceUrl,400),
          fetchedAt:cleanText(item?.fetchedAt,40),sourceType:'public_web_unverified',
