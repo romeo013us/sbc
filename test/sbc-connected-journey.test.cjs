@@ -17,7 +17,8 @@ test('CRM detail projection retains trusted city, state, and industry for extern
  const detail=f.service.detail(f.db.customers[0].id,owner,1);
  assert.equal(detail.account.city,'Miami');
  assert.equal(detail.account.state,'FL');
- assert.equal(detail.account.industry,'Roofing');\n assert.equal(detail.account.businessIdentitySource,'crm_business_name');
+ assert.equal(detail.account.industry,'Roofing');
+ assert.equal(detail.account.businessIdentitySource,'crm_business_name');
 });
 
 test('marks contact-name display fallbacks as ineligible for external business research',async()=>{
