@@ -37,10 +37,10 @@ function makePool() {
       return [{ affectedRows: 1 }, []];
     }
     if (sql.startsWith('SELECT execution_id,tenant_id,approval_id')) {
-      return [[state.execution], []];
+      return [[state.execution ? { ...state.execution } : null], []];
     }
     if (sql.startsWith('SELECT approval_id,payload_sha256')) {
-      return [[state.approval], []];
+      return [[state.approval ? { ...state.approval } : null], []];
     }
     if (sql.startsWith('UPDATE level2_action_approvals SET consumed_at_utc')) {
       if (!state.approval || state.approval.consumed_at_utc) return [{ affectedRows: 0 }, []];
