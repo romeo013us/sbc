@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const registry = require('../enterprise/sbc-ai-specialist-registry-v1.cjs');
 const spendLedger = require('../enterprise/sbc-ai-spend-ledger-v1.cjs');
 const { createContextEvidenceAuthority } = require('../enterprise/sbc-ai-context-evidence-v1.cjs');
@@ -10,7 +11,7 @@ const { resolveSpecialistInstruction } = require('../enterprise/sbc-ai-specialis
 
 const scope = { tenantId: 41, subjectId: 'customer-41' };
 const authority = createContextEvidenceAuthority({
-  secret: 'sbc-thirty-specialist-test-secret-at-least-32-bytes',
+  secret: crypto.randomBytes(32).toString('hex'),
   now: () => Date.parse('2026-12-29T12:00:00.000Z'),
 });
 
