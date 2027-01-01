@@ -105,7 +105,7 @@ test('credential vault encrypts with fresh 96-bit nonces and requires a verified
 
   const ref = {
     reservation_id: 'res_1', tenant_id: 'sbc',
-    credential_id: 'openai', credential_version: 1,
+    credential_id: 'openai', credential_version: 1, encryption_key_version: 'k1',
   };
   await assert.rejects(
     () => vault.withSpendReservedCredential({ ...ref, reservation_id: '' }, async () => {}),
@@ -118,12 +118,14 @@ test('credential vault encrypts with fresh 96-bit nonces and requires a verified
 
   reservationActive = true;
   let observed = '';
-  let wiped = false;
+  let secretReference;
   await vault.withSpendReservedCredential(ref, async (secretBuffer) => {
+    secretReference = secretBuffer;
     observed = secretBuffer.toString('utf8');
     return 'provider-result';
   });
   assert.equal(observed, 'sk-test-secret');
+  assert.equal(secretReference.every((byte) => byte === 0), true);
 });
 
 test('credential vault fails closed for revoked credentials and authenticated AAD tampering', async () => {
