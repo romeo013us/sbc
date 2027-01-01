@@ -45,6 +45,15 @@ test('runs Business Research into the bilingual Account Manager as scoped unveri
  assert.equal(f.accountManagerCalls[0].journeyCorrelationId,'journey-12');
  assert.equal(f.analysisCalls[0].specialistIds[0],'BUSINESS_RESEARCH');
 });
+test('reports external research provenance when the trusted resolver includes Places and public web sources',async()=>{
+ const analysisRunner={async analyze(){return {state:'drafts_ready_for_human_review',results:[{specialistId:'BUSINESS_RESEARCH',state:'draft_for_human_review',analysis:drafts.BUSINESS_RESEARCH,researchProvenance:{externalWebResearch:true,researchSourceScope:'tenant_scoped_crm_plus_external_sources',providers:{places:'complete',exa:'complete',firecrawl:'complete'}}}],executionEnabled:false,externalActionsAuthorized:false};}};
+ const f=makeWorkflow({analysisRunner});
+ const result=await f.workflow.runBusinessResearch(base);
+ assert.equal(result.externalWebResearch,true);
+ assert.equal(result.researchSourceScope,'tenant_scoped_crm_plus_external_sources');
+ assert.equal(result.researchProvenance.providers.places,'complete');
+});
+
 test('runs Needs Discovery after a saved Account Manager turn and queues its draft for Solution Architect review',async()=>{
  const f=makeWorkflow();
  const result=await f.workflow.runNeedsDiscovery({...base,conversationId:'conversation-12',accountManagerTurnId:'turn-12'});
