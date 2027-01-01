@@ -30,15 +30,19 @@ function isPrivateAddress(address){
  }
  if(version!==6)return true;
  const value=address.toLowerCase().split('%')[0];
- if(value==='::'||value==='::1'||value.startsWith('fc')||value.startsWith('fd')||
-    /^fe[89ab]/.test(value)||value.startsWith('ff')||value.startsWith('2002:')||/^fec[0-9a-f]/.test(value)||/^fed[0-9a-f]/.test(value)||/^fee[0-9a-f]/.test(value)||/^fef[0-9a-f]/.test(value)||value.startsWith('2001:db8'))return true;
- const mapped=value.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+ const mapped=value.match(/^::ffff:(\\d{1,3}(?:\\.\\d{1,3}){3})$/);
  if(mapped)return isPrivateAddress(mapped[1]);
  const hexMapped=value.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
  if(hexMapped){
   const high=parseInt(hexMapped[1],16),low=parseInt(hexMapped[2],16);
   return isPrivateAddress([(high>>8)&255,high&255,(low>>8)&255,low&255].join('.'));
  }
+ // Permit only global-unicast 2000::/3 and reject special-use/documentation/transition ranges.
+ const parts=value.split(':');
+ const first=parseInt(parts[0]||'0',16),second=parseInt(parts[1]||'0',16);
+ if(first<0x2000||first>0x3fff)return true;
+ if(first===0x2001&&(second<0x0200||second===0x0db8))return true;
+ if(first===0x2002||first===0x3fff)return true;
  return false;
 }
 async function resolvePublicWebsite(url,dnsLookup){
