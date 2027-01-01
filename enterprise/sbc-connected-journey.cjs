@@ -157,7 +157,7 @@ function createService({db,id,now=()=>new Date().toISOString(),save,writerReady=
   const customerOrders=orders.filter(o=>!parsed(o).sbcLaunchQa);
   const activeOrders=customerOrders.filter(o=>parsed(o).customerJourney?.status!=='Delivered'&&paid.has(o));
   const upcoming=(db.appointments||[]).filter(a=>sameTenant(a,c.tenantId)&&String(a.customerId)===String(c.id)&&a.status==='Scheduled'&&Date.parse(a.endAt)>Date.parse(now()));
-  return {customerId:c.id,businessName:c.businessName||c.contactName||'Account',assignedTo:assigned?.id||'',assignedToName:assigned?.name||assigned?.role||'Owner assignment required',
+  return {customerId:c.id,businessName:c.businessName||c.contactName||'Account',businessIdentitySource:text(c.businessName,160)?'crm_business_name':'contact_name_fallback',city:text(c.city,80),state:text(c.state,40),industry:text(c.industry,100),assignedTo:assigned?.id||'',assignedToName:assigned?.name||assigned?.role||'Owner assignment required',
    ownerFallback:!!assigned&&String(assigned.id)!==String(c.assignedTo||''),serviceSlug:latest?.serviceSlug||'',packageId:latest?.packageId||'',intent:latest?.intent||'',
    sourcePage:s.lastSource||'',pendingInquiries:pending,paidOrders:customerOrders.filter(o=>paid.has(o)).length,openOrders:activeOrders.length,
    nextAction:pending?'Verify inquiry and respond':activeOrders.length?'Continue paid order checklist':upcoming.length?'Prepare confirmed appointment':'Review next follow-up',
