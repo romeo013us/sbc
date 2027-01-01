@@ -140,7 +140,7 @@ test('rejects a cached packet whose tenant or customer identity does not match t
  await assert.rejects(()=>adapter.researchBusiness({tenantId:7,subjectId:'cust-7',businessName:'Miami Roofing Co',city:'Miami',state:'FL'}),error=>error.code==='RESEARCH_CACHE_SCOPE_INVALID');
  assert.equal(providerCalls,0);
 });
-// Business identity, CRM location, and DNS egress are revalidated at the provider boundary.
+// Every Firecrawl page must pass a fresh DNS preflight immediately before the remote scrape.
 test('rechecks DNS immediately before each Firecrawl page to detect address rebinding',async()=>{
  let lookups=0,firecrawlCalls=0;
  const fetchImpl=async(url)=>{if(String(url).includes('places:searchText'))return response({places:[{id:'places/abc123',displayName:{text:'Miami Roofing Co'},formattedAddress:'123 Main St, Miami, FL 33101, USA'}]});if(String(url).includes('/places/abc123?'))return response({id:'places/abc123',websiteUri:'https://miamiroofing.example/'});if(String(url).includes('api.exa.ai/search'))return response({results:[]});if(String(url).includes('api.firecrawl.dev')){firecrawlCalls++;return response({data:{markdown:'Website text.'}});}throw Error('unexpected request');};
