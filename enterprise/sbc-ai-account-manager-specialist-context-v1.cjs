@@ -32,7 +32,8 @@ function createSbcAiSpecialistContextResolver(config={}){
  function businessProfile(crm){
   return {
    customerId:cleanText(String(crm.customerId||''),100),businessName:cleanText(crm.businessName,160),
-   city:cleanText(crm.city,80),state:cleanText(crm.state,40),industry:cleanText(crm.industry,100),\n   businessIdentitySource:cleanText(crm.businessIdentitySource,40)||(cleanText(crm.businessName,160)?'crm_business_name':'unknown'),
+   city:cleanText(crm.city,80),state:cleanText(crm.state,40),industry:cleanText(crm.industry,100),
+   businessIdentitySource:cleanText(crm.businessIdentitySource,40)||(cleanText(crm.businessName,160)?'crm_business_name':'unknown'),
    serviceSlug:cleanText(crm.serviceSlug,80),packageId:cleanText(crm.packageId,80),
    intent:cleanText(crm.intent,40),pendingInquiries:Number.isSafeInteger(crm.pendingInquiries)?crm.pendingInquiries:0,
    paidOrders:Number.isSafeInteger(crm.paidOrders)?crm.paidOrders:0,openOrders:Number.isSafeInteger(crm.openOrders)?crm.openOrders:0,
