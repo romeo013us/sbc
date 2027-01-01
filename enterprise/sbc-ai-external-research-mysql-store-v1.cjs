@@ -48,6 +48,7 @@ function createMysqlExternalResearchStore(pool){
   if(!Number.isSafeInteger(tenantId)||tenantId<1)throw fail('SBC_EXTERNAL_RESEARCH_SCOPE_INVALID');
   if(!PROVIDERS.has(provider))throw fail('SBC_EXTERNAL_RESEARCH_PROVIDER_INVALID');
   if(!Number.isSafeInteger(limit)||limit<1||limit>100000)throw fail('SBC_EXTERNAL_RESEARCH_QUOTA_LIMIT_INVALID');
+  // Provider credentials are application-wide, so quota rows use reserved tenant_id=0 across all SBC tenants.
   const inputHash=crypto.createHash('sha256').update('provider-quota:'+provider).digest('hex');
   const connection=typeof pool.getConnection==='function'?await pool.getConnection():pool;
   try{
