@@ -62,7 +62,7 @@ function createSbcAiSpecialistContextResolver(config={}){
   return crm.contactSuppressed===true?'suppress_outreach':'normal';
  }
  async function verifySavedConversationTurn({tenantId:requestedTenantId,customerId,subjectId,conversationId,turnId}={}){
-  if(String(customerId)!==String(subjectId)||!conversationStore||conversationStore.enabled!==true||typeof conversationStore.history!=='function')return false;
+  if(Number(requestedTenantId)!==tenantId||String(customerId)!==String(subjectId)||!conversationStore||conversationStore.enabled!==true||typeof conversationStore.history!=='function')return false;
   const messages=await readConversation({tenantId:requestedTenantId,subjectId,conversationId});
   const current=messages.filter(item=>item.turnId===String(turnId));
   return current.some(item=>item.role==='user')&&current.some(item=>item.role==='assistant');
