@@ -69,6 +69,8 @@ test('provider credential is decrypted only after shared spend reservation and w
       tenant_id: 'sbc', credential_id: 'openai', credential_version: 1,
     },
     reservationIdempotencyKey: 'provider-call-1',
+    providerName: 'openai',
+    category: 'model',
   });
 
   const result = await executeWithSpendLedger({
@@ -111,6 +113,8 @@ test('provider is never invoked and credentials are never read when spend reserv
       tenant_id: 'sbc', credential_id: 'openai', credential_version: 1,
     },
     reservationIdempotencyKey: 'denied-call',
+    providerName: 'openai',
+    category: 'model',
   });
   await assert.rejects(() => executeWithSpendLedger({
     ledger: fakeLedger(order, true),
