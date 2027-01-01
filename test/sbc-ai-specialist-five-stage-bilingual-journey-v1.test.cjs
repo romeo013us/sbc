@@ -48,8 +48,8 @@ function draftOutput(specialistId) {
       };
     case 'SOLUTION_ARCHITECT':
       return {
-        solution_map: { selectedOffers: [], excludedOptions: [], priceClaims: [] },
-        excluded_options: []
+        solution_map: { selectedOffers: ['defer offer selection pending confirmed needs'], excludedOptions: ['unverified integrations'], priceClaims: [{ status: 'no_price_claim_without_catalog_evidence' }] },
+        excluded_options: ['unverified integrations']
       };
     case 'VALUE_CONSULTANT':
       return {
@@ -175,8 +175,8 @@ test('signed specialist contexts retain tenant, subject, conversation and correl
     assert.ok(result.results.every(item => item.executionEnabled === false));
     assert.equal(result.executionEnabled, false);
     assert.equal(result.externalActionsAuthorized, false);
-    assert.ok(result.results.every(item => item.output));
-    assert.equal(result.results[0].output.research_brief.website, null,
+    assert.ok(result.results.every(item => item.analysis && item.analysis.output));
+    assert.equal(result.results[0].analysis.output.research_brief.website, null,
       'research must not invent a website when the synthetic CRM context has none');
   }
 });
