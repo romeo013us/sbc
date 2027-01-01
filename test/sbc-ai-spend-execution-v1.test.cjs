@@ -33,7 +33,7 @@ test('requires provider event id and actual cost for reconciliation',async()=>{
 test('does not attempt to release a reservation after ledger records a charge overrun',async()=>{
  const ledger=fakeLedger();
  await assert.rejects(()=>executeWithSpendLedger({ledger,providerName:'openai',category:'model',maxChargeUsd:0.5,idempotencyKey:'task-1',provider:{execute:async()=>({output:'ok',actualCostUsd:1.2,providerEventId:'evt-1'})},request:{}}),{code:'SBC_AI_RESERVATION_OVERRUN'});
- assert.deepEqual(ledger.calls.map(x=>x.type),['reserve','commit']);
+ assert.deepEqual(ledger.calls.map(x=>x.type),['reserve','commit','freeze']);
 });
 test('fails closed without ledger, provider adapter, or idempotency key',async()=>{
  await assert.rejects(()=>executeWithSpendLedger({provider:{execute:async()=>({})}}),/ledger/);
@@ -64,4 +64,27 @@ test('records released and frozen settlement states only after the ledger transi
  await assert.rejects(()=>executeWithSpendLedger({ledger:fakeLedger(),providerName:'search',category:'search',maxChargeUsd:1,idempotencyKey:'frozen-1',
   provider:{execute:async()=>{throw Error('ambiguous');}},telemetry:telemetryFrozen}));
  assert.equal(frozen[0].ledgerState,'frozen');
+});
+
+test('does not record a frozen settlement when the ledger freeze transition fails',async()=>{
+ const ledger=fakeLedger();
+ ledger.freezeReservation=async()=>{ledger.calls.push({type:'freeze'});throw Object.assign(Error('freeze failed'),{code:'FREEZE_FAILED'});};
+ const events=[];
+ await assert.rejects(()=>executeWithSpendLedger({ledger,providerName:'openai',category:'model',maxChargeUsd:0.5,idempotencyKey:'overrun-freeze-failure',
+  provider:{execute:async()=>({output:'ok',actualCostUsd:1.2,providerEventId:'evt-overrun'})},
+  telemetry:{recordSettlement:async event=>events.push(event)}}),error=>error.code==='SBC_AI_RESERVATION_OVERRUN'&&error.freezeErrorCode==='FREEZE_FAILED');
+ assert.deepEqual(events,[]);
+});
+test('duplicate settlement telemetry insert is silently deduplicated without emitting a settlement event',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const source=fs.readFileSync(require.resolve('../server.js'),'utf8');
+ const start=source.indexOf(' async recordSettlement(record){');
+ const end=source.indexOf('\n }\n});',start);
+ assert.ok(start>=0&&end>start,'server.js settlement recorder must remain present');
+ const method=source.slice(start,end+3);
+ let emitted=0;
+ const pool={execute:async()=>{throw Object.assign(Error('duplicate'),{code:'ER_DUP_ENTRY'});}};
+ const recorder=vm.runInNewContext('({'+method+'})',{mysqlPool:pool,tagAuthoritativeRecord:record=>record,emitFlatTelemetry:()=>{emitted++;}});
+ const result=await recorder.recordSettlement({reservationId:'reservation-duplicate',ledgerState:'committed',conversationId:null,agentId:null});
+ assert.equal(result,false);assert.equal(emitted,0);
 });

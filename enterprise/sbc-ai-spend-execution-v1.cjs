@@ -30,7 +30,10 @@ async function executeWithSpendLedger(input){
   return Object.freeze({output:result.output,usage:Object.freeze({provider:input.providerName,category:input.category,reservationId:reservation.id,providerEventId:result.providerEventId,actualCostUsd:result.actualCostUsd,maxChargeUsd:input.maxChargeUsd,authorized:true,usageEventId:usageEvent.id||null})});
  }catch(error){
   if(error?.code==='SBC_AI_RESERVATION_OVERRUN'){
-   await recordSettlement('frozen',reservation.id);
+   try{
+    await input.ledger.freezeReservation({reservationId:reservation.id,reason:'provider_charge_exceeded_reserved_maximum'});
+    await recordSettlement('frozen',reservation.id);
+   }catch(freezeError){error.freezeErrorCode=freezeError?.code||'FREEZE_FAILED';}
   }else{
    if(error?.definitelyNotCharged===true){
     try{await input.ledger.release({reservationId:reservation.id,reason:'provider_confirmed_not_charged'});await recordSettlement('released',reservation.id);}
