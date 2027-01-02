@@ -1,0 +1,43 @@
+name: SBC AI Spend Ledger Settlement MySQL 8
+
+on:
+  pull_request:
+    branches:
+      - a-sbc-master
+    paths:
+      - 'test/sbc-ai-spend-ledger-settlement-mysql8.test.cjs'
+      - 'enterprise/sbc-ai-spend-ledger-mysql-v1.cjs'
+      - 'enterprise/sbc-ai-spend-ledger-v1.cjs'
+      - 'migrations/20261227_sbc_ai_spend_ledger_v1.sql'
+      - 'migrations/20261227_sbc_ai_spend_adjustments_v1_1.sql'
+      - 'migrations/20270101_003_sbc_ai_reservation_tenant_bindings_v1.sql'
+      - '.github/workflows/sbc-ai-spend-ledger-settlement-mysql8.yml'
+
+jobs:
+  mysql8-settlement:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: sbc_disposable_ai_settlement
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=24
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Run disposable MySQL 8 settlement test
+        env:
+          MYSQL_TEST_URL: mysql://root:root@127.0.0.1:3306/sbc_disposable_ai_settlement
+        run: node --test test/sbc-ai-spend-ledger-settlement-mysql8.test.cjs
