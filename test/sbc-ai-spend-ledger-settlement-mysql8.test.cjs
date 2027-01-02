@@ -135,16 +135,39 @@ test('canonical MySQL 8 ledger covers commitUsage, freezeReservation, and record
     );
     assert.equal(afterAdj[0].committed_text, '2.50000000');
 
-    // 3. Freezing an ambiguous reservation locks the week and blocks new reservations.
-    const resFreeze = await ledger.reserve({
-      maxChargeUsd: 4,
-      idempotencyKey: `idem_freeze_${tag}`,
-      provider: 'openai',
-      category: 'model',
-      tenantId,
-    });
+    // 3. Concurrent reservations serialize on the MySQL weekly row lock and cannot exceed the $100 cap.
+    const competing = await Promise.allSettled([
+      ledger.reserve({
+        maxChargeUsd: 60,
+        idempotencyKey: `idem_cap_a_${tag}`,
+        provider: 'openai',
+        category: 'model',
+        tenantId,
+      }),
+      ledger.reserve({
+        maxChargeUsd: 60,
+        idempotencyKey: `idem_cap_b_${tag}`,
+        provider: 'openai',
+        category: 'model',
+        tenantId,
+      }),
+    ]);
+    const accepted = competing.filter((result) => result.status === 'fulfilled');
+    const rejected = competing.filter((result) => result.status === 'rejected');
+    assert.equal(accepted.length, 1, 'only one concurrent $60 reservation may fit within the remaining weekly budget');
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].reason.code, 'SBC_AI_BUDGET_EXCEEDED');
+    const resFreeze = accepted[0].value;
     createdIds.push(resFreeze.id);
 
+    const [afterConcurrentReserve] = await pool.execute(
+      'SELECT CAST(committed_usd AS CHAR) AS committed_text, CAST(reserved_usd AS CHAR) AS reserved_text FROM sbc_ai_spend_weeks WHERE week_start = ?',
+      [resolvedWeekStart],
+    );
+    assert.equal(afterConcurrentReserve[0].committed_text, '2.50000000');
+    assert.equal(afterConcurrentReserve[0].reserved_text, '60.00000000');
+
+    // 4. Freezing an ambiguous reservation locks the week and blocks further reservations.
     await ledger.freezeReservation({
       reservationId: resFreeze.id,
       reason: 'ambiguous_provider_timeout',
