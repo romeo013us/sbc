@@ -6,12 +6,14 @@ on:
       - test/wave-a-bilingual-acceptance-20270101
     paths:
       - 'test/sbc-wave-a-bilingual-acceptance-v1.test.cjs'
+      - 'enterprise/sbc-package-catalog-v1.cjs'
       - '.github/workflows/sbc-wave-a-bilingual-acceptance.yml'
   pull_request:
     branches:
       - a-sbc-master
     paths:
       - 'test/sbc-wave-a-bilingual-acceptance-v1.test.cjs'
+      - 'enterprise/sbc-package-catalog-v1.cjs'
       - '.github/workflows/sbc-wave-a-bilingual-acceptance.yml'
 
 permissions:
