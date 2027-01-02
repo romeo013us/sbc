@@ -95,6 +95,7 @@ function createSbcAiWorkerExecutionLayer(config = {}) {
     try {
       generated = await credentialVault.withSpendReservedCredential({
         reservation_id: reservation.id,
+        reservation_idempotency_key: idempotencyKey,
         tenant_id: tenantId,
         credential_id: input.credential.credential_id,
         credential_version: input.credential.credential_version,
