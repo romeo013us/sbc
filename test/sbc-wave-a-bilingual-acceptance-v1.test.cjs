@@ -195,6 +195,30 @@ function memoryRepository(events) {
   };
 }
 
+test('canonical package catalog is immutable and validates version, identity, currency, and net floor', () => {
+  assert.equal(Object.isFrozen(CANONICAL_PACKAGES), true);
+  assert.equal(Object.isFrozen(CANONICAL_PACKAGES.pkg_starter_499), true);
+  assert.deepEqual(resolveCanonicalPackage({ package_id: 'pkg_starter_499' }), {
+    package_id: 'pkg_starter_499', catalog_version: '2027-01', currency: 'USD',
+    amount_cents: 49900, discount_cents: 0, min_net_cents: 49900,
+  });
+  assert.deepEqual(validateProposalPricing({
+    package_id: 'pkg_growth_999', catalog_version: CATALOG_VERSION,
+    currency: 'USD', amount_cents: 109900, discount_cents: 10000,
+  }), {
+    package_id: 'pkg_growth_999', catalog_version: CATALOG_VERSION,
+    currency: 'USD', amount_cents: 109900, discount_cents: 10000, net_cents: 99900,
+  });
+  assert.throws(() => resolveCanonicalPackage({ package_id: 'pkg_starter_499', catalog_version: '2026-12' }), { code: 'SBC_CATALOG_VERSION_UNSUPPORTED' });
+  assert.throws(() => resolveCanonicalPackage({ package_id: 'toString' }), { code: 'SBC_CATALOG_PACKAGE_UNKNOWN' });
+  assert.throws(() => validateProposalPricing({
+    package_id: 'pkg_starter_499', currency: 'USD', amount_cents: 49899, discount_cents: 0,
+  }), { code: 'SBC_CATALOG_AMOUNT_INVALID' });
+  assert.throws(() => validateProposalPricing({
+    package_id: 'pkg_starter_499', currency: 'USD', amount_cents: 49900, discount_cents: -1,
+  }), { code: 'SBC_CATALOG_DISCOUNT_INVALID' });
+});
+
 test('Wave A executes all 16 EN/ES cases through the real worker layer with ledger and Human Review gates', async () => {
   const ownerActor = { id: 'owner_1', role: 'owner' };
   const persistedReviews = [];
