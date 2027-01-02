@@ -112,7 +112,17 @@ function createSbcAiWorkerExecutionLayer(config = {}) {
           approved: true,
           apiKey: credentialBuffer.toString('utf8'),
           ...(fetchImpl ? { fetchImpl } : {}),
-          executionGate: async () => Object.freeze({ enabled: true, approved: true }),
+          executionGate: async (gateInput) => {
+            const current = await config.authorizeExecution(Object.freeze({
+              tenantId, customerId, specialistId, provider, model, taskType,
+              requiredLevel, action: gateInput && gateInput.action ? gateInput.action : 'provider_execution',
+            }));
+            if (!current || current.enabled !== true || current.approved !== true ||
+                current.tenantId !== tenantId || !LEVELS.has(current.level) || current.level < requiredLevel) {
+              throw fail('SBC_AI_WORKER_EXECUTION_DENIED', 'Provider action is not authorized at the required authority level.');
+            }
+            return current;
+          },
         });
         if (!adapter || adapter.enabled !== true ||
             typeof adapter.preflight !== 'function' || typeof adapter.execute !== 'function') {
