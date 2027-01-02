@@ -167,7 +167,18 @@ test('canonical MySQL 8 ledger covers commitUsage, freezeReservation, and record
     assert.equal(afterConcurrentReserve[0].committed_text, '2.50000000');
     assert.equal(afterConcurrentReserve[0].reserved_text, '60.00000000');
 
-    // 4. Freezing an ambiguous reservation locks the week and blocks further reservations.
+    // 4. A tenant-bound idempotency key cannot be replayed without its tenant identity.
+    await assert.rejects(
+      () => ledger.reserve({
+        maxChargeUsd: 60,
+        idempotencyKey: resFreeze.idempotencyKey,
+        provider: 'openai',
+        category: 'model',
+      }),
+      { code: 'SBC_AI_TENANT_BINDING_CONFLICT' },
+    );
+
+    // 5. Freezing an ambiguous reservation locks the week and blocks further reservations.
     await ledger.freezeReservation({
       reservationId: resFreeze.id,
       reason: 'ambiguous_provider_timeout',
