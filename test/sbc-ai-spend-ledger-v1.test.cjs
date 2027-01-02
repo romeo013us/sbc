@@ -9,6 +9,7 @@ function memoryRepository(){
  return {
   state,
   async getWeek(week){const w={...state.weeks.get(week)||{weekStart:week,committedUsd:0,reservedUsd:0,frozen:false}};const categories={};for(const e of state.events.values())if(e.weekStart===week)categories[e.category]=(categories[e.category]||0)+e.actualCostUsd;return {...w,categories};},
+  async getReservationTenantId(id){const r=state.reservations.get(id);return r?.tenantId||null;},
   async transaction(fn){return fn({
    async lockWeek(week){const row=state.weeks.get(week)||{weekStart:week,committedUsd:0,reservedUsd:0,frozen:false};state.weeks.set(week,row);return {...row};},
    async getReservation(id){const x=state.reservations.get(id);return x?{...x}:null;},
@@ -50,6 +51,14 @@ test('idempotent reserve returns original reservation without reserving twice',a
  const a=await store.reserve({idempotencyKey:'same',provider:'openai',category:'model',maxChargeUsd:4,now:'2026-12-27T12:00:00Z'});
  const b=await store.reserve({idempotencyKey:'same',provider:'openai',category:'model',maxChargeUsd:4,now:'2026-12-27T12:00:00Z'});
  assert.equal(a.id,b.id);assert.equal((await store.getWeek('2026-12-27T12:00:00Z')).reservedUsd,4);
+});
+test('rejects replay of a tenant-bound reservation when tenant identity is omitted or changed',async()=>{
+ const store=ledger.createSpendLedger({repository:memoryRepository()});
+ const original=await store.reserve({idempotencyKey:'tenant-bound',provider:'openai',category:'model',maxChargeUsd:4,tenantId:'tenant-a',now:'2026-12-27T12:00:00Z'});
+ await assert.rejects(()=>store.reserve({idempotencyKey:'tenant-bound',provider:'openai',category:'model',maxChargeUsd:4,now:'2026-12-27T12:00:00Z'}),{code:'SBC_AI_TENANT_BINDING_CONFLICT'});
+ await assert.rejects(()=>store.reserve({idempotencyKey:'tenant-bound',provider:'openai',category:'model',maxChargeUsd:4,tenantId:'tenant-b',now:'2026-12-27T12:00:00Z'}),{code:'SBC_AI_TENANT_BINDING_CONFLICT'});
+ const replay=await store.reserve({idempotencyKey:'tenant-bound',provider:'openai',category:'model',maxChargeUsd:4,tenantId:'tenant-a',now:'2026-12-27T12:00:00Z'});
+ assert.equal(replay.id,original.id);
 });
 test('rejects reuse of idempotency key with different charge parameters',async()=>{
  const store=ledger.createSpendLedger({repository:memoryRepository()});

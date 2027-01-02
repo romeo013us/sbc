@@ -40,6 +40,7 @@ function createMysqlSpendLedgerRepository(pool){
   }catch(e){if(began){try{await conn.rollback();}catch(_){}}throw e;}
   finally{try{conn.release();}catch(_){}}
  }
+ async function getReservationTenantId(id){const row=await queryOne(pool,'SELECT tenant_id FROM sbc_ai_reservation_tenant_bindings WHERE reservation_id = ?',[id]);return row?row.tenant_id:null;}
  async function getReservationByIdempotency(k){const r=await queryOne(pool,'SELECT reservation_id AS id,idempotency_key AS idempotencyKey,provider,category,DATE_FORMAT(week_start, \'%Y-%m-%d\') AS weekStart,max_charge_usd AS maxChargeUsd,status,actual_cost_usd AS actualCostUsd,provider_event_id AS providerEventId FROM sbc_ai_spend_reservations WHERE idempotency_key=?',[k]);return r?{...r,maxChargeUsd:Number(r.maxChargeUsd),actualCostUsd:r.actualCostUsd===null?null:Number(r.actualCostUsd)}:null;}
  async function getWeek(weekStart){
   const row=await queryOne(pool,'SELECT DATE_FORMAT(week_start, \'%Y-%m-%d\') AS weekStart,committed_usd AS committedUsd,reserved_usd AS reservedUsd,frozen FROM sbc_ai_spend_weeks WHERE week_start=?',[weekStart]);
@@ -47,6 +48,6 @@ function createMysqlSpendLedgerRepository(pool){
   const categories={};for(const x of rows||[])categories[x.category]=Number(x.total_usd);
   return row?{...row,committedUsd:Number(row.committedUsd),reservedUsd:Number(row.reservedUsd),frozen:Boolean(row.frozen),categories}:{weekStart,committedUsd:0,reservedUsd:0,frozen:false,categories};
  }
- return Object.freeze({transaction,getReservationByIdempotency,getWeek});
+ return Object.freeze({transaction,getReservationByIdempotency,getReservationTenantId,getWeek});
 }
 module.exports=Object.freeze({createMysqlSpendLedgerRepository});

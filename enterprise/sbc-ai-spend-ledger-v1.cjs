@@ -42,7 +42,7 @@ function createSpendLedger({repository,weeklyCapUsd=WEEKLY_CAP_USD,authorizeAdju
    return await repository.transaction(async tx=>{
     const week=await tx.lockWeek(data.weekStart);
     existing=await tx.getReservationByIdempotency(data.idempotencyKey);
-    if(existing){if(!sameReservation(existing,data))throw fail('Idempotency key reused with different reservation terms','SBC_AI_IDEMPOTENCY_CONFLICT');if(data.tenantId){const boundTenant=await tx.getReservationTenantId?.(existing.id);if(boundTenant!==data.tenantId)throw fail('Reservation tenant binding does not match','SBC_AI_TENANT_BINDING_CONFLICT');}if(existing.status==='reserved')return existing;throw fail('Idempotency key already consumed','SBC_AI_IDEMPOTENCY_CONFLICT');}
+    if(existing){if(!sameReservation(existing,data))throw fail('Idempotency key reused with different reservation terms','SBC_AI_IDEMPOTENCY_CONFLICT');const boundTenant=await tx.getReservationTenantId?.(existing.id);if((boundTenant||null)!==(data.tenantId||null))throw fail('Reservation tenant binding does not match','SBC_AI_TENANT_BINDING_CONFLICT');if(existing.status==='reserved')return existing;throw fail('Idempotency key already consumed','SBC_AI_IDEMPOTENCY_CONFLICT');}
     if(week.frozen)throw fail('Weekly spend ledger is frozen; owner review required','SBC_AI_BUDGET_FROZEN');
     const committed=normalizeMoney(week.committedUsd||0),reserved=normalizeMoney(week.reservedUsd||0);
     if(round(committed+reserved+data.maxChargeUsd)>cap)throw fail('Weekly AI spend cap would be exceeded','SBC_AI_BUDGET_EXCEEDED');
@@ -52,7 +52,7 @@ function createSpendLedger({repository,weeklyCapUsd=WEEKLY_CAP_USD,authorizeAdju
   }catch(e){
    if(e?.code==='ER_DUP_ENTRY') {
     const found=await repository.getReservationByIdempotency?.(data.idempotencyKey);
-    if(found&&sameReservation(found,data)&&found.status==='reserved')return found;
+    if(found&&sameReservation(found,data)&&found.status==='reserved'){const boundTenant=await repository.getReservationTenantId?.(found.id);if((boundTenant||null)===(data.tenantId||null))return found;throw fail('Reservation tenant binding does not match','SBC_AI_TENANT_BINDING_CONFLICT');}
     if(found)throw fail('Idempotency key reused with different reservation terms','SBC_AI_IDEMPOTENCY_CONFLICT');
    }
    throw e;
