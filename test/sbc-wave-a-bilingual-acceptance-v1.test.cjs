@@ -284,7 +284,7 @@ test('Wave A executes all 16 EN/ES cases through the real worker layer with ledg
       title: `Wave A ${specialistId} draft`,
       risk: 'low',
       evidence: [{ sourceRef: `fixture://${specialistId}` }],
-      tenantId,
+      reviewTenantId: 101,
       customerId,
     }),
     providerAdapterFactories: {

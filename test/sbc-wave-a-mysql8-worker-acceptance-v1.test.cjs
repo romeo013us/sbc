@@ -157,7 +157,7 @@ test('all 16 bilingual Wave A worker executions settle through the MySQL 8 spend
       title: `MySQL Wave A ${specialistId}`,
       risk: 'low',
       evidence: [{ sourceRef: `fixture://mysql/${specialistId}` }],
-      tenantId: reviewTenant, customerId,
+      reviewTenantId: 101, customerId,
     }),
     providerAdapterFactories: {
       openai: (providerConfig) => ({

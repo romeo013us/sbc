@@ -195,9 +195,15 @@ function createSbcAiWorkerExecutionLayer(config = {}) {
         typeof reviewContext.actor.id !== 'string' || !reviewContext.actor.id.trim()) {
       throw fail('SBC_AI_WORKER_REVIEW_ACTOR_UNAVAILABLE', 'Usage was committed, but a trusted owner review context was unavailable.');
     }
+    // Spend reservations use an opaque tenant key; persistent Human Review uses a numeric DB tenant ID.
+    // Resolve this mapping server-side; never write the caller-supplied spend key into the DB tenant column.
+    const reviewTenantId = reviewContext.reviewTenantId;
+    if (!Number.isSafeInteger(reviewTenantId) || reviewTenantId <= 0) {
+      throw fail('SBC_AI_WORKER_REVIEW_TENANT_UNAVAILABLE', 'Usage was committed, but a trusted database tenant mapping for Human Review was unavailable.');
+    }
 
     const review = await humanReviewStore.submit({
-      tenantId, customerId, actor: reviewContext.actor,
+      tenantId: reviewTenantId, customerId, actor: reviewContext.actor,
       idempotencyKey: 'sbc-worker-review:' + idempotencyKey,
       taskType: 'specialist_analysis',
       sourceRef,

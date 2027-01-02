@@ -168,3 +168,13 @@ test('review context failure cannot authorize an external action after usage com
   assert.equal(events.some((event) => event[0] === 'commitUsage'), true);
   assert.equal(events.some((event) => event[0] === 'review'), false);
 });
+
+
+test('fails closed when trusted Human Review database tenant mapping is missing', async () => {
+  const { layer, events } = harness({
+    resolveReviewContext: async () => ({ actor: { role: 'owner', id: 'owner-1' } }),
+  });
+  await assert.rejects(() => layer.execute(input), (error) => error.code === 'SBC_AI_WORKER_REVIEW_TENANT_UNAVAILABLE');
+  assert.equal(events.some((event) => event[0] === 'commitUsage'), true);
+  assert.equal(events.some((event) => event[0] === 'review'), false);
+});
