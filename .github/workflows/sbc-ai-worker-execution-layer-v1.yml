@@ -1,0 +1,41 @@
+name: SBC AI Worker Execution Layer v1
+
+on:
+  pull_request:
+    branches:
+      - a-sbc-master
+    paths:
+      - 'enterprise/sbc-ai-worker-execution-layer-v1.cjs'
+      - 'enterprise/sbc-ai-provider-adapters-v1.cjs'
+      - 'enterprise/sbc-ai-spend-ledger-v1.cjs'
+      - 'enterprise/sbc-credential-vault-v1.cjs'
+      - 'test/sbc-ai-worker-execution-layer-v1.test.cjs'
+      - '.github/workflows/sbc-ai-worker-execution-layer-v1.yml'
+  push:
+    branches:
+      - 'feat/sbc-ai-worker-execution-layer-v1'
+    paths:
+      - 'enterprise/sbc-ai-worker-execution-layer-v1.cjs'
+      - 'enterprise/sbc-ai-provider-adapters-v1.cjs'
+      - 'enterprise/sbc-ai-spend-ledger-v1.cjs'
+      - 'enterprise/sbc-credential-vault-v1.cjs'
+      - 'test/sbc-ai-worker-execution-layer-v1.test.cjs'
+      - '.github/workflows/sbc-ai-worker-execution-layer-v1.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  worker-execution-contract:
+    name: Node 22 — guarded worker execution contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run focused worker execution tests
+        run: node --test test/sbc-ai-worker-execution-layer-v1.test.cjs
