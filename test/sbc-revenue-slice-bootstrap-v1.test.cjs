@@ -98,7 +98,10 @@ test('bootstrap wires host keyring into credential vault and round-trips only un
     pool: { async getConnection() { throw new Error('unused'); } },
     credentialStore: f.credentialStore,
     verifySpendReservation: async () => ({ reservation_id: 'reservation-1', status: 'reserved' }),
-    level2Repository: { async createApprovedExecution() {} },
+    level2Repository: {
+      async createApprovedExecution() {},
+      async claimExecution() {},
+    },
     humanReviewStore: { enabled: true, async list() { return []; } },
     keyFiles: { k1: forbiddenKey }, forbiddenRoots: [f.forbidden],
     expectedUid: typeof process.geteuid === 'function' ? process.geteuid() : 0,
