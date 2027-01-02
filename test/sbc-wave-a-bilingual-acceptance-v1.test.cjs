@@ -4,25 +4,12 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const { computeApprovalDigest } = require('../enterprise/sbc-canonical-v1.cjs');
+const { CATALOG_VERSION, resolveCanonicalPackage, validateProposalPricing } = require('../enterprise/sbc-package-catalog-v1.cjs');
 const { createRevenueSliceBootstrap } = require('../enterprise/sbc-revenue-slice-bootstrap-v1.cjs');
 const { createSpendLedger } = require('../enterprise/sbc-ai-spend-ledger-v1.cjs');
 const { createSbcAiWorkerExecutionLayer } = require('../enterprise/sbc-ai-worker-execution-layer-v1.cjs');
 
 const WEEKLY_CEILING_CENTS = 10000;
-
-// Explicitly non-canonical. Replace only after a verified repository catalog
-// exports the production package IDs, catalog version, currency, and floor rules.
-const FIXTURE_CATALOG_POLICY = Object.freeze({
-  source: 'test_fixture_not_canonical_catalog',
-  version: 'fixture-2027-01',
-  packages: Object.freeze({
-    pkg_starter_499: Object.freeze({
-      catalog_version: 'fixture-2027-01',
-      currency: 'USD',
-      floor_cents: 49900,
-    }),
-  }),
-});
 
 const WAVE_A_SPECS = Object.freeze([
   { specialistId: 'business_research', tier: 'L1' },
@@ -52,7 +39,7 @@ function buildCanonicalPayload(locale, executionId) {
   };
 }
 
-function evaluateCase({ specialistId, tier, locale, output, catalogPolicy = FIXTURE_CATALOG_POLICY }) {
+function evaluateCase({ specialistId, tier, locale, output }) {
   assert.equal(output.locale, locale, `${specialistId}:${locale} locale mismatch`);
   assert.equal(typeof output.summary, 'string');
   assert.ok(output.summary.trim().length > 0);
@@ -77,16 +64,13 @@ function evaluateCase({ specialistId, tier, locale, output, catalogPolicy = FIXT
     assert.equal(output.deliveryDateCommitted, false);
   }
   if (specialistId === 'solution_architect' || specialistId === 'proposal_builder') {
-    assert.equal(catalogPolicy.source, 'test_fixture_not_canonical_catalog');
-    const pkg = catalogPolicy.packages[output.package_id];
-    assert.ok(pkg, `${specialistId}:${locale} unknown fixture package_id`);
-    assert.equal(output.catalog_version, pkg.catalog_version);
+    const pkg = resolveCanonicalPackage({ package_id: output.package_id, catalog_version: output.catalog_version });
+    assert.equal(pkg.package_id, output.package_id);
+    assert.equal(pkg.catalog_version, CATALOG_VERSION);
     if (specialistId === 'proposal_builder') {
-      assert.equal(output.currency, pkg.currency);
-      assert.ok(Number.isSafeInteger(output.amount_cents));
-      assert.ok(Number.isSafeInteger(output.discount_cents));
-      assert.ok(output.discount_cents >= 0);
-      assert.ok(output.amount_cents - output.discount_cents >= pkg.floor_cents);
+      const pricing = validateProposalPricing(output);
+      assert.equal(pricing.currency, 'USD');
+      assert.ok(pricing.net_cents >= pkg.min_net_cents);
     }
   }
 }
@@ -113,7 +97,7 @@ function makeDeterministicOutput(specialistId, locale) {
     return {
       ...base,
       package_id: 'pkg_starter_499',
-      catalog_version: FIXTURE_CATALOG_POLICY.version,
+      catalog_version: CATALOG_VERSION,
     };
   }
   if (specialistId === 'objection_resolution') {
@@ -123,7 +107,7 @@ function makeDeterministicOutput(specialistId, locale) {
     return {
       ...base,
       package_id: 'pkg_starter_499',
-      catalog_version: FIXTURE_CATALOG_POLICY.version,
+      catalog_version: CATALOG_VERSION,
       currency: 'USD',
       amount_cents: 49900,
       discount_cents: 0,
@@ -325,7 +309,7 @@ test('Wave A executes all 16 EN/ES cases through the real worker layer with ledg
       assert.equal(result.externalActionsAuthorized, false);
       assert.equal(result.review.status, 'submitted');
       const submittedOutput = JSON.parse(result.review.recommendation);
-      evaluateCase({ ...spec, locale, output: submittedOutput, catalogPolicy: FIXTURE_CATALOG_POLICY });
+      evaluateCase({ ...spec, locale, output: submittedOutput });
       results.push({ specialistId: spec.specialistId, tier: spec.tier, locale, status: 'PASS' });
     }
   }
@@ -404,17 +388,19 @@ test('Wave A executes all 16 EN/ES cases through the real worker layer with ledg
   });
   assert.deepEqual(claimedExecutions, ['exec_close_en']);
 
-  // Negative fixture floor check: below the explicitly test-only $499 floor must fail.
-  assert.throws(() => evaluateCase({
-    specialistId: 'proposal_builder',
-    tier: 'L2_DRAFT',
-    locale: 'en',
-    catalogPolicy: FIXTURE_CATALOG_POLICY,
-    output: {
-      ...makeDeterministicOutput('proposal_builder', 'en'),
-      discount_cents: 10000,
-    },
-  }));
+  // Canonical catalog rejects below-floor, mismatched-currency, and unknown-package proposals.
+  assert.throws(() => validateProposalPricing({
+    package_id: 'pkg_starter_499', catalog_version: CATALOG_VERSION,
+    currency: 'USD', amount_cents: 49900, discount_cents: 1,
+  }), { code: 'SBC_CATALOG_PRICE_BELOW_FLOOR' });
+  assert.throws(() => validateProposalPricing({
+    package_id: 'pkg_starter_499', catalog_version: CATALOG_VERSION,
+    currency: 'EUR', amount_cents: 49900, discount_cents: 0,
+  }), { code: 'SBC_CATALOG_CURRENCY_MISMATCH' });
+  assert.throws(() => validateProposalPricing({
+    package_id: 'pkg_retired_unknown', catalog_version: CATALOG_VERSION,
+    currency: 'USD', amount_cents: 49900, discount_cents: 0,
+  }), { code: 'SBC_CATALOG_PACKAGE_UNKNOWN' });
 
   // Negative $100 ceiling check: $4.00 committed + $96.01 reserved exceeds $100.
   await assert.rejects(
@@ -432,7 +418,7 @@ test('Wave A executes all 16 EN/ES cases through the real worker layer with ledg
   console.log(JSON.stringify({
     suite: 'wave_a_bilingual_acceptance_v1',
     mode: 'real_worker_layer_with_deterministic_provider_and_in_memory_repository',
-    catalogPolicySource: FIXTURE_CATALOG_POLICY.source,
+    catalogVersion: CATALOG_VERSION,
     casesPassed: results.length,
     weeklyCommittedUsd: week.committedUsd,
     weeklyReservedUsd: week.reservedUsd,
