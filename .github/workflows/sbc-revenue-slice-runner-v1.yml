@@ -58,6 +58,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install dependencies
+        run: npm ci
       - name: Syntax-check implementation
         run: |
           node --check enterprise/sbc-host-keyring-v1.cjs
