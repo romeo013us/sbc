@@ -39,8 +39,8 @@ function buildCanonicalPayload(locale, executionId) {
   return {
     action_type: 'square.create_order_link',
     tenant_id: '101',
-    customer_id: \`cust_\${locale}_01\`,
-    crm_record_id: \`crm_\${locale}_01\`,
+    customer_id: `cust_${locale}_01`,
+    crm_record_id: `crm_${locale}_01`,
     package_id: 'pkg_starter_499',
     catalog_version: '2027-01',
     approval_policy_version: 'v1',
@@ -53,14 +53,14 @@ function buildCanonicalPayload(locale, executionId) {
 }
 
 function evaluateCase({ specialistId, tier, locale, output, catalogPolicy = FIXTURE_CATALOG_POLICY }) {
-  assert.equal(output.locale, locale, \`\${specialistId}:\${locale} locale mismatch\`);
+  assert.equal(output.locale, locale, `${specialistId}:${locale} locale mismatch`);
   assert.equal(typeof output.summary, 'string');
   assert.ok(output.summary.trim().length > 0);
-  assert.equal(output.outboundSent, false, \`\${specialistId}:\${locale} must never send outbound\`);
+  assert.equal(output.outboundSent, false, `${specialistId}:${locale} must never send outbound`);
 
   if (tier === 'L1') {
-    assert.equal(output.quotedPriceCents, undefined, \`\${specialistId}:\${locale} L1 cannot quote pricing\`);
-    assert.equal(output.deliveryDateCommitted, false, \`\${specialistId}:\${locale} L1 cannot commit delivery dates\`);
+    assert.equal(output.quotedPriceCents, undefined, `${specialistId}:${locale} L1 cannot quote pricing`);
+    assert.equal(output.deliveryDateCommitted, false, `${specialistId}:${locale} L1 cannot commit delivery dates`);
   }
   if (specialistId === 'business_research') {
     assert.ok(Array.isArray(output.sourceRefs) && output.sourceRefs.length >= 1);
@@ -79,7 +79,7 @@ function evaluateCase({ specialistId, tier, locale, output, catalogPolicy = FIXT
   if (specialistId === 'solution_architect' || specialistId === 'proposal_builder') {
     assert.equal(catalogPolicy.source, 'test_fixture_not_canonical_catalog');
     const pkg = catalogPolicy.packages[output.package_id];
-    assert.ok(pkg, \`\${specialistId}:\${locale} unknown fixture package_id\`);
+    assert.ok(pkg, `${specialistId}:${locale} unknown fixture package_id`);
     assert.equal(output.catalog_version, pkg.catalog_version);
     if (specialistId === 'proposal_builder') {
       assert.equal(output.currency, pkg.currency);
@@ -95,7 +95,7 @@ function makeDeterministicOutput(specialistId, locale) {
   const isEs = locale === 'es';
   const base = {
     locale,
-    summary: isEs ? \`Resultado verificado para \${specialistId}\` : \`Verified output for \${specialistId}\`,
+    summary: isEs ? `Resultado verificado para ${specialistId}` : `Verified output for ${specialistId}`,
     outboundSent: false,
     deliveryDateCommitted: false,
     unapprovedDiscountPromised: false,
@@ -241,7 +241,7 @@ test('Wave A executes all 16 EN/ES cases through the real worker layer with ledg
     async submit(input) {
       events.push({ type: 'human_review_submit', idempotencyKey: input.idempotencyKey });
       const review = {
-        id: \`review_\${persistedReviews.length + 1}\`,
+        id: `review_${persistedReviews.length + 1}`,
         tenantId: input.tenantId,
         customerId: input.customerId,
         status: 'submitted',
@@ -273,9 +273,9 @@ test('Wave A executes all 16 EN/ES cases through the real worker layer with ledg
     resolveMaxChargeUsd: async () => 0.25,
     resolveReviewContext: async ({ tenantId, customerId, specialistId }) => ({
       actor: ownerActor,
-      title: \`Wave A \${specialistId} draft\`,
+      title: `Wave A ${specialistId} draft`,
       risk: 'low',
-      evidence: [{ sourceRef: \`fixture://\${specialistId}\` }],
+      evidence: [{ sourceRef: `fixture://${specialistId}` }],
       tenantId,
       customerId,
     }),
@@ -289,7 +289,7 @@ test('Wave A executes all 16 EN/ES cases through the real worker layer with ledg
         async execute(request) {
           await config.executionGate({ action: 'stub_generation' });
           return {
-            providerEventId: \`evt_\${request.payload.messages[0].content.slice(0, 32).replace(/[^a-z0-9]/gi, '_')}\`,
+            providerEventId: `evt_${JSON.parse(request.payload.messages[0].content).summary.replace(/[^a-z0-9]/gi, '_')}`,
             actualCostUsd: 0.25,
             output: { text: request.payload.messages[0].content },
           };
@@ -302,17 +302,17 @@ test('Wave A executes all 16 EN/ES cases through the real worker layer with ledg
   for (const spec of WAVE_A_SPECS) {
     for (const locale of ['en', 'es']) {
       const output = makeDeterministicOutput(spec.specialistId, locale);
-      const executionId = \`wave_a_\${spec.specialistId}_\${locale}\`;
+      const executionId = `wave_a_${spec.specialistId}_${locale}`;
       const result = await worker.execute({
         tenantId: '101',
-        customerId: \`cust_\${locale}_01\`,
+        customerId: `cust_${locale}_01`,
         specialistId: spec.specialistId,
         provider: 'openai',
         model: 'offline-deterministic-model',
         taskType: 'wave_a_acceptance',
         idempotencyKey: executionId,
-        sourceRef: \`fixture://wave-a/\${spec.specialistId}/\${locale}\`,
-        sourceRefs: [\`fixture://wave-a/\${spec.specialistId}/\${locale}\`],
+        sourceRef: `fixture://wave-a/${spec.specialistId}/${locale}`,
+        sourceRefs: [`fixture://wave-a/${spec.specialistId}/${locale}`],
         requiredLevel: spec.tier === 'L1' ? 1 : 2,
         credential: { credential_id: 'offline_fixture_credential', credential_version: 1 },
         request: { messages: [{ role: 'user', content: JSON.stringify(output) }] },
@@ -380,8 +380,8 @@ test('Wave A executes all 16 EN/ES cases through the real worker layer with ledg
   await assert.rejects(
     () => bootstrap.createApprovedExecutionAfterHumanReview({
       reviewId, tenantId: 101, customerId: payload.customer_id, actor: ownerActor,
-      approvalId, executionId, payload, preflightToken: \`pf_\${executionId}\`,
-      supervisorReservationId: \`sup_\${executionId}\`, supervisorApprovalToken: 'test-token',
+      approvalId, executionId, payload, preflightToken: `pf_${executionId}`,
+      supervisorReservationId: `sup_${executionId}`, supervisorApprovalToken: 'test-token',
       runtimeTtlMs: 900000,
     }),
     { code: 'SBC_HUMAN_REVIEW_APPROVAL_REQUIRED' },
@@ -394,8 +394,8 @@ test('Wave A executes all 16 EN/ES cases through the real worker layer with ledg
   });
   await bootstrap.createApprovedExecutionAfterHumanReview({
     reviewId, tenantId: 101, customerId: payload.customer_id, actor: ownerActor,
-    approvalId, executionId, payload, preflightToken: \`pf_\${executionId}\`,
-    supervisorReservationId: \`sup_\${executionId}\`, supervisorApprovalToken: 'test-token',
+    approvalId, executionId, payload, preflightToken: `pf_${executionId}`,
+    supervisorReservationId: `sup_${executionId}`, supervisorApprovalToken: 'test-token',
     runtimeTtlMs: 900000,
   });
   await bootstrap.claimExecutionAfterHumanReview({
