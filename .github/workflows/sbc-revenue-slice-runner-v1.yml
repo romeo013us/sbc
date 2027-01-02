@@ -1,0 +1,41 @@
+name: SBC Revenue Slice Runner v1
+
+on:
+  pull_request:
+    branches:
+      - a-sbc-master
+    paths:
+      - 'enterprise/sbc-host-keyring-v1.cjs'
+      - 'enterprise/sbc-revenue-slice-runner-v1.cjs'
+      - 'test/sbc-revenue-slice-runner-v1.test.cjs'
+      - '.github/workflows/sbc-revenue-slice-runner-v1.yml'
+  push:
+    branches:
+      - 'feat/sbc-revenue-slice-runner-v1'
+    paths:
+      - 'enterprise/sbc-host-keyring-v1.cjs'
+      - 'enterprise/sbc-revenue-slice-runner-v1.cjs'
+      - 'test/sbc-revenue-slice-runner-v1.test.cjs'
+      - '.github/workflows/sbc-revenue-slice-runner-v1.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  revenue-slice-contract:
+    name: Node 22 — guarded bilingual revenue slice contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax-check implementation
+        run: |
+          node --check enterprise/sbc-host-keyring-v1.cjs
+          node --check enterprise/sbc-revenue-slice-runner-v1.cjs
+      - name: Run revenue slice contract tests
+        run: node --test test/sbc-revenue-slice-runner-v1.test.cjs
