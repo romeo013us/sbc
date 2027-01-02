@@ -23,6 +23,9 @@ on:
       - 'enterprise/sbc-revenue-slice-bootstrap-v1.cjs'
       - 'test/sbc-revenue-slice-runner-v1.test.cjs'
       - 'test/sbc-revenue-slice-bootstrap-v1.test.cjs'
+      - 'test/sbc-revenue-slice-square-mysql8.test.cjs'
+      - 'enterprise/sbc-square-payment-verifier-v1.cjs'
+      - 'migrations/20270101_002_sbc_square_payment_events_v1.sql'
       - '.github/workflows/sbc-revenue-slice-runner-v1.yml'
 
 permissions:
@@ -60,5 +63,6 @@ jobs:
           node --check enterprise/sbc-host-keyring-v1.cjs
           node --check enterprise/sbc-revenue-slice-runner-v1.cjs
           node --check enterprise/sbc-revenue-slice-bootstrap-v1.cjs
+          node --check enterprise/sbc-square-payment-verifier-v1.cjs
       - name: Run revenue slice contract tests
         run: node --test test/sbc-revenue-slice-runner-v1.test.cjs test/sbc-revenue-slice-bootstrap-v1.test.cjs test/sbc-revenue-slice-square-mysql8.test.cjs
