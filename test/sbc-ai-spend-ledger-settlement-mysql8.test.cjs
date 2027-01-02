@@ -49,10 +49,10 @@ test('canonical MySQL 8 ledger covers commitUsage, freezeReservation, and record
   const ledger = createSpendLedger({
     repository,
     weeklyCapUsd: 100,
-    authorizeAdjustment: ({ approvalId, actorId }) => ({
-      authorized: approvalId === 'owner-approved-adj-1',
-      actorId,
-      approvalId,
+    authorizeAdjustment: ({ reason }) => ({
+      authorized: reason === 'verified_provider_credit',
+      actorId: 'owner',
+      approvalId: 'owner-approved-adj-1',
     }),
   });
 
