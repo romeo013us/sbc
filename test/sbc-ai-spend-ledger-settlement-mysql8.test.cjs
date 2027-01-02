@@ -18,7 +18,7 @@ const MIGRATIONS = Object.freeze([
 
 function parsePoolConfig(connectionUrl, overrides = {}) {
   const parsed = new URL(connectionUrl);
-  const database = parsed.pathname.replace(/^\\//, '');
+  const database = parsed.pathname.startsWith('/') ? parsed.pathname.slice(1) : parsed.pathname;
   if (!database.startsWith('sbc_disposable_')) {
     throw new Error('MYSQL_TEST_URL must target an isolated sbc_disposable_* database');
   }
