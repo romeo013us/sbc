@@ -7,7 +7,9 @@ on:
     paths:
       - 'enterprise/sbc-host-keyring-v1.cjs'
       - 'enterprise/sbc-revenue-slice-runner-v1.cjs'
+      - 'enterprise/sbc-revenue-slice-bootstrap-v1.cjs'
       - 'test/sbc-revenue-slice-runner-v1.test.cjs'
+      - 'test/sbc-revenue-slice-bootstrap-v1.test.cjs'
       - '.github/workflows/sbc-revenue-slice-runner-v1.yml'
   push:
     branches:
@@ -15,7 +17,9 @@ on:
     paths:
       - 'enterprise/sbc-host-keyring-v1.cjs'
       - 'enterprise/sbc-revenue-slice-runner-v1.cjs'
+      - 'enterprise/sbc-revenue-slice-bootstrap-v1.cjs'
       - 'test/sbc-revenue-slice-runner-v1.test.cjs'
+      - 'test/sbc-revenue-slice-bootstrap-v1.test.cjs'
       - '.github/workflows/sbc-revenue-slice-runner-v1.yml'
 
 permissions:
@@ -37,5 +41,6 @@ jobs:
         run: |
           node --check enterprise/sbc-host-keyring-v1.cjs
           node --check enterprise/sbc-revenue-slice-runner-v1.cjs
+          node --check enterprise/sbc-revenue-slice-bootstrap-v1.cjs
       - name: Run revenue slice contract tests
-        run: node --test test/sbc-revenue-slice-runner-v1.test.cjs
+        run: node --test test/sbc-revenue-slice-runner-v1.test.cjs test/sbc-revenue-slice-bootstrap-v1.test.cjs
