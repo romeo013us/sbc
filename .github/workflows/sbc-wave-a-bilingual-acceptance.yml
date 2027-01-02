@@ -1,12 +1,19 @@
-name: SBC Wave A Bilingual Offline Acceptance
+name: SBC Wave A Bilingual and MySQL 8 Acceptance
 
 on:
   push:
     branches:
       - test/wave-a-bilingual-acceptance-20270101
+      - test/wave-a-mysql8-settlement-20270101
     paths:
       - 'test/sbc-wave-a-bilingual-acceptance-v1.test.cjs'
       - 'enterprise/sbc-package-catalog-v1.cjs'
+      - 'test/sbc-ai-spend-ledger-settlement-mysql8.test.cjs'
+      - 'enterprise/sbc-ai-spend-ledger-mysql-v1.cjs'
+      - 'enterprise/sbc-ai-spend-ledger-v1.cjs'
+      - 'migrations/20261227_sbc_ai_spend_ledger_v1.sql'
+      - 'migrations/20261227_sbc_ai_spend_adjustments_v1_1.sql'
+      - 'migrations/20270101_003_sbc_ai_reservation_tenant_bindings_v1.sql'
       - '.github/workflows/sbc-wave-a-bilingual-acceptance.yml'
   pull_request:
     branches:
@@ -14,6 +21,12 @@ on:
     paths:
       - 'test/sbc-wave-a-bilingual-acceptance-v1.test.cjs'
       - 'enterprise/sbc-package-catalog-v1.cjs'
+      - 'test/sbc-ai-spend-ledger-settlement-mysql8.test.cjs'
+      - 'enterprise/sbc-ai-spend-ledger-mysql-v1.cjs'
+      - 'enterprise/sbc-ai-spend-ledger-v1.cjs'
+      - 'migrations/20261227_sbc_ai_spend_ledger_v1.sql'
+      - 'migrations/20261227_sbc_ai_spend_adjustments_v1_1.sql'
+      - 'migrations/20270101_003_sbc_ai_reservation_tenant_bindings_v1.sql'
       - '.github/workflows/sbc-wave-a-bilingual-acceptance.yml'
 
 permissions:
@@ -30,3 +43,30 @@ jobs:
           node-version: 22
       - name: Run offline Wave A bilingual acceptance harness
         run: node --test test/sbc-wave-a-bilingual-acceptance-v1.test.cjs
+
+  mysql8-settlement:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: sbc_disposable_wave_a
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=24
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Run disposable MySQL 8 spend-ledger settlement test
+        env:
+          MYSQL_TEST_URL: mysql://root:root@127.0.0.1:3306/sbc_disposable_wave_a
+        run: node --test test/sbc-ai-spend-ledger-settlement-mysql8.test.cjs
