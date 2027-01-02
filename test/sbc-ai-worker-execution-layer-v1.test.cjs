@@ -52,7 +52,7 @@ function harness(overrides = {}) {
       return { enabled: true, approved: true, tenantId: 'tenant-1', level: 2 };
     },
     resolveMaxChargeUsd: async () => 0.10,
-    resolveReviewContext: async () => ({ actor: { role: 'owner', id: 'owner-1' }, title: 'Qualified prospect analysis' }),
+    resolveReviewContext: async () => ({ reviewTenantId: 17, actor: { role: 'owner', id: 'owner-1' }, title: 'Qualified prospect analysis' }),
     ...overrides,
   });
   return { layer, events };
@@ -76,6 +76,7 @@ test('worker execution reserves spend before credential access and provider pref
   assert.ok(names.indexOf('preflight') < names.indexOf('provider_execute'));
   assert.ok(names.indexOf('provider_execute') < names.indexOf('commitUsage'));
   assert.ok(names.indexOf('commitUsage') < names.indexOf('review'));
+  assert.equal(events.find((event) => event[0] === 'review')[1].tenantId, 17, 'persistent Human Review must receive the trusted numeric database tenant ID, not the spend-ledger tenant key');
   assert.equal(result.state, 'draft_for_human_review');
   assert.equal(result.executionEnabled, false);
   assert.equal(result.externalActionsAuthorized, false);
