@@ -8,6 +8,7 @@ on:
     paths:
       - 'test/sbc-wave-a-bilingual-acceptance-v1.test.cjs'
       - 'test/sbc-ai-spend-ledger-v1.test.cjs'
+      - 'test/sbc-ai-worker-execution-layer-v1.test.cjs'
       - 'test/sbc-wave-a-mysql8-worker-acceptance-v1.test.cjs'
       - 'enterprise/sbc-package-catalog-v1.cjs'
       - 'test/sbc-ai-spend-ledger-settlement-mysql8.test.cjs'
@@ -24,6 +25,7 @@ on:
     paths:
       - 'test/sbc-wave-a-bilingual-acceptance-v1.test.cjs'
       - 'test/sbc-ai-spend-ledger-v1.test.cjs'
+      - 'test/sbc-ai-worker-execution-layer-v1.test.cjs'
       - 'test/sbc-wave-a-mysql8-worker-acceptance-v1.test.cjs'
       - 'enterprise/sbc-package-catalog-v1.cjs'
       - 'test/sbc-ai-spend-ledger-settlement-mysql8.test.cjs'
@@ -52,7 +54,7 @@ jobs:
         with:
           node-version: 22
       - name: Run offline Wave A and spend-ledger unit acceptance
-        run: node --test test/sbc-wave-a-bilingual-acceptance-v1.test.cjs test/sbc-ai-spend-ledger-v1.test.cjs
+        run: node --test test/sbc-wave-a-bilingual-acceptance-v1.test.cjs test/sbc-ai-spend-ledger-v1.test.cjs test/sbc-ai-worker-execution-layer-v1.test.cjs
 
   mysql8-settlement:
     runs-on: ubuntu-latest
