@@ -32,6 +32,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: wave-a-acceptance-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   offline-wave-a:
     runs-on: ubuntu-latest
