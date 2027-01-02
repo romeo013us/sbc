@@ -1,0 +1,30 @@
+name: SBC Wave A Bilingual Offline Acceptance
+
+on:
+  push:
+    branches:
+      - test/wave-a-bilingual-acceptance-20270101
+    paths:
+      - 'test/sbc-wave-a-bilingual-acceptance-v1.test.cjs'
+      - '.github/workflows/sbc-wave-a-bilingual-acceptance.yml'
+  pull_request:
+    branches:
+      - a-sbc-master
+    paths:
+      - 'test/sbc-wave-a-bilingual-acceptance-v1.test.cjs'
+      - '.github/workflows/sbc-wave-a-bilingual-acceptance.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  offline-wave-a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run offline Wave A bilingual acceptance harness
+        run: node --test test/sbc-wave-a-bilingual-acceptance-v1.test.cjs
