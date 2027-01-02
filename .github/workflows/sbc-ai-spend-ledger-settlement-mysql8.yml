@@ -1,6 +1,12 @@
 name: SBC AI Spend Ledger Settlement MySQL 8
 
 on:
+  push:
+    branches:
+      - feat/sbc-ai-worker-execution-layer-v1
+    paths:
+      - 'test/sbc-ai-spend-ledger-settlement-mysql8.test.cjs'
+      - '.github/workflows/sbc-ai-spend-ledger-settlement-mysql8.yml'
   pull_request:
     branches:
       - a-sbc-master
