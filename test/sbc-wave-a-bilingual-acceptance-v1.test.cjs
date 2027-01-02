@@ -128,7 +128,7 @@ test('Wave A offline harness passes all 16 EN/ES cases, authority gates, and $10
   }
 
   const bootstrap = createRevenueSliceBootstrap({
-    pool: { execute: async () => [[], []] },
+    pool: { getConnection: async () => { throw new Error('Square DB must not be touched by offline fixtures'); } },
     credentialStore: { insert: async () => {}, findVersion: async () => null },
     verifySpendReservation: async () => null,
     level2Repository: {
