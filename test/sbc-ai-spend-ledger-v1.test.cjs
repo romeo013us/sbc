@@ -13,6 +13,7 @@ function memoryRepository(){
   async transaction(fn){return fn({
    async lockWeek(week){const row=state.weeks.get(week)||{weekStart:week,committedUsd:0,reservedUsd:0,frozen:false};state.weeks.set(week,row);return {...row};},
    async getReservation(id){const x=state.reservations.get(id);return x?{...x}:null;},
+   async getReservationTenantId(id){const r=state.reservations.get(id);return r?.tenantId||null;},
    async getReservationByIdempotency(k){const id=state.events.get('idem:'+k)||[...state.reservations.values()].find(x=>x.idempotencyKey===k)?.id;const x=id&&state.reservations.get(id);return x?{...x}:null;},
    async insertReservation(r){if(state.reservations.has(r.id)||[...state.reservations.values()].some(x=>x.idempotencyKey===r.idempotencyKey))throw Object.assign(Error('duplicate'),{code:'ER_DUP_ENTRY'});state.reservations.set(r.id,{...r});const w=state.weeks.get(r.weekStart);w.reservedUsd=Number((w.reservedUsd+r.maxChargeUsd).toFixed(8));},
    async insertUsageEvent(e){if(state.events.has(e.idempotencyKey))throw Object.assign(Error('duplicate'),{code:'ER_DUP_ENTRY'});state.events.set(e.idempotencyKey,{...e});},
