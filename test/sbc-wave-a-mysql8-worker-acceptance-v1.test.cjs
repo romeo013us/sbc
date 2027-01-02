@@ -218,8 +218,8 @@ test('all 16 bilingual Wave A worker executions settle through the MySQL 8 spend
     assert.equal(week.weeklyCapUsd, 100);
 
     const [reservationRows] = await pool.execute(
-      'SELECT COUNT(*) AS total FROM sbc_ai_spend_reservations WHERE tenant_id IS NULL AND reservation_id IN (' + reservationIds.map(() => '?').join(',') + ')',
-      reservationIds,
+      'SELECT COUNT(*) AS total FROM sbc_ai_spend_reservations r JOIN sbc_ai_reservation_tenant_bindings b ON b.reservation_id = r.reservation_id WHERE b.tenant_id = ? AND r.reservation_id IN (' + reservationIds.map(() => '?').join(',') + ')',
+      [tenantId, ...reservationIds],
     );
     assert.equal(Number(reservationRows[0].total), 16);
 
