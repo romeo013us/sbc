@@ -84,15 +84,23 @@ test('canonical MySQL 8 ledger covers commitUsage, freezeReservation, and record
       providerEventId: `prov_evt_${tag}`,
       idempotencyKey: `idem_evt_${tag}`,
     };
-    await ledger.commitUsage(commitInput);
-    await ledger.commitUsage(commitInput);
+    // Concurrent duplicate provider callbacks must settle exactly once under the MySQL row lock.
+    await Promise.all([
+      ledger.commitUsage(commitInput),
+      ledger.commitUsage(commitInput),
+    ]);
 
     const [afterCommit] = await pool.execute(
       "SELECT CAST(committed_usd AS CHAR) AS committed_text, CAST(reserved_usd AS CHAR) AS reserved_text FROM sbc_ai_spend_weeks WHERE week_start = ?",
       [resolvedWeekStart],
     );
+    const [eventRows] = await pool.execute(
+      'SELECT COUNT(*) AS eventCount FROM sbc_ai_spend_events WHERE reservation_id = ?',
+      [resCommit.id],
+    );
     assert.equal(afterCommit[0].committed_text, '3.25000000');
     assert.equal(afterCommit[0].reserved_text, '0.00000000');
+    assert.equal(Number(eventRows[0].eventCount), 1, 'concurrent duplicate provider callbacks must persist one usage event');
 
     // 2. Unauthorized adjustment fails closed; owner-approved adjustment updates committed_usd.
     await assert.rejects(() =>
