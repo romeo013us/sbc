@@ -99,7 +99,7 @@ function createRevenueSliceBootstrap({
   async function createApprovedExecutionAfterHumanReview(input = {}) {
     const payloadSha256 = computeApprovalDigest(input.payload);
     await requirePersistedHumanApproval({ ...input, payloadSha256 });
-    return level2Repository.createApprovedExecution({
+    const createInput = {
       approvalId: input.approvalId,
       executionId: input.executionId,
       payload: input.payload,
@@ -107,8 +107,11 @@ function createRevenueSliceBootstrap({
       supervisorReservationId: input.supervisorReservationId,
       supervisorApprovalToken: input.supervisorApprovalToken,
       runtimeTtlMs: input.runtimeTtlMs,
-      now: input.now,
-    });
+    };
+    if (input.now !== undefined) {
+      createInput.now = input.now;
+    }
+    return level2Repository.createApprovedExecution(createInput);
   }
 
   async function claimExecutionAfterHumanReview(input = {}) {
