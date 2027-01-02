@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const { computeApprovalDigest } = require('../enterprise/sbc-canonical-v1.cjs');
-const { CATALOG_VERSION, resolveCanonicalPackage, validateProposalPricing } = require('../enterprise/sbc-package-catalog-v1.cjs');
+const { CATALOG_VERSION, CANONICAL_PACKAGES, resolveCanonicalPackage, validateProposalPricing } = require('../enterprise/sbc-package-catalog-v1.cjs');
 const { createRevenueSliceBootstrap } = require('../enterprise/sbc-revenue-slice-bootstrap-v1.cjs');
 const { createSpendLedger } = require('../enterprise/sbc-ai-spend-ledger-v1.cjs');
 const { createSbcAiWorkerExecutionLayer } = require('../enterprise/sbc-ai-worker-execution-layer-v1.cjs');
